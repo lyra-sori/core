@@ -634,9 +634,10 @@ fn dist_px(a: Point, b: Point) -> i64 {
 #[test]
 fn a_pull_moves_a_regular_enemy_toward_the_centre_and_never_past_it() {
     let (w, mut s) = crowd(1, 0);
+    let c = w.map().start();
     let at = |dx: i32| Point {
-        x: Fx::px(500 + dx),
-        y: HERE.y,
+        x: Fx(c.x.0 + Fx::px(dx).0),
+        y: c.y,
     };
     s.enemies[0].at = at(30);
     s.enemies[1].at = at(5);
@@ -645,18 +646,23 @@ fn a_pull_moves_a_regular_enemy_toward_the_centre_and_never_past_it() {
         s.enemies[i].hp = 1_000_000;
     }
     s.enemies[2].hp = 1;
-    let mut l = linger(0, place(HERE), 1, 1, 1_000, 10);
+    let mut l = linger(0, place(c), 1, 1, 1_000, 10);
     l.pull = Fx::px(8);
     s.lingers.push(l);
     pulse(&w, &mut s);
-    assert_eq!(dist_px(s.enemies[0].at, HERE), 22);
-    assert_eq!(dist_px(s.enemies[1].at, HERE), 0, "no overshoot");
+    assert_eq!(dist_px(s.enemies[0].at, c), 22);
+    assert_eq!(dist_px(s.enemies[1].at, c), 0, "no overshoot");
     assert_eq!(s.enemies[2].at, at(20), "a defeated enemy is not moved");
     // No pull: nothing moves.
     let (w, mut s) = crowd(1, 0);
+    let c = w.map().start();
+    let at = |dx: i32| Point {
+        x: Fx(c.x.0 + Fx::px(dx).0),
+        y: c.y,
+    };
     s.enemies[0].at = at(30);
     s.enemies[0].hp = 1_000_000;
-    s.lingers.push(linger(0, place(HERE), 1, 1, 1_000, 10));
+    s.lingers.push(linger(0, place(c), 1, 1, 1_000, 10));
     pulse(&w, &mut s);
     assert_eq!(s.enemies[0].at, at(30));
 }

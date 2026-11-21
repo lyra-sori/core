@@ -19,11 +19,15 @@
 //! What it does not do yet: a zone has no combo credit or smash of its own; a friendly zone
 //! hurts as a plain hit.
 
-use crate::attack::{HitBox, LingerAt};
+use crate::attack::{HitBox, LingerAt, MatchUp};
 use crate::event::DomainEvent;
-use crate::limits::{MAX_LINGERS_ALIVE, MAX_LINGERS_PER_OWNER};
-use crate::sim::state::{Linger, LingerAnchor, State, ZoneState};
+use crate::fixed::{Fx, Point};
+use crate::id::EntityId;
+use crate::limits::{MAX_LINGER_TARGETS, MAX_LINGERS_ALIVE, MAX_LINGERS_PER_OWNER};
+use crate::sim::state::{Dir, Linger, LingerAnchor, PlayerIdx, State, StatusKind, ZoneState};
 
+use super::damage::{Landing, land};
+use super::entity::Who;
 use super::scratch::Scratch;
 use super::{MAX_ZONES_ALIVE, World, count};
 
@@ -98,8 +102,182 @@ pub(super) fn open_linger(world: &World, s: &mut State, i: usize) {
     s.lingers.push(linger);
 }
 
-/// Pulses the lingering areas (stub, no behaviour yet).
-pub(super) fn deal_lingers(_stage: &World, _s: &mut State, _events: &mut Vec<DomainEvent>) {}
+/// Every lingering area goes on by a tick, after the repeats and before the hit boxes land: its
+/// owner is checked (an entry is dropped, with no pulse, when the owner is absent or out, and a
+/// `player` entry also when the owner is downed; a `place` entry keeps pulsing for a downed
+/// owner, as a queued repeat does), `ticks_left` and `next_pulse` run down, the area pulses when
+/// `next_pulse` reaches 0 and is gone after that tick's pulse when `ticks_left` does. So an area
+/// of 60 ticks at a rate of 15 pulses on the 15th, 30th, 45th and 60th tick of its life, the
+/// opening tick counted. Called only when an area stands.
+pub(super) fn deal_lingers(stage: &World, s: &mut State, events: &mut Vec<DomainEvent>) {
+    // The areas are taken out so that a pulse can change the rest of the state; the vector keeps
+    // its memory.
+    let mut queue = std::mem::take(&mut s.lingers);
+    queue.retain_mut(|l| {
+        let owner = PlayerIdx::new(l.owner).filter(|me| s.players.is_present(*me));
+        let Some(me) = owner.filter(|me| !s.players[*me].is_out()) else {
+            return false;
+        };
+        if l.anchor == LingerAnchor::Player && s.players[me].is_downed() {
+            return false;
+        }
+        l.ticks_left = l.ticks_left.saturating_sub(1);
+        l.next_pulse = l.next_pulse.saturating_sub(1);
+        if l.next_pulse == 0 {
+            l.next_pulse = l.rate_ticks;
+            pulse(stage, s, me, l, events);
+        }
+        l.ticks_left > 0
+    });
+    queue.append(&mut s.lingers);
+    s.lingers = queue;
+}
+
+/// The lowest `MAX_LINGER_TARGETS` entity IDs offered, kept sorted in a fixed array: an offer past
+/// the bound drops the largest, and nothing allocates.
+struct Targets {
+    len: usize,
+    items: [(EntityId, Who); MAX_LINGER_TARGETS],
+}
+
+impl Targets {
+    fn new() -> Targets {
+        Targets {
+            len: 0,
+            items: [(EntityId(0), Who::Boss); MAX_LINGER_TARGETS],
+        }
+    }
+
+    fn offer(&mut self, id: EntityId, who: Who) {
+        let at = self.items[..self.len].partition_point(|(held, _)| *held < id);
+        if at >= MAX_LINGER_TARGETS {
+            return;
+        }
+        let end = self.len.min(MAX_LINGER_TARGETS - 1);
+        self.items.copy_within(at..end, at + 1);
+        self.items[at] = (id, who);
+        self.len = (self.len + 1).min(MAX_LINGER_TARGETS);
+    }
+}
+
+/// One pulse of `l`: the breakable enemy orbs inside the shape go when the area `cuts_orbs`; the
+/// foes inside it (regular enemies, elites, the boss and its parts, never an ally or an orb) are
+/// found first, the lowest IDs up to `MAX_LINGER_TARGETS`, and each in ID order takes
+/// `max(1, damage * damage_pct / 100)` through the vulnerability, the match-up of the entry's type
+/// and the defence, then `damage::land` (so the party damage percent, the kill credit and the
+/// aggro are any hit's). A pulse gives no combo credit: no gauge, tempo, rally, spirit, crit,
+/// echo, flinch or stagger. A target left standing is pulled `pull` px toward the centre when it
+/// is a regular enemy (an elite, a part and the boss resist), then fires the owner's ready runes
+/// when the area has a `proc_pct`.
+fn pulse(stage: &World, s: &mut State, me: PlayerIdx, l: &Linger, events: &mut Vec<DomainEvent>) {
+    let (centre, facing) = match l.anchor {
+        LingerAnchor::Place { at, facing } => (at, facing),
+        LingerAnchor::Player => (s.at(Who::Player(me)), Dir::UP),
+    };
+    let area = super::hit_boxes::zone_area(&l.shape, centre, facing);
+    if l.cuts_orbs && !s.orbs.is_empty() {
+        let orb_radius = stage.tuning.orb_radius;
+        s.orbs.retain(|b| {
+            if !b.breakable || !area.covers(b.at, orb_radius) {
+                return true;
+            }
+            events.push(DomainEvent::OrbBroken {
+                owner: b.owner,
+                at: b.at,
+                player: Some(me),
+            });
+            false
+        });
+    }
+    let mut targets = Targets::new();
+    if let Some((def, boss)) = s.boss_pair(stage) {
+        if boss.invulnerable == 0 {
+            if boss.hp > 0 && area.covers(boss.at, def.radius.0) {
+                targets.offer(s.id_of(Who::Boss), Who::Boss);
+            }
+            for (i, part) in boss.parts.iter().enumerate() {
+                let who = Who::BossPart(i);
+                if part.hp > 0 && area.covers(s.at(who), part.radius) {
+                    targets.offer(s.id_of(who), who);
+                }
+            }
+        }
+    }
+    for (i, en) in s.enemies.iter().enumerate() {
+        if en.hp > 0
+            && !en.hidden()
+            && en.shrine.is_none()
+            && area.covers(en.at, stage.defs.agent(en.def).radius.0)
+        {
+            targets.offer(en.id, Who::Enemy(i));
+        }
+    }
+    let base =
+        u32::try_from(u64::from(l.damage) * u64::from(l.damage_pct) / 100).unwrap_or(u32::MAX);
+    let base = if l.damage > 0 { base.max(1) } else { 0 };
+    let source = s.players.id(me);
+    for &(id, who) in &targets.items[..targets.len] {
+        if s.hp(who) == 0 || !super::damageable(s, who) {
+            continue;
+        }
+        let vulnerable = super::entity::status_pct(s.statuses(who), StatusKind::Vulnerable);
+        let match_up =
+            super::profile(stage, s, who).map_or(MatchUp::None, |p| p.match_up(l.damage_type));
+        let dealt = super::entity::scale_damage(
+            base,
+            0,
+            0,
+            vulnerable,
+            s.match_ups.pct(match_up),
+            s.defence(who),
+            stage.tuning.defence_k,
+        );
+        let how = Landing {
+            id,
+            source,
+            damage_type: l.damage_type,
+            match_up,
+            rune: None,
+            crit: false,
+            echo: false,
+            repeat: false,
+            buffed_by: None,
+        };
+        if land(stage, s, me, who, dealt, how, events).dead {
+            continue;
+        }
+        if let Who::Enemy(i) = who {
+            if l.pull.0 > 0 && s.enemies[i].elite.is_none() {
+                pull_toward(stage, s, i, centre, l.pull);
+            }
+        }
+        if let Some(proc) = l.proc_pct {
+            if !s.players[me].runes.is_empty() {
+                let at = s.at(who);
+                super::runes::on_hit(stage, s, me, id, at, events, Some(proc));
+            }
+        }
+    }
+}
+
+/// Moves enemy `i` `pull` toward `centre`, never past it, held to the map (the move of the stage
+/// skill's pull, for one displacement).
+fn pull_toward(stage: &World, s: &mut State, i: usize, centre: Point, pull: Fx) {
+    let e = &mut s.enemies[i];
+    let dx = i64::from(centre.x.0) - i64::from(e.at.x.0);
+    let dy = i64::from(centre.y.0) - i64::from(e.at.y.0);
+    // Both are within the map and its margin, so the squares fit in 64 bits.
+    let dist = i64::try_from((dx * dx + dy * dy).unsigned_abs().isqrt())
+        .expect("the root of a sum that fits i64 fits i64");
+    if dist == 0 {
+        return;
+    }
+    let step = dist.min(i64::from(pull.0));
+    e.at = stage.map().clamp(Point {
+        x: e.at.x.saturating_add(Fx::from_wide(dx * step / dist)),
+        y: e.at.y.saturating_add(Fx::from_wide(dy * step / dist)),
+    });
+}
 
 /// Places `zone`, unless there are `MAX_ZONES_ALIVE` already. A zone's hit list comes from, and
 /// goes back to, the pool of the attack runs' (`Scratch::take_hit_list`), so that a steady tick
