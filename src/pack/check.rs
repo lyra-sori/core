@@ -286,8 +286,8 @@ fn kind_attacks(kind: &StyleKind) -> Vec<&crate::attack::AttackRef> {
 }
 
 /// A field outside a style whose rule has not landed is refused where it stands
-/// (`ContentFieldName::shipped`): a base tree's `size_stacks` and `press_factor` at the tree, and
-/// the rules' `sweep_min_enemies` at the rules file. It runs after the rules parse.
+/// (`ContentFieldName::shipped`): a base tree's field at the tree, and the rules' `sweep_min_enemies`
+/// at the rules file (shipped now: the check stays for the next field). It runs after the rules parse.
 pub(super) fn check_unshipped_fields(
     weapons: &Weapons,
     expertise: &Expertise,

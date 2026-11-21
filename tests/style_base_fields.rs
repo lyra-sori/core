@@ -428,9 +428,10 @@ fn the_pack_refuses_the_fields_and_the_key() {
     let mut v = pack();
     tree(&mut v["weapons"])["press_factor"] = json!({ "pct_per_press": 25 });
     assert!(pack_issues(&v, "weapons").is_empty());
+    // `sweep_min_enemies` is shipped too: a pack naming it loads.
     let mut v = pack();
     v["rules"]["sweep_min_enemies"] = json!(5);
-    gated(&v, "rules", "$.sweep_min_enemies", "sweep_min_enemies");
+    assert!(pack_issues(&v, "rules").is_empty());
     assert!(Pack::from_bytes(Pack::BUNDLED).is_ok());
 }
 
@@ -491,21 +492,17 @@ fn the_sweep_accessor_reads_the_key() {
     assert_eq!(parse_rules(&v, 2).unwrap().sweep_min_enemies(), Some(5));
 }
 
-/// M: the unshipped fields are exactly the three, and the tags are unique (the test a rule task
+/// M: the unshipped fields are exactly the two, and the tags are unique (the test a rule task
 /// edits when it flips an arm of `ContentFieldName::shipped`).
 #[test]
-fn the_unshipped_fields_are_the_three() {
-    use stella_rain_core::weapon::ContentFieldName::{
-        PhaseLinger, RulesSweepMinEnemies, WeaponSizeStacks,
-    };
+fn the_unshipped_fields_are_the_two() {
+    use stella_rain_core::weapon::ContentFieldName::{PhaseLinger, WeaponSizeStacks};
     let unshipped: Vec<_> = ContentFieldName::ALL
         .into_iter()
         .filter(|n| !n.shipped())
         .collect();
-    assert_eq!(
-        unshipped,
-        [WeaponSizeStacks, PhaseLinger, RulesSweepMinEnemies]
-    );
+    assert_eq!(unshipped, [WeaponSizeStacks, PhaseLinger]);
+    assert!(ContentFieldName::RulesSweepMinEnemies.shipped());
     let mut tags: Vec<&str> = ContentFieldName::ALL.iter().map(|n| n.tag()).collect();
     tags.sort_unstable();
     tags.dedup();
