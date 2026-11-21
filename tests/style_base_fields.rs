@@ -537,3 +537,151 @@ fn the_weapon_and_rules_tags_are_schema_properties() {
             .contains(&"sweep_min_enemies".into())
     );
 }
+
+// ---- the area's anchors, the rider and the shipped node ----
+
+/// A node that names no rider the sim does not play: `opens_with_runes` is left out.
+fn plain() -> Value {
+    let mut n = node();
+    n.as_object_mut().unwrap().remove("opens_with_runes");
+    n
+}
+
+fn plain_with(key: &str, value: Value) -> Value {
+    let mut n = plain();
+    n[key] = value;
+    n
+}
+
+fn arc(px: i32) -> Value {
+    json!({ "type": "arc", "radius": px * 256, "half_angle": 45 * 64 })
+}
+
+fn line() -> Value {
+    json!({ "type": "line", "length": 80 * 256, "width": 16 * 256 })
+}
+
+fn messages(issues: &[(String, String)]) -> Vec<&str> {
+    issues.iter().map(|(_, m)| m.as_str()).collect()
+}
+
+/// T14: a following area is a circle; a placed one may be any shape.
+#[test]
+fn a_following_area_is_a_circle_and_a_placed_one_any_shape() {
+    let player = |shape: Value| node_issues(plain_with("shape", shape).tap_anchor("player"));
+    assert!(player(circle(80)).is_empty());
+    for shape in [arc(80), line()] {
+        let issues = player(shape);
+        assert!(
+            messages(&issues).contains(&"a following area is a circle"),
+            "{issues:?}"
+        );
+    }
+    assert!(node_issues(plain_with("shape", arc(80))).is_empty());
+    assert!(node_issues(plain_with("shape", line())).is_empty());
+}
+
+trait TapAnchor {
+    fn tap_anchor(self, anchor: &str) -> Value;
+}
+
+impl TapAnchor for Value {
+    fn tap_anchor(mut self, anchor: &str) -> Value {
+        self["anchor"] = json!(anchor);
+        self
+    }
+}
+
+/// T14: a placed area stands where the phase's hit box is, so a phase with none refuses it; a
+/// following area needs none.
+#[test]
+fn a_placed_area_needs_the_phases_hit_box() {
+    let mut v = weapons_with_node(plain());
+    tree(&mut v)["combo"]["main"]["attack"]["inline"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("hit_box");
+    let issues = weapon_issues(&v, 2);
+    assert!(
+        messages(&issues).contains(&"a place anchor needs the phase's hit box"),
+        "{issues:?}"
+    );
+    let mut v = weapons_with_node(plain().tap_anchor("player"));
+    tree(&mut v)["combo"]["main"]["attack"]["inline"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("hit_box");
+    assert!(!messages(&weapon_issues(&v, 2)).contains(&"a place anchor needs the phase's hit box"));
+}
+
+/// T14: a node on a phase that also keeps its hits is accepted.
+#[test]
+fn a_node_on_a_phase_that_keeps_hits_is_accepted() {
+    let mut v = weapons_with_node(plain());
+    tree(&mut v)["combo"]["main"]["attack"]["inline"][1]["keeps_hits"] = json!(true);
+    assert!(
+        weapon_issues(&v, 2).is_empty(),
+        "{:?}",
+        weapon_issues(&v, 2)
+    );
+}
+
+/// T14: the node is shipped; the rider that opens with a fire of the runes is not, in a stage's
+/// inline weapon (at `inline.linger`) and in a pack, at a step, a charge level, a hold, a style's
+/// full-gauge attack and a granted attack.
+#[test]
+fn the_node_ships_and_the_rune_rider_is_refused_everywhere() {
+    use stella_rain_core::weapon::ContentFieldName;
+    assert!(ContentFieldName::PhaseLinger.shipped());
+    // A pack: a step.
+    let mut v = pack();
+    v["weapons"]["weapons"][0]["trees"][0]["weapon"]["combo"]["main"]["attack"]["inline"][1]["linger"] =
+        plain();
+    assert!(pack_issues(&v, "weapons").is_empty());
+    let mut v = pack();
+    v["weapons"]["weapons"][0]["trees"][0]["weapon"]["combo"]["main"]["attack"]["inline"][1]["linger"] =
+        node();
+    gated(
+        &v,
+        "weapons",
+        &format!("{TREE}.weapon.linger"),
+        "opens_with_runes",
+    );
+    // A stage's inline weapon, at the stage's version.
+    let weapon = |n: Value| {
+        json!({ "inline": {
+            "combo": { "main": { "attack": { "inline": [
+                { "kind": "active", "ticks": 3, "type": "strike",
+                  "hit_box": { "type": "circle", "offset": { "forward": 0, "right": 0 },
+                      "radius": 8192 },
+                  "linger": n }
+            ] } } },
+            "window_ticks": 10, "assist_range": 0 } })
+    };
+    let check = |n: Value, version: u32| {
+        let mut stage =
+            crate::common::armed(crate::common::stage_with(600, None, vec![]), weapon(n));
+        stage.sim_version = version;
+        match stella_rain_core::validate::validate(&stage) {
+            Ok(_) => Vec::new(),
+            Err(Error::Invalid(issues)) => {
+                issues.into_iter().map(|i| (i.path, i.message)).collect()
+            }
+            Err(e) => panic!("{e:?}"),
+        }
+    };
+    assert!(check(plain(), 2).is_empty());
+    let refused = check(node(), 2);
+    assert!(
+        refused.iter().any(|(p, m)| p.ends_with("inline.linger")
+            && m.contains("the field opens_with_runes is not shipped yet")),
+        "{refused:?}"
+    );
+    for n in [plain(), node()] {
+        assert!(
+            check(n, 1)
+                .iter()
+                .any(|(_, m)| m.contains("needs sim_version 2"))
+        );
+    }
+}
