@@ -294,6 +294,15 @@ pub(super) fn begin_phase(world: &World, s: &mut State, i: usize, events: &mut V
     if compiled(world, r)[r.phase as usize].kind == PhaseKind::Active && !keeps {
         s.runs[i].hits.clear();
     }
+    // One `Option` test at a phase change: an active phase that names a lingering area opens it,
+    // whether or not it keeps its hits (the opening reads neither the hit list nor the flag).
+    let opens = {
+        let c = &compiled(world, &s.runs[i])[s.runs[i].phase as usize];
+        c.kind == PhaseKind::Active && c.linger.is_some()
+    };
+    if opens {
+        crate::sim::zones::open_linger(world, s, i);
+    }
     let r = &s.runs[i];
     let p = phase(world, r, r.phase as usize);
     if p.kind == PhaseKind::WindUp {
