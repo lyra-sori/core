@@ -151,7 +151,7 @@ impl Tuning {
             vulnerable_stagger_pct: u16::try_from(rules.vulnerable_stagger_pct())
                 .unwrap_or(u16::MAX),
             orb_clear_radius: rules.orb_clear_radius().map_or(0, |r| r.0),
-            sweep_min_enemies: 0,
+            sweep_min_enemies: rules.sweep_min_enemies().unwrap_or(0),
             down_ticks: rules.down_ticks(),
             down_bonus_pct: rules.down_bonus_pct(),
             vulnerable_down_pct: u16::try_from(rules.vulnerable_knockdown_pct())

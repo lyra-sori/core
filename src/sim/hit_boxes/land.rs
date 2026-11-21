@@ -6,8 +6,8 @@ use crate::fixed::Fx;
 use crate::sim::state::{PlayerIdx, State};
 
 use super::{
-    Line, Swing, active_swings, covers, hit_companions_side, hit_enemy_side, hit_players_side,
-    hits_of, sort_swings, zone_swings,
+    Line, Source, Swing, active_swings, covers, hit_companions_side, hit_enemy_side,
+    hit_players_side, hits_of, sort_swings, zone_swings,
 };
 use crate::sim::World;
 use crate::sim::grid::Grid;
@@ -88,12 +88,77 @@ pub(super) fn land(
                     super::player::tempo_from_hits(stage, s, w.owner, n, events);
                 }
             }
+            if stage.tuning.sweep_min_enemies > 0 && w.combo {
+                sweep_from_hits(stage, s, w, events);
+            }
         } else {
             hit_players_side(stage, s, w, events);
             hit_companions_side(stage, s, w, events);
         }
     }
     apply_ends(stage, s);
+}
+
+/// The crowd sweep (ADR-SIM-9 points 3 and 4): a combo swing records each distinct regular enemy
+/// or elite its hit boxes hit, across all its phases, in its player's `sweep_hits` (ascending, at
+/// most `MAX_SWEEP_COUNT`), and sets the sweep once, when the record's length reaches the rules'
+/// `sweep_min_enemies`. The record is emptied on the swing's first boxed active tick, before that
+/// tick's hits go in. The full-gauge attack, an on-hit rune's run, a skill's, a zone's and a
+/// downed player's swing are not swings of the sweep. Kept out of `land` so the common path pays
+/// one test.
+#[inline(never)]
+fn sweep_from_hits(stage: &World, s: &mut State, w: &Swing, events: &mut Vec<DomainEvent>) {
+    let Source::Run(place) = w.source else {
+        return;
+    };
+    let Some(me) = s.players.of_id(w.owner) else {
+        return;
+    };
+    if !s.players[me].is_up() || is_full_gauge_run(stage, s, me, &s.runs[place]) {
+        return;
+    }
+    if s.runs[place].tick == 0 && swing_begins(stage, &s.runs[place]) {
+        s.players[me].sweep_hits.clear();
+    }
+    let (tick, before) = (s.tick, s.players[me].sweep_hits.len());
+    for k in 0..s.runs[place].hits.len() {
+        let (id, stamp) = s.runs[place].hits[k];
+        let part = s
+            .boss
+            .as_ref()
+            .is_some_and(|b| b.id == id || b.parts.iter().any(|p| p.id == id));
+        if stamp != tick || part {
+            continue;
+        }
+        let record = &mut s.players[me].sweep_hits;
+        if let Err(at) = record.binary_search_by_key(&id.0, |e| e.0) {
+            if record.len() >= usize::from(crate::limits::MAX_SWEEP_COUNT) {
+                break;
+            }
+            record.insert(at, id);
+        }
+    }
+    let (after, key) = (
+        u32::try_from(s.players[me].sweep_hits.len()).unwrap_or(u32::MAX),
+        stage.tuning.sweep_min_enemies,
+    );
+    let before = u32::try_from(before).unwrap_or(u32::MAX);
+    if before < key && key <= after {
+        events.push(DomainEvent::SweepSet {
+            player: me,
+            count: after,
+        });
+    }
+}
+
+/// Whether run `r`, on its phase's first tick, begins its swing: no earlier phase of its attack
+/// is active with a hit box. Not `first_active`: after a gap, a later group of active phases
+/// still belongs to the same swing.
+fn swing_begins(stage: &World, r: &super::state::AttackRun) -> bool {
+    (0..r.phase as usize).all(|i| {
+        let p = super::attacks::phase(stage, r, i);
+        !(p.kind == PhaseKind::Active && p.hit_box().is_some())
+    })
 }
 
 /// Ends the runs that ended during the pass, in the order they were asked for, among the runs
