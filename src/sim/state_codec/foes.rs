@@ -31,6 +31,32 @@ pub(super) fn within<T: PartialOrd>(v: T, cap: T, what: &'static str) -> Result<
     }
 }
 
+/// A decoded bitset holding a bit outside its mask is refused (ADR-SIM-5 point 9). `within` is a
+/// cap and cannot say this: it passes the gaps of a sparse mask.
+pub(super) fn within_mask(v: u8, mask: u8, what: &'static str) -> Result<u8, DecodeError> {
+    if v & !mask != 0 {
+        Err(DecodeError::Invalid(what))
+    } else {
+        Ok(v)
+    }
+}
+
+#[cfg(test)]
+mod mask_tests {
+    use super::*;
+
+    #[test]
+    fn within_mask_refuses_exactly_the_bits_outside_the_mask() {
+        assert_eq!(within_mask(0b101, 0b111, "x"), Ok(0b101));
+        assert_eq!(within_mask(0b100, 0b011, "x"), Err(DecodeError::Invalid("x")));
+        assert_eq!(within_mask(0, 0, "x"), Ok(0));
+        assert_eq!(within_mask(1, 0, "x"), Err(DecodeError::Invalid("x")));
+        // A sparse mask: `within(v, 0b1000)` would pass bits 1 and 2.
+        assert_eq!(within_mask(0b0010, 0b1000, "x"), Err(DecodeError::Invalid("x")));
+        assert_eq!(within_mask(0b1000, 0b1000, "x"), Ok(0b1000));
+    }
+}
+
 impl Encode for FoeControl {
     fn encode(&self, w: &mut Writer) {
         let FoeControl {

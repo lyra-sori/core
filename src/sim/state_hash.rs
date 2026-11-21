@@ -625,6 +625,7 @@ impl StableHash for PlayerCombat {
             rune_fire_owed,
             encore_ticks,
             encore_ready,
+            step_flags,
         } = self;
         perfect_window.stable_hash(h);
         perfect_slow.stable_hash(h);
@@ -646,6 +647,7 @@ impl StableHash for PlayerCombat {
         rune_fire_owed.stable_hash(h);
         encore_ticks.stable_hash(h);
         encore_ready.stable_hash(h);
+        step_flags.stable_hash(h);
     }
 }
 
