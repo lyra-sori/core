@@ -399,7 +399,8 @@ fn the_header_is_read_before_the_payload() {
 /// fields; format 10 adds `PlayerCombat::counter_bonus_step`; format 11 adds
 /// `PlayerCombat::counter_payout`; format 12 adds `Repeat.bleed`; format 13 adds `Stagger::total`; format 14 adds the Wave 3 combat fields; format 15 adds
 /// `PlayerState.sweep_hits` (in place of `PlayerCombat.sweep_count`) and `Linger.damage_type`;
-/// formats 1 to 14 are refused.
+/// format 16 adds `PlayerCombat::step_flags`, a bitset held to `MAX_STEP_FLAGS`; formats 1 to 15
+/// are refused.
 /// The golden test of the frozen `trial` run reproduces the newest pin; the byte pin of the live
 /// format is `sim::players_pin_tests` in `src/`.
 #[test]
@@ -532,13 +533,13 @@ fn record_of(stats: &stella_rain_core::ledger::PlayerStats) -> Vec<u8> {
 }
 
 #[test]
-fn format_fifteen_is_written_and_an_older_file_is_refused() {
+fn format_sixteen_is_written_and_an_older_file_is_refused() {
     let rec = run(300);
     let good = rec.replay();
     let bytes = rec.save();
-    assert_eq!(bytes[4..8], 15u32.to_le_bytes());
-    assert_eq!(SAVEPOINT_FORMAT, 15);
-    for older in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] {
+    assert_eq!(bytes[4..8], 16u32.to_le_bytes());
+    assert_eq!(SAVEPOINT_FORMAT, 16);
+    for older in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] {
         let mut old = bytes.clone();
         put_u32(&mut old, 4, older);
         reseal(&mut old);
