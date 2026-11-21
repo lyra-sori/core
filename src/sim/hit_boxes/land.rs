@@ -171,21 +171,10 @@ pub(super) fn break_orbs(
 fn clear_orbs(stage: &World, s: &mut State, events: &mut Vec<DomainEvent>) {
     let radius = i64::from(stage.tuning.orb_clear_radius);
     for me in s.players.indices() {
-        let Some(crate::expertise::Gauge {
-            spend: crate::expertise::GaugeSpend::FullSmash { attack },
-            ..
-        }) = stage.gauge_of(s, me)
-        else {
-            continue;
-        };
-        let (owner, attack) = (s.players.id(me), stage.attack_index(attack, None));
-        let starting = s.runs.iter().any(|r| {
-            r.owner == owner
-                && r.slot == super::player::COMBO_SLOT
-                && r.attack == attack
-                && r.tick == 0
-                && first_active(stage, r)
-        });
+        let starting = s
+            .runs
+            .iter()
+            .any(|r| is_full_gauge_run(stage, s, me, r) && r.tick == 0 && first_active(stage, r));
         if !starting {
             continue;
         }
@@ -206,6 +195,21 @@ fn clear_orbs(stage: &World, s: &mut State, events: &mut Vec<DomainEvent>) {
             !cleared
         });
     }
+}
+
+/// Whether `r` is player `me`'s full-gauge attack, told by its compiled index (a combo-slot run
+/// of that player; the pack check keeps the index apart from every attack of the base tree).
+fn is_full_gauge_run(stage: &World, s: &State, me: PlayerIdx, r: &super::state::AttackRun) -> bool {
+    let Some(crate::expertise::Gauge {
+        spend: crate::expertise::GaugeSpend::FullSmash { attack },
+        ..
+    }) = stage.gauge_of(s, me)
+    else {
+        return false;
+    };
+    r.owner == s.players.id(me)
+        && r.slot == super::player::COMBO_SLOT
+        && r.attack == stage.attack_index(attack, None)
 }
 
 /// Whether `r` is in the first active phase of its attack (the one that clears its hit list).
