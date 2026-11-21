@@ -798,13 +798,13 @@ pub(super) fn live_full_state(e: &Engine) -> State {
         queued: 2,
     }];
     s.lingers = vec![Linger {
-        owner: 1,
+        owner: 0,
         anchor: LingerAnchor::Place {
             at: pt(2),
             facing: dir(3),
         },
         ticks_left: 4,
-        ticks: 5,
+        ticks: 12,
         next_pulse: 6,
         rate_ticks: 7,
         damage: 8,

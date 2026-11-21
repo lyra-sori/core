@@ -1061,6 +1061,7 @@ fn the_linger_queue_is_bounded_at_decode() {
         proc_pct: None,
         shape: ZoneShape::Circle { radius: Fx(1) },
         rate_ticks: 1,
+        next_pulse: 1,
         pull: Fx(0),
         ..at_cap.clone()
     });
@@ -1145,6 +1146,134 @@ fn the_linger_queue_is_bounded_at_decode() {
             .sweep_hits
             .is_empty()
     );
+}
+
+/// The relations between a lingering area's fields are checked at decode, each border accepted and
+/// one past it refused: the age against the length, the next pulse against the rate, a positive
+/// damage, a place anchor's facing and position, a following area's shape, the owner against the
+/// presence mask and the zones and areas together against the zone cap (ADR-SAVE-4, ADR-SIM-5).
+#[test]
+fn a_lingering_areas_fields_agree_with_each_other_at_decode() {
+    use crate::attack::ZoneShape;
+    use crate::fixed::Point;
+    use crate::limits::*;
+    use crate::sim::state::{Dir, Linger, LingerAnchor};
+    use crate::trig;
+    use crate::validate::limits::{FIELD_MARGIN, MAX_MAP_SIDE, MAX_RADIUS};
+    let place = |at: Point, facing: Dir| LingerAnchor::Place { at, facing };
+    let valid = Linger {
+        owner: 0,
+        anchor: place(Point::default(), Dir::UP),
+        ticks_left: 10,
+        ticks: 10,
+        next_pulse: 5,
+        rate_ticks: 5,
+        damage: 100,
+        damage_pct: 50,
+        shape: ZoneShape::Circle { radius: Fx(256) },
+        pull: Fx(0),
+        cuts_orbs: false,
+        proc_pct: None,
+        damage_type: None,
+    };
+    round_trip_hashed(&valid);
+    round_trip_hashed(&Linger {
+        damage_type: Some(crate::attack::DamageType::ALL[0]),
+        ..valid.clone()
+    });
+    let with = |f: &dyn Fn(&mut Linger)| {
+        let mut l = valid.clone();
+        f(&mut l);
+        l
+    };
+    let ok = |l: &Linger| round_trip_hashed(l);
+    let refused = |l: &Linger| {
+        assert!(matches!(
+            from_bytes::<Linger>(&to_bytes(l)),
+            Err(DecodeError::Invalid(_))
+        ));
+    };
+    refused(&with(&|l| l.ticks_left = 0));
+    refused(&with(&|l| l.ticks_left = l.ticks + 1));
+    ok(&with(&|l| l.ticks_left = 1));
+    refused(&with(&|l| {
+        l.ticks = 0;
+        l.ticks_left = 0;
+    }));
+    refused(&with(&|l| l.rate_ticks = l.ticks + 1));
+    ok(&with(&|l| {
+        l.rate_ticks = l.ticks;
+        l.next_pulse = l.ticks
+    }));
+    refused(&with(&|l| l.next_pulse = 0));
+    refused(&with(&|l| l.next_pulse = l.rate_ticks + 1));
+    refused(&with(&|l| l.damage = 0));
+    let scale = trig::SCALE;
+    let facing = |x, y| Dir { x, y };
+    ok(&with(&|l| {
+        l.anchor = place(Point::default(), facing(scale, 0))
+    }));
+    refused(&with(&|l| {
+        l.anchor = place(Point::default(), facing(scale + 1, 0))
+    }));
+    refused(&with(&|l| {
+        l.anchor = place(Point::default(), facing(0, -scale - 1))
+    }));
+    // The extremes of the integer are refused, not an overflow.
+    refused(&with(&|l| {
+        l.anchor = place(Point::default(), facing(i32::MIN, i32::MAX))
+    }));
+    let high = MAX_MAP_SIDE + FIELD_MARGIN + MAX_RADIUS;
+    let low = -(FIELD_MARGIN + MAX_RADIUS);
+    let at = |x, y| Point { x: Fx(x), y: Fx(y) };
+    ok(&with(&|l| l.anchor = place(at(high, high), Dir::UP)));
+    ok(&with(&|l| l.anchor = place(at(low, low), Dir::UP)));
+    refused(&with(&|l| l.anchor = place(at(high + 1, 0), Dir::UP)));
+    refused(&with(&|l| l.anchor = place(at(0, high + 1), Dir::UP)));
+    refused(&with(&|l| l.anchor = place(at(low - 1, 0), Dir::UP)));
+    refused(&with(&|l| l.anchor = place(at(0, low - 1), Dir::UP)));
+    // A following area is a circle.
+    ok(&with(&|l| l.anchor = LingerAnchor::Player));
+    refused(&with(&|l| {
+        l.anchor = LingerAnchor::Player;
+        l.shape = ZoneShape::Arc {
+            radius: Fx(256),
+            half_angle: 10,
+        }
+    }));
+    refused(&with(&|l| {
+        l.anchor = LingerAnchor::Player;
+        l.shape = ZoneShape::Line {
+            length: Fx(256),
+            width: Fx(256),
+        }
+    }));
+    // The owner against the presence mask, and the zone cap over zones and areas together.
+    let fresh = engine();
+    let mut s = base();
+    s.lingers = vec![Linger {
+        owner: 1,
+        ..valid.clone()
+    }];
+    assert!(matches!(
+        decoded(&bytes_of(&s), fresh.run.live()),
+        Err(DecodeError::Invalid(_))
+    ));
+    let cap = usize::try_from(MAX_ZONES_ALIVE).unwrap();
+    let zone = s
+        .zones
+        .first()
+        .or_else(|| fresh.run.live().zones.first())
+        .cloned()
+        .expect("the base state holds a zone");
+    s.zones = vec![zone; cap - 2];
+    s.lingers = vec![valid.clone(); 2];
+    assert!(decoded(&bytes_of(&s), fresh.run.live()).is_ok());
+    s.zones.push(s.zones[0].clone());
+    assert!(matches!(
+        decoded(&bytes_of(&s), fresh.run.live()),
+        Err(DecodeError::Invalid(_))
+    ));
 }
 
 fn bytes_of(s: &State) -> Vec<u8> {

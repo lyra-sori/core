@@ -219,6 +219,18 @@ impl<'a> Ctx<'a> {
             i64::from(l.ticks).min(most),
         );
         self.key("shape", |c| c.zone_shape(&l.shape));
+        // A placed area stands on the phase's hit box, and a following one keeps no facing.
+        match l.anchor {
+            crate::attack::LingerAt::Place if p.hit_box.is_none() => {
+                self.fail("a place anchor needs the phase's hit box");
+            }
+            crate::attack::LingerAt::Player
+                if !matches!(l.shape, crate::attack::ZoneShape::Circle { .. }) =>
+            {
+                self.fail("a following area is a circle");
+            }
+            _ => {}
+        }
         self.within(
             "damage_pct",
             i64::from(l.damage_pct),

@@ -177,6 +177,9 @@ pub const MAX_LINGERS_PER_OWNER: usize = 4;
 pub const MAX_LINGER_TICKS: u16 = 1_800;
 /// The pull of a lingering area, in px: the view's half width, as `MAX_PERFECT_REACH`.
 pub const MAX_LINGER_PULL_PX: i32 = VIEW_HALF_WIDTH;
+/// Foes one pulse of a lingering area hits, the lowest entity IDs first; a tuning value that
+/// bounds a pulse.
+pub const MAX_LINGER_TARGETS: usize = 32;
 const _: () = assert!(MAX_LINGERS_ALIVE <= MAX_ZONES_ALIVE as usize);
 pub const MAX_REPEATS_QUEUED: usize = 64;
 pub const MAX_REPEAT_TARGETS: usize = 16;
@@ -318,6 +321,7 @@ pub const LIMITS: &[LimitEntry] = &[
     LimitEntry::new("MAX_LINGERS_PER_OWNER", "4", "entries", "ADR-SIM-5"),
     LimitEntry::new("MAX_LINGER_TICKS", "1800", "ticks", "ADR-SIM-5"),
     LimitEntry::new("MAX_LINGER_PULL_PX", "420", "px", "ADR-SIM-5"),
+    LimitEntry::new("MAX_LINGER_TARGETS", "32", "targets", "ADR-SIM-5"),
     LimitEntry::new("MAX_REPEATS_QUEUED", "64", "entries", "ADR-SIM-5"),
     LimitEntry::new("MAX_REPEAT_TARGETS", "16", "targets", "ADR-SIM-5"),
     LimitEntry::new("MAX_TIME_LIMIT_BYTES", "131072", "bytes", "ADR-SVC-1"),
@@ -526,6 +530,7 @@ mod tests {
             ("MAX_LINGERS_PER_OWNER", "4", "entries"),
             ("MAX_LINGER_TICKS", "1800", "ticks"),
             ("MAX_LINGER_PULL_PX", "420", "px"),
+            ("MAX_LINGER_TARGETS", "32", "targets"),
         ];
         for (name, value, unit) in rows {
             let row = LIMITS
