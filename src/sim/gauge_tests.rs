@@ -781,3 +781,96 @@ fn a_broken_orb_names_the_player_that_broke_it() {
     assert_eq!(orbs.len(), 1);
     assert_eq!(orbs[0]["player"], json!(slot(1)));
 }
+
+// --- the step's flags (`PlayerCombat::step_flags`): reset wherever the step's fill is -------------
+
+fn set_flags(r: &mut Rig, flags: u8) {
+    st(&mut r.e).players[ME].combat.step_flags = flags;
+}
+
+fn flags(r: &mut Rig) -> u8 {
+    st(&mut r.e).players[ME].combat.step_flags
+}
+
+/// A new combo step clears the flags with the step's fill; idle ticks and a hit inside the step do
+/// not. A run with no gauge never reaches the reset and leaves a set bit as it was.
+#[test]
+fn a_new_combo_step_clears_the_step_flags() {
+    use crate::limits::STEP_FLAG_OUTER_PAID;
+    let mut r = rig(1, Some(STEP), None, 1);
+    r.press(false, 40);
+    assert_eq!(r.gauge(0), (10, 10));
+    set_flags(&mut r, STEP_FLAG_OUTER_PAID);
+    r.idle(5);
+    assert_eq!(flags(&mut r), STEP_FLAG_OUTER_PAID, "idle ticks keep it");
+    let press = Input {
+        main: true,
+        ..Input::default()
+    };
+    r.step([press, Input::default(), Input::default()]);
+    assert_eq!(flags(&mut r), 0, "the next step starts");
+    assert_eq!(r.gauge(0).1, 0, "with the fill");
+
+    let mut none = rig(1, None, None, 1);
+    set_flags(&mut none, STEP_FLAG_OUTER_PAID);
+    none.press(false, 40);
+    none.press(false, 40);
+    assert_eq!(flags(&mut none), STEP_FLAG_OUTER_PAID, "no gauge, no reset");
+}
+
+/// The full-gauge smash clears the flags with the gauge and the fill; a smash short of full does not.
+#[test]
+fn the_full_gauge_spend_clears_the_step_flags() {
+    use crate::limits::STEP_FLAG_OUTER_PAID;
+    let b = Input {
+        smash: true,
+        ..Input::default()
+    };
+    let mut full = rig(1, Some(STEP), None, 1);
+    full.set_gauge(0, 100);
+    set_flags(&mut full, STEP_FLAG_OUTER_PAID);
+    full.step([b, Input::default(), Input::default()]);
+    assert_eq!(full.gauge(0), (0, 0));
+    assert_eq!(flags(&mut full), 0, "spent with the gauge");
+
+    let mut short = rig(1, Some(STEP), None, 1);
+    short.set_gauge(0, 99);
+    set_flags(&mut short, STEP_FLAG_OUTER_PAID);
+    short.step([b, Input::default(), Input::default()]);
+    assert_eq!(
+        flags(&mut short),
+        STEP_FLAG_OUTER_PAID,
+        "not a full-gauge smash"
+    );
+}
+
+/// A hit taken, even one that downs the player, leaves the flags as the step's fill is left.
+#[test]
+fn a_hit_taken_and_a_down_keep_the_step_flags() {
+    use crate::limits::STEP_FLAG_OUTER_PAID;
+    let mut r = rig(1, Some(Cfg { pct: 100, ..STEP }), None, 0);
+    set_flags(&mut r, STEP_FLAG_OUTER_PAID);
+    hurt(&mut r, 400);
+    assert_eq!(flags(&mut r), STEP_FLAG_OUTER_PAID, "a hit taken");
+    st(&mut r.e).players[ME].hp = 1;
+    hurt(&mut r, 400);
+    assert!(st(&mut r.e).players[ME].hp == 0 || st(&mut r.e).players[ME].down_ticks > 0);
+    assert_eq!(flags(&mut r), STEP_FLAG_OUTER_PAID, "a down");
+}
+
+/// The first style pick changes the style and clears the flags with the gauge and the fill. (The
+/// pick of the active style again is a style pick only under `try_styles`, whose test pack has no
+/// gauge kind; its condition is the one line `was.0 != Some(at)`.)
+#[test]
+fn a_style_change_clears_the_step_flags() {
+    use crate::limits::STEP_FLAG_OUTER_PAID;
+    let mut r = rig(1, Some(STEP), None, 0);
+    super::levels_tests::reach(&mut r.e, 10);
+    {
+        let c = &mut st(&mut r.e).players[ME].combat;
+        (c.weapon_gauge, c.gauge_step_fill, c.step_flags) = (30, 7, STEP_FLAG_OUTER_PAID);
+    }
+    super::levels_tests::tree_pick(&mut r.e, 1).expect("a point");
+    assert_eq!(r.gauge(0), (0, 0));
+    assert_eq!(flags(&mut r), 0, "a different style");
+}
