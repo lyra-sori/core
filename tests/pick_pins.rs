@@ -29,7 +29,7 @@ fn after_commands(name: &str, take: usize) -> Vec<Pin> {
 }
 
 /// The first six equipment actions of three run cases: the state hash, the events and the tick
-/// after each. The hash column was re-pinned when the swing's hit record replaced `sweep_count`;
+/// after each. The hash column was re-pinned when the swing's hit record replaced `sweep_count`, and again for `step_flags`;
 /// the events and ticks are as they were.
 const PINS: [(&str, [Pin; 6]); 3] = [
     (

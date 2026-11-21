@@ -481,7 +481,8 @@ mod tests {
     /// The hashes of `start()` at tick 0 and after 10 ticks, captured before the party
     /// constructor: the solo start is the party of one.
     /// Re-pinned when the Wave 3 fields joined the hash (every player holds them, all zero), then
-    /// for the swing's hit record (an empty one, in place of `sweep_count`).
+    /// for the swing's hit record (an empty one, in place of `sweep_count`), then for `step_flags` (one
+    /// more zero byte per player).
     const SOLO_HASH_0: u64 = 7_007_245_030_648_752_216;
     const SOLO_HASH_10: u64 = 368_088_374_444_363_386;
 

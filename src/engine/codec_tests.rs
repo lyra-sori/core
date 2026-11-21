@@ -773,7 +773,8 @@ fn the_state_holds_the_combat_fields() {
     }
 }
 
-/// The bytes the Wave 3 fields add (formats 14 to 16): 9 per present player, 5 per queued repeat and the
+/// The bytes the Wave 3 fields add (formats 14 to 16): 10 per present player (9 and, from format 16,
+/// the `step_flags` byte), 5 per queued repeat and the
 /// `lingers` queue's 4-byte prefix, plus what each entry takes (none in the bench cases).
 fn wave_three_bytes(e: &crate::engine::Engine) -> usize {
     let st = match e.run() {
@@ -794,7 +795,7 @@ fn wave_three_bytes(e: &crate::engine::Engine) -> usize {
 }
 
 /// The live state holds the Wave 3 fields (format 16): the encoding is the Base length plus what
-/// they take (`wave_three_bytes`). Per present player `PlayerCombat` 9 (`u16 + u8 + u16 + u8 + u16 + u8`), per queued
+/// they take (`wave_three_bytes`). Per present player `PlayerCombat` 10 (`u16 + u8 + u16 + u8 + u16 + u8`, then `step_flags`'s `u8`), per queued
 /// repeat 5 (`stack_given` one byte, `queued` four), and the `lingers` queue's 4-byte length prefix
 /// (empty in these cases). The counts are read from the state.
 #[test]
