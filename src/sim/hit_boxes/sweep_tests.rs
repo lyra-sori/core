@@ -393,3 +393,27 @@ fn the_record_is_capped_and_stays_ascending() {
     assert_eq!(record(&s, 0).len(), cap);
     assert!(sets(&ev).is_empty());
 }
+
+#[test]
+fn the_record_is_reserved_only_when_the_pack_names_the_key() {
+    let cap = usize::from(MAX_SWEEP_COUNT);
+    let (mut w, mut s) = world(3, 0, 0);
+    for i in 0..3 {
+        assert_eq!(
+            s.players[slot(i)].sweep_hits.capacity(),
+            0,
+            "no key, no room"
+        );
+    }
+    crate::sim::setup::reserve(&w, &mut s);
+    assert_eq!(s.players[slot(0)].sweep_hits.capacity(), 0);
+    w.tuning.sweep_min_enemies = 5;
+    crate::sim::setup::reserve(&w, &mut s);
+    for i in 0..3 {
+        assert!(s.players[slot(i)].sweep_hits.capacity() >= cap, "slot {i}");
+    }
+    // A plain clone has only its length; reserving again gives the room back.
+    let mut copy = s.clone();
+    crate::sim::setup::reserve(&w, &mut copy);
+    assert!(copy.players[slot(2)].sweep_hits.capacity() >= cap);
+}
