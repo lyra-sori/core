@@ -48,11 +48,17 @@ mod mask_tests {
     #[test]
     fn within_mask_refuses_exactly_the_bits_outside_the_mask() {
         assert_eq!(within_mask(0b101, 0b111, "x"), Ok(0b101));
-        assert_eq!(within_mask(0b100, 0b011, "x"), Err(DecodeError::Invalid("x")));
+        assert_eq!(
+            within_mask(0b100, 0b011, "x"),
+            Err(DecodeError::Invalid("x"))
+        );
         assert_eq!(within_mask(0, 0, "x"), Ok(0));
         assert_eq!(within_mask(1, 0, "x"), Err(DecodeError::Invalid("x")));
         // A sparse mask: `within(v, 0b1000)` would pass bits 1 and 2.
-        assert_eq!(within_mask(0b0010, 0b1000, "x"), Err(DecodeError::Invalid("x")));
+        assert_eq!(
+            within_mask(0b0010, 0b1000, "x"),
+            Err(DecodeError::Invalid("x"))
+        );
         assert_eq!(within_mask(0b1000, 0b1000, "x"), Ok(0b1000));
     }
 }

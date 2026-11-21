@@ -818,7 +818,9 @@ fn a_new_combo_step_clears_the_step_flags() {
     assert_eq!(flags(&mut none), STEP_FLAG_OUTER_PAID, "no gauge, no reset");
 }
 
-/// The full-gauge smash clears the flags with the gauge and the fill; a smash short of full does not.
+/// The full-gauge smash clears the flags with the gauge and the fill. The press also starts a combo
+/// step, whose reset runs first, so this cannot tell the spend's own call from the step's; a smash
+/// short of full clears them at the step's start like any press (the test above).
 #[test]
 fn the_full_gauge_spend_clears_the_step_flags() {
     use crate::limits::STEP_FLAG_OUTER_PAID;
@@ -832,16 +834,6 @@ fn the_full_gauge_spend_clears_the_step_flags() {
     full.step([b, Input::default(), Input::default()]);
     assert_eq!(full.gauge(0), (0, 0));
     assert_eq!(flags(&mut full), 0, "spent with the gauge");
-
-    let mut short = rig(1, Some(STEP), None, 1);
-    short.set_gauge(0, 99);
-    set_flags(&mut short, STEP_FLAG_OUTER_PAID);
-    short.step([b, Input::default(), Input::default()]);
-    assert_eq!(
-        flags(&mut short),
-        STEP_FLAG_OUTER_PAID,
-        "not a full-gauge smash"
-    );
 }
 
 /// A hit taken, even one that downs the player, leaves the flags as the step's fill is left.

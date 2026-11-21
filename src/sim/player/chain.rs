@@ -335,7 +335,7 @@ fn take_step(
     }
     if stage.has_gauge {
         // A new step starts its fill again (the step cap, ADR-SIM-5).
-        s.players[me].combat.gauge_step_fill = 0;
+        s.players[me].combat.restart_gauge_step();
     }
     if smash && stage.has_spirit {
         // Every smash step restarts a raised level's countdown (the raise below sets it too).

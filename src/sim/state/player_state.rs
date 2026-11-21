@@ -148,6 +148,15 @@ pub(crate) struct PlayerCombat {
     pub step_flags: u8,
 }
 
+impl PlayerCombat {
+    /// A new gauge step begins: its fill and its flags start over. Called where a combo step
+    /// starts, the full-gauge smash spends the gauge and a style change empties it.
+    pub(crate) fn restart_gauge_step(&mut self) {
+        self.gauge_step_fill = 0;
+        self.step_flags = 0;
+    }
+}
+
 impl Clone for PlayerState {
     fn clone(&self) -> PlayerState {
         let PlayerState {
