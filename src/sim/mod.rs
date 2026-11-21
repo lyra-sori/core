@@ -36,7 +36,7 @@
 //! | `fire_hooks` | orbs whose lifetime is over start their bursts (`attacks`) |
 //! | `run_attacks` | every running attack is carried out up to its next wait, making orbs and zones; the tick's `Load` is read here (`attacks`) |
 //! | `move_orbs` | orbs move and leave the map |
-//! | `collide` | damage-over-time statuses tick, then the hit boxes of active phases (`hit_boxes`), then orbs land on the main character and the companions; the shield takes from the main character's damage; experience, expertise points, runes' effects and drops follow the hits (`combat`) |
+//! | `collide` | damage-over-time statuses tick, then the echoes and the repeats land and the lingering areas pulse, then the hit boxes of active phases (`hit_boxes`), then orbs land on the main character and the companions; the shield takes from the main character's damage; experience, expertise points, runes' effects and drops follow the hits (`combat`) |
 //! | `level_up` | the expertise gauge's levels are reached (`expertise`) |
 //! | `decide_outcome` | death or running out of ticks fails, an empty stage clears |
 //! <!-- /tick -->
