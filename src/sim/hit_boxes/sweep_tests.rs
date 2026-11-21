@@ -253,8 +253,7 @@ fn the_boss_and_its_parts_are_not_counted() {
     let boss = state.boss.clone().expect("the bench has a boss");
     let (mut w, mut s) = world(1, 5, 4);
     phases(&mut w, &s, 0, "a");
-    let (mut b, parts) = (boss, ());
-    let _ = parts;
+    let mut b = boss;
     b.at = Point { x: Fx(0), y: Fx(0) };
     b.hp = b.max_hp.max(1_000_000);
     b.invulnerable = 0;
