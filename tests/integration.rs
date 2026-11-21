@@ -191,6 +191,7 @@ mod style_spirit_effects;
 mod style_step_groups;
 mod style_sweep_event;
 mod swap_rating;
+mod sweep_rule;
 mod sync_rig;
 mod tally;
 mod text_table;

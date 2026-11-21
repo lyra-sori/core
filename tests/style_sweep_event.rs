@@ -1,6 +1,5 @@
 //! The sweep event (ADR-SIM-9 points 3 and 4): `SweepSet` says the swing of `player` reached the
-//! rules' `sweep_min_enemies` with `count` distinct enemies. Nothing emits it yet; this pins its
-//! wire form. Test code only.
+//! rules' `sweep_min_enemies` with `count` distinct enemies. This pins its wire form. Test code only.
 
 use serde_json::json;
 use stella_rain_core::event::DomainEvent;

@@ -102,6 +102,16 @@ pub(crate) fn reserve(stage: &World, s: &mut State) {
         let inventory = &mut s.players.career_mut(me).equipment.inventory;
         scratch::reserve_to(inventory, crate::limits::MAX_INVENTORY);
     }
+    // A pack that names the crowd sweep gives each present slot's swing record room for its
+    // bound, so a big swing's inserts allocate nothing (T1b); a pack without the key keeps its heap.
+    if stage.tuning.sweep_min_enemies > 0 {
+        for me in s.players.indices() {
+            scratch::reserve_to(
+                &mut s.players[me].sweep_hits,
+                usize::from(crate::limits::MAX_SWEEP_COUNT),
+            );
+        }
+    }
 }
 
 /// Events a tick reserves room for per enemy alive (hits, kills, spawns, bursts).

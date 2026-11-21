@@ -296,7 +296,8 @@ pub struct RulesFile {
     #[schemars(range(min = 1, max = crate::limits::MAX_PCT))]
     pub down_bonus_pct: Option<u32>,
     /// The distinct enemies one swing must reach for the sweep: 1 to `limits::MAX_SWEEP_COUNT`
-    /// (500). `sim_version` 2 only. Absent: no swing sweeps. Typed only: no rule reads it yet.
+    /// (500). `sim_version` 2 only. Absent: no swing sweeps; named, a combo swing that has hit this
+    /// many distinct enemies sets the sweep once (`SweepSet`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = crate::limits::MAX_SWEEP_COUNT))]
     pub sweep_min_enemies: Option<u32>,
