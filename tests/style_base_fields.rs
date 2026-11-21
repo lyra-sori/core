@@ -147,8 +147,12 @@ fn circle(px: i32) -> Value {
 
 fn node() -> Value {
     json!({ "anchor": "place", "ticks": 180, "rate_ticks": 15, "shape": circle(80),
-        "damage_pct": 30, "pull": 8 * 256, "cuts_orbs": true, "proc_pct": 30,
-        "opens_with_runes": true })
+        "damage_pct": 30, "pull": 8 * 256, "cuts_orbs": true, "proc_pct": 30 })
+}
+
+/// A node that names the rider whose rule is not in core yet.
+fn runes_node() -> Value {
+    node_with("opens_with_runes", json!(true))
 }
 
 fn node_with(key: &str, value: Value) -> Value {
@@ -304,71 +308,81 @@ fn gated(v: &Value, file: &str, path: &str, field: &str) {
     );
 }
 
-/// L4: the pack check refuses `linger` wherever an attack of a base tree stands (at the tree): a
-/// step's, a charge level's and a hold's; and a style's full-gauge attack or granted attack (at
-/// the kind, in the expertise file).
+/// L4: the pack accepts a lingering node wherever an attack of a base tree stands (a step's, a
+/// charge level's and a hold's) and on a style's full-gauge attack or granted attack, and refuses
+/// the node that names `opens_with_runes` at the same places: a base tree's at the tree, through
+/// `Weapon::named_fields`, a style kind's at the kind, in the expertise file.
 #[test]
-fn the_pack_refuses_a_node_on_any_attack() {
-    let active = |linger: bool| {
-        let mut p = json!({ "kind": "active", "ticks": 3, "type": "strike",
-            "hit_box": { "type": "circle", "offset": { "forward": 0, "right": 0 },
-                "radius": 8192 } });
-        if linger {
-            p["linger"] = node();
+fn the_pack_accepts_a_node_on_any_attack_and_refuses_the_rune_rider() {
+    for (n, refused) in [(node(), false), (runes_node(), true)] {
+        let active = |linger: bool| {
+            let mut p = json!({ "kind": "active", "ticks": 3, "type": "strike",
+                "hit_box": { "type": "circle", "offset": { "forward": 0, "right": 0 },
+                    "radius": 8192 } });
+            if linger {
+                p["linger"] = n.clone();
+            }
+            p
+        };
+        let check = |v: &Value, file: &str, path: &str| {
+            if refused {
+                gated(v, file, path, "opens_with_runes");
+            } else {
+                assert!(pack_issues(v, file).is_empty(), "{path}");
+            }
+        };
+        let tree_at = format!("{TREE}.linger");
+        // A step's attack.
+        let mut v = pack();
+        v["weapons"]["weapons"][0]["trees"][0]["weapon"]["combo"]["main"]["attack"]["inline"][1]
+            ["linger"] = n.clone();
+        check(&v, "weapons", &tree_at);
+        // A charge level's attack.
+        let mut v = pack();
+        v["weapons"]["weapons"][0]["trees"][0]["weapon"]["combo"]["main"]["charge"] = json!({
+            "levels": [{ "at_ticks": 10, "attack": { "inline": [active(true)] } }],
+            "max_ticks": 40 });
+        check(&v, "weapons", &tree_at);
+        // A hold's loop attack.
+        let mut v = pack();
+        v["weapons"]["weapons"][0]["trees"][0]["weapon"]["combo"]["smash"]["hold"] = json!({
+            "loop": { "inline": [active(true)] },
+            "release": { "inline": [active(false)] }, "max_ticks": 60 });
+        check(&v, "weapons", &tree_at);
+        // A style's full-gauge attack, and a granted charge's attack.
+        let mut v = pack();
+        let hammer = v["expertise"]["weapons"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|w| w["weapon"] == "giant_hammer")
+            .unwrap();
+        let kinds = hammer["styles"][0]["kinds"].as_array_mut().unwrap();
+        let at = kinds.iter().position(|k| k["type"] == "gauge").unwrap();
+        kinds[at]["spend"]["attack"]["inline"][1]["linger"] = n.clone();
+        check(
+            &v,
+            "expertise",
+            &format!("$.weapons[0].styles[0].kinds[{at}]"),
+        );
+        let mut v = pack();
+        let hammer = v["expertise"]["weapons"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|w| w["weapon"] == "giant_hammer")
+            .unwrap();
+        hammer["styles"][0]["kinds"] = json!([{ "type": "replace_step", "step": ["main"],
+            "grant": { "charge": { "levels": [
+                { "at_ticks": 10, "attack": { "inline": [active(true)] } }], "max_ticks": 40 } } }]);
+        for field in ["upgrade_1", "upgrade_2", "capstone"] {
+            let level = &mut hammer["styles"][0][field][0];
+            level["effect"] = json!("attack_pct");
+            level["amount"] = json!(10);
+            level["kinds"] = json!([]);
         }
-        p
-    };
-    // A step's attack.
-    let mut v = pack();
-    v["weapons"]["weapons"][0]["trees"][0]["weapon"]["combo"]["main"]["attack"]["inline"][1]["linger"] =
-        node();
-    gated(&v, "weapons", TREE, "linger");
-    // A charge level's attack.
-    let mut v = pack();
-    v["weapons"]["weapons"][0]["trees"][0]["weapon"]["combo"]["main"]["charge"] = json!({
-        "levels": [{ "at_ticks": 10, "attack": { "inline": [active(true)] } }],
-        "max_ticks": 40 });
-    gated(&v, "weapons", TREE, "linger");
-    // A hold's loop attack.
-    let mut v = pack();
-    v["weapons"]["weapons"][0]["trees"][0]["weapon"]["combo"]["smash"]["hold"] = json!({
-        "loop": { "inline": [active(true)] },
-        "release": { "inline": [active(false)] }, "max_ticks": 60 });
-    gated(&v, "weapons", TREE, "linger");
-    // A style's full-gauge attack, and a granted charge's attack.
-    let mut v = pack();
-    let hammer = v["expertise"]["weapons"]
-        .as_array_mut()
-        .unwrap()
-        .iter_mut()
-        .find(|w| w["weapon"] == "giant_hammer")
-        .unwrap();
-    let kinds = hammer["styles"][0]["kinds"].as_array_mut().unwrap();
-    let at = kinds.iter().position(|k| k["type"] == "gauge").unwrap();
-    kinds[at]["spend"]["attack"]["inline"][1]["linger"] = node();
-    gated(
-        &v,
-        "expertise",
-        &format!("$.weapons[0].styles[0].kinds[{at}]"),
-        "linger",
-    );
-    let mut v = pack();
-    let hammer = v["expertise"]["weapons"]
-        .as_array_mut()
-        .unwrap()
-        .iter_mut()
-        .find(|w| w["weapon"] == "giant_hammer")
-        .unwrap();
-    hammer["styles"][0]["kinds"] = json!([{ "type": "replace_step", "step": ["main"],
-        "grant": { "charge": { "levels": [
-            { "at_ticks": 10, "attack": { "inline": [active(true)] } }], "max_ticks": 40 } } }]);
-    for field in ["upgrade_1", "upgrade_2", "capstone"] {
-        let level = &mut hammer["styles"][0][field][0];
-        level["effect"] = json!("attack_pct");
-        level["amount"] = json!(10);
-        level["kinds"] = json!([]);
+        check(&v, "expertise", "$.weapons[0].styles[0].kinds[0]");
     }
-    gated(&v, "expertise", "$.weapons[0].styles[0].kinds[0]", "linger");
     assert!(Pack::from_bytes(Pack::BUNDLED).is_ok());
 }
 
@@ -496,7 +510,7 @@ fn the_sweep_accessor_reads_the_key() {
 #[test]
 fn the_unshipped_fields_are_the_three() {
     use stella_rain_core::weapon::ContentFieldName::{
-        PhaseLinger, RulesSweepMinEnemies, WeaponSizeStacks,
+        LingerOpensWithRunes, RulesSweepMinEnemies, WeaponSizeStacks,
     };
     let unshipped: Vec<_> = ContentFieldName::ALL
         .into_iter()
@@ -504,7 +518,7 @@ fn the_unshipped_fields_are_the_three() {
         .collect();
     assert_eq!(
         unshipped,
-        [WeaponSizeStacks, PhaseLinger, RulesSweepMinEnemies]
+        [WeaponSizeStacks, LingerOpensWithRunes, RulesSweepMinEnemies]
     );
     let mut tags: Vec<&str> = ContentFieldName::ALL.iter().map(|n| n.tag()).collect();
     tags.sort_unstable();
@@ -536,15 +550,17 @@ fn the_weapon_and_rules_tags_are_schema_properties() {
         props(schemars::schema_for!(stella_rain_core::rules::RulesFile))
             .contains(&"sweep_min_enemies".into())
     );
+    assert!(
+        props(schemars::schema_for!(stella_rain_core::attack::LingerNode))
+            .contains(&"opens_with_runes".into())
+    );
 }
 
 // ---- the area's anchors, the rider and the shipped node ----
 
-/// A node that names no rider the sim does not play: `opens_with_runes` is left out.
+/// A node that names no rider the sim does not play.
 fn plain() -> Value {
-    let mut n = node();
-    n.as_object_mut().unwrap().remove("opens_with_runes");
-    n
+    node()
 }
 
 fn plain_with(key: &str, value: Value) -> Value {
@@ -640,13 +656,8 @@ fn the_node_ships_and_the_rune_rider_is_refused_everywhere() {
     assert!(pack_issues(&v, "weapons").is_empty());
     let mut v = pack();
     v["weapons"]["weapons"][0]["trees"][0]["weapon"]["combo"]["main"]["attack"]["inline"][1]["linger"] =
-        node();
-    gated(
-        &v,
-        "weapons",
-        &format!("{TREE}.weapon.linger"),
-        "opens_with_runes",
-    );
+        runes_node();
+    gated(&v, "weapons", &format!("{TREE}.linger"), "opens_with_runes");
     // A stage's inline weapon, at the stage's version.
     let weapon = |n: Value| {
         json!({ "inline": {
@@ -671,13 +682,13 @@ fn the_node_ships_and_the_rune_rider_is_refused_everywhere() {
         }
     };
     assert!(check(plain(), 2).is_empty());
-    let refused = check(node(), 2);
+    let refused = check(runes_node(), 2);
     assert!(
         refused.iter().any(|(p, m)| p.ends_with("inline.linger")
             && m.contains("the field opens_with_runes is not shipped yet")),
         "{refused:?}"
     );
-    for n in [plain(), node()] {
+    for n in [plain(), runes_node()] {
         assert!(
             check(n, 1)
                 .iter()

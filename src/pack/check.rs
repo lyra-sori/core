@@ -240,14 +240,6 @@ pub(super) fn check_holds(weapons: &Weapons, presets: &AttackPresets) -> Result<
     }
 }
 
-/// Whether any phase of an inline attack names a lingering node.
-fn attack_has_linger(attack: &crate::attack::AttackRef) -> bool {
-    match attack {
-        crate::attack::AttackRef::Inline(phases) => phases.iter().any(|p| p.linger.is_some()),
-        crate::attack::AttackRef::Preset { .. } => false,
-    }
-}
-
 /// The attacks a style kind carries: a full-gauge attack, a granted charge's levels and a granted
 /// hold's loop and release.
 fn kind_attacks(kind: &StyleKind) -> Vec<&crate::attack::AttackRef> {
@@ -306,18 +298,6 @@ pub(super) fn check_unshipped_fields(
                     });
                 }
             }
-            // A lingering node on any attack the tree starts, a preset's phases apart (a preset
-            // is validated as an enemy's attack, which refuses the node).
-            if !ContentFieldName::PhaseLinger.shipped()
-                && weapon_attacks(&tree.weapon)
-                    .into_iter()
-                    .any(attack_has_linger)
-            {
-                issues.push(validate::Issue {
-                    path: at,
-                    message: refusal(ContentFieldName::PhaseLinger),
-                });
-            }
         }
     }
     if !issues.is_empty() {
@@ -327,7 +307,7 @@ pub(super) fn check_unshipped_fields(
         });
     }
     let mut issues = Vec::new();
-    if !ContentFieldName::PhaseLinger.shipped() {
+    if !ContentFieldName::LingerOpensWithRunes.shipped() {
         for (w, we) in expertise.weapons().iter().enumerate() {
             for (s, style) in we.styles.iter().enumerate() {
                 let at = format!("$.weapons[{w}].styles[{s}]");
@@ -339,10 +319,13 @@ pub(super) fn check_unshipped_fields(
                 }
                 for (path, kinds) in levels {
                     for (k, kind) in kinds.iter().enumerate() {
-                        if kind_attacks(kind).into_iter().any(attack_has_linger) {
+                        if kind_attacks(kind)
+                            .into_iter()
+                            .any(crate::attack::attack_names_rune_opening)
+                        {
                             issues.push(validate::Issue {
                                 path: format!("{path}[{k}]"),
-                                message: refusal(ContentFieldName::PhaseLinger),
+                                message: refusal(ContentFieldName::LingerOpensWithRunes),
                             });
                         }
                     }

@@ -105,9 +105,21 @@ pub struct AttackPhase {
     pub advance: Option<Fx>,
     /// An active phase of the main character's or an ally's attack: a lingering area the phase
     /// leaves behind, pulsing on its own (ADR-SIM-9 points 3 and 4). `sim_version` 2 only. Absent:
-    /// none. Typed only: no rule reads it yet.
+    /// none. An area opens at each active phase that names it, whether or not the phase
+    /// `keeps_hits`; one that names `opens_with_runes` is refused until its rule lands.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linger: Option<LingerNode>,
+}
+
+/// Whether an inline attack has a phase whose lingering area opens with a fire of the runes (a
+/// preset's phases are validated as an enemy's attack, which refuses any node).
+pub(crate) fn attack_names_rune_opening(attack: &AttackRef) -> bool {
+    match attack {
+        AttackRef::Inline(phases) => phases
+            .iter()
+            .any(|p| p.linger.as_ref().is_some_and(|l| l.opens_with_runes)),
+        AttackRef::Preset { .. } => false,
+    }
 }
 
 /// Where a lingering area stands.
