@@ -350,3 +350,273 @@ fn keeps_hits_and_an_area_on_one_phase_do_not_touch() {
         "the two entries are equal field for field"
     );
 }
+
+// ---- the pulse ----
+
+use crate::event::DomainEvent;
+use crate::id::EntityId;
+use crate::sim::state::Linger;
+
+/// An area of `owner` standing at `at`, resolved as an opening would: `ticks`, `rate`, the step's
+/// `damage` and `pct` percent of it per pulse, a circle of 40 px, no pull and no rider.
+fn linger(owner: u8, anchor: LingerAnchor, ticks: u16, rate: u16, damage: u32, pct: u16) -> Linger {
+    Linger {
+        owner,
+        anchor,
+        ticks_left: ticks,
+        ticks,
+        next_pulse: rate,
+        rate_ticks: rate,
+        damage,
+        damage_pct: pct,
+        shape: ZoneShape::Circle { radius: Fx::px(40) },
+        pull: Fx(0),
+        cuts_orbs: false,
+        proc_pct: None,
+        damage_type: None,
+    }
+}
+
+fn place(at: Point) -> LingerAnchor {
+    LingerAnchor::Place {
+        at,
+        facing: Dir::UP,
+    }
+}
+
+const HERE: Point = Point {
+    x: Fx::px(500),
+    y: Fx::px(500),
+};
+
+/// A state with the foes' defence and hit points as the tests need, enemy `i` for `i < n` standing
+/// on `HERE`.
+fn crowd(players: u8, n: usize) -> (World, State) {
+    let (w, mut s) = bare(players);
+    for e in s.enemies.iter_mut().take(n) {
+        e.at = HERE;
+        e.hp = 1_000_000;
+    }
+    (w, s)
+}
+
+fn pulse(w: &World, s: &mut State) -> Vec<DomainEvent> {
+    let mut ev = Vec::new();
+    zones::deal_lingers(w, s, &mut ev);
+    ev
+}
+
+/// `(target, damage, repeat, player)` of every `Hit`, in order.
+fn hits(ev: &[DomainEvent]) -> Vec<(EntityId, u32, bool, Option<EntityId>)> {
+    ev.iter()
+        .filter_map(|e| match e {
+            DomainEvent::Hit {
+                target,
+                damage,
+                repeat,
+                player,
+                ..
+            } => Some((*target, *damage, *repeat, *player)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// T5 (timing): `ticks` 60 at rate 15 pulses on the 15th, 30th, 45th and 60th tick of life and is
+/// gone after; a rate equal to the length pulses once, on the last tick; 20 at 7 pulses twice.
+#[test]
+fn an_area_pulses_at_its_rate_for_its_ticks() {
+    for (ticks, rate, at) in [
+        (60u16, 15u16, vec![15, 30, 45, 60]),
+        (60, 60, vec![60]),
+        (20, 7, vec![7, 14]),
+    ] {
+        let (w, mut s) = crowd(1, 1);
+        s.lingers
+            .push(linger(0, place(HERE), ticks, rate, 1_000, 50));
+        let mut got = Vec::new();
+        for life in 1..=u32::from(ticks) {
+            if !hits(&pulse(&w, &mut s)).is_empty() {
+                got.push(life);
+            }
+            if life == 20 && ticks == 60 && rate == 15 {
+                assert_eq!((s.lingers[0].ticks_left, s.lingers[0].next_pulse), (40, 10));
+            }
+        }
+        assert_eq!(got, at, "ticks {ticks} rate {rate}");
+        assert!(s.lingers.is_empty(), "gone after its last tick");
+    }
+}
+
+/// T6 (damage): the percent of the step's damage, floored at 1, through the pipeline: the `Hit`
+/// is no repeat, no crit, no echo, credits the owner, and a kill credits the owner too.
+#[test]
+fn a_pulse_deals_its_percent_through_the_damage_pipeline() {
+    let (w, mut s) = crowd(1, 1);
+    let owner = s.players.id(slot(0));
+    s.lingers.push(linger(0, place(HERE), 1, 1, 1_000, 30));
+    let ev = pulse(&w, &mut s);
+    assert_eq!(hits(&ev), vec![(s.enemies[0].id, 300, false, Some(owner))]);
+    assert_eq!(s.enemies[0].hp, 999_700);
+    for e in &ev {
+        if let DomainEvent::Hit {
+            source,
+            crit,
+            echo,
+            damage_type,
+            ..
+        } = e
+        {
+            assert_eq!(
+                (*source, *crit, *echo, *damage_type),
+                (owner, false, false, None)
+            );
+        }
+    }
+    // The floor: 1 percent of 50 is 1.
+    let (w, mut s) = crowd(1, 1);
+    s.lingers.push(linger(0, place(HERE), 1, 1, 50, 1));
+    assert_eq!(hits(&pulse(&w, &mut s))[0].1, 1);
+    // A kill is the owner's.
+    let (w, mut s) = crowd(1, 1);
+    s.enemies[0].hp = 10;
+    s.lingers.push(linger(0, place(HERE), 1, 1, 1_000, 50));
+    let ev = pulse(&w, &mut s);
+    assert!(
+        ev.iter()
+            .any(|e| matches!(e, DomainEvent::Died { killer: Some(k), .. } if *k == owner))
+    );
+}
+
+/// T6: the entry's type reaches the `Hit` with the match-up of the target's profile.
+#[test]
+fn a_pulse_deals_the_entrys_type() {
+    let (w, mut s) = crowd(1, 1);
+    let ty = DamageType::ALL[1];
+    let mut l = linger(0, place(HERE), 1, 1, 1_000, 100);
+    l.damage_type = Some(ty);
+    s.lingers.push(l);
+    let ev = pulse(&w, &mut s);
+    let DomainEvent::Hit { damage_type, .. } = ev
+        .iter()
+        .find(|e| matches!(e, DomainEvent::Hit { .. }))
+        .expect("a hit")
+    else {
+        unreachable!()
+    };
+    assert_eq!(*damage_type, Some(ty));
+}
+
+/// T7 (targets): the 32 lowest IDs of 40 inside, the same each pulse; the shape's edge counts; a
+/// foe outside, a defeated one and a player inside are not hit; events in ID order.
+#[test]
+fn a_pulse_hits_the_lowest_ids_inside_the_shape_in_order() {
+    let (w, mut s) = crowd(2, 40);
+    s.lingers.push(linger(0, place(HERE), 3, 1, 1_000, 10));
+    s.players[slot(1)].at = HERE;
+    s.enemies[3].hp = 0;
+    let ids: Vec<_> = s.enemies.iter().map(|e| e.id).collect();
+    let want: Vec<_> = (0..40)
+        .filter(|&i| i != 3)
+        .take(32)
+        .map(|i| ids[i])
+        .collect();
+    for _ in 0..2 {
+        let got: Vec<_> = hits(&pulse(&w, &mut s)).iter().map(|h| h.0).collect();
+        assert_eq!(got, want);
+    }
+    // The edge: a foe whose circle just touches the shape is hit, one more unit out is not.
+    let (w, mut s) = crowd(1, 0);
+    let r = w.defs.agent(s.enemies[0].def).radius.0;
+    let reach = Fx::px(40).0 + r;
+    s.enemies[0].at = Point {
+        x: Fx(HERE.x.0 + reach),
+        y: HERE.y,
+    };
+    s.enemies[1].at = Point {
+        x: Fx(HERE.x.0 + reach + 1),
+        y: HERE.y,
+    };
+    s.enemies[0].hp = 1_000_000;
+    s.enemies[1].hp = 1_000_000;
+    s.lingers.push(linger(0, place(HERE), 1, 1, 1_000, 10));
+    let got: Vec<_> = hits(&pulse(&w, &mut s)).iter().map(|h| h.0).collect();
+    assert_eq!(got, vec![s.enemies[0].id]);
+}
+
+/// T8 (anchors and co-op): a `Player` area is centred on its owner at each pulse, a `Place` one
+/// is not; a downed owner drops a `Player` area and not a `Place` one; an owner out drops both.
+#[test]
+fn anchors_and_a_downed_or_absent_owner() {
+    // Player anchor: the second pulse hits what stands where the owner is then.
+    let (w, mut s) = crowd(1, 1);
+    s.players[slot(0)].at = HERE;
+    s.lingers
+        .push(linger(0, LingerAnchor::Player, 4, 2, 1_000, 10));
+    assert!(hits(&pulse(&w, &mut s)).is_empty());
+    assert_eq!(hits(&pulse(&w, &mut s)).len(), 1);
+    s.players[slot(0)].at = Point {
+        x: Fx::px(2_000),
+        y: Fx::px(2_000),
+    };
+    s.enemies[1].at = s.players[slot(0)].at;
+    pulse(&w, &mut s);
+    let got: Vec<_> = hits(&pulse(&w, &mut s)).iter().map(|h| h.0).collect();
+    assert_eq!(got, vec![s.enemies[1].id]);
+    // Downed: the Player area is gone before it pulses, the Place one pulses and fills nothing.
+    let (w, mut s) = crowd(1, 1);
+    s.players[slot(0)].at = HERE;
+    s.players[slot(0)].hp = 0;
+    s.lingers
+        .push(linger(0, LingerAnchor::Player, 4, 1, 1_000, 10));
+    s.lingers.push(linger(0, place(HERE), 4, 1, 1_000, 10));
+    let ev = pulse(&w, &mut s);
+    assert_eq!(s.lingers.len(), 1);
+    assert_eq!(hits(&ev).len(), 1);
+    assert_eq!(s.players[slot(0)].combat.weapon_gauge, 0);
+    // Out: both go.
+    s.players[slot(0)].out = true;
+    pulse(&w, &mut s);
+    assert!(s.lingers.is_empty());
+    // A second player's pulse credits the second player.
+    let (w, mut s) = crowd(2, 1);
+    let second = s.players.id(slot(1));
+    s.lingers.push(linger(1, place(HERE), 1, 1, 1_000, 10));
+    assert_eq!(hits(&pulse(&w, &mut s))[0].3, Some(second));
+}
+
+/// T9 (no credit): a pulse fills no gauge, tempo, rally, spirit or stack, writes no sweep record
+/// and takes no draw when no rune is held.
+#[test]
+fn a_pulse_gives_no_combo_credit() {
+    let (w, mut s) = crowd(1, 3);
+    s.enemies[2].hp = 1;
+    s.lingers.push(linger(0, place(HERE), 1, 1, 1_000, 50));
+    let p = &s.players[slot(0)];
+    let before = (
+        p.combat.weapon_gauge,
+        p.combat.gauge_step_fill,
+        p.combat.combo_tempo,
+        p.combat.rally,
+        p.combat.spirit_level,
+        p.combat.size_stacks,
+        p.combat.rune_fire_owed,
+        p.sweep_hits.clone(),
+    );
+    let draws = s.rng.states();
+    let ev = pulse(&w, &mut s);
+    assert!(!hits(&ev).is_empty());
+    let p = &s.players[slot(0)];
+    let after = (
+        p.combat.weapon_gauge,
+        p.combat.gauge_step_fill,
+        p.combat.combo_tempo,
+        p.combat.rally,
+        p.combat.spirit_level,
+        p.combat.size_stacks,
+        p.combat.rune_fire_owed,
+        p.sweep_hits.clone(),
+    );
+    assert_eq!(before, after);
+    assert_eq!(draws, s.rng.states());
+}
