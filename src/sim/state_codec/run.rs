@@ -159,6 +159,42 @@ impl Decode for Linger {
             _ => return Err(DecodeError::Invalid("linger proc factor tag")),
         };
         let damage_type = Decode::decode(r)?;
+        // The fields agree with each other (ADR-SAVE-4): decode refuses more and writes the same
+        // bytes, so the format is unchanged.
+        if ticks == 0 || ticks_left == 0 || ticks_left > ticks {
+            return Err(DecodeError::Invalid("linger ticks_left past its ticks"));
+        }
+        if rate_ticks > ticks {
+            return Err(DecodeError::Invalid("linger rate_ticks past its ticks"));
+        }
+        if next_pulse == 0 || next_pulse > rate_ticks {
+            return Err(DecodeError::Invalid("linger next_pulse past its rate"));
+        }
+        if damage == 0 {
+            return Err(DecodeError::Invalid("linger damage is 0"));
+        }
+        match &anchor {
+            LingerAnchor::Place { at, facing } => {
+                // The widest map, the margin an enemy may stand outside it and one hit box's
+                // offset: no decoded position of any other list is bounded, and the decode has no
+                // map, so this bound is wide on purpose.
+                let reach =
+                    crate::validate::limits::FIELD_MARGIN + crate::validate::limits::MAX_RADIUS;
+                let least = -reach;
+                let most = crate::validate::limits::MAX_MAP_SIDE + reach;
+                if ![at.x.0, at.y.0].iter().all(|v| (least..=most).contains(v)) {
+                    return Err(DecodeError::Invalid("linger anchor past its bound"));
+                }
+                if facing.x.abs() > crate::trig::SCALE || facing.y.abs() > crate::trig::SCALE {
+                    return Err(DecodeError::Invalid("linger facing past its bound"));
+                }
+            }
+            LingerAnchor::Player => {
+                if !matches!(shape, crate::attack::ZoneShape::Circle { .. }) {
+                    return Err(DecodeError::Invalid("a following linger is a circle"));
+                }
+            }
+        }
         Ok(Linger {
             owner,
             anchor,
@@ -508,6 +544,14 @@ impl State {
         }
         if mask != fresh.players.mask() {
             return Err(DecodeError::Invalid("player mask differs from the setup"));
+        }
+        for l in &state.lingers {
+            if mask >> l.owner & 1 == 0 {
+                return Err(DecodeError::Invalid("linger owner is not present"));
+            }
+        }
+        if state.zones.len() + state.lingers.len() > crate::limits::MAX_ZONES_ALIVE as usize {
+            return Err(DecodeError::Invalid("zones and lingers past the zone cap"));
         }
         // A generation is state, not a check: any byte restores.
         let mut generations = [0u8; crate::id::MAX_PLAYERS as usize];

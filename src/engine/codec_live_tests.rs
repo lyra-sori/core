@@ -1040,6 +1040,7 @@ fn the_linger_queue_is_bounded_at_decode() {
         proc_pct: None,
         shape: ZoneShape::Circle { radius: Fx(1) },
         rate_ticks: 1,
+        next_pulse: 1,
         pull: Fx(0),
         ..at_cap.clone()
     });
