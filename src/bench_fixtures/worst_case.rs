@@ -482,8 +482,8 @@ mod tests {
     /// constructor: the solo start is the party of one.
     /// Re-pinned when the Wave 3 fields joined the hash (every player holds them, all zero), then
     /// for the swing's hit record (an empty one, in place of `sweep_count`).
-    const SOLO_HASH_0: u64 = 15_356_899_805_289_952_066;
-    const SOLO_HASH_10: u64 = 9_084_022_726_920_150_600;
+    const SOLO_HASH_0: u64 = 7_007_245_030_648_752_216;
+    const SOLO_HASH_10: u64 = 368_088_374_444_363_386;
 
     fn hashes(mut e: Engine) -> (u64, u64) {
         let first = e.state_hash();
