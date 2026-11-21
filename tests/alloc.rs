@@ -1136,3 +1136,60 @@ fn an_engine_clone_allocates_fewer_times_than_today() {
         assert_eq!(counts.frees, 0, "{name}: a clone frees nothing");
     }
 }
+
+/// A pack that names `sweep_min_enemies` reserves each present player's swing record at load, so
+/// the first swing over a big crowd allocates nothing (T1b, ADR-SIM-5 point 4).
+#[test]
+fn the_first_swing_over_a_crowd_allocates_nothing_when_the_pack_names_the_sweep() {
+    use crate::common::*;
+    use serde_json::{Value, json};
+    use stella_rain_core::rules::Rules;
+    use stella_rain_core::version::Versions;
+    let attack = json!({ "inline": [
+        { "kind": "active", "ticks": 2, "damage": 1,
+          "hit_box": { "type": "circle", "offset": { "forward": 0, "right": 0 },
+                       "radius": 30_000 } },
+        { "kind": "recovery", "ticks": 2 }
+    ] });
+    let weapon = json!({ "inline": { "combo": { "main": { "attack": attack } },
+                                     "window_ticks": 30, "assist_range": 0 } });
+    let crowd = || {
+        wave(
+            1,
+            100,
+            1,
+            enemy(1_000_000, hold(START_X, START_Y - 12_000), json!([])),
+            START_X,
+            START_Y - 12_000,
+        )
+    };
+    let mut stage = armed(
+        stage_full(18_000, Some(far_boss()), vec![crowd(), crowd()], vec![]),
+        weapon,
+    );
+    stage.sim_version = 2;
+    let mut rules: Value = dormant_rules_value();
+    rules["sweep_min_enemies"] = json!(5);
+    let rules = Rules::parse(rules.to_string().as_bytes(), Versions::CURRENT).unwrap();
+    let mut e = Engine::new_with(&stage, &design_content().with_rules(rules)).unwrap();
+    let (mut swept, mut grew) = (false, Vec::new());
+    for tick in 1..=300 {
+        let input = Input {
+            main: tick == 260,
+            ..Input::default()
+        };
+        let counts = counted3(|| e.step(&[input, Default::default(), Default::default()]));
+        swept |= e
+            .events()
+            .iter()
+            .any(|ev| matches!(ev, DomainEvent::SweepSet { .. }));
+        if counts != pin(0, 0, 0) {
+            grew.push((tick, counts));
+        }
+    }
+    assert!(swept, "the swing set the sweep");
+    assert!(
+        grew.is_empty(),
+        "ticks that allocated, (tick, counts): {grew:?}"
+    );
+}

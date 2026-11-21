@@ -185,7 +185,8 @@ impl Decode for Linger {
                 if ![at.x.0, at.y.0].iter().all(|v| (least..=most).contains(v)) {
                     return Err(DecodeError::Invalid("linger anchor past its bound"));
                 }
-                if facing.x.abs() > crate::trig::SCALE || facing.y.abs() > crate::trig::SCALE {
+                let scale = crate::trig::SCALE.unsigned_abs();
+                if facing.x.unsigned_abs() > scale || facing.y.unsigned_abs() > scale {
                     return Err(DecodeError::Invalid("linger facing past its bound"));
                 }
             }

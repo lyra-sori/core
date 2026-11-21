@@ -1198,6 +1198,10 @@ fn a_lingering_areas_fields_agree_with_each_other_at_decode() {
     refused(&with(&|l| {
         l.anchor = place(Point::default(), facing(0, -scale - 1))
     }));
+    // The extremes of the integer are refused, not an overflow.
+    refused(&with(&|l| {
+        l.anchor = place(Point::default(), facing(i32::MIN, i32::MAX))
+    }));
     let high = MAX_MAP_SIDE + FIELD_MARGIN + MAX_RADIUS;
     let low = -(FIELD_MARGIN + MAX_RADIUS);
     let at = |x, y| Point { x: Fx(x), y: Fx(y) };

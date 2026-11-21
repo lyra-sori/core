@@ -67,6 +67,9 @@ pub(crate) struct Tuning {
     pub vulnerable_stagger_pct: u16,
     /// The orb clear's radius in 1/256 px, clamped to the cap; 0: no clear (`sim_version` 2).
     pub orb_clear_radius: i32,
+    /// The distinct enemies a swing must hit to set the crowd sweep: the rules' `sweep_min_enemies`,
+    /// 0 when absent (the rule is off).
+    pub sweep_min_enemies: u32,
     /// The knockdown: the ticks a smash's knockback keeps a regular enemy down (0: no knockdown),
     /// the percent a smash hit on it deals more, the `vulnerable` percent it puts, and what a
     /// resisted knockback adds to a stagger gauge for it.
@@ -148,6 +151,7 @@ impl Tuning {
             vulnerable_stagger_pct: u16::try_from(rules.vulnerable_stagger_pct())
                 .unwrap_or(u16::MAX),
             orb_clear_radius: rules.orb_clear_radius().map_or(0, |r| r.0),
+            sweep_min_enemies: rules.sweep_min_enemies().unwrap_or(0),
             down_ticks: rules.down_ticks(),
             down_bonus_pct: rules.down_bonus_pct(),
             vulnerable_down_pct: u16::try_from(rules.vulnerable_knockdown_pct())

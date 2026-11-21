@@ -4168,7 +4168,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The swing of `player` reached the rules' `sweep_min_enemies` with `count` distinct enemies\n(ADR-SIM-9). Emitted once per swing; nothing emits it yet.",
+          "description": "The swing of `player` reached the rules' `sweep_min_enemies` with `count` distinct enemies\n(ADR-SIM-9). Emitted once per swing, on the tick the swing's record reaches the key.",
           "properties": {
             "data": {
               "additionalProperties": false,
@@ -9148,7 +9148,7 @@
           ]
         },
         "sweep_min_enemies": {
-          "description": "The distinct enemies one swing must reach for the sweep: 1 to `limits::MAX_SWEEP_COUNT`\n(500). `sim_version` 2 only. Absent: no swing sweeps. Typed only: no rule reads it yet.",
+          "description": "The distinct enemies one swing must reach for the sweep: 1 to `limits::MAX_SWEEP_COUNT`\n(500). `sim_version` 2 only. Absent: no swing sweeps; named, a combo swing that has hit this\nmany distinct enemies sets the sweep once (`SweepSet`).",
           "format": "uint32",
           "maximum": 500,
           "minimum": 1,
