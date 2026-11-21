@@ -55,3 +55,5 @@ use {
 
 #[cfg(test)]
 mod party_tests;
+#[cfg(test)]
+mod sweep_tests;
