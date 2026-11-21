@@ -620,3 +620,152 @@ fn a_pulse_gives_no_combo_credit() {
     assert_eq!(before, after);
     assert_eq!(draws, s.rng.states());
 }
+
+// ---- pull, riders, determinism ----
+
+/// The distance in whole px from `a` to `b`, rounded down.
+fn dist_px(a: Point, b: Point) -> i64 {
+    let (dx, dy) = (i64::from(a.x.0 - b.x.0), i64::from(a.y.0 - b.y.0));
+    i64::try_from((dx * dx + dy * dy).unsigned_abs().isqrt()).unwrap() / 256
+}
+
+/// T10 (pull): a regular enemy moves `pull` px toward the centre, never past it; an area with no
+/// pull moves nothing; one defeated by the pulse is not moved.
+#[test]
+fn a_pull_moves_a_regular_enemy_toward_the_centre_and_never_past_it() {
+    let (w, mut s) = crowd(1, 0);
+    let at = |dx: i32| Point {
+        x: Fx::px(500 + dx),
+        y: HERE.y,
+    };
+    s.enemies[0].at = at(30);
+    s.enemies[1].at = at(5);
+    s.enemies[2].at = at(20);
+    for i in 0..3 {
+        s.enemies[i].hp = 1_000_000;
+    }
+    s.enemies[2].hp = 1;
+    let mut l = linger(0, place(HERE), 1, 1, 1_000, 10);
+    l.pull = Fx::px(8);
+    s.lingers.push(l);
+    pulse(&w, &mut s);
+    assert_eq!(dist_px(s.enemies[0].at, HERE), 22);
+    assert_eq!(dist_px(s.enemies[1].at, HERE), 0, "no overshoot");
+    assert_eq!(s.enemies[2].at, at(20), "a defeated enemy is not moved");
+    // No pull: nothing moves.
+    let (w, mut s) = crowd(1, 0);
+    s.enemies[0].at = at(30);
+    s.enemies[0].hp = 1_000_000;
+    s.lingers.push(linger(0, place(HERE), 1, 1, 1_000, 10));
+    pulse(&w, &mut s);
+    assert_eq!(s.enemies[0].at, at(30));
+}
+
+/// T10: a foe covered when the pulse starts stays targeted after another was pulled into the
+/// shape; one pulled in during the pulse is not hit by it.
+#[test]
+fn the_target_set_is_fixed_before_the_pull() {
+    let (w, mut s) = crowd(1, 0);
+    let r = w.defs.agent(s.enemies[0].def).radius.0;
+    let edge = Fx::px(40).0 + r;
+    s.enemies[0].at = Point {
+        x: HERE.x,
+        y: HERE.y,
+    };
+    s.enemies[0].hp = 1_000_000;
+    // Just outside: the pull of the first foe's pulse must not make it a target.
+    s.enemies[1].at = Point {
+        x: Fx(HERE.x.0 + edge + Fx::px(2).0),
+        y: HERE.y,
+    };
+    s.enemies[1].hp = 1_000_000;
+    let mut l = linger(0, place(HERE), 1, 1, 1_000, 10);
+    l.pull = Fx::px(8);
+    s.lingers.push(l);
+    let got: Vec<_> = hits(&pulse(&w, &mut s)).iter().map(|h| h.0).collect();
+    assert_eq!(got, vec![s.enemies[0].id]);
+}
+
+fn orb(at: Point, breakable: bool) -> crate::sim::state::OrbState {
+    let e = worst_case::warmed_up();
+    let Run::V2 { state, .. } = e.run() else {
+        panic!("the live rules")
+    };
+    let mut o = state.orbs.first().expect("the worst case has orbs").clone();
+    o.at = at;
+    o.breakable = breakable;
+    o
+}
+
+/// T11 (riders, orbs): `cuts_orbs` removes each breakable enemy orb inside the shape at each
+/// pulse, with no enemy needed; an unbreakable one and one outside stay.
+#[test]
+fn cuts_orbs_removes_the_breakable_orbs_it_reaches() {
+    let (w, mut s) = crowd(1, 0);
+    let out = Point {
+        x: Fx::px(900),
+        y: HERE.y,
+    };
+    s.orbs = vec![orb(HERE, true), orb(HERE, false), orb(out, true)];
+    let mut l = linger(0, place(HERE), 1, 1, 1_000, 10);
+    l.cuts_orbs = true;
+    s.lingers.push(l);
+    let ev = pulse(&w, &mut s);
+    assert_eq!(s.orbs.len(), 2);
+    assert!(s.orbs.iter().all(|o| !(o.breakable && o.at == HERE)));
+    assert_eq!(
+        ev.iter()
+            .filter(
+                |e| matches!(e, DomainEvent::OrbBroken { player: Some(p), .. } if *p == slot(0))
+            )
+            .count(),
+        1
+    );
+}
+
+/// T11 (riders, runes): `proc_pct` 100 with a ready rune fires it on the hit; no `proc_pct` fires
+/// none and takes no draw.
+#[test]
+fn proc_pct_fires_the_ready_runes_and_absent_means_none() {
+    let ready = |w: &World, s: &State| -> bool {
+        s.players[slot(0)].runes.iter().any(|r| {
+            s.runes.on_hit(r.rune).is_some()
+                && w.rune_attacks[usize::from(r.rune.index())].is_some()
+        })
+    };
+    for proc in [Some(100u16), None] {
+        let (w, mut s) = crowd(1, 1);
+        for r in &mut s.players[slot(0)].runes {
+            r.cooldown_left = 0;
+        }
+        assert!(ready(&w, &s), "the state holds an on-hit rune");
+        let mut l = linger(0, place(HERE), 1, 1, 1_000, 10);
+        l.proc_pct = proc;
+        s.lingers.push(l);
+        let attack = s.rng.attack.clone();
+        pulse(&w, &mut s);
+        let fired = s.players[slot(0)].runes.iter().any(|r| r.cooldown_left > 0);
+        assert_eq!(fired, proc.is_some(), "proc {proc:?}");
+        if proc.is_none() {
+            assert_eq!(s.rng.attack, attack, "no draw without a factor");
+        }
+    }
+}
+
+/// T12: two copies of one state with an area give the same state at every tick.
+#[test]
+fn the_same_area_pulses_the_same_way_twice() {
+    let (w, mut s) = crowd(2, 5);
+    let mut l = linger(1, LingerAnchor::Player, 120, 7, 1_000, 40);
+    l.pull = Fx::px(3);
+    s.lingers.push(l);
+    s.players[slot(1)].at = HERE;
+    let mut t = s.clone();
+    for tick in 0..120 {
+        let (a, b) = (pulse(&w, &mut s), pulse(&w, &mut t));
+        assert_eq!(hits(&a), hits(&b), "tick {tick}");
+        assert_eq!(s.lingers, t.lingers);
+        let hp = |s: &State| s.enemies.iter().map(|e| (e.hp, e.at)).collect::<Vec<_>>();
+        assert_eq!(hp(&s), hp(&t));
+    }
+}
