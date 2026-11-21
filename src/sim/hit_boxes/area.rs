@@ -1,5 +1,6 @@
 //! The ground a hit box covers, in integer geometry.
 
+use crate::attack::ZoneShape;
 use crate::fixed::{Fx, Point};
 use crate::sim::state::Dir;
 use crate::trig;
@@ -87,6 +88,18 @@ pub(super) fn circle(centre: Point, facing: Dir, radius: i32, arc: Option<Sector
         radius,
         arc,
         line: None,
+    }
+}
+
+/// The area of a zone's `shape` centred at `at` and pointing along `dir`.
+#[inline(always)]
+pub(in crate::sim) fn zone_area(shape: &ZoneShape, at: Point, dir: Dir) -> Area {
+    match shape {
+        ZoneShape::Circle { radius } => circle(at, dir, radius.0, None),
+        ZoneShape::Arc { radius, half_angle } => {
+            circle(at, dir, radius.0, Sector::new(dir, *half_angle))
+        }
+        ZoneShape::Line { length, width } => Line::new(dir, *length, *width).area(at),
     }
 }
 

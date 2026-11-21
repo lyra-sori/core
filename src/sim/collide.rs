@@ -107,6 +107,9 @@ pub(super) fn collide(stage: &World, s: &mut State, dots: bool, events: &mut Vec
     let boss_alive = s.boss.as_ref().is_some_and(|b| b.hp > 0);
     combat::deal_echoes(stage, s, events);
     combat::deal_repeats(stage, s, events);
+    if !s.lingers.is_empty() {
+        super::zones::deal_lingers(stage, s, events);
+    }
     hit_boxes::resolve(stage, s, &mut grid, events);
     let mut consumed = std::mem::take(&mut s.scratch.consumed);
     consumed.clear();

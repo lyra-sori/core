@@ -116,6 +116,15 @@ impl Weapon {
         if press_factor.is_some() {
             out.push((ContentFieldName::WeaponPressFactor, "press_factor"));
         }
+        // A phase's lingering node is no field of the weapon, but the rider it may name is a
+        // decided optional field of its attacks: the one list a stage's inline weapon and a
+        // pack's base tree are both checked against.
+        if crate::expertise::weapon_attacks(self)
+            .into_iter()
+            .any(crate::attack::attack_names_rune_opening)
+        {
+            out.push((ContentFieldName::LingerOpensWithRunes, "linger"));
+        }
         out
     }
 }
@@ -132,16 +141,20 @@ pub enum ContentFieldName {
     WeaponPressFactor,
     /// `AttackPhase.linger`.
     PhaseLinger,
+    /// `LingerNode.opens_with_runes`, named by a phase of a weapon's attack: the area that opens
+    /// with a fire of the ready runes (its primitive is not in core yet).
+    LingerOpensWithRunes,
     /// `RulesFile.sweep_min_enemies`.
     RulesSweepMinEnemies,
 }
 
 impl ContentFieldName {
     /// Every name, in declaration order.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::WeaponSizeStacks,
         Self::WeaponPressFactor,
         Self::PhaseLinger,
+        Self::LingerOpensWithRunes,
         Self::RulesSweepMinEnemies,
     ];
 
@@ -151,6 +164,7 @@ impl ContentFieldName {
             Self::WeaponSizeStacks => "size_stacks",
             Self::WeaponPressFactor => "press_factor",
             Self::PhaseLinger => "linger",
+            Self::LingerOpensWithRunes => "opens_with_runes",
             Self::RulesSweepMinEnemies => "sweep_min_enemies",
         }
     }
@@ -159,8 +173,8 @@ impl ContentFieldName {
     /// here and the expected list of its test.
     pub const fn shipped(self) -> bool {
         match self {
-            Self::WeaponPressFactor | Self::RulesSweepMinEnemies => true,
-            Self::WeaponSizeStacks | Self::PhaseLinger => false,
+            Self::WeaponPressFactor | Self::PhaseLinger | Self::RulesSweepMinEnemies => true,
+            Self::WeaponSizeStacks | Self::LingerOpensWithRunes => false,
         }
     }
 }

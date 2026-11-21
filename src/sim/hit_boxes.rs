@@ -30,7 +30,7 @@ mod hit_sides;
 mod land;
 mod swings;
 
-pub(super) use area::{Area, centre};
+pub(super) use area::{Area, centre, zone_area};
 #[cfg(test)]
 pub(super) use land::apply_ends;
 pub(super) use land::resolve;
