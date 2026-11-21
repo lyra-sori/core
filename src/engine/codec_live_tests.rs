@@ -696,7 +696,7 @@ fn every_saved_field_of_the_state_moves_the_encoding() {
     each_field_moves_the_encoding!(failures, base, EquipSlot, |s| &mut s.players.career_mut(PlayerIdx::SOLO).equipment.slots[0],
         fields: [kind, held, level, expertise]);
     each_field_moves_the_encoding!(failures, base, PlayerCombat, |s| &mut s.players[PlayerIdx::SOLO].combat,
-        fields: [perfect_window, perfect_slow, perfect_cooldown, weapon_gauge, gauge_step_fill, rally, rally_ticks, spirit_level, spirit_decay, counter_window, combo_tempo, giant_trigger, ranged_grace, counter_bonus_step, counter_payout, size_stacks, size_ticks, rune_fire_owed, encore_ticks, encore_ready]);
+        fields: [perfect_window, perfect_slow, perfect_cooldown, weapon_gauge, gauge_step_fill, rally, rally_ticks, spirit_level, spirit_decay, counter_window, combo_tempo, giant_trigger, ranged_grace, counter_bonus_step, counter_payout, size_stacks, size_ticks, rune_fire_owed, encore_ticks, encore_ready, step_flags]);
     each_field_moves_the_encoding!(failures, base, ComboState, |s| &mut s.players[PlayerIdx::SOLO].combo,
         fields: [path, depth, dash, buffered, running, window_left, dash_strike_left, charge, hold, released, hand, auto_path, auto_depth, levels, auto_levels, charge_auto]);
     each_field_moves_the_encoding!(failures, base, SkillSlot, |s| s.players[PlayerIdx::SOLO].skill.as_mut().unwrap(),
@@ -834,6 +834,7 @@ fn the_player_combat_fields_are_bounded_at_decode() {
         rune_fire_owed: MAX_RUNE_FIRE_OWED,
         encore_ticks: MAX_ENCORE_TICKS,
         encore_ready: MAX_ENCORE_READY,
+        step_flags: MAX_STEP_FLAGS,
     };
     round_trip(&at_cap);
     let refused = |f: &dyn Fn(&mut PlayerCombat)| {
@@ -868,6 +869,26 @@ fn the_player_combat_fields_are_bounded_at_decode() {
     refused(&|c| c.encore_ticks += 1);
     refused(&|c| c.encore_ready += 1);
     refused(&|c| c.encore_ready = 255);
+    // A mask, not a cap: any bit outside `MAX_STEP_FLAGS` is refused, a valid bit beside it too.
+    refused(&|c| c.step_flags = 2);
+    refused(&|c| c.step_flags = 3);
+    refused(&|c| c.step_flags = 0x80);
+    refused(&|c| c.step_flags = 0xFF);
+    for ok in [0, 1] {
+        let mut c = at_cap;
+        c.step_flags = ok;
+        round_trip(&c);
+    }
+    // The flags are the last byte of the block, and only that byte differs.
+    let (mut set, mut clear) = (at_cap, at_cap);
+    (set.step_flags, clear.step_flags) = (STEP_FLAG_OUTER_PAID, 0);
+    let (a, b) = (to_bytes(&set), to_bytes(&clear));
+    assert_eq!(a.len(), b.len());
+    let n = a.len();
+    assert_eq!(a[..n - 1], b[..n - 1]);
+    assert_eq!((a[n - 1], b[n - 1]), (1, 0));
+    assert_ne!(hash_of(&set), hash_of(&clear));
+    round_trip_hashed(&set);
 
     let mut p = solo(&base()).clone();
     p.combat.rally = p.max_hp;
