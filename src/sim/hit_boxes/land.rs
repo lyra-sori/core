@@ -104,7 +104,8 @@ pub(super) fn land(
 /// most `MAX_SWEEP_COUNT`), and sets the sweep once, when the record's length reaches the rules'
 /// `sweep_min_enemies`. The record is emptied on the swing's first boxed active tick, before that
 /// tick's hits go in. The full-gauge attack, an on-hit rune's run, a skill's, a zone's and a
-/// downed player's swing are not swings of the sweep. Kept out of `land` so the common path pays
+/// downed player's swing are not swings of the sweep, and leave the record as it was: it holds the
+/// last swing's enemies until the next swing begins or the player goes down. Kept out of `land` so the common path pays
 /// one test.
 #[inline(never)]
 fn sweep_from_hits(stage: &World, s: &mut State, w: &Swing, events: &mut Vec<DomainEvent>) {
@@ -120,7 +121,8 @@ fn sweep_from_hits(stage: &World, s: &mut State, w: &Swing, events: &mut Vec<Dom
     if s.runs[place].tick == 0 && swing_begins(stage, &s.runs[place]) {
         s.players[me].sweep_hits.clear();
     }
-    let (tick, before) = (s.tick, s.players[me].sweep_hits.len());
+    let tick = s.tick;
+    let before = u32::try_from(s.players[me].sweep_hits.len()).unwrap_or(u32::MAX);
     for k in 0..s.runs[place].hits.len() {
         let (id, stamp) = s.runs[place].hits[k];
         let part = s
@@ -142,7 +144,6 @@ fn sweep_from_hits(stage: &World, s: &mut State, w: &Swing, events: &mut Vec<Dom
         u32::try_from(s.players[me].sweep_hits.len()).unwrap_or(u32::MAX),
         stage.tuning.sweep_min_enemies,
     );
-    let before = u32::try_from(before).unwrap_or(u32::MAX);
     if before < key && key <= after {
         events.push(DomainEvent::SweepSet {
             player: me,
@@ -265,6 +266,10 @@ fn clear_orbs(stage: &World, s: &mut State, events: &mut Vec<DomainEvent>) {
 /// Whether `r` is player `me`'s full-gauge attack, told by its compiled index (a combo-slot run
 /// of that player; the pack check keeps the index apart from every attack of the base tree).
 fn is_full_gauge_run(stage: &World, s: &State, me: PlayerIdx, r: &super::state::AttackRun) -> bool {
+    // The cheap tests first: most runs of a tick are not this player's combo run.
+    if r.owner != s.players.id(me) || r.slot != super::player::COMBO_SLOT {
+        return false;
+    }
     let Some(crate::expertise::Gauge {
         spend: crate::expertise::GaugeSpend::FullSmash { attack },
         ..
@@ -272,9 +277,7 @@ fn is_full_gauge_run(stage: &World, s: &State, me: PlayerIdx, r: &super::state::
     else {
         return false;
     };
-    r.owner == s.players.id(me)
-        && r.slot == super::player::COMBO_SLOT
-        && r.attack == stage.attack_index(attack, None)
+    r.attack == stage.attack_index(attack, None)
 }
 
 /// Whether `r` is in the first active phase of its attack (the one that clears its hit list).
