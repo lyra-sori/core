@@ -226,6 +226,8 @@ mod leash_tests;
 mod levels;
 #[cfg(test)]
 mod levels_tests;
+#[cfg(test)]
+mod linger_tests;
 mod loadout;
 mod offer_rating;
 #[cfg(test)]

@@ -16,10 +16,17 @@
 //! What it does not do yet: a zone has no combo credit or smash of its own; a friendly zone
 //! hurts as a plain hit.
 
+use crate::event::DomainEvent;
 use crate::sim::state::{State, ZoneState};
 
 use super::scratch::Scratch;
-use super::{MAX_ZONES_ALIVE, count};
+use super::{MAX_ZONES_ALIVE, World, count};
+
+/// Opens the lingering area the active phase of run `i` names (stub, no behaviour yet).
+pub(super) fn open_linger(_world: &World, _s: &mut State, _i: usize) {}
+
+/// Pulses the lingering areas (stub, no behaviour yet).
+pub(super) fn deal_lingers(_stage: &World, _s: &mut State, _events: &mut Vec<DomainEvent>) {}
 
 /// Places `zone`, unless there are `MAX_ZONES_ALIVE` already. A zone's hit list comes from, and
 /// goes back to, the pool of the attack runs' (`Scratch::take_hit_list`), so that a steady tick
