@@ -3695,6 +3695,17 @@
                 "player": {
                   "$ref": "#/$defs/PlayerIdx"
                 },
+                "style": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/ContentId"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The style that owns the gauge, as `ExpertiseView.style` names it; absent only in a\nrecording written before the field."
+                },
                 "value": {
                   "format": "uint32",
                   "minimum": 0,
@@ -3733,6 +3744,17 @@
                 },
                 "player": {
                   "$ref": "#/$defs/PlayerIdx"
+                },
+                "style": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/ContentId"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The style that owns the gauge, as `ExpertiseView.style` names it; absent only in a\nrecording written before the field."
                 }
               },
               "required": [
@@ -4733,11 +4755,17 @@
     },
     "EncoreView": {
       "additionalProperties": false,
-      "description": "A player's encore window (Wave 3): the ticks it has left and whether the encore is ready. Not\nstate, built each frame.",
+      "description": "A player's encore window (Wave 3): the ticks it has left, whether the encore is ready and the\nwindow's whole length. Not state, built each frame.",
       "properties": {
         "ready": {
           "description": "The encore is ready; absent is the key missing.",
           "type": "boolean"
+        },
+        "ticks": {
+          "description": "The window's whole length in ticks; 0 when the style names no encore.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         },
         "ticks_left": {
           "description": "The ticks before the window closes.",
@@ -4747,7 +4775,8 @@
         }
       },
       "required": [
-        "ticks_left"
+        "ticks_left",
+        "ticks"
       ],
       "type": "object"
     },
@@ -9796,10 +9825,22 @@
     },
     "SizeView": {
       "additionalProperties": false,
-      "description": "A player's size stacks (Wave 3): the stacks held and the ticks before they lapse. Not state,\nbuilt each frame; the style's own cap is a later typed view.",
+      "description": "A player's size stacks (Wave 3): the stacks held, the ticks before they lapse and the style's\ncap and whole length. Not state, built each frame.",
       "properties": {
+        "max_stacks": {
+          "description": "The stacks the style can hold; 0 when the style names none.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
         "stacks": {
           "description": "The stacks held.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ticks": {
+          "description": "The ticks the stacks last after the latest one, the whole length; 0 when the style names\nnone.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -9813,7 +9854,9 @@
       },
       "required": [
         "stacks",
-        "ticks_left"
+        "ticks_left",
+        "max_stacks",
+        "ticks"
       ],
       "type": "object"
     },
