@@ -42,7 +42,8 @@ use super::{MAX_ZONES_ALIVE, World, count};
 /// owner. Nothing opens for a run whose owner is no player or is out, for a phase that deals
 /// nothing, or when `MAX_LINGERS_ALIVE`, `MAX_LINGERS_PER_OWNER` or, with the zones, the zone cap
 /// is reached: the area is dropped, never replacing an older one, in the order the runs begin
-/// their phases.
+/// their phases. An area whose node names `opens_with_runes` also makes its owner's step owe one
+/// rune fire (`PlayerCombat::rune_fire_owed`), when the run is a combo run.
 pub(super) fn open_linger(world: &World, s: &mut State, i: usize) {
     let r = &s.runs[i];
     let p = super::attacks::phase(world, r, r.phase as usize);
@@ -113,6 +114,13 @@ pub(super) fn open_linger(world: &World, s: &mut State, i: usize) {
         damage_type: p.damage_type,
     };
     s.lingers.push(linger);
+    // The opening's fire: the owner's step owes one rune fire, spent at its first landed combo
+    // hit. Only an area that opened owes, and only for a run whose hits are combo hits (the
+    // end ring's run owes nothing: no combo hit can spend it). The flag is a bound-1 byte, so an
+    // opening while a fire is owed (a spirit's surge, a second area) leaves it at 1.
+    if node.opens_with_runes && super::attacks::is_combo(s, &s.runs[i]) {
+        s.players[me].combat.rune_fire_owed = 1;
+    }
 }
 
 /// Every lingering area goes on by a tick, after the repeats and before the hit boxes land: its
