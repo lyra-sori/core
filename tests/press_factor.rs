@@ -259,11 +259,9 @@ fn a_stage_accepts_an_inline_weapon_that_names_the_rune_rider() {
               "shape": { "type": "circle", "radius": 4096 },
               "damage_pct": 30, "opens_with_runes": true } }
     ] });
-    let found = refused(&stage_of(w));
-    assert!(
-        !found.iter().any(|(_, m)| m.contains("is not shipped yet")),
-        "{found:?}"
-    );
+    let stage = stage_of(w);
+    let verdict = stella_rain_core::validate::validate(&stage);
+    assert!(verdict.is_ok(), "{verdict:?}");
 }
 
 // --- The ring: consecutive active phases that keep one hit list --------------------------------

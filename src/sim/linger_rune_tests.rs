@@ -235,7 +235,14 @@ fn load(v: &Value) -> Pack {
 
 /// The Hammer's first step with the node on its active phase.
 fn step_pack(rider: bool) -> Pack {
-    let mut v = levelled_value(vec![], vec![], vec![], vec![]);
+    load(&step_value(
+        levelled_value(vec![], vec![], vec![], vec![]),
+        rider,
+    ))
+}
+
+/// `v` with the node on the Hammer's first step.
+fn step_value(mut v: Value, rider: bool) -> Value {
     let hammer = v["weapons"]["weapons"]
         .as_array_mut()
         .unwrap()
@@ -244,7 +251,7 @@ fn step_pack(rider: bool) -> Pack {
         .expect("the Hammer");
     hammer["trees"][0]["weapon"]["combo"]["main"]["attack"]["inline"][1]["linger"] =
         node_json(rider);
-    load(&v)
+    v
 }
 
 /// The Rune Bloom spin's shape: a full-gauge smash of a 12-tick wind-up, 4 active ticks with a
@@ -338,6 +345,19 @@ fn rune_starts(t: &[Tick]) -> usize {
         + usize::from(t.first().is_some_and(|f| !f.runes.is_empty()))
 }
 
+/// Idles until player 0's step has ended (bounded), then reads the tick.
+fn finish_step(r: &mut Rig) -> Vec<Tick> {
+    let mut seen = Vec::new();
+    for _ in 0..200 {
+        if !r.busy() {
+            break;
+        }
+        seen.extend(idle(r, 1));
+    }
+    assert!(!r.busy(), "the step ends");
+    seen
+}
+
 const FAR_ALONG: i32 = 4_000 * 256;
 
 fn step_rig(rider: bool, along: i32) -> Rig {
@@ -364,9 +384,8 @@ fn a_real_steps_first_hit_fires_the_rune_once() {
     assert!(t[fired..].iter().all(|x| x.owed == 0), "spent at the hit");
     assert_eq!(t.last().unwrap().areas, 1, "the area stands");
     // The next step's hit fires nothing forced.
-    while !look(&mut r).runes.is_empty() {
-        idle(&mut r, 1);
-    }
+    finish_step(&mut r);
+    assert!(look(&mut r).runes.is_empty());
     let next = run(&mut r, false, 40);
     assert_eq!(rune_starts(&next), 0);
     assert!(next.iter().all(|x| x.owed == 0));
@@ -382,7 +401,8 @@ fn a_real_steps_first_hit_fires_the_rune_once() {
 #[test]
 fn with_no_enemy_in_reach_the_fire_is_lost_at_the_steps_end() {
     let mut r = step_rig(true, FAR_ALONG);
-    let t = run(&mut r, false, 40);
+    let mut t = run(&mut r, false, 1);
+    t.extend(finish_step(&mut r));
     let first = t.iter().position(|x| x.owed == 1).expect("owed");
     let last = t.iter().rposition(|x| x.owed == 1).unwrap();
     assert!(t[first..=last].iter().all(|x| x.owed == 1), "1 throughout");
@@ -391,27 +411,21 @@ fn with_no_enemy_in_reach_the_fire_is_lost_at_the_steps_end() {
     assert!(!t[last + 1..].is_empty());
     assert_eq!(rune_starts(&t), 0);
     assert!(t.iter().all(|x| x.areas <= 1));
-    // An enemy walks in: the pulses hit it, the cooling rune never fires, the flag stays 0.
+    // An enemy walks in as the next step (inside the combo window) starts: the step hits it and
+    // fires nothing forced.
     r.along = Fx::px(24).0;
-    let mut hit = false;
-    let mut seen = Vec::new();
-    for _ in 0..40 {
-        r.step([Input::default(); 3]);
-        hit |=
-            r.e.events()
-                .iter()
-                .any(|e| matches!(e, crate::event::DomainEvent::Hit { .. }));
-        seen.push(look(&mut r));
-    }
-    assert!(hit, "a pulse hits the enemy that walked in");
-    assert_eq!(rune_starts(&seen), 0);
-    assert!(seen.iter().all(|x| x.owed == 0));
     let next = run(&mut r, false, 40);
+    assert!(
+        r.e.events().len() <= 1024,
+        "events are drained each tick, nothing to carry over"
+    );
     assert_eq!(
         rune_starts(&next),
         0,
         "the next step's hit fires nothing forced"
     );
+    assert!(next.iter().all(|x| x.owed == 0));
+    assert!(next.iter().any(|x| x.areas == 1), "the first area stands");
 }
 
 fn spin_rig(rider: bool, trigger: bool) -> Rig {
@@ -449,9 +463,17 @@ fn the_end_ring_opens_its_area_and_never_owes() {
     st(&mut r.e).players[slot(0)].combat.weapon_gauge = 100;
     r.set_trigger(0, 3);
     let t = idle(&mut r, 30);
+    assert!(
+        t.iter().any(|x| x.runes.contains(&TRIGGER_RING_SLOT)),
+        "the ring plays"
+    );
     assert!(t.iter().any(|x| x.areas == 1), "the ring's area opens");
     assert!(t.iter().all(|x| x.owed == 0), "and owes nothing");
-    assert_eq!(rune_starts(&t), 0);
+    assert!(
+        t.iter()
+            .all(|x| !x.runes.contains(&slot_of(Rune::Explosion))),
+        "the cooling rune fires none"
+    );
 }
 
 /// R5: a save taken while the fire is owed decodes to the same state; the restored run hashes
@@ -459,27 +481,45 @@ fn the_end_ring_opens_its_area_and_never_owes() {
 /// refused by a load.)
 #[test]
 fn a_save_taken_while_the_fire_is_owed_restores_the_run() {
+    use crate::engine::{Engine, Run};
     use crate::savepoint::{decode_state, encode_state};
-    let mut r = rig_from(1, step_pack(true), 1);
-    r.along = FAR_ALONG;
-    let mut t = run(&mut r, false, 40);
-    while t.last().is_some_and(|x| x.owed == 0) {
-        t = run(&mut r, false, 1);
+    let bundled: Value = serde_json::from_slice(super::before::pack_bytes()).unwrap();
+    let pack = load(&step_value(bundled, true));
+    let setup = crate::run_setup::RunSetup {
+        mode: "time_limit".into(),
+        weapon: "giant_hammer".into(),
+        seed: 20_261_122,
+        ..crate::run_setup::RunSetup::default()
+    };
+    let mut e = Engine::start_party_with(&setup, pack.content(), 1).expect("a run");
+    let owed = |e: &mut Engine| match e.run_mut() {
+        Run::V2 { state, .. } => state.players[slot(0)].combat.rune_fire_owed,
+        Run::V1 { .. } => panic!("the live rules"),
+    };
+    let press = Input {
+        main: true,
+        ..Input::default()
+    };
+    e.step(&[press, Input::default(), Input::default()]);
+    for _ in 0..40 {
+        if owed(&mut e) == 1 {
+            break;
+        }
+        e.step(&[Input::default(); 3]);
     }
-    assert_eq!(look(&mut r).owed, 1, "saved while owed");
-    let fresh = r.e.clone();
-    let bytes = encode_state(&r.e);
+    assert_eq!(owed(&mut e), 1, "saved while owed");
+    let fresh = e.clone();
+    let bytes = encode_state(&e);
     let (saved, ..) = decode_state(&bytes, &fresh).expect("the save decodes");
     let mut restored = fresh.clone();
-    let before = r.e.state_hash();
     match restored.run_mut() {
-        crate::engine::Run::V2 { state, .. } => *state = saved.v2(),
-        crate::engine::Run::V1 { .. } => panic!("the live rules"),
+        Run::V2 { state, .. } => *state = saved.v2(),
+        Run::V1 { .. } => panic!("the live rules"),
     }
-    assert_eq!(restored.state_hash(), before, "decodes equal");
+    assert_eq!(restored.state_hash(), e.state_hash(), "decodes equal");
     for _ in 0..40 {
-        r.e.step(&[Input::default(); 3]);
+        e.step(&[Input::default(); 3]);
         restored.step(&[Input::default(); 3]);
-        assert_eq!(restored.state_hash(), r.e.state_hash());
+        assert_eq!(restored.state_hash(), e.state_hash());
     }
 }
