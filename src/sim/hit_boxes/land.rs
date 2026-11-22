@@ -82,7 +82,11 @@ pub(super) fn land(
                 let n = u32::try_from(hits_of(s, w).iter().filter(|h| h.1 == tick).count())
                     .unwrap_or(u32::MAX);
                 if gauge {
-                    super::player::gauge_from_hits(stage, s, w.owner, n, events);
+                    let hits = super::player::Hits {
+                        n,
+                        ..Default::default()
+                    };
+                    super::player::gauge_from_hits(stage, s, w.owner, hits, events);
                 }
                 if tempo {
                     super::player::tempo_from_hits(stage, s, w.owner, n, events);

@@ -2,47 +2,77 @@
 
 use super::{TRIGGER_RING_SLOT, last_press_smash, strike};
 use crate::event::DomainEvent;
+use crate::expertise::Gauge;
 use crate::id::EntityId;
-use crate::sim::state::{PlayerIdx, State};
+use crate::sim::state::{PlayerCombat, PlayerIdx, PlayerState, State};
 use crate::sim::{World, attacks, levels};
 
-/// A friendly swing of player `owner`'s combo hit `n` enemies this tick: a normal (A) step fills
-/// the weapon gauge its style grants by `per_step` once and `per_hit` for each, to the step's cap
-/// and the gauge's `max`. A smash, a downed player and a style without a gauge fill nothing.
+/// What a friendly combo swing of one tick did, as the gauge reads it.
+#[derive(Clone, Copy, Default)]
+pub(in crate::sim) struct Hits {
+    /// The enemies the swing's hit boxes hit this tick, rehits included.
+    pub n: u32,
+    /// The on-hit runes that fired from this tick's combo hits.
+    pub fired: u32,
+    /// An enemy beyond half of the step's reach was hit this tick and the step's outer-half
+    /// bonus is not yet paid.
+    pub outer: bool,
+    /// The swing is the full-gauge attack, which never fills.
+    pub full_attack: bool,
+}
+
+/// A friendly swing of player `owner`'s combo hit enemies this tick: a normal (A) step fills the
+/// weapon gauge its style grants (`normal_fill`), a smash step by `smash_fill`. A downed player
+/// and a style without a gauge fill nothing.
 pub(in crate::sim) fn gauge_from_hits(
     stage: &World,
     s: &mut State,
     owner: EntityId,
-    n: u32,
+    hits: Hits,
     events: &mut Vec<DomainEvent>,
 ) {
     let Some(me) = s.players.of_id(owner) else {
         return;
     };
     let p = &s.players[me];
-    if n == 0 || !p.is_up() || last_press_smash(&p.combo) {
+    if hits.n == 0 || !p.is_up() {
         return;
     }
     let Some(g) = stage.gauge_of(s, me) else {
         return;
     };
-    let (fill, have) = (p.combat.gauge_step_fill, p.combat.weapon_gauge);
+    let added = if last_press_smash(&p.combo) {
+        smash_fill(g, p, hits)
+    } else {
+        normal_fill(g, &mut s.players[me].combat, hits)
+    };
+    if added == 0 {
+        return;
+    }
+    let c = &mut s.players[me].combat;
+    c.weapon_gauge += added;
+    c.gauge_step_fill += added;
+    gauge_filled(events, me, added, c.weapon_gauge, g.max);
+}
+
+/// What a normal step's hits add this tick, inside the step's cap and the gauge's `max`.
+fn normal_fill(g: &Gauge, c: &mut PlayerCombat, hits: Hits) -> u32 {
+    let (fill, have) = (c.gauge_step_fill, c.weapon_gauge);
     let room = g
         .step_cap
         .saturating_sub(fill)
         .min(g.max.saturating_sub(have));
     if room == 0 {
-        return;
+        return 0;
     }
     let first = if fill == 0 { g.per_step } else { 0 };
-    let want = u64::from(first) + u64::from(n) * u64::from(g.per_hit);
-    let added = u32::try_from(want.min(u64::from(room))).unwrap_or(room);
-    let c = &mut s.players[me].combat;
-    c.weapon_gauge += added;
-    c.gauge_step_fill += added;
-    if added > 0 {
-        gauge_filled(events, me, added, c.weapon_gauge, g.max);
-    }
+    let want = u64::from(first) + u64::from(hits.n) * u64::from(g.per_hit);
+    u32::try_from(want.min(u64::from(room))).unwrap_or(room)
+}
+
+/// What a smash step's hits add this tick: nothing yet.
+fn smash_fill(_g: &Gauge, _p: &PlayerState, _hits: Hits) -> u32 {
+    0
 }
 
 /// The weapon gauge of `me` gained `added` and holds `value` of `max`. Cold: the benched packs
