@@ -235,6 +235,23 @@ struct Rig {
     at: Vec<i32>,
     /// The player the foes stand ahead of.
     lead: u8,
+    /// The foes' IDs: every other enemy is removed before a tick.
+    foes: Vec<EntityId>,
+    /// The boss the rig keeps in reach, when a test has one.
+    boss: Option<BossMode>,
+    /// The lead's `step_flags` after every tick.
+    flags: Vec<u8>,
+    /// Ticks after which the boss, or its part, had lost hit points (the rig refills them).
+    hurt: u32,
+}
+
+/// How a test keeps the boss: where it stands, how long it is held staggered each tick, and
+/// whether its part (not its body) is the one in reach.
+#[derive(Clone, Copy)]
+struct BossMode {
+    px: i32,
+    stagger: u16,
+    part: bool,
 }
 
 fn rig(setup: &Setup, foes: u32) -> Rig {
@@ -261,12 +278,14 @@ fn rig_party(setup: &Setup, foes: u32, players: u8) -> Rig {
         .expect("one")
         .clone();
     s.enemies.clear();
+    let mut ids = Vec::new();
     for i in 0..foes {
         let mut f = model.clone();
         f.id = EntityId(s.next_id + i);
         f.hp = BIG;
         f.max_hp = BIG;
         f.defence = 0;
+        ids.push(f.id);
         s.enemies.push(f);
     }
     s.next_id += foes;
@@ -285,6 +304,10 @@ fn rig_party(setup: &Setup, foes: u32, players: u8) -> Rig {
         e,
         at: vec![REACH; foes as usize],
         lead: 0,
+        foes: ids,
+        boss: None,
+        flags: Vec::new(),
+        hurt: 0,
     }
 }
 
@@ -307,6 +330,7 @@ impl Rig {
 
     fn place(&mut self) {
         let s = st(&mut self.e);
+        s.enemies.retain(|x| self.foes.contains(&x.id));
         let lead = slot(self.lead);
         let (at, facing) = (s.players[lead].at, s.players[lead].facing);
         let scale = i64::from(crate::trig::SCALE);
@@ -325,6 +349,31 @@ impl Rig {
                     y: Fx(at.y.0 + i32::try_from(fy * along / scale).unwrap_or(0)),
                 }
             };
+        }
+        let Some(mode) = self.boss else {
+            return;
+        };
+        let Some(b) = s.boss.as_mut() else {
+            return;
+        };
+        let ahead = |px: i32| Point {
+            x: Fx(at.x.0 + i32::try_from(fx * i64::from(Fx::px(px).0) / scale).unwrap_or(0)),
+            y: Fx(at.y.0 + i32::try_from(fy * i64::from(Fx::px(px).0) / scale).unwrap_or(0)),
+        };
+        b.invulnerable = 0;
+        b.hp = BIG;
+        b.stagger.staggered = b.stagger.staggered.max(mode.stagger);
+        if mode.part {
+            // The body is behind the player, only the part is in reach.
+            b.at = ahead(-120);
+            let to = ahead(mode.px);
+            b.parts[0].offset = Point {
+                x: Fx(to.x.0 - b.at.x.0),
+                y: Fx(to.y.0 - b.at.y.0),
+            };
+            b.parts[0].hp = BIG;
+        } else {
+            b.at = ahead(mode.px);
         }
     }
 
@@ -345,6 +394,15 @@ impl Rig {
             }
         }
         self.e.step(&inputs);
+        let s = st(&mut self.e);
+        let flags = s.players[slot(self.lead)].combat.step_flags;
+        self.flags.push(flags);
+        if s.boss
+            .as_ref()
+            .is_some_and(|b| b.hp < BIG || b.parts.iter().any(|p| p.hp < BIG))
+        {
+            self.hurt += 1;
+        }
     }
 
     fn idle(&mut self, ticks: u32) {
@@ -776,4 +834,288 @@ fn each_players_window_is_their_own() {
         r.window_of(0).0 > 0 && r.window_of(1).0 > 0,
         "each opens its own"
     );
+}
+
+// ---- The boss clause ----
+
+/// `STEP_FLAG_BOSS_STAGGERED`'s bit, as the tests read it (the limits test pins the constant).
+const BOSS_STAGGERED: u8 = 1 << 3;
+
+use super::state::PartState;
+use std::sync::Arc;
+
+/// What the boss rig lays over the world: the stagger rules (a smash fills the bar of 40, a
+/// stagger lasts 120 ticks) when `rules`, else none.
+fn arm_boss(e: &mut Engine, rules: bool) {
+    let Run::V2 { world, .. } = e.run_mut() else {
+        panic!("the live rules");
+    };
+    if !rules {
+        return;
+    }
+    let w = Arc::make_mut(world);
+    w.tuning.stagger_smash = 40;
+    w.tuning.staggered_ticks = 120;
+    w.tuning.stagger_refill_len = 0;
+    w.has_stagger = true;
+    for b in &mut w.bosses {
+        b.boss.stagger_max = Some(40);
+    }
+}
+
+/// A rig with a boss: the run goes on until it spawns, its body (or its part) stays `px` ahead
+/// of the lead and `stagger` ticks of stagger are held on it each tick. `rules`: the stagger
+/// rules of `arm_boss`, so a smash hit fills the bar.
+fn boss_rig(setup: &Setup, px: i32, stagger: u16, rules: bool, part: bool) -> Rig {
+    let mut r = rig(setup, 0);
+    let mut n = 0;
+    while st(&mut r.e).boss.is_none() && n < 40_000 {
+        r.tick(idle_input());
+        n += 1;
+    }
+    arm_boss(&mut r.e, rules);
+    let s = st(&mut r.e);
+    let id = EntityId(s.next_id);
+    s.next_id += 1;
+    let b = s.boss.as_mut().expect("a boss");
+    b.invulnerable = 0;
+    b.stagger.staggered = 0;
+    if part {
+        let kind = b.kind;
+        b.parts = vec![PartState {
+            id,
+            name: crate::id::ContentId::from("horn"),
+            kind,
+            hp: BIG,
+            max_hp: BIG,
+            defence: 0,
+            offset: Point::default(),
+            radius: Fx::px(20).0,
+            statuses: Default::default(),
+        }];
+    }
+    r.boss = Some(BossMode { px, stagger, part });
+    r
+}
+
+fn boss_hp(r: &mut Rig) -> (u32, Option<u32>) {
+    let b = st(&mut r.e).boss.as_ref().expect("a boss");
+    (b.hp, b.parts.first().map(|p| p.hp))
+}
+
+/// A smash with two boxed active phases, a recovery between them.
+fn two_phases() -> Value {
+    let phase = json!({ "kind": "active", "ticks": 2, "type": "slash", "damage": 10,
+        "hit_box": { "type": "circle", "radius": 20_000,
+                     "offset": { "forward": 0, "right": 0 } } });
+    json!({ "inline": [
+        { "kind": "wind_up", "ticks": 3 }, phase.clone(),
+        { "kind": "recovery", "ticks": 2 }, phase,
+        { "kind": "recovery", "ticks": 3 }] })
+}
+
+/// The one-smash style of the boss tests: the encore on B, key 3.
+fn on_b() -> Setup {
+    Setup::new(vec![kind(json!(["smash"]), 1, 180, None)]).key(3)
+}
+
+/// T10: a swing that hits the boss while it is staggered opens the window, with no crowd; the
+/// same swing against an unstaggered boss opens none, and nor does the hit that itself fills
+/// the bar; the next phase's hit on the now-staggered boss does.
+#[test]
+fn a_hit_on_a_staggered_boss_opens_the_window() {
+    let mut r = boss_rig(&on_b(), 24, 600, false, false);
+    let log = r.walk("B", 60);
+    assert!(r.hurt > 0, "the swing hit the boss");
+    assert_eq!(opened(&log), Some((179, 1)), "a staggered boss, no crowd");
+
+    let mut r = boss_rig(&on_b(), 24, 0, false, false);
+    assert_eq!(opened(&r.walk("B", 60)), None, "an unstaggered boss");
+
+    // With the rules on, the hit fills the bar of 40 itself: not staggered when it lands.
+    let mut r = boss_rig(&on_b(), 24, 0, true, false);
+    let log = r.walk("B", 60);
+    assert!(
+        st(&mut r.e).boss.as_ref().unwrap().stagger.staggered > 0,
+        "the hit staggered the boss"
+    );
+    assert_eq!(
+        opened(&log),
+        None,
+        "the hit that fills the bar does not count"
+    );
+
+    // Two phases: the second lands on the boss the first staggered.
+    let two = on_b().attack("B", two_phases());
+    let mut r = boss_rig(&two, 24, 0, true, false);
+    assert_eq!(
+        opened(&r.walk("B", 80)),
+        Some((179, 1)),
+        "the next phase's hit counts"
+    );
+}
+
+/// T11: a hit on a boss part while the boss is staggered qualifies the same.
+#[test]
+fn a_hit_on_a_part_of_a_staggered_boss_opens_the_window() {
+    let mut r = boss_rig(&on_b(), 24, 600, false, true);
+    let log = r.walk("B", 60);
+    assert!(r.hurt > 0, "the swing hit the part");
+    assert_eq!(boss_hp(&mut r).0, BIG, "the body was out of reach");
+    assert_eq!(opened(&log), Some((179, 1)));
+
+    let mut r = boss_rig(&on_b(), 24, 0, false, true);
+    assert_eq!(opened(&r.walk("B", 60)), None, "an unstaggered boss's part");
+}
+
+/// A swing's step flags after each tick, with `perturb` applied to the state the tick the step
+/// has been taken.
+fn flags_after(perturb: impl FnOnce(&mut State)) -> Vec<u8> {
+    let mut r = boss_rig(&on_b(), 24, 600, false, false);
+    r.walk("B", 0);
+    perturb(st(&mut r.e));
+    r.flags.clear();
+    r.idle(60);
+    r.flags
+}
+
+/// T12: the flag is set by that hit and cleared at the next step's start; a rune's run, a
+/// skill's, a companion's set none; a down clears it.
+#[test]
+fn the_boss_flag_follows_the_step() {
+    let mut r = boss_rig(&on_b(), 24, 600, false, false);
+    r.walk("B", 60);
+    assert!(
+        r.flags.iter().any(|f| f & BOSS_STAGGERED != 0),
+        "set by the hit"
+    );
+    r.walk("A", 0);
+    assert_eq!(
+        st(&mut r.e).players[ME].combat.step_flags & BOSS_STAGGERED,
+        0,
+        "cleared at the next step's start"
+    );
+
+    let set = |f: &[u8]| f.iter().any(|f| f & BOSS_STAGGERED != 0);
+    assert!(
+        set(&flags_after(|_| {})),
+        "control: the player's own swing sets it"
+    );
+    assert!(
+        !set(&flags_after(|s| s.runs[0].owner = EntityId(u32::MAX - 1))),
+        "a companion's swing sets none"
+    );
+    assert!(
+        !set(&flags_after(
+            |s| s.runs[0].slot = crate::sim::runes::FIRST_SLOT
+        )),
+        "a rune's run sets none"
+    );
+    assert!(
+        !set(&flags_after(
+            |s| s.runs[0].slot = crate::sim::skill::SKILL_SLOT
+        )),
+        "a skill's run sets none"
+    );
+
+    let mut r = rig(&base(), 0);
+    st(&mut r.e).players[ME].combat.step_flags = BOSS_STAGGERED | 1;
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    super::player::stand_down(world, state, ME, &mut Vec::new());
+    assert_eq!(
+        state.players[ME].combat.step_flags, 0,
+        "a down clears the flag"
+    );
+}
+
+/// T13: the clauses are alternatives, and the boss clause stands where the sweep is off.
+#[test]
+fn the_sweep_and_the_boss_are_alternatives() {
+    // A staggered boss and fewer than the key's enemies.
+    let mut r = boss_rig(&on_b(), 24, 600, false, false);
+    r.crowd(0);
+    assert_eq!(opened(&r.walk("B", 60)), Some((179, 1)));
+    // The key's enemies and no boss: T1's case on the same step.
+    let mut r = rig(&on_b(), 3);
+    assert_eq!(opened(&r.walk("B", 60)), Some((179, 1)));
+    // Neither: two enemies and an unstaggered boss.
+    let mut r = rig(&on_b(), 2);
+    assert_eq!(opened(&r.walk("B", 60)), None);
+
+    // The sweep clause off in the world: the boss clause still opens it, a crowd does not.
+    let mut r = boss_rig(&on_b(), 24, 600, false, false);
+    {
+        let Run::V2 { world, .. } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        Arc::make_mut(world).tuning.sweep_min_enemies = 0;
+    }
+    assert_eq!(
+        opened(&r.walk("B", 60)),
+        Some((179, 1)),
+        "the boss clause alone"
+    );
+    let mut r = rig(&on_b(), 3);
+    {
+        let Run::V2 { world, .. } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        Arc::make_mut(world).tuning.sweep_min_enemies = 0;
+    }
+    assert_eq!(opened(&r.walk("B", 60)), None, "no key, no sweep");
+}
+
+/// The engine of `e`'s state: a fresh run of the same pack, the saved parts swapped in (what a
+/// savepoint restore does, without the file's checks).
+fn restored(e: &Engine, setup: &Setup, rules: bool) -> Engine {
+    let pack = setup.pack();
+    let run = RunSetup {
+        mode: "time_limit".into(),
+        weapon: "giant_sword".into(),
+        seed: 20_261_123,
+        ..RunSetup::default()
+    };
+    let mut fresh = Engine::start_party_with(&run, pack.content(), 1).expect("a run");
+    arm_boss(&mut fresh, rules);
+    let bytes = crate::savepoint::encode_state(e);
+    let (state, ledger, counted, stats) =
+        crate::savepoint::decode_state(&bytes, &fresh).expect("the state decodes");
+    fresh.with_saved(state, ledger, counted, stats)
+}
+
+/// T14: a savepoint written mid-step with the bit set restores, and the two hash alike on every
+/// later tick.
+#[test]
+fn a_savepoint_keeps_the_boss_bit() {
+    let mut a = boss_rig(&on_b(), 24, 600, false, false);
+    // Until the bit is set.
+    a.walk("B", 0);
+    let mut n = 0;
+    while st(&mut a.e).players[ME].combat.step_flags & BOSS_STAGGERED == 0 {
+        a.tick(idle_input());
+        n += 1;
+        assert!(n < 60, "the bit is never set");
+    }
+    let mut b = Rig {
+        e: restored(&a.e, &on_b(), false),
+        at: a.at.clone(),
+        lead: 0,
+        foes: Vec::new(),
+        boss: a.boss,
+        flags: Vec::new(),
+        hurt: 0,
+    };
+    assert_eq!(
+        st(&mut b.e).players[ME].combat.step_flags & BOSS_STAGGERED,
+        BOSS_STAGGERED,
+        "the bit round-trips"
+    );
+    for tick in 0..120 {
+        a.tick(idle_input());
+        b.tick(idle_input());
+        assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
+    }
+    assert_eq!(a.window(), b.window());
 }
