@@ -71,6 +71,13 @@ pub(crate) struct TriggerGrant {
     pub end_ring: bool,
 }
 
+/// A style's encore resolved once: the whole length of its window, held to `MAX_ENCORE_TICKS`
+/// (ADR-SVC-1). Data only: no rule reads it yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct EncoreGrant {
+    pub ticks: u32,
+}
+
 /// A style's combo tempo resolved once: the most stacks, each stack's attack speed and whether a
 /// full-stack smash keeps them, every number inside its cap (ADR-SVC-1, ADR-SIM-5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -352,6 +359,43 @@ pub(super) fn grant_tempos(
     for style in &expertise.styles {
         for taken in 0..PATH_PLACES {
             out.push(tempo_of(style, taken));
+        }
+    }
+    if out.iter().all(Option::is_none) {
+        out.clear();
+    }
+    out
+}
+
+/// The encore of each style and number of places of its path taken (the same index as
+/// `grant_weapons`): the `encore` kinds of the style's own level, then of each place taken, in
+/// path order, the last level that names one giving the window's length, clamped (ADR-SVC-1).
+/// Empty when no style of the weapon names one.
+pub(super) fn grant_encores(
+    main: &WeaponRef<Weapon>,
+    base: Option<&Weapon>,
+    content: &RunContent,
+) -> Vec<Option<EncoreGrant>> {
+    let (WeaponRef::Preset { id, .. }, Some(_)) = (main, base) else {
+        return Vec::new();
+    };
+    let Some(expertise) = content.expertise().weapon(id) else {
+        return Vec::new();
+    };
+    let encore_of = |s: &crate::expertise::Style, taken: usize| {
+        path_kinds(s, taken)
+            .filter_map(|k| match k {
+                StyleKind::Encore(e) => Some(EncoreGrant {
+                    ticks: e.ticks.clamp(1, u32::from(crate::limits::MAX_ENCORE_TICKS)),
+                }),
+                _ => None,
+            })
+            .last()
+    };
+    let mut out = Vec::new();
+    for style in &expertise.styles {
+        for taken in 0..PATH_PLACES {
+            out.push(encore_of(style, taken));
         }
     }
     if out.iter().all(Option::is_none) {

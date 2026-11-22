@@ -291,13 +291,19 @@ pub(crate) fn build(world: &World, content: &RunContent, s: &State) -> Snapshot 
                 ticks_left: u32::from(s.players[me].combat.rally_ticks),
             }
         }),
-        size: (s.players[me].combat.size_stacks > 0).then(|| crate::snapshot::SizeView {
-            stacks: u32::from(s.players[me].combat.size_stacks),
-            ticks_left: u32::from(s.players[me].combat.size_ticks),
+        size: (s.players[me].combat.size_stacks > 0).then(|| {
+            let given = world.size_stacks_of(s, me);
+            crate::snapshot::SizeView {
+                stacks: u32::from(s.players[me].combat.size_stacks),
+                ticks_left: u32::from(s.players[me].combat.size_ticks),
+                max_stacks: given.map_or(0, |g| g.max_stacks),
+                ticks: given.map_or(0, |g| g.ticks),
+            }
         }),
         encore: (s.players[me].combat.encore_ticks > 0).then(|| crate::snapshot::EncoreView {
             ticks_left: u32::from(s.players[me].combat.encore_ticks),
             ready: s.players[me].combat.encore_ready != 0,
+            ticks: world.encore_of(s, me).map_or(0, |g| g.ticks),
         }),
         perfect_evade: world.tuning.perfect_evade.and_then(|t| {
             let c = &s.players[me].combat;

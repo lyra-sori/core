@@ -35,11 +35,10 @@ pub(in crate::sim) fn counter_pay(
     let room = gauge.max.saturating_sub(c.weapon_gauge);
     let want = u64::from(gauge.max) * u64::from(g.gauge_fill_pct) / 100;
     let added = u32::try_from(want.min(u64::from(room))).unwrap_or(room);
-    let max = gauge.max;
     if added > 0 {
         let c = &mut s.players[me].combat;
         c.weapon_gauge += added;
-        gauge_filled(events, me, added, c.weapon_gauge, max);
+        gauge_filled(events, stage, s, me, added);
     }
 }
 

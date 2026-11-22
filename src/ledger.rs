@@ -974,7 +974,7 @@ impl Decode for PlayerStats {
 #[cfg(test)]
 mod player_stats_tests {
     use super::*;
-    use crate::id::{EntityId, PlayerIdx};
+    use crate::id::{ContentId, EntityId, PlayerIdx};
 
     fn slot(i: u8) -> PlayerIdx {
         PlayerIdx::new(i).expect("a slot")
@@ -1110,6 +1110,44 @@ mod player_stats_tests {
         stats.reset_slot(slot(1));
         assert_eq!(stats.slot(slot(1)), SlotStats::default());
         assert_eq!(stats.slot(slot(0)).damage_dealt, 4);
+    }
+
+    #[test]
+    fn a_gauge_event_reads_old_json_and_round_trips_its_style() {
+        let old = r#"{"type":"GaugeFilled","data":{"player":"first","amount":5,"value":5}}"#;
+        let filled = serde_json::from_str::<DomainEvent>(old).unwrap();
+        assert!(matches!(
+            filled,
+            DomainEvent::GaugeFilled {
+                style: None,
+                full: false,
+                ..
+            }
+        ));
+        let old = r#"{"type":"GaugeSpent","data":{"player":"first","amount":9}}"#;
+        let spent = serde_json::from_str::<DomainEvent>(old).unwrap();
+        assert!(matches!(spent, DomainEvent::GaugeSpent { style: None, .. }));
+        assert!(!serde_json::to_string(&filled).unwrap().contains("style"));
+        assert!(!serde_json::to_string(&spent).unwrap().contains("style"));
+        let id = ContentId::from("spirit_blade");
+        for event in [
+            DomainEvent::GaugeFilled {
+                player: slot(0),
+                amount: 5,
+                value: 5,
+                full: false,
+                style: Some(id.clone()),
+            },
+            DomainEvent::GaugeSpent {
+                player: slot(0),
+                amount: 9,
+                style: Some(id.clone()),
+            },
+        ] {
+            let text = serde_json::to_string(&event).unwrap();
+            assert!(text.contains("\"style\":\"spirit_blade\""), "{text}");
+            assert_eq!(serde_json::from_str::<DomainEvent>(&text).unwrap(), event);
+        }
     }
 
     #[test]

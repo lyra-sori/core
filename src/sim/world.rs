@@ -37,7 +37,8 @@ pub(crate) use defs::{AgentDef, AgentDefs, BossDef, HordeDefs, HordeSpec};
 #[cfg(test)]
 use defs::{leash_eligible, roams};
 pub(crate) use grants::{
-    BreakerGrant, BurstGrant, CounterGrant, OrbBreakGrant, SpiritGrant, TempoGrant, TriggerGrant,
+    BreakerGrant, BurstGrant, CounterGrant, EncoreGrant, OrbBreakGrant, SpiritGrant, TempoGrant,
+    TriggerGrant,
 };
 #[cfg(test)]
 pub(super) use grants::{counter_fold, spirit_fold, tempo_fold, trigger_fold};
@@ -234,6 +235,9 @@ pub(crate) struct World {
     /// The run's weapon (the base tree or any style's copy) names `size_stacks`: the hit path
     /// looks for a smash's stack only then.
     pub has_size_stacks: bool,
+    /// The ID of each style of the weapon's expertise, in slot order; empty unless some style names
+    /// a gauge (the gauge events name their style, `style_of`).
+    grant_styles: Vec<ContentId>,
     /// The spirit each of those copies has (the first `spirit` kind of the style's own level and
     /// the path levels taken), at the same index; empty when no style names one.
     grant_spirits: Vec<Option<SpiritGrant>>,
@@ -249,6 +253,11 @@ pub(crate) struct World {
     grant_tempos: Vec<Option<TempoGrant>>,
     /// Some style names a combo tempo: the tick looks for one only then.
     pub has_tempo: bool,
+    /// The encore each of those copies has (the last `encore` kind along the style's own level and
+    /// the path levels taken), at the same index; empty when no style names one.
+    grant_encores: Vec<Option<EncoreGrant>>,
+    /// Some style names an encore: the view looks for one only then.
+    pub has_encore: bool,
     /// The giant trigger each of those copies has (the first `giant_trigger` kind of the style's
     /// own level and the path levels taken), at the same index; empty when no style names one.
     grant_triggers: Vec<Option<TriggerGrant>>,
@@ -327,6 +336,17 @@ impl World {
         self.grant_gauges.get(self.grant_slot(s, me)?)?.as_ref()
     }
 
+    /// The ID of the style player `me` holds, as `ExpertiseView.style` names it, read from the
+    /// recorded style; none after one bool test for a run that names no gauge, which is the only
+    /// reader. Cold: the gauge events call it.
+    pub(crate) fn style_of(&self, s: &super::state::State, me: PlayerIdx) -> Option<&ContentId> {
+        if !self.has_gauge {
+            return None;
+        }
+        let style = s.players.career(me).expertise.as_ref()?.style?;
+        self.grant_styles.get(usize::from(style))
+    }
+
     /// The spirit player `me`'s style gives, read from the same slot as `weapon_of`; none after
     /// one bool test for a run that names no spirit.
     pub(crate) fn spirit_of(&self, s: &super::state::State, me: PlayerIdx) -> Option<&SpiritGrant> {
@@ -356,6 +376,15 @@ impl World {
             return None;
         }
         self.grant_tempos.get(self.grant_slot(s, me)?)?.as_ref()
+    }
+
+    /// The encore player `me`'s style gives, read from the same slot as `weapon_of`; none after
+    /// one bool test for a run that names no encore. Data only: the length of its window.
+    pub(crate) fn encore_of(&self, s: &super::state::State, me: PlayerIdx) -> Option<&EncoreGrant> {
+        if !self.has_encore {
+            return None;
+        }
+        self.grant_encores.get(self.grant_slot(s, me)?)?.as_ref()
     }
 
     /// The giant trigger player `me`'s style gives, read from the same slot as `weapon_of`; none

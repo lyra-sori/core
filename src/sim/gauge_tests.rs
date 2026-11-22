@@ -17,6 +17,8 @@ use serde_json::{Value, json};
 
 const ME: PlayerIdx = PlayerIdx::SOLO;
 const BIG: u32 = 1_000_000_000;
+/// The Sword's first style in the test content: the style every gauge event names.
+const STYLE: &str = "edge";
 
 /// The test gauge: 100 long; every number is a test value, not content.
 #[derive(Clone, Copy)]
@@ -46,6 +48,11 @@ fn full_attack() -> Value {
 }
 
 fn pack(cfg: Option<Cfg>, radius_px: Option<i32>) -> Pack {
+    pack_with(cfg, radius_px, false)
+}
+
+/// As `pack`; `second` gives the Sword's second style the same gauge.
+fn pack_with(cfg: Option<Cfg>, radius_px: Option<i32>, second: bool) -> Pack {
     let mut v: Value = serde_json::from_slice(super::before::pack_bytes()).unwrap();
     if let Some(cfg) = cfg {
         let w = v["expertise"]["weapons"]
@@ -54,11 +61,15 @@ fn pack(cfg: Option<Cfg>, radius_px: Option<i32>) -> Pack {
             .iter_mut()
             .find(|w| w["weapon"] == "giant_sword")
             .expect("the Sword's expertise");
-        w["styles"][0]["kinds"] = json!([{
+        let gauge = json!([{
             "type": "gauge", "max": 100, "per_step": cfg.per_step, "per_hit": cfg.per_hit,
             "from_damage_pct": cfg.pct, "step_cap": cfg.cap,
             "spend": { "type": "full_smash", "attack": full_attack() }
         }]);
+        w["styles"][0]["kinds"] = gauge.clone();
+        if second {
+            w["styles"][1]["kinds"] = gauge;
+        }
     }
     match radius_px {
         Some(px) => v["rules"]["orb_clear_radius"] = json!(px * 256),
@@ -92,7 +103,10 @@ struct Rig {
 }
 
 fn rig(players: u8, cfg: Option<Cfg>, radius_px: Option<i32>, foes: u32) -> Rig {
-    let pack = pack(cfg, radius_px);
+    rig_with(players, pack(cfg, radius_px), foes)
+}
+
+fn rig_with(players: u8, pack: Pack, foes: u32) -> Rig {
     let setup = RunSetup {
         mode: "time_limit".into(),
         weapon: "giant_sword".into(),
@@ -637,7 +651,7 @@ fn a_swing_that_fills_the_gauge_says_so_once() {
     let events = r.press_events(false, 40);
     assert_eq!(
         data_of(&events, "GaugeFilled"),
-        vec![json!({ "player": ME, "amount": 10, "value": 10 })]
+        vec![json!({ "player": ME, "amount": 10, "value": 10, "style": STYLE })]
     );
 
     let cfg = Cfg { per_hit: 3, ..STEP };
@@ -717,7 +731,7 @@ fn the_fill_that_reaches_the_max_is_full() {
     let events = r.press_events(false, 40);
     assert_eq!(
         data_of(&events, "GaugeFilled"),
-        vec![json!({ "player": ME, "amount": 5, "value": 100, "full": true })]
+        vec![json!({ "player": ME, "amount": 5, "value": 100, "full": true, "style": STYLE })]
     );
 }
 
@@ -734,7 +748,7 @@ fn the_full_gauge_smash_says_what_it_spent() {
     let events = as_json(r.e.events());
     assert_eq!(
         data_of(&events, "GaugeSpent"),
-        vec![json!({ "player": ME, "amount": 100 })]
+        vec![json!({ "player": ME, "amount": 100, "style": STYLE })]
     );
     assert!(data_of(&events, "GaugeFilled").is_empty());
     assert_eq!(view(&r, 0)["gauge"]["value"], 0);
@@ -747,6 +761,31 @@ fn the_full_gauge_smash_says_what_it_spent() {
     let spent = data_of(&as_json(party.e.events()), "GaugeSpent");
     let players: Vec<_> = spent.iter().map(|d| d["player"].clone()).collect();
     assert_eq!(players, (0..3).map(|i| json!(slot(i))).collect::<Vec<_>>());
+}
+
+/// E5: each event names the style of its own player, never another's.
+#[test]
+fn each_players_gauge_event_names_its_own_style() {
+    let mut r = rig_with(2, pack_with(Some(STEP), None, true), 1);
+    if let Some(g) = st(&mut r.e).players.career_mut(slot(1)).expertise.as_mut() {
+        g.style = Some(1);
+    }
+    for i in 0..2 {
+        r.set_gauge(i, 100);
+    }
+    let b = Input {
+        smash: true,
+        ..Input::default()
+    };
+    r.step([b, b, Input::default()]);
+    let spent = data_of(&as_json(r.e.events()), "GaugeSpent");
+    assert_eq!(
+        spent,
+        vec![
+            json!({ "player": slot(0), "amount": 100, "style": "edge" }),
+            json!({ "player": slot(1), "amount": 100, "style": "tempo" }),
+        ]
+    );
 }
 
 /// E4: an orb the player broke names the player, by swing and by the full-gauge clear.
