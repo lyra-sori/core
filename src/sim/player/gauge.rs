@@ -86,9 +86,20 @@ fn outer_bonus(g: &Gauge) -> u32 {
     u32::try_from(u64::from(g.per_step) * u64::from(g.outer_half_pct) / 100).unwrap_or(u32::MAX)
 }
 
-/// What a smash step's hits add this tick: nothing yet.
-fn smash_fill(_g: &Gauge, _p: &PlayerState, _hits: Hits) -> u32 {
-    0
+/// What a smash step's hits add this tick: `per_smash_hit` for each enemy hit, up to `smash_cap`
+/// for the step (the "wave": one smash step, whose fill is `gauge_step_fill`, zeroed where the
+/// step starts) and the gauge's `max`. The step's cap does not apply to a smash and `smash_cap`
+/// does not apply to a normal step. The full-gauge attack never fills.
+fn smash_fill(g: &Gauge, p: &PlayerState, hits: Hits) -> u32 {
+    if hits.full_attack {
+        return 0;
+    }
+    let room = g
+        .smash_cap
+        .saturating_sub(p.combat.gauge_step_fill)
+        .min(g.max.saturating_sub(p.combat.weapon_gauge));
+    let want = u64::from(hits.n) * u64::from(g.per_smash_hit);
+    u32::try_from(want.min(u64::from(room))).unwrap_or(room)
 }
 
 /// The weapon gauge of `me` gained `added` and holds `value` of `max`. Cold: the benched packs

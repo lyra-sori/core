@@ -90,6 +90,7 @@ pub(super) fn land(
                     let hits = super::player::Hits {
                         n,
                         outer: outer_hit(stage, s, w),
+                        full_attack: is_full_attack(stage, s, w),
                         fired: std::mem::take(&mut s.scratch.rune_fires),
                         ..Default::default()
                     };
@@ -143,6 +144,20 @@ fn outer_hit(stage: &World, s: &State, w: &super::swings::Swing) -> bool {
         .iter()
         .filter(|hit| hit.1 == tick)
         .any(|hit| centre_of(s, hit.0).is_some_and(|at| super::swings::outer_half(h, from, at)))
+}
+
+/// Whether `w` is the full-gauge attack of its player, which never fills. Told only for a gauge
+/// that names `per_smash_hit` (the one fill a smash press could otherwise draw from its own
+/// spend), so a pack without it pays one test.
+fn is_full_attack(stage: &World, s: &State, w: &Swing) -> bool {
+    let Some(me) = s.players.of_id(w.owner) else {
+        return false;
+    };
+    let Source::Run(i) = w.source else {
+        return false;
+    };
+    stage.gauge_of(s, me).is_some_and(|g| g.per_smash_hit > 0)
+        && is_full_gauge_run(stage, s, me, &s.runs[i])
 }
 
 /// Where the target `id` stands: a boss part is found by its ID even when this tick's hit has
