@@ -148,6 +148,8 @@ use hold::{begin_hold, begins_hold, cancel, charging, held_move_pct, holding};
 pub(super) use hold::{break_charge, stand_down, super_armour};
 mod chain;
 pub(crate) use chain::combo_view;
+#[cfg(test)]
+pub(super) use chain::counted_presses;
 pub(super) use chain::{
     COMBO_SLOT, TRIGGER_RING_SLOT, combo_proc, initial_combo, last_press_smash, level_of, step_at,
     toward,

@@ -84,6 +84,7 @@ fn a_style_with_no_encore_has_none() {
 
 use super::state::{PlayerIdx, State};
 use crate::engine::{Engine, Run};
+use crate::event::{DomainEvent, Press};
 use crate::fixed::{Fx, Point};
 use crate::id::EntityId;
 use crate::input::Input;
@@ -129,6 +130,8 @@ struct Setup {
     factor: Option<u32>,
     /// Attacks laid over steps of the base tree: the presses ("AB") and the attack's JSON.
     attacks: Vec<(String, Value)>,
+    /// Steps taken out of the base tree: the presses ("AAB").
+    removed: Vec<String>,
 }
 
 impl Setup {
@@ -151,6 +154,11 @@ impl Setup {
 
     fn attack(mut self, presses: &str, attack: Value) -> Setup {
         self.attacks.push((presses.to_owned(), attack));
+        self
+    }
+
+    fn without(mut self, presses: &str) -> Setup {
+        self.removed.push(presses.to_owned());
         self
     }
 
@@ -183,6 +191,27 @@ impl Setup {
                 at = &mut at[if p == 'B' { "smash" } else { "main" }];
             }
             at["attack"] = attack.clone();
+        }
+        for presses in &self.removed {
+            let w = v["weapons"]["weapons"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|w| w["id"] == "giant_sword")
+                .expect("the Sword");
+            let mut at = &mut w["trees"][0]["weapon"]["combo"];
+            let n = presses.chars().count();
+            for (i, p) in presses.chars().enumerate() {
+                if i > 0 {
+                    at = &mut at["next"];
+                }
+                let key = if p == 'B' { "smash" } else { "main" };
+                if i + 1 == n {
+                    at.as_object_mut().unwrap().remove(key);
+                } else {
+                    at = &mut at[key];
+                }
+            }
         }
         let w = v["expertise"]["weapons"]
             .as_array_mut()
@@ -243,6 +272,10 @@ struct Rig {
     flags: Vec<u8>,
     /// Ticks after which the boss, or its part, had lost hit points (the rig refills them).
     hurt: u32,
+    /// The combo steps taken, in order: the press and the depth the event reports.
+    steps: Vec<(Press, u8)>,
+    /// The hit points the foes lost in all (the rig refills them each tick).
+    dealt: u64,
 }
 
 /// How a test keeps the boss: where it stands, how long it is held staggered each tick, and
@@ -308,6 +341,8 @@ fn rig_party(setup: &Setup, foes: u32, players: u8) -> Rig {
         boss: None,
         flags: Vec::new(),
         hurt: 0,
+        steps: Vec::new(),
+        dealt: 0,
     }
 }
 
@@ -394,7 +429,17 @@ impl Rig {
             }
         }
         self.e.step(&inputs);
+        for ev in self.e.events() {
+            if let DomainEvent::ComboStep { press, depth } = ev {
+                self.steps.push((*press, *depth));
+            }
+        }
         let s = st(&mut self.e);
+        self.dealt += s
+            .enemies
+            .iter()
+            .map(|f| u64::from(BIG - f.hp.min(BIG)))
+            .sum::<u64>();
         let flags = s.players[slot(self.lead)].combat.step_flags;
         self.flags.push(flags);
         if s.boss
@@ -1107,6 +1152,8 @@ fn a_savepoint_keeps_the_boss_bit() {
         boss: a.boss,
         flags: Vec::new(),
         hurt: 0,
+        steps: Vec::new(),
+        dealt: 0,
     };
     assert_eq!(
         st(&mut b.e).players[ME].combat.step_flags & BOSS_STAGGERED,
@@ -1119,4 +1166,298 @@ fn a_savepoint_keeps_the_boss_bit() {
         assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
     }
     assert_eq!(a.window(), b.window());
+}
+
+// ---- Start deeper ----
+
+/// Player `i`'s window set by hand.
+fn open_window(r: &mut Rig, i: u8, ticks: u16, ready: u8) {
+    let c = &mut st(&mut r.e).players[slot(i)].combat;
+    c.encore_ticks = ticks;
+    c.encore_ready = ready;
+}
+
+fn combo_of(r: &mut Rig, i: u8) -> (u32, u8) {
+    let c = &st(&mut r.e).players[slot(i)].combo;
+    (c.path, c.depth)
+}
+
+/// Whether player `i`'s combo is at the tree's step reached by `presses` ("AAB").
+fn at_step(r: &mut Rig, i: u8, presses: &str) -> bool {
+    let Run::V2 { world, state } = r.e.run() else {
+        panic!("the live rules");
+    };
+    let me = slot(i);
+    let main = world.weapon_of(state, me).expect("a weapon");
+    let here = super::player::step_at(main, &state.players[me].combo);
+    let mut branches = &main.combo;
+    let mut want = None;
+    for p in presses.chars() {
+        want = branches.get(p == 'B');
+        branches = &want.expect("the tree has it").next;
+    }
+    match (here, want) {
+        (Some(a), Some(b)) => std::ptr::eq(a, b),
+        _ => false,
+    }
+}
+
+fn encore_base() -> Setup {
+    Setup::new(vec![kind(aaaaab(), 2, 180, None)]).key(3)
+}
+
+/// T15: with the encore ready, the first press from the root plays the step `skip_presses`
+/// deep: A is AAA, B is AAB, and the encore is spent.
+#[test]
+fn the_first_combo_starts_deep_by_hand() {
+    let mut r = rig(&encore_base(), 0);
+    open_window(&mut r, 0, 600, 1);
+    r.walk("A", 0);
+    assert_eq!(r.steps, [(Press::Main, 3)], "AAA, three deep");
+    assert_eq!(combo_of(&mut r, 0), (0b000, 3));
+    assert!(at_step(&mut r, 0, "AAA"), "the tree's AAA");
+    assert_eq!(
+        r.window_of(0),
+        (599, 0),
+        "spent: ready is off, the window runs"
+    );
+    let v = r.view(0);
+    assert_eq!(v["encore"]["ticks_left"], 599);
+    assert!(
+        v["encore"].get("ready").is_none(),
+        "the view reads it spent"
+    );
+
+    let mut r = rig(&encore_base(), 0);
+    open_window(&mut r, 0, 600, 1);
+    r.walk("B", 0);
+    assert_eq!(r.steps, [(Press::Smash, 3)], "AAB, the smash at depth 3");
+    assert_eq!(combo_of(&mut r, 0), (0b100, 3));
+    assert!(at_step(&mut r, 0, "AAB"));
+    assert_eq!(r.window_of(0).1, 0);
+}
+
+/// T16: the next combo is plain: the root step A, the encore spent, the window still running.
+#[test]
+fn the_next_combo_is_plain() {
+    let mut r = rig(&encore_base(), 0);
+    open_window(&mut r, 0, 1_000, 1);
+    r.walk("A", 0);
+    r.idle(120);
+    assert_eq!(combo_of(&mut r, 0).1, 0, "back at the root");
+    r.steps.clear();
+    r.walk("A", 0);
+    assert_eq!(r.steps, [(Press::Main, 1)], "the root step");
+    assert!(at_step(&mut r, 0, "A"));
+    let (left, ready) = r.window_of(0);
+    assert!(left > 0, "the window still runs");
+    assert_eq!(ready, 0);
+}
+
+/// T17: a combo already running when the window opens is not restarted; the next combo from the
+/// root starts deep; a press that continues the qualifying step starts no combo.
+#[test]
+fn a_running_combo_is_not_restarted_and_a_continued_step_starts_nothing() {
+    let mut r = rig(&encore_base(), 3);
+    r.walk("AAAAAB", 40);
+    assert_eq!(r.window().1, 1, "the window opened mid-combo");
+    assert_eq!(combo_of(&mut r, 0).1, 6, "the combo is where it was");
+    r.idle(60);
+    assert_eq!(combo_of(&mut r, 0).1, 0, "the combo ended");
+    r.steps.clear();
+    r.walk("A", 0);
+    assert_eq!(r.steps, [(Press::Main, 3)], "the next combo starts deep");
+
+    // The named step has a next step: a press that continues it is no start.
+    let a = Setup::new(vec![kind(json!(["main"]), 1, 180, None)]).key(3);
+    let mut r = rig(&a, 3);
+    r.walk("A", 30);
+    assert_eq!(r.window().1, 1, "A opened it");
+    assert_eq!(combo_of(&mut r, 0).1, 1);
+    r.steps.clear();
+    r.walk("A", 0);
+    assert_eq!(r.steps, [(Press::Main, 2)], "AA continues the combo");
+    assert_eq!(
+        r.window().1,
+        1,
+        "the encore waits for a start from the root"
+    );
+}
+
+/// T18: a deeper skip starts deeper.
+#[test]
+fn a_deeper_skip_starts_deeper() {
+    for (skip, name) in [(3, "AAAA"), (4, "AAAAA")] {
+        let s = Setup::new(vec![kind(aaaaab(), skip, 180, None)]).key(3);
+        let mut r = rig(&s, 0);
+        open_window(&mut r, 0, 600, 1);
+        r.walk("A", 0);
+        assert_eq!(r.steps, [(Press::Main, u8::try_from(skip + 1).unwrap())]);
+        assert!(at_step(&mut r, 0, name), "{name}");
+    }
+    // Restated at a place, as the fold takes it.
+    let s = encore_base().level(0, vec![kind(aaaaab(), 3, 180, None)]);
+    let mut r = rig(&s, 0);
+    st(&mut r.e)
+        .players
+        .career_mut(ME)
+        .expertise
+        .as_mut()
+        .expect("an expertise")
+        .path
+        .push(0);
+    open_window(&mut r, 0, 600, 1);
+    r.walk("A", 0);
+    assert_eq!(
+        r.steps,
+        [(Press::Main, 4)],
+        "AAAA from the place's skip of 3"
+    );
+}
+
+/// What the foes lost over `presses` after the encore's first press, `ready` or not.
+fn smash_damage(setup: &Setup, ready: bool, first: &str, smash_after: &str) -> (u64, u32) {
+    let mut r = rig(setup, 1);
+    if ready {
+        open_window(&mut r, 0, 1_000, 1);
+    }
+    r.walk(first, 40);
+    let before = r.dealt;
+    r.walk(smash_after, 60);
+    let c = st(&mut r.e).players[ME].combo;
+    (r.dealt - before, super::player::counted_presses(&c, 0))
+}
+
+/// T19: the skipped presses count for the per-press factor: AAAB after the encore's A deals what
+/// AAAB from the root does.
+#[test]
+fn the_skipped_presses_count_for_the_press_factor() {
+    let s = encore_base().factor(25);
+    let (plain, plain_counted) = smash_damage(&s, false, "AAA", "B");
+    let (deep, deep_counted) = smash_damage(&s, true, "A", "B");
+    assert_eq!(
+        (plain_counted, deep_counted),
+        (3, 3),
+        "three A presses before the smash"
+    );
+    assert!(plain > 0);
+    assert_eq!(deep, plain, "the same damage as AAAB from the root");
+    // The factor is what makes the difference: without it the smash is weaker.
+    let (none, _) = smash_damage(&encore_base(), true, "A", "B");
+    assert!(none < deep, "+75% is in the damage: {none} against {deep}");
+}
+
+/// T20: a start the tree cannot play leaves the encore ready.
+#[test]
+fn a_start_the_tree_cannot_play_keeps_the_encore_ready() {
+    // A dash-branch start.
+    let mut r = rig(&encore_base(), 0);
+    open_window(&mut r, 0, 600, 1);
+    r.tick(Input {
+        evade: true,
+        ..idle_input()
+    });
+    r.tick(press(false));
+    let c = st(&mut r.e).players[ME].combo;
+    assert!(c.dash, "a dash-strike step");
+    assert_eq!(c.depth, 1);
+    assert_eq!(r.window().1, 1, "ready stays");
+
+    // A tree without AAB: the smash press starts a plain combo.
+    let s = encore_base().without("AAB");
+    let mut r = rig(&s, 0);
+    open_window(&mut r, 0, 600, 1);
+    r.walk("B", 0);
+    assert_eq!(r.steps, [(Press::Smash, 1)], "B from the root");
+    assert_eq!(r.window().1, 1, "ready stays");
+
+    // No window: no change.
+    let mut r = rig(&encore_base(), 0);
+    r.walk("A", 0);
+    assert_eq!(r.steps, [(Press::Main, 1)]);
+    assert_eq!(r.window(), (0, 0));
+}
+
+/// The auto combo set by hand: `auto_path`, `auto_depth`.
+fn auto_combo(r: &mut Rig, path: u32, depth: u8) {
+    let c = &mut st(&mut r.e).players[ME].combo;
+    c.auto_path = path;
+    c.auto_depth = depth;
+}
+
+fn auto_input() -> Input {
+    Input {
+        auto: true,
+        ..idle_input()
+    }
+}
+
+/// T21: auto mode starts deep and presses on along the auto path, then starts again plain.
+#[test]
+fn auto_mode_starts_deep_and_goes_on_along_its_path() {
+    let mut r = rig(&encore_base(), 1);
+    auto_combo(&mut r, 0b100000, 6);
+    open_window(&mut r, 0, 1_000, 1);
+    for _ in 0..400 {
+        r.tick(auto_input());
+        if r.steps.len() >= 5 {
+            break;
+        }
+    }
+    assert_eq!(
+        r.steps[..5],
+        [
+            (Press::Main, 3),
+            (Press::Main, 4),
+            (Press::Main, 5),
+            (Press::Smash, 6),
+            (Press::Main, 1)
+        ],
+        "AAA, AAAA, AAAAA, AAAAAB, then the auto combo again from the root, plain"
+    );
+    assert_eq!(r.window().1, 0, "spent");
+
+    // An auto combo that starts with a smash: a plain start, ready stays.
+    let mut r = rig(&encore_base(), 1);
+    auto_combo(&mut r, 0b000001, 6);
+    open_window(&mut r, 0, 1_000, 1);
+    for _ in 0..30 {
+        r.tick(auto_input());
+    }
+    assert_eq!(r.steps.first(), Some(&(Press::Smash, 1)));
+    assert_eq!(r.window().1, 1, "ready stays");
+
+    // An auto combo no deeper than the skip: the same.
+    let mut r = rig(&encore_base(), 1);
+    auto_combo(&mut r, 0, 2);
+    open_window(&mut r, 0, 1_000, 1);
+    for _ in 0..30 {
+        r.tick(auto_input());
+    }
+    assert_eq!(r.steps.first(), Some(&(Press::Main, 1)));
+    assert_eq!(r.window().1, 1, "ready stays");
+}
+
+/// T22: a hand combo played after an encore start records its whole path, the skipped presses
+/// included, as the auto combo.
+#[test]
+fn the_recorded_auto_combo_includes_the_skipped_presses() {
+    let mut r = rig(&encore_base(), 0);
+    open_window(&mut r, 0, 1_000, 1);
+    r.walk("AB", 0);
+    assert_eq!(r.steps, [(Press::Main, 3), (Press::Smash, 4)]);
+    r.idle(120);
+    let c = st(&mut r.e).players[ME].combo;
+    assert_eq!((c.auto_path, c.auto_depth), (0b1000, 4), "AAAB");
+}
+
+/// T23: co-op: only the player whose window is ready starts deep.
+#[test]
+fn only_the_ready_player_starts_deep() {
+    let mut r = rig_party(&encore_base(), 0, 2);
+    open_window(&mut r, 0, 600, 1);
+    r.walk_for(&[0, 1], "A", 0);
+    assert_eq!(combo_of(&mut r, 0).1, 3, "player 0 starts deep");
+    assert_eq!(combo_of(&mut r, 1).1, 1, "player 1 starts at the root");
+    assert_eq!(r.window_of(1), (0, 0));
 }
