@@ -96,6 +96,8 @@ pub(super) fn near_downed(
 }
 
 /// Advances down timer and checks teammate revive hold for downed party players (ADR-SIM-7).
+/// The slots are walked from a copy of the presence mask, so no list is built (ADR-SIM-6: no
+/// allocation in a steady tick).
 pub(crate) fn tick_down_and_revive(
     stage: &World,
     s: &mut State,
@@ -105,8 +107,7 @@ pub(crate) fn tick_down_and_revive(
     if s.players.len() <= 1 {
         return;
     }
-    let slots: Vec<PlayerIdx> = s.players.indices().collect();
-    for me in slots {
+    for me in s.players.indices() {
         if !s.players[me].is_downed() {
             continue;
         }
