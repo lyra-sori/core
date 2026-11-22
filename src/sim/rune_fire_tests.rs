@@ -18,9 +18,9 @@ use crate::id::EntityId;
 use crate::input::Input;
 use crate::rune::Rune;
 
-const COOLING: u32 = 5_000;
+pub(super) const COOLING: u32 = 5_000;
 
-fn held(s: &mut State, me: u8, list: &[(Rune, u32)]) {
+pub(super) fn held(s: &mut State, me: u8, list: &[(Rune, u32)]) {
     let r = &mut s.players[slot(me)].runes;
     r.clear();
     for &(rune, cooldown_left) in list {
@@ -40,7 +40,7 @@ fn cooldowns(s: &State, me: u8) -> Vec<u32> {
 }
 
 /// The slots of the on-hit rune runs player `me` has, in order of the state's runs.
-fn rune_slots(s: &State, me: u8) -> Vec<u8> {
+pub(super) fn rune_slots(s: &State, me: u8) -> Vec<u8> {
     let owner = slot(me).id();
     s.runs
         .iter()
@@ -49,7 +49,7 @@ fn rune_slots(s: &State, me: u8) -> Vec<u8> {
         .collect()
 }
 
-fn slot_of(rune: Rune) -> u8 {
+pub(super) fn slot_of(rune: Rune) -> u8 {
     FIRST_SLOT + rune.index()
 }
 
@@ -78,12 +78,12 @@ fn shot(s: &State, me: u8, combo: bool, target: Who) -> Shot {
     }
 }
 
-fn land_on(w: &World, s: &mut State, me: u8, combo: bool, target: Who) {
+pub(super) fn land_on(w: &World, s: &mut State, me: u8, combo: bool, target: Who) {
     let b = shot(s, me, combo, target);
     collide::damage(w, s, slot(me), b, target, &mut Vec::new());
 }
 
-fn owed(s: &State, me: u8) -> u8 {
+pub(super) fn owed(s: &State, me: u8) -> u8 {
     s.players[slot(me)].combat.rune_fire_owed
 }
 

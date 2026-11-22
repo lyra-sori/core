@@ -250,6 +250,8 @@ mod levels;
 #[cfg(test)]
 mod levels_tests;
 #[cfg(test)]
+mod linger_rune_tests;
+#[cfg(test)]
 mod linger_tests;
 mod loadout;
 mod offer_rating;
