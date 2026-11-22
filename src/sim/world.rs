@@ -292,6 +292,24 @@ pub(crate) struct SizeNumbers {
     pub per_hit: u32,
 }
 
+impl SizeNumbers {
+    /// These numbers with one spirit level's size effects folded in, each held to its bound: the
+    /// cap adds to the weapon's, the length grows by a percent (floored), a hit adds the level's
+    /// stacks (one when it names none).
+    fn with_spirit(mut self, fx: &grants::SpiritFx) -> SizeNumbers {
+        let top = u32::from(crate::limits::MAX_SIZE_STACKS);
+        self.max_stacks = self.max_stacks.saturating_add(fx.size_stack_cap).min(top);
+        let grown = u64::from(self.ticks) * u64::from(fx.size_stack_ticks_pct) / 100;
+        self.ticks = u32::try_from(u64::from(self.ticks) + grown)
+            .unwrap_or(u32::MAX)
+            .min(u32::from(crate::limits::MAX_SIZE_TICKS));
+        if fx.size_stacks_per_hit > 0 {
+            self.per_hit = fx.size_stacks_per_hit.min(top);
+        }
+        self
+    }
+}
+
 impl World {
     /// The main character's weapon: the file's definition, or the stage's inline one.
     pub fn weapon(&self) -> Option<&Weapon> {
@@ -307,12 +325,19 @@ impl World {
         me: PlayerIdx,
     ) -> Option<SizeNumbers> {
         let base = self.weapon_of(s, me)?.size_stacks?;
-        Some(SizeNumbers {
+        let mut n = SizeNumbers {
             pct_per_stack: base.pct_per_stack,
             max_stacks: base.max_stacks,
             ticks: base.ticks,
             per_hit: 1,
-        })
+        };
+        if self.has_spirit {
+            let level = s.players[me].combat.spirit_level;
+            if let Some(fx) = self.spirit_of(s, me).and_then(|g| g.fx(level)) {
+                n = n.with_spirit(fx);
+            }
+        }
+        Some(n)
     }
 
     /// The weapon player `me` plays now: the base tree, or the copy with the grants of the style

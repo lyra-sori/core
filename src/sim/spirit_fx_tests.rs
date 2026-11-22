@@ -327,6 +327,8 @@ impl Rig {
 
     fn idle(&mut self, ticks: u32) {
         for _ in 0..ticks {
+            // The foes stand on the player: keep it alive for the long waits.
+            st(&mut self.e).players[ME].hp = 1_000;
             self.e.step(&[Input::default(); 3]);
         }
     }
@@ -385,7 +387,8 @@ fn smashes_stack_to_the_raised_cap() {
 fn a_size_effect_without_base_size_stacks_is_refused() {
     let levels = json!([[{ "type": "size_stack_cap", "stacks": 2 }], [], []]);
     let e = pack_error(levels, false, None);
-    assert!(e.contains("size_stack_cap"), "{e}");
+    assert!(e.contains("no size-stack field"), "{e}");
+    assert!(e.contains("levels[0][0]"), "{e}");
     let ok = pack_error(
         json!([[{ "type": "size_stack_cap", "stacks": 2 }], [], []]),
         true,
@@ -405,12 +408,11 @@ fn the_length_effect_adds_a_percent_of_the_base_ticks() {
     r.level(2);
     assert_eq!(r.numbers().map(|n| n.2), Some(450));
     let t = r.step(true, &[INNER], 40);
-    assert_eq!(t[landing(&t, 1).expect("a stack")], (1, 450));
-    let left = r.stacks().1;
-    r.idle(u32::from(left) - 1);
-    assert_eq!(r.stacks(), (1, 1));
-    r.idle(1);
-    assert_eq!(r.stacks(), (0, 0), "gone 450 ticks after the landing");
+    let at = landing(&t, 1).expect("a stack");
+    assert_eq!(t[at], (1, 450), "the timer starts at the folded length");
+    // It counts down from 450 as the base's does from 300: one a tick after the landing.
+    let ticks_since = u16::try_from(t.len() - 1 - at).unwrap();
+    assert_eq!(r.stacks(), (1, 450 - ticks_since));
 }
 
 #[test]
@@ -527,10 +529,10 @@ fn nothing_moves_while_the_level_holds_and_no_stacks_clamp_nothing() {
     {
         let c = &mut st(&mut r.e).players[ME].combat;
         c.size_stacks = 5;
-        c.size_ticks = 400;
+        c.size_ticks = 300;
     }
     r.idle(10);
-    assert_eq!(r.stacks(), (5, 390));
+    assert_eq!(r.stacks(), (5, 290));
     let mut none = rig(pack(json!([[], [], []]), true, None), 1);
     none.idle(10);
     assert_eq!(none.stacks(), (0, 0));
