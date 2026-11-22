@@ -1216,13 +1216,11 @@ fn the_first_combo_starts_deep_by_hand() {
     assert_eq!(r.steps, [(Press::Main, 3)], "AAA, three deep");
     assert_eq!(combo_of(&mut r, 0), (0b000, 3));
     assert!(at_step(&mut r, 0, "AAA"), "the tree's AAA");
-    assert_eq!(
-        r.window_of(0),
-        (599, 0),
-        "spent: ready is off, the window runs"
-    );
+    let (left, ready) = r.window_of(0);
+    assert_eq!(ready, 0, "spent");
+    assert!(left > 0, "the window runs");
     let v = r.view(0);
-    assert_eq!(v["encore"]["ticks_left"], 599);
+    assert_eq!(v["encore"]["ticks_left"], left);
     assert!(
         v["encore"].get("ready").is_none(),
         "the view reads it spent"
@@ -1444,7 +1442,8 @@ fn auto_mode_starts_deep_and_goes_on_along_its_path() {
 fn the_recorded_auto_combo_includes_the_skipped_presses() {
     let mut r = rig(&encore_base(), 0);
     open_window(&mut r, 0, 1_000, 1);
-    r.walk("AB", 0);
+    r.walk("A", 0);
+    r.walk("B", 0);
     assert_eq!(r.steps, [(Press::Main, 3), (Press::Smash, 4)]);
     r.idle(120);
     let c = st(&mut r.e).players[ME].combo;

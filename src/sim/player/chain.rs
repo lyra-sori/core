@@ -329,6 +329,13 @@ fn take_step(
             return;
         }
     }
+    // The encore: the first combo started while it is ready begins `skip_presses` deep, and the
+    // press may differ (auto mode's, along its recorded path).
+    let smash = if !onward && stage.has_encore && s.players[me].combat.encore_ready == 1 {
+        encore_start(stage, s, me, main, smash, by_hand).unwrap_or(smash)
+    } else {
+        smash
+    };
     let c = &mut s.players[me].combo;
     c.hand |= by_hand;
     c.path |= u32::from(smash) << c.depth;
@@ -402,6 +409,50 @@ fn take_step(
             tempo_on_smash(stage, s, me, events);
         }
     }
+}
+
+/// A combo that starts at the root while the encore is ready starts as though `skip_presses` A
+/// presses had been taken: the combo is put at that depth with the path of A presses, and the
+/// press that follows plays the step there. Returns the press the step is, `None` for a start the
+/// tree or the encore cannot play (a dash-branch start, a step missing at that depth, an auto
+/// combo whose recorded path does not start with the skipped presses): that start is plain and the
+/// encore stays ready. The auto press at the root is the auto path's bit 0, but the step played
+/// is at depth `skip`, so a press that is not by hand is the path's bit `skip`. Cold: one `bool`
+/// and one flag test in `take_step`.
+#[inline(never)]
+fn encore_start(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    main: &Weapon,
+    smash: bool,
+    by_hand: bool,
+) -> Option<bool> {
+    let skip = stage.encore_of(s, me)?.skip_presses;
+    let c = &mut s.players[me].combo;
+    if c.dash {
+        return None;
+    }
+    let press = if by_hand {
+        smash
+    } else {
+        let low = (1u32 << skip) - 1;
+        if c.auto_path & low != 0 || c.auto_depth <= skip {
+            return None;
+        }
+        c.auto_path >> skip & 1 == 1
+    };
+    // The tree has the skipped presses and the step the press reaches after them.
+    let mut branches = &main.combo;
+    for _ in 0..skip {
+        branches = &branches.get(false)?.next;
+    }
+    branches.get(press)?;
+    c.depth = skip;
+    c.path = 0;
+    c.levels = 0;
+    s.players[me].combat.encore_ready = 0;
+    Some(press)
 }
 
 /// The current step's attack starts in the combo slot along the facing, at the
