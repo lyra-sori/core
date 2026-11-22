@@ -142,9 +142,11 @@ pub(crate) struct PlayerCombat {
     /// Ticks left of the encore window, and 1 while the encore is ready.
     pub encore_ticks: u16,
     pub encore_ready: u8,
-    /// Per-step flags, a bitset; bit 0 (`STEP_FLAG_OUTER_PAID`) is set when the outer-half gauge
-    /// bonus is paid this step. Reset wherever `gauge_step_fill` is (`restart_step`); a bit
-    /// outside `MAX_STEP_FLAGS` is refused at decode. Zero until a rule sets a bit.
+    /// Per-step flags, a bitset: bit 0 (`STEP_FLAG_OUTER_PAID`) is set when the outer-half gauge
+    /// bonus is paid this step, bit 1 (`STEP_FLAG_STACK_GIVEN`) when the step gave its size
+    /// stack, bit 2 (`STEP_FLAG_NORMAL_PULL`) when the step's hits pull. Reset wherever
+    /// `gauge_step_fill` is (`restart_step`); a bit outside `MAX_STEP_FLAGS` is refused at
+    /// decode. Zero until a rule sets a bit.
     pub step_flags: u8,
 }
 
