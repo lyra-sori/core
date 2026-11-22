@@ -52,6 +52,8 @@ pub(super) fn busy(s: &State, owner: EntityId, slot: u8) -> bool {
 
 #[cfg(test)]
 mod attack_table_tests;
+#[cfg(test)]
+mod widen_tests;
 
 mod emit;
 use emit::{exec, uses_spot};
