@@ -63,6 +63,11 @@ pub(crate) struct Scratch {
     /// read as the hit lands (ADR-SIM-7). Not hashed: enemy indices
     /// are stable from the first hit to that removal (ADR-SIM-3).
     pub(super) killers: Vec<Option<PlayerIdx>>,
+    /// The on-hit runes that fired from the combo hits of the swing being landed, for the weapon
+    /// gauge's `per_rune`: added by `collide::damage` (only when a style names a gauge), taken and
+    /// zeroed by `hit_boxes::land` in the same swing's iteration, so it is 0 before every
+    /// friendly swing. Not hashed.
+    pub(super) rune_fires: u32,
     /// The enemies each player defeated this tick, in an equipment run (`slots::count_kills`,
     /// then spent and emptied by `slots::credit_kills`); all 0 outside the tick and in an offers
     /// run. Not hashed.

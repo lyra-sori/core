@@ -1,6 +1,6 @@
 //! The gauge's three extra fills (ADR-SIM-9 points 3 and 4, ADR-SIM-5, ADR-SVC-1): `per_rune`,
 //! `outer_half_pct` and the pair `per_smash_hit` / `smash_cap` are typed, bounded and viewed; the
-//! pack check refuses each as unshipped until its rule lands. Test code only: the numbers are
+//! rules that read them are in `src/sim/gauge_fill_tests.rs`. Test code only: the numbers are
 //! test values, not content.
 
 use serde_json::{Value, json};
@@ -197,41 +197,15 @@ fn load(v: &Value) -> Result<Pack, PackError> {
     Pack::from_bytes(&serde_json::to_vec(v).unwrap())
 }
 
-/// E1: the pack check refuses each fill as unshipped, at the kind's path plus the key; the same
-/// gauge with its old fields only loads, and `gauge` is not reported as an unshipped kind.
+/// E1: the three fills are shipped: a gauge naming all of them loads, and `gauge` is not reported
+/// as an unshipped kind.
 #[test]
-fn the_pack_refuses_each_unshipped_fill() {
+fn the_pack_accepts_the_shipped_fills() {
     let ok = load(&hammer_pack(vec![gauge()]));
     assert!(ok.is_ok(), "{:?}", ok.err());
-    let cases = [
-        (json!({ "per_rune": 2 }), "per_rune", ".per_rune"),
-        (
-            json!({ "outer_half_pct": 50 }),
-            "outer_half_pct",
-            ".outer_half_pct",
-        ),
-        (
-            json!({ "per_smash_hit": 1, "smash_cap": 4 }),
-            "per_smash_hit",
-            ".per_smash_hit",
-        ),
-    ];
-    for (fields, tag, suffix) in cases {
-        match load(&hammer_pack(vec![gauge_with(fields)])) {
-            Err(PackError::File {
-                file: "expertise",
-                error,
-            }) => {
-                let issues = format!("{error:?}");
-                let path = format!("$.weapons[0].styles[0].kinds[0]{suffix}");
-                assert!(issues.contains(&path), "{path}: {issues}");
-                assert!(
-                    issues.contains(&format!("the effect {tag} is not shipped yet")),
-                    "{issues}"
-                );
-                assert!(!issues.contains("the kind gauge"), "{issues}");
-            }
-            other => panic!("{tag}: expected a refusal, got {:?}", other.map(|_| ())),
-        }
-    }
+    let all = gauge_with(json!({
+        "per_rune": 2, "outer_half_pct": 50, "per_smash_hit": 1, "smash_cap": 4
+    }));
+    let named = load(&hammer_pack(vec![all]));
+    assert!(named.is_ok(), "{:?}", named.err());
 }

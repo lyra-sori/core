@@ -669,11 +669,11 @@ impl StyleEffectName {
             | Self::CounterStunTicks
             | Self::CounterAdvance
             | Self::CounterRefundEvade
-            | Self::CounterGaugeFillPct => true,
-            Self::GaugePerRune
+            | Self::CounterGaugeFillPct
+            | Self::GaugePerRune
             | Self::GaugeOuterHalfPct
-            | Self::GaugePerSmashHit
-            | Self::SpiritRaisePerSmash
+            | Self::GaugePerSmashHit => true,
+            Self::SpiritRaisePerSmash
             | Self::SpiritSizeStackCap
             | Self::SpiritSizeStackTicksPct
             | Self::SpiritSizeStacksPerHit
@@ -1323,20 +1323,22 @@ pub struct Gauge {
     /// What a full gauge buys.
     pub spend: GaugeSpend,
     /// Each on-hit rune of the player that fires from its combo hit adds this, inside the step's
-    /// cap; absent (0): no rule. At most `max`. Unshipped: no rule reads it yet.
+    /// cap, after `per_step` and `per_hit`; absent (0): no rule. At most `max`. A rune a repeat, a
+    /// rune's own run or a smash step fires adds nothing.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub per_rune: u32,
-    /// The outer half of a step's hits fills `per_step` this percent more; absent (0): no rule.
-    /// At most `MAX_PCT`, and it needs `per_step`. Unshipped: no rule reads it yet.
+    /// A normal step that hits an enemy beyond half of its reach, on any hitting tick, adds this
+    /// percent of `per_step` more (floored), once to the step, inside the step's cap; absent (0):
+    /// no rule. At most `MAX_PCT`, and it needs `per_step`.
     #[serde(default, skip_serializing_if = "is_zero")]
     #[schemars(range(min = 0, max = MAX_PCT))]
     pub outer_half_pct: u32,
     /// Added for each enemy a smash step's hit box hits on a tick, up to `smash_cap` for the
-    /// step; absent (0): no rule. At most `smash_cap`, and the two are named together.
-    /// Unshipped: no rule reads it yet.
+    /// step; absent (0): no rule. At most `smash_cap`, and the two are named together. The
+    /// full-gauge attack, a repeat and a lingering area fill nothing.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub per_smash_hit: u32,
-    /// The most one smash step's hits add, in place of `step_cap` for smash steps only; absent
+    /// The most one smash step's hits add (a wave), in place of `step_cap` for smash steps only; absent
     /// (0): no rule. At most `max`, and named together with `per_smash_hit`.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub smash_cap: u32,

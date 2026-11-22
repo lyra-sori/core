@@ -1193,3 +1193,120 @@ fn the_first_swing_over_a_crowd_allocates_nothing_when_the_pack_names_the_sweep(
         "ticks that allocated, (tick, counts): {grew:?}"
     );
 }
+
+/// T1b for the weapon gauge's three fills: a run whose style names `per_rune`, `outer_half_pct`
+/// and `per_smash_hit` with a rune held, a normal step and a smash over a crowd, calls the
+/// allocator never after load, nor does the same run whose gauge names none of them. A guard,
+/// not a driver: the fills add one scratch counter and no buffer, so it is green at once.
+#[test]
+fn the_gauge_fills_add_no_allocation_after_load() {
+    // The first run of a process builds a shared status ID on its first stun (8 allocations on
+    // the first smash over the crowd), with or without the fills: a run goes first and is dropped.
+    drop(gauge_fill_run(false));
+    let nonzero = |v: &[Allocs]| -> Vec<(usize, Allocs)> {
+        v.iter()
+            .enumerate()
+            .filter(|(_, c)| **c != pin(0, 0, 0))
+            .map(|(i, c)| (i + 1, *c))
+            .collect()
+    };
+    let plain = gauge_fill_run(false);
+    let filled = gauge_fill_run(true);
+    assert_eq!(nonzero(&plain.0), vec![], "the run without the fills");
+    assert_eq!(
+        nonzero(&filled.0),
+        vec![],
+        "ticks that called the allocator, (tick, counts)"
+    );
+    assert!(filled.1 > 10, "only {} ticks filled the gauge", filled.1);
+}
+
+/// 600 ticks of the run above: each tick's allocator counts and how many ticks filled the gauge.
+fn gauge_fill_run(fills: bool) -> (Vec<Allocs>, usize) {
+    use crate::common::equip::{Parts, equipped_in, rune_slot};
+    use crate::common::*;
+    use serde_json::{Value, json};
+    use stella_rain_core::expertise::Expertise;
+    use stella_rain_core::id::PlayerIdx;
+    use stella_rain_core::input::EquipAction;
+    use stella_rain_core::rune::Rune;
+
+    let mut file: Value = serde_json::from_slice(crate::before::EXPERTISE).unwrap();
+    file["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+    for w in file["weapons"].as_array_mut().unwrap() {
+        if w["weapon"] != "giant_hammer" {
+            continue;
+        }
+        w["base"] = json!([]);
+        for s in w["styles"].as_array_mut().unwrap() {
+            s["stats"] = json!([]);
+        }
+        w["styles"][0]["kinds"] = json!([{
+            "type": "gauge", "max": 100, "per_step": 10, "per_hit": 1, "step_cap": 30,
+            "spend": { "type": "full_smash", "attack": { "preset": { "id": "slash", "args": [] } } }
+        }]);
+        if fills {
+            for (key, n) in [
+                ("per_rune", 4),
+                ("outer_half_pct", 50),
+                ("per_smash_hit", 1),
+                ("smash_cap", 20),
+            ] {
+                w["styles"][0]["kinds"][0][key] = json!(n);
+            }
+        }
+    }
+    let expertise =
+        Expertise::parse(file.to_string().as_bytes(), Versions::CURRENT).expect("the expertise");
+    let far = START_Y - 40_000;
+    let mut waves: Vec<_> = (0..3)
+        .map(|_| {
+            wave(
+                1,
+                100,
+                1,
+                enemy(1_000_000, hold(START_X, far), json!([])),
+                START_X,
+                far,
+            )
+        })
+        .collect();
+    waves[0]["expertise"] = json!({ "hit": 0, "kill": 10 });
+    let mut stage = armed(
+        stage_full(18_000, Some(far_boss()), waves, vec![]),
+        json!({ "preset": { "id": "giant_hammer" } }),
+    );
+    stage.sim_version = 2;
+    let rewards = json!({ "rarities": rarities(), "rewards": [
+        { "id": "reach", "rarity": "common", "effect": "range_pct", "amount": 30, "limit": 2 }
+    ] });
+    let slot = rune_slot(&rewards, 0);
+    let parts = Parts {
+        expertise: Some(expertise),
+        expertise_points: 550,
+        equip_runes: vec![(Rune::Explosion, slot)],
+        ..Parts::default()
+    };
+    let mut e = equipped_in(&stage, rewards, parts, &[], 1);
+    e.step(&[Input::default(), Default::default(), Default::default()]);
+    e.act(PlayerIdx::SOLO, EquipAction::TreePick { option: 0 })
+        .expect("the style pick");
+    let mut hits = 0;
+    let mut ticks = Vec::new();
+    for tick in 1..=600u32 {
+        let input = Input {
+            main: tick % 7 == 0 && tick % 50 > 5,
+            smash: tick % 50 == 3,
+            ..Input::default()
+        };
+        ticks.push(counted3(|| {
+            e.step(&[input, Default::default(), Default::default()])
+        }));
+        hits += usize::from(
+            e.events()
+                .iter()
+                .any(|ev| matches!(ev, DomainEvent::GaugeFilled { .. })),
+        );
+    }
+    (ticks, hits)
+}

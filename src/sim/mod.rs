@@ -73,7 +73,11 @@
 //! `hit_boxes::land` (`player::gauge_from_hits`) and `player_hits::hurt_player`
 //! (`player::gauge_from_damage`), is spent by a B step at a full gauge (`player::spend_gauge`),
 //! and the orb clear (`hit_boxes::clear_orbs`) follows that attack. A run whose pack names no
-//! gauge keeps every one of those at zero, one bool test each.
+//! gauge keeps every one of those at zero, one bool test each. A normal step's tick adds, in this
+//! order and inside the step's cap, `per_step` plus the outer-half bonus (once to a step, marked by
+//! `PlayerCombat::step_flags`), `per_hit` for each enemy, then `per_rune` for each on-hit rune that
+//! fired (counted by `collide::damage` in `Scratch::rune_fires`, taken by `land`); a smash step adds
+//! `per_smash_hit` for each enemy up to `smash_cap`, its `gauge_step_fill` being the wave's count.
 //!
 //! The spirit level a style grants (`World::spirit_of`, the `spirit` style kind) is off the same
 //! way (the bundled pack names it): it reads and writes only `PlayerCombat::spirit_level` and `spirit_decay`, is raised by the
@@ -210,6 +214,8 @@ pub(crate) mod equipment;
 mod expertise;
 #[cfg(test)]
 mod frozen_tests;
+#[cfg(test)]
+mod gauge_fill_tests;
 #[cfg(test)]
 mod gauge_tests;
 mod grid;

@@ -12390,7 +12390,7 @@
               "type": "integer"
             },
             "outer_half_pct": {
-              "description": "The outer half of a step's hits fills `per_step` this percent more; absent (0): no rule.\nAt most `MAX_PCT`, and it needs `per_step`. Unshipped: no rule reads it yet.",
+              "description": "A normal step that hits an enemy beyond half of its reach, on any hitting tick, adds this\npercent of `per_step` more (floored), once to the step, inside the step's cap; absent (0):\nno rule. At most `MAX_PCT`, and it needs `per_step`.",
               "format": "uint32",
               "maximum": 1000,
               "minimum": 0,
@@ -12403,13 +12403,13 @@
               "type": "integer"
             },
             "per_rune": {
-              "description": "Each on-hit rune of the player that fires from its combo hit adds this, inside the step's\ncap; absent (0): no rule. At most `max`. Unshipped: no rule reads it yet.",
+              "description": "Each on-hit rune of the player that fires from its combo hit adds this, inside the step's\ncap, after `per_step` and `per_hit`; absent (0): no rule. At most `max`. A rune a repeat, a\nrune's own run or a smash step fires adds nothing.",
               "format": "uint32",
               "minimum": 0,
               "type": "integer"
             },
             "per_smash_hit": {
-              "description": "Added for each enemy a smash step's hit box hits on a tick, up to `smash_cap` for the\nstep; absent (0): no rule. At most `smash_cap`, and the two are named together.\nUnshipped: no rule reads it yet.",
+              "description": "Added for each enemy a smash step's hit box hits on a tick, up to `smash_cap` for the\nstep; absent (0): no rule. At most `smash_cap`, and the two are named together. The\nfull-gauge attack, a repeat and a lingering area fill nothing.",
               "format": "uint32",
               "minimum": 0,
               "type": "integer"
@@ -12421,7 +12421,7 @@
               "type": "integer"
             },
             "smash_cap": {
-              "description": "The most one smash step's hits add, in place of `step_cap` for smash steps only; absent\n(0): no rule. At most `max`, and named together with `per_smash_hit`.",
+              "description": "The most one smash step's hits add (a wave), in place of `step_cap` for smash steps only; absent\n(0): no rule. At most `max`, and named together with `per_smash_hit`.",
               "format": "uint32",
               "minimum": 0,
               "type": "integer"
