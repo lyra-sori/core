@@ -298,7 +298,7 @@ pub(crate) struct World {
 }
 
 /// The places of a style's path (0 to 3 taken): the copies of one style.
-const PATH_PLACES: usize = 4;
+pub(super) const PATH_PLACES: usize = 4;
 
 /// A player's size stacks as they play now: the weapon's numbers with the spirit's effects
 /// folded in, and the stacks one hit adds.
@@ -638,6 +638,12 @@ impl World {
 
 #[cfg(test)]
 impl World {
+    /// Gives the styles these area grants, one per style and path place, for a unit test.
+    pub(crate) fn set_area_grants(&mut self, grants: Vec<Option<AreaGrant>>) {
+        self.has_area = grants.iter().any(Option::is_some);
+        self.grant_areas = grants;
+    }
+
     /// A run of `stage` for a unit test.
     pub fn for_test(stage: Stage) -> World {
         let kinds = KindTable::of_stage(&stage).unwrap();

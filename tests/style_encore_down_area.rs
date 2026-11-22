@@ -653,37 +653,41 @@ fn the_views_carry_the_kinds() {
     );
 }
 
-/// E1: the pack check refuses each kind, and each named optional, as unshipped.
+/// E1: no kind and no effect is refused as unshipped now: the area bonus loads over a weapon that
+/// names a lingering area, and is refused, as a rule and not as a marker, over one that names none.
 #[test]
-fn the_pack_refuses_each_unshipped_kind_and_effect() {
-    for (i, (kind, tag)) in [(area(), "area_bonus")].into_iter().enumerate() {
-        let v = hammer_pack(vec![kind]);
-        assert!(
-            pack_has(
-                &v,
-                &format!("{K0}[0]"),
-                &format!("the kind {tag} is not shipped yet")
-            ),
-            "{i} {tag}: {:?}",
-            pack_issues(&v)
-        );
-    }
-    for (kind, key) in [
-        (area(), "ticks_pct"),
-        (area(), "range_pct"),
-        (area(), "proc_pct"),
-    ] {
-        let v = hammer_pack(vec![kind]);
-        assert!(
-            pack_has(
-                &v,
-                &format!("{K0}[0].{key}"),
-                &format!("the effect {key} is not shipped yet")
-            ),
-            "{key}: {:?}",
-            pack_issues(&v)
-        );
-    }
+fn the_pack_refuses_no_kind_or_effect_as_unshipped() {
+    let no_area = hammer_pack(vec![area()]);
+    let issues = pack_issues(&no_area);
+    assert!(
+        issues
+            .iter()
+            .all(|(_, m)| !m.contains("is not shipped yet")),
+        "{issues:?}"
+    );
+    assert!(
+        pack_has(
+            &no_area,
+            &format!("{K0}[0]"),
+            "the weapon names no lingering area"
+        ),
+        "{issues:?}"
+    );
+    let mut with_area = hammer_pack(vec![area()]);
+    let hammer = with_area["weapons"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["id"] == "giant_hammer")
+        .expect("the Hammer");
+    hammer["trees"][0]["weapon"]["combo"]["main"]["attack"]["inline"][1]["linger"] = json!({
+        "anchor": "place", "ticks": 180, "rate_ticks": 15, "damage_pct": 100,
+        "shape": { "type": "circle", "radius": 80 * 256 } });
+    assert!(
+        pack_issues(&with_area).is_empty(),
+        "{:?}",
+        pack_issues(&with_area)
+    );
     assert!(Pack::from_bytes(Pack::BUNDLED).is_ok());
 }
 

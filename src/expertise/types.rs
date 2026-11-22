@@ -551,8 +551,8 @@ impl StyleKindName {
             | Self::RepeatSizeStack
             | Self::Encore
             | Self::KnockdownSteps
-            | Self::DownBonusPct => true,
-            Self::AreaBonus => false,
+            | Self::DownBonusPct
+            | Self::AreaBonus => true,
         }
     }
 }
@@ -731,8 +731,10 @@ impl StyleEffectName {
             | Self::CounterPullRound
             | Self::EncoreWavePresses
             | Self::KnockdownVulnerableAfter
-            | Self::KnockdownSecondHit => true,
-            Self::AreaTicksPct | Self::AreaRangePct | Self::AreaProcPct => false,
+            | Self::KnockdownSecondHit
+            | Self::AreaTicksPct
+            | Self::AreaRangePct
+            | Self::AreaProcPct => true,
         }
     }
 }

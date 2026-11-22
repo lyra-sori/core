@@ -441,14 +441,14 @@ fn the_pack_refuses_an_unshipped_kind() {
     hammer["trees"][0]["weapon"]["size_stacks"] =
         json!({ "pct_per_stack": 20, "max_stacks": 3, "ticks": 300 });
     loads(&v);
-    // A kind whose rule is not in is refused at the kind.
+    // The area bonus ships: over a weapon with no lingering area it is refused as a rule.
     pack_refused_at(
         &hammer_pack(
             vec![json!({ "type": "area_bonus", "range_pct": 10 })],
             [None, None, None],
         ),
         &format!("{K0}[0]"),
-        "the kind area_bonus is not shipped yet",
+        "the weapon names no lingering area",
     );
     for rider in [range_pct(20), proc_pct(50)] {
         let first = if rider["type"] == "repeat_range_pct" {

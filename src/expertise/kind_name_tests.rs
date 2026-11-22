@@ -23,15 +23,14 @@ fn the_list_of_kinds_is_the_schemas() {
     assert_eq!(all, tags);
 }
 
-/// The test a rule task edits when it flips an arm of `shipped`.
+/// Every kind is played now: the pack check refuses no kind as unshipped.
 #[test]
-fn the_unshipped_kind_is_the_area_bonus() {
-    use StyleKindName::AreaBonus;
+fn every_kind_ships() {
     let unshipped: Vec<StyleKindName> = StyleKindName::ALL
         .into_iter()
         .filter(|n| !n.shipped())
         .collect();
-    assert_eq!(unshipped, [AreaBonus]);
+    assert_eq!(unshipped, []);
 }
 
 #[test]
@@ -126,15 +125,14 @@ fn the_list_of_effects_is_the_schemas() {
     assert_eq!(all, want);
 }
 
-/// The test a rule task edits when it flips an arm of `StyleEffectName::shipped`.
+/// Every effect is played now: the pack check refuses no effect as unshipped.
 #[test]
-fn the_unshipped_effects_are_the_remaining() {
-    use StyleEffectName::*;
+fn every_effect_ships() {
     let unshipped: Vec<StyleEffectName> = StyleEffectName::ALL
         .into_iter()
         .filter(|n| !n.shipped())
         .collect();
-    assert_eq!(unshipped, [AreaTicksPct, AreaRangePct, AreaProcPct]);
+    assert_eq!(unshipped, []);
 }
 
 #[test]
