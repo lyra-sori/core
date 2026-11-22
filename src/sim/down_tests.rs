@@ -1325,3 +1325,124 @@ fn a_style_without_a_bonus_keeps_the_rules() {
     let y0 = hit_damage(&setup, "B", false, false);
     assert_eq!(hit_damage(&setup, "B", true, false), y0 * 125 / 100);
 }
+
+// ---- vulnerable_after ----
+
+fn lasting(paths: &[&str], after: u32) -> Setup {
+    down_setup(vec![knock(
+        json!(paths.iter().map(|p| path(p)).collect::<Vec<_>>()),
+        Some(after),
+        None,
+    )])
+}
+
+/// V1: the knockdown's `vulnerable` outlasts it by the effect's ticks.
+#[test]
+fn the_vulnerable_status_outlasts_the_knockdown() {
+    let mut r = rig(&lasting(&["AAB"], 60), 1);
+    r.walk("AA", 0);
+    r.walk_stop_at_down("B");
+    assert_eq!(r.down_of(0), 30);
+    assert_eq!(
+        r.vulnerable_of(0),
+        vec![(20, 90)],
+        "30 + 60 at the hit tick"
+    );
+    let hit = r.ticks;
+    for t in 1..=95u32 {
+        r.tick(Input::default());
+        let present = !r.vulnerable_of(0).is_empty();
+        assert_eq!(present, t < 90, "tick {t} after the hit");
+        if t == 30 {
+            let end = ended(&r);
+            assert_eq!(end.len(), 1);
+            assert_eq!(end[0].0 - hit, 30, "the enemy stands at tick 30");
+            assert!(present, "and is still vulnerable");
+        }
+    }
+
+    // A hit at tick 80 takes the +20 percent.
+    let step_a = lasting(&["A"], 60).smash_effect(Value::Null);
+    let a0 = hit_damage(&step_a, "A", false, false);
+    let mut r = rig(&step_a, 1);
+    r.walk_stop_at_down("A");
+    r.idle(75);
+    r.dealt = 0;
+    r.idle(10);
+    r.walk("A", 0);
+    r.idle(10);
+    assert!(r.dealt > 0);
+    assert_eq!(r.dealt, a0 * 120 / 100, "the +20 percent at tick ~80");
+}
+
+/// V2: only the knockdowns of listed steps carry it.
+#[test]
+fn only_listed_knockdowns_are_extended() {
+    let knockback = json!({ "type": "knockback", "distance": 0, "ticks": 1 });
+    // A knockback step that is not listed: the plain 30.
+    let mut r = rig(&lasting(&["AAAB"], 60).smash_effect(knockback.clone()), 1);
+    r.walk("AA", 0);
+    r.walk_stop_at_down("B");
+    assert_eq!(r.vulnerable_of(0), vec![(20, 30)], "no extension");
+    // A listed knockback step carries it.
+    let mut r = rig(&lasting(&["AAB"], 60).smash_effect(knockback), 1);
+    r.walk("AA", 0);
+    r.walk_stop_at_down("B");
+    assert_eq!(
+        r.vulnerable_of(0),
+        vec![(20, 90)],
+        "the listed step extends"
+    );
+}
+
+/// V3: a second listed hit on a downed enemy keeps the longer remainder, one status. (The enemy
+/// is set to 29 ticks left when B is pressed, the longest that a longer knockdown still lengthens.)
+#[test]
+fn a_lengthened_knockdown_keeps_the_longer_remainder() {
+    let mut r = rig(&lasting(&["AAB"], 60), 1);
+    r.walk("AA", 0);
+    {
+        let s = st(&mut r.e);
+        s.enemies[0].control.knocked_down = 29;
+        let id = s.players.id(ME);
+        s.add_status(
+            super::entity::Who::Enemy(0),
+            StatusKind::Vulnerable,
+            id,
+            20,
+            29,
+            &mut Vec::new(),
+        );
+    }
+    r.tick(Input::default());
+    r.tick(press(true));
+    let mut n = 0;
+    while r.vulnerable_of(0).first().is_none_or(|v| v.1 < 50) {
+        r.tick(Input::default());
+        n += 1;
+        assert!(n < 29, "never lengthened: {:?}", r.vulnerable_of(0));
+    }
+    let held = r.vulnerable_of(0);
+    assert_eq!(held.len(), 1, "one vulnerable status, not stacked");
+    assert_eq!(held[0], (20, 90), "max(held, 30 + 60)");
+}
+
+/// V4: with no rules' percent the knockdown adds no status, as at Base.
+#[test]
+fn no_percent_no_status() {
+    let setup = listed(&["AAB"]).rule("vulnerable_pcts", Value::Null);
+    let mut r = rig(&setup, 1);
+    r.walk("AA", 0);
+    r.walk_stop_at_down("B");
+    assert!(r.vulnerable_of(0).is_empty());
+    assert_eq!(r.down_of(0), 30);
+}
+
+/// V5: a resisting elite gets no status from it.
+#[test]
+fn an_elite_gets_no_vulnerable_status() {
+    let mut r = elite_rig(&lasting(&["AAB"], 60), 1, 100);
+    r.walk("AAB", 40);
+    assert!(r.vulnerable_of(0).is_empty());
+    assert_eq!(r.down_of(0), 0);
+}

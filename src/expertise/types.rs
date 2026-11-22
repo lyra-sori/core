@@ -723,9 +723,9 @@ impl StyleEffectName {
             | Self::CounterFillSizeStacks
             | Self::CounterClearBullets
             | Self::CounterPullRound
-            | Self::EncoreWavePresses => true,
-            Self::KnockdownVulnerableAfter
-            | Self::KnockdownSecondHit
+            | Self::EncoreWavePresses
+            | Self::KnockdownVulnerableAfter => true,
+            Self::KnockdownSecondHit
             | Self::AreaTicksPct
             | Self::AreaRangePct
             | Self::AreaProcPct => false,

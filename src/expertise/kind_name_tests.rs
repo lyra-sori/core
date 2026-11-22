@@ -136,13 +136,7 @@ fn the_unshipped_effects_are_the_remaining() {
         .collect();
     assert_eq!(
         unshipped,
-        [
-            KnockdownVulnerableAfter,
-            KnockdownSecondHit,
-            AreaTicksPct,
-            AreaRangePct,
-            AreaProcPct,
-        ]
+        [KnockdownSecondHit, AreaTicksPct, AreaRangePct, AreaProcPct,]
     );
 }
 

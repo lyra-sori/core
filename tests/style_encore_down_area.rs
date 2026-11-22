@@ -671,7 +671,6 @@ fn the_pack_refuses_each_unshipped_kind_and_effect() {
         );
     }
     for (kind, key) in [
-        (knockdown(json!(["smashes"])), "vulnerable_after"),
         (knockdown(json!(["smashes"])), "second_hit"),
         (area(), "ticks_pct"),
         (area(), "range_pct"),
@@ -786,4 +785,52 @@ fn the_down_bonus_kind_loads() {
         &format!("{K0}[1]"),
         "already sets the down bonus",
     );
+}
+
+fn without_vulnerable_pct(mut v: Value) -> Value {
+    v["rules"]["vulnerable_pcts"]
+        .as_object_mut()
+        .unwrap()
+        .remove("knockdown");
+    v
+}
+
+fn after(steps: Value) -> Value {
+    json!({ "type": "knockdown_steps", "steps": steps, "vulnerable_after": 60 })
+}
+
+/// P4: `vulnerable_after` needs the rules' `vulnerable_pcts.knockdown`; the refusal comes with the
+/// style check's own issues.
+#[test]
+fn vulnerable_after_needs_the_rules_vulnerable_pct() {
+    let word = "the effect vulnerable_after needs the rules' vulnerable_pcts.knockdown";
+    let kind = after(json!(["smashes"]));
+    let without = without_vulnerable_pct(hammer_pack(vec![kind.clone()]));
+    assert!(
+        pack_has(&without, &format!("{K0}[0]"), word),
+        "{:?}",
+        pack_issues(&without)
+    );
+    let with = hammer_pack(vec![kind]);
+    assert!(pack_issues(&with).is_empty(), "{:?}", pack_issues(&with));
+    // A bad step and no percent: both are reported.
+    let bad = without_vulnerable_pct(hammer_pack(vec![after(json!([["smash", "main"]]))]));
+    assert!(pack_has(&bad, &format!("{K0}[0].steps[0]"), "no such step"));
+    assert!(pack_has(&bad, &format!("{K0}[0]"), word));
+    // The kind without the effect needs no percent.
+    let plain = without_vulnerable_pct(hammer_pack(vec![knockdown_with(json!(["smashes"]), None)]));
+    assert!(pack_issues(&plain).is_empty(), "{:?}", pack_issues(&plain));
+}
+
+/// P5: `vulnerable_after` loads; the second hit is still refused until it ships.
+#[test]
+fn the_vulnerable_after_effect_loads() {
+    let v = hammer_pack(vec![after(json!(["smashes"]))]);
+    assert!(Pack::from_bytes(&serde_json::to_vec(&v).unwrap()).is_ok());
+    let still = hammer_pack(vec![knockdown(json!(["smashes"]))]);
+    assert!(pack_has(
+        &still,
+        &format!("{K0}[0].second_hit"),
+        "the effect second_hit is not shipped yet"
+    ));
 }
