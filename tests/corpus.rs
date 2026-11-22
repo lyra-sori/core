@@ -1475,8 +1475,9 @@ pub(crate) fn live_trial_run() -> RunReplay {
 }
 
 /// The run cases in equipment mode (ADR-SIM-7): the case `name` played from the world seed `seed`
-/// with the building bot `PartyBot::building(bot_seed)`, steered as the offers-era case was; the Yo-Yo's Counter Snap and Echo String cases steer with `steer_bot`. The
-/// seed search (`corpus_seeds.rs`) and `run_definitions` both build a case here.
+/// with the building bot `PartyBot::building(bot_seed)`, steered as the offers-era case was; the
+/// Yo-Yo's Counter Snap and Echo String cases steer with `steer_bot`. The seed search
+/// (`corpus_seeds.rs`) and `run_definitions` both build a case here.
 pub(crate) fn equipment_run_definition(name: &str, seed: u64, bot_seed: u64) -> RunDefinition {
     use crate::party_bot::PartyBot;
     use crate::run_play::{

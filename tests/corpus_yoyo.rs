@@ -44,7 +44,7 @@ pub(crate) struct YoYoReach {
     pub evaded: Vec<u32>,
     /// Each `CounterWindowOpened`.
     pub windows: Vec<u32>,
-    /// Each `CounterBonusTaken`: its tick and the counter's `window_ticks` then.
+    /// Each `CounterBonusTaken`: its tick and the counter's `window_ticks` (the last one seen).
     pub taken: Vec<(u32, u32)>,
     /// The ticks of a step's delayed repeat that a player's hit made.
     pub repeats: Vec<u32>,
@@ -60,6 +60,7 @@ pub(crate) fn yoyo_reach_at(case: &Path) -> YoYoReach {
     let mut engine = run_steps::start(&replay, &content);
     let mut r = YoYoReach::default();
     let mut prev: Vec<(Point, u32)> = Vec::new();
+    let mut window_ticks = 0;
     for step in RunSteps::of(&replay).steps() {
         if let Step::Actions(actions) = step
             && let Some(EquipAction::TreePick { option }) = actions[0]
@@ -81,7 +82,9 @@ pub(crate) fn yoyo_reach_at(case: &Path) -> YoYoReach {
         if let Some(sp) = &me.spirit {
             r.spirit_max.get_or_insert(sp.max_level);
         }
-        let window_ticks = me.counter.map_or(0, |c| c.window_ticks);
+        if let Some(c) = me.counter {
+            window_ticks = c.window_ticks;
+        }
         // An area is new when no area of the previous tick stands at its place with one more
         // tick left.
         let mut now = Vec::new();
@@ -243,7 +246,9 @@ fn big_top_miss(r: &YoYoReach) -> Option<String> {
             "an area opened after up_2 (tick {t_up2}) has {odd:?}, not past the base's {base:?}"
         ));
     }
-    let top = r.spirit_max?;
+    let Some(top) = r.spirit_max else {
+        return Some("the style shows no spirit".into());
+    };
     if !r.spirit_raised.iter().any(|&(t, l)| t >= t_up1 && l == top) {
         return Some(format!(
             "the spirit never reaches level {top} after up_1 (tick {t_up1}): {:?}",
@@ -474,6 +479,9 @@ fn the_big_top_promise_names_each_missed_predicate() {
     let mut r = big_top_kept();
     r.spirit_raised = vec![(250, 1), (150, 3)];
     miss_of(big_top_miss(&r), "the spirit never reaches level 3");
+    let mut r = big_top_kept();
+    r.spirit_max = None;
+    miss_of(big_top_miss(&r), "shows no spirit");
 }
 
 #[test]
