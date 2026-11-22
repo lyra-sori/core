@@ -54,7 +54,7 @@ pub(in crate::sim) fn gauge_from_hits(
     let c = &mut s.players[me].combat;
     c.weapon_gauge += added;
     c.gauge_step_fill += added;
-    gauge_filled(events, me, added, c.weapon_gauge, g.max);
+    gauge_filled(events, stage, s, me, added);
 }
 
 /// What a normal step's hits add this tick, inside the step's cap and the gauge's `max`.
@@ -103,17 +103,20 @@ fn smash_fill(g: &Gauge, p: &PlayerState, hits: Hits) -> u32 {
     u32::try_from(want.min(u64::from(room))).unwrap_or(room)
 }
 
-/// The weapon gauge of `me` gained `added` and holds `value` of `max`. Cold: the benched packs
-/// name no gauge, so the callers gain one call on a branch no bench takes.
+/// The weapon gauge of `me` gained `added`; the event holds the value after and whether it is
+/// full, both read from the state. Cold: the benched packs name no gauge, so the callers gain
+/// one call on a branch no bench takes.
 #[cold]
 #[inline(never)]
 pub(super) fn gauge_filled(
     events: &mut Vec<DomainEvent>,
+    stage: &World,
+    s: &State,
     me: PlayerIdx,
     added: u32,
-    value: u32,
-    max: u32,
 ) {
+    let value = s.players[me].combat.weapon_gauge;
+    let max = stage.gauge_of(s, me).map_or(0, |g| g.max);
     events.push(DomainEvent::GaugeFilled {
         player: me,
         amount: added,
@@ -125,7 +128,13 @@ pub(super) fn gauge_filled(
 /// The full-gauge smash of `me` spent `amount`. Cold, as `gauge_filled`.
 #[cold]
 #[inline(never)]
-fn gauge_spent(events: &mut Vec<DomainEvent>, me: PlayerIdx, amount: u32) {
+fn gauge_spent(
+    events: &mut Vec<DomainEvent>,
+    _stage: &World,
+    _s: &State,
+    me: PlayerIdx,
+    amount: u32,
+) {
     events.push(DomainEvent::GaugeSpent { player: me, amount });
 }
 
@@ -154,7 +163,7 @@ pub(in crate::sim) fn gauge_from_damage(
     let added = u32::try_from(share.min(u64::from(room))).unwrap_or(room);
     s.players[me].combat.weapon_gauge += added;
     if added > 0 {
-        gauge_filled(events, me, added, s.players[me].combat.weapon_gauge, g.max);
+        gauge_filled(events, stage, s, me, added);
     }
 }
 
@@ -387,9 +396,9 @@ pub(super) fn spend_gauge(
     let spent = c.combat.weapon_gauge;
     c.combat.weapon_gauge = 0;
     c.combat.restart_step();
-    gauge_spent(events, me, spent);
     // No hold begins after it (`begins_hold`).
     c.combo.released = true;
+    gauge_spent(events, stage, s, me, spent);
     if stage.has_spirit {
         // The raise is at the press, so the smash's own hits carry the new level.
         spirit_raise(stage, s, me, events);
