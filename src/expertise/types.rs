@@ -1224,9 +1224,10 @@ pub enum SpiritEffect {
         #[schemars(range(min = 1, max = crate::limits::MAX_SIZE_STACKS))]
         stacks: u32,
     },
-    /// The player's normal steps pull what they hit as `SmashEffect::Pull` does: `distance`
-    /// (1 px to `MAX_PULL_DISTANCE`) over `ticks` (1 to `MAX_PULL_TICKS`). Unshipped: no rule
-    /// reads it yet.
+    /// The player's normal steps pull a regular enemy they hit as `SmashEffect::Pull` does:
+    /// `distance` (1 px to `MAX_PULL_DISTANCE`) over `ticks` (1 to `MAX_PULL_TICKS`), with no
+    /// stagger; an elite, a part and the boss are not pulled. Stamped at the step's start from
+    /// the spirit level.
     NormalPull {
         #[schemars(range(min = 256, max = crate::validate::limits::MAX_PULL_DISTANCE))]
         distance: Fx,
