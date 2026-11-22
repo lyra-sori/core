@@ -74,6 +74,10 @@ pub(super) fn land(
     for w in swings {
         if w.friendly {
             let grid = grid.get_or_insert_with(|| enemy_grid(stage, s));
+            debug_assert_eq!(
+                s.scratch.rune_fires, 0,
+                "a swing starts with no rune counted"
+            );
             hit_enemy_side(stage, s, grid, w, (bits, found), events);
             if (gauge || tempo) && w.combo {
                 // The enemies this swing hit now, each counted once: the weapon gauge's fill and
@@ -84,6 +88,7 @@ pub(super) fn land(
                 if gauge {
                     let hits = super::player::Hits {
                         n,
+                        fired: std::mem::take(&mut s.scratch.rune_fires),
                         ..Default::default()
                     };
                     super::player::gauge_from_hits(stage, s, w.owner, hits, events);

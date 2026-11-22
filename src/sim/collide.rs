@@ -299,7 +299,11 @@ pub(super) fn damage(
             }
             let at = s.at(target);
             let proc = super::player::combo_proc(stage, s, me);
-            runes::on_hit(stage, s, me, id, at, events, proc);
+            let fired = runes::on_hit(stage, s, me, id, at, events, proc);
+            // The weapon gauge's `per_rune` counts the fires; `land` takes them after this swing.
+            if stage.has_gauge {
+                s.scratch.rune_fires += fired;
+            }
         }
     }
 }

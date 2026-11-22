@@ -100,6 +100,8 @@ pub(super) fn tick(s: &mut State, me: PlayerIdx) {
 /// its base damage, and waits out its cooldown. With a `proc` factor, a rune that would fire
 /// takes one draw from the attack stream and fires only if it falls under `proc` percent; one
 /// that does not stays ready and the next is tried. No factor: no draw (ADR-SIM-9 point 3).
+/// Returns how many runes fired (where the cooldown is set), which the weapon gauge's `per_rune`
+/// counts for a combo hit.
 pub(super) fn on_hit(
     stage: &World,
     s: &mut State,
@@ -108,7 +110,8 @@ pub(super) fn on_hit(
     at: Point,
     events: &mut Vec<DomainEvent>,
     proc: Option<u16>,
-) {
+) -> u32 {
+    let mut fired = 0;
     for i in 0..s.players[me].runes.len() {
         let HeldRune {
             rune,
@@ -143,6 +146,7 @@ pub(super) fn on_hit(
                 stage, s, me, hit, at, missiles, range, attack, damage, events,
             ) {
                 s.players[me].runes[i].cooldown_left = cooldown;
+                fired += 1;
             }
             continue;
         }
@@ -159,8 +163,10 @@ pub(super) fn on_hit(
                 }
             }
             s.players[me].runes[i].cooldown_left = cooldown;
+            fired += 1;
         }
     }
+    fired
 }
 
 /// A combo step hit `target`, which still stands: each damage-over-time rune held puts its

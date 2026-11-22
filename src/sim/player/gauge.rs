@@ -67,7 +67,11 @@ fn normal_fill(g: &Gauge, c: &mut PlayerCombat, hits: Hits) -> u32 {
     }
     let first = if fill == 0 { g.per_step } else { 0 };
     let want = u64::from(first) + u64::from(hits.n) * u64::from(g.per_hit);
-    u32::try_from(want.min(u64::from(room))).unwrap_or(room)
+    // The order of a tick's fills: `per_step`, then `per_hit` for each, then `per_rune` for each
+    // rune that fired, each clipped to what room is left.
+    let want = want.min(u64::from(room));
+    let runes = (u64::from(hits.fired) * u64::from(g.per_rune)).min(u64::from(room) - want);
+    u32::try_from(want + runes).unwrap_or(room)
 }
 
 /// What a smash step's hits add this tick: nothing yet.
