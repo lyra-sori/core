@@ -20,13 +20,19 @@ pub(in crate::sim) fn counter_pay(
     s: &mut State,
     me: PlayerIdx,
     g: &CounterGrant,
-    _hit: (Who, u32),
+    (target, _hit): (Who, u32),
     events: &mut Vec<DomainEvent>,
 ) {
     if g.refund_evade {
         s.players[me].evade_recovering.pop();
     }
     pay_gauge(stage, s, me, g, events);
+    if g.fire_runes {
+        // Last, so the runes start on the hit's enemy after the rest has landed. The hit's own
+        // normal fire came first, so a rune it fired is busy and does not fire twice.
+        let (id, at) = (s.id_of(target), s.at(target));
+        super::super::runes::fire_all(stage, s, me, id, at, events);
+    }
 }
 
 /// The gauge share of the payout: `gauge_fill_pct` of the bar, never past it.
