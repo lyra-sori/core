@@ -5,6 +5,7 @@
 
 use super::state::{PlayerIdx, State};
 use crate::engine::{Engine, Run};
+use crate::event::DomainEvent;
 use crate::fixed::{Fx, Point};
 use crate::id::EntityId;
 use crate::input::Input;
@@ -38,6 +39,9 @@ struct Cfg {
     repeat: bool,
     /// A lingering area on the first step's active phase, wide enough to reach past the step.
     zone: bool,
+    /// The smash is a Yo-Yo throw built from today's fields: a circle 96 px out, radius 36 px,
+    /// an out phase and a back phase.
+    throw: bool,
 }
 
 const STACKS: Cfg = Cfg {
@@ -46,6 +50,7 @@ const STACKS: Cfg = Cfg {
     second_pull: false,
     repeat: false,
     zone: false,
+    throw: false,
 };
 
 fn pack(cfg: Cfg) -> Pack {
@@ -60,6 +65,22 @@ fn pack(cfg: Cfg) -> Pack {
             .expect("the Sword");
         w["trees"][0]["weapon"]["size_stacks"] =
             json!({ "pct_per_stack": pct, "max_stacks": max, "ticks": ticks });
+    }
+    if cfg.throw {
+        let w = v["weapons"]["weapons"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|w| w["id"] == "giant_sword")
+            .expect("the Sword");
+        let phase = || {
+            json!({ "kind": "active", "ticks": 2, "type": "strike", "damage": 1000,
+                "hit_box": { "type": "circle", "radius": 36 * 256,
+                             "offset": { "forward": 96 * 256, "right": 0 } } })
+        };
+        w["trees"][0]["weapon"]["combo"]["smash"]["attack"] = json!({ "inline": [
+            { "kind": "wind_up", "ticks": 2 }, phase(), phase(), { "kind": "recovery", "ticks": 6 }
+        ] });
     }
     if cfg.zone {
         let w = v["weapons"]["weapons"]
@@ -399,6 +420,7 @@ const PULL: Cfg = Cfg {
     second_pull: false,
     repeat: false,
     zone: false,
+    throw: false,
 };
 
 fn at_level(r: &mut Rig, level: u8) {
@@ -784,4 +806,97 @@ fn a_rune_run_does_not_pull() {
     );
     assert!(p.hp < BIG, "the explosion did hit it");
     assert_eq!(p.at, q.at);
+}
+
+// ---- T6: the throw is data on today's hit boxes ----
+
+const THROW: Cfg = Cfg {
+    throw: true,
+    ..STACKS
+};
+
+/// The throw's own hits (1000 damage; a rune's later tick has another number) on the first foe
+/// over a smash step at `px`, with `stacks` held when it starts.
+fn throw_hits(px: i32, stacks: u8) -> usize {
+    let mut r = rig(THROW, 1);
+    {
+        let c = &mut st(&mut r.e).players[ME].combat;
+        c.size_stacks = stacks;
+        c.size_ticks = if stacks > 0 { 300 } else { 0 };
+    }
+    let id = st(&mut r.e).enemies[0].id;
+    let mut hits = 0;
+    for k in 0..30u32 {
+        r.place(&[px]);
+        let press = Input {
+            smash: k == 0,
+            ..Input::default()
+        };
+        r.e.step(&[press, Input::default(), Input::default()]);
+        hits += r
+            .e
+            .events()
+            .iter()
+            .filter(|e| matches!(e, DomainEvent::Hit { target, damage: 1000, .. } if *target == id))
+            .count();
+    }
+    hits
+}
+
+/// A circle at a forward offset with an out phase and a back phase hits a target on the way out
+/// and again on the way back; no attack field was added for it.
+#[test]
+fn a_throw_hits_on_the_way_out_and_again_on_the_way_back() {
+    assert_eq!(throw_hits(100, 0), 2);
+}
+
+/// Three stacks of 20% make the throw 60% wider: a target at 160 px, past the unwidened reach
+/// (96 + 36 = 132 px) and inside 1.6 times it, is hit with them and was not before.
+#[test]
+fn three_stacks_reach_a_target_past_the_throws_unwidened_reach() {
+    assert_eq!(throw_hits(160, 0), 0, "out of the plain throw's reach");
+    assert_eq!(throw_hits(160, 3), 2, "inside the widened throw");
+}
+
+// ---- The full-gauge attack gives no stack ----
+
+/// The full-gauge attack is the vortex's opening, not a smash hit: with the gauge full a B press
+/// plays it, hits, and adds no stack and sets no step bit; the next smash (gauge empty) does.
+#[test]
+fn the_full_gauge_attack_adds_no_stack() {
+    let mut r = rig(
+        Cfg {
+            pull: true,
+            ..STACKS
+        },
+        1,
+    );
+    st(&mut r.e).players[ME].combat.weapon_gauge = 100;
+    let (mut hit, mut t) = (false, Vec::new());
+    for k in 0..40u32 {
+        r.place(&[INNER]);
+        let press = Input {
+            smash: k == 0,
+            ..Input::default()
+        };
+        r.e.step(&[press, Input::default(), Input::default()]);
+        hit |=
+            r.e.events()
+                .iter()
+                .any(|e| matches!(e, DomainEvent::Hit { damage, .. } if *damage >= 9000));
+        let c = &st(&mut r.e).players[ME].combat;
+        t.push(((c.size_stacks, c.size_ticks), c.step_flags));
+    }
+    assert!(hit, "the full-gauge attack did hit");
+    assert!(
+        t.iter()
+            .all(|x| x.0 == (0, 0) && x.1 & STEP_FLAG_STACK_GIVEN == 0),
+        "no stack, no bit"
+    );
+    r.step(false, &[FAR], 40);
+    let t = r.step(true, &[INNER], 40);
+    assert_eq!(
+        t[landing(&t, 1).expect("an ordinary smash stacks")].0,
+        (1, 300)
+    );
 }
