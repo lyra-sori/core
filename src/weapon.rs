@@ -145,7 +145,7 @@ pub enum ContentFieldName {
     /// `AttackPhase.linger`.
     PhaseLinger,
     /// `LingerNode.opens_with_runes`, named by a phase of a weapon's attack: the area that opens
-    /// with a fire of the ready runes (its primitive is not in core yet).
+    /// with a fire of the ready runes (its fire is built, `runes::fire_all`; the area's setter is not).
     LingerOpensWithRunes,
     /// `RulesFile.sweep_min_enemies`.
     RulesSweepMinEnemies,

@@ -305,5 +305,11 @@ pub(super) fn damage(
                 s.scratch.rune_fires += fired;
             }
         }
+        // The owed rune fire, after the hit's normal fire and whether or not a rune is held (it is
+        // spent at the step's first landed combo hit). Its fires never count for `per_rune`.
+        if s.players[me].combat.rune_fire_owed != 0 {
+            let at = s.at(target);
+            runes::fire_owed(stage, s, me, id, at, events);
+        }
     }
 }

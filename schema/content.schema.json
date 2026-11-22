@@ -329,7 +329,7 @@
               "type": "null"
             }
           ],
-          "description": "An active phase of the main character's or an ally's attack: a lingering area the phase\nleaves behind, pulsing on its own (ADR-SIM-9 points 3 and 4). `sim_version` 2 only. Absent:\nnone. An area opens at each active phase that names it, whether or not the phase\n`keeps_hits`; one that names `opens_with_runes` is refused until its rule lands."
+          "description": "An active phase of the main character's or an ally's attack: a lingering area the phase\nleaves behind, pulsing on its own (ADR-SIM-9 points 3 and 4). `sim_version` 2 only. Absent:\nnone. An area opens at each active phase that names it, whether or not the phase\n`keeps_hits`; one that names `opens_with_runes` is refused until the area's opening sets the rune fire."
         },
         "move_pct": {
           "description": "The attacker's movement speed during the phase, in percent; 0 roots it.",

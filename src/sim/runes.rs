@@ -11,6 +11,14 @@
 //! collision step, after that tick's hit boxes have landed, so its first phase counts that tick
 //! and its hit boxes land from the next. Nothing here draws from the generator.
 //!
+//! A forced fire (`fire_all`, the rune-fire primitive): every on-hit rune held fires once, in the
+//! order held, needing no cooldown and restarting none, with no proc draw. A busy slot still
+//! refuses (one attack per rune at a time), so a rune the hit just fired normally is not fired
+//! twice: callers run it after the hit's normal fire. Only a consumer sets
+//! `PlayerCombat::rune_fire_owed`; `fire_owed` spends it at the first landed combo hit of the
+//! step (`collide::damage`), and the step's end or a restart loses it. Forced fires never count
+//! for the gauge's `per_rune`; the counter's payout calls `fire_all` with its own flag.
+//!
 //! Damage-over-time runes (`apply_dots`): a combo step's hit that leaves its target standing
 //! puts each one's status on it, bleed's `bleed`, poison's `poison`, burn's `burn`, or a stack
 //! more of it up to the runes file's
@@ -114,60 +122,130 @@ pub(super) fn on_hit(
 ) -> u32 {
     let mut fired = 0;
     for i in 0..s.players[me].runes.len() {
-        let HeldRune {
-            rune,
-            cooldown_left,
-        } = s.players[me].runes[i];
-        if cooldown_left > 0 {
-            continue;
-        }
-        let Some(entry) = s.runes.on_hit(rune) else {
-            continue;
-        };
-        // The validator holds the cooldown to the cap; the clamp keeps an unvalidated file
-        // there. Rune Haste shortens it as it is set.
-        let cooldown = rune_haste_ticks(
-            entry.cooldown_ticks.min(MAX_RUNE_COOLDOWN_TICKS),
-            s.players[me].rune_haste_pct.min(s.max_rune_haste_pct),
-        );
-        let damage = entry.damage;
-        let Some(attack) = stage.rune_attacks[usize::from(rune.index())] else {
-            continue;
-        };
-        if let Some(p) = proc {
-            if s.rng.attack.below(100) >= u32::from(p) {
-                continue;
-            }
-        }
-        let slot = FIRST_SLOT.saturating_add(rune.index());
-        let facing = s.players[me].facing;
-        if rune == Rune::HomingMissiles {
-            let (missiles, range) = (entry.missiles.unwrap_or(1), entry.range.unwrap_or(Fx(0)));
-            if launch(
-                stage, s, me, hit, at, missiles, range, attack, damage, events,
-            ) {
-                s.players[me].runes[i].cooldown_left = cooldown;
-                fired += 1;
-            }
-            continue;
-        }
-        let thrown = rune == Rune::Boomerang;
-        let from = if thrown { s.players[me].at } else { at };
-        if attacks::start_rune(stage, s, me, slot, from, facing, attack, damage, events) {
-            if thrown {
-                // It was pushed last; its first step counts the tick it is thrown on.
-                if let Some(r) = s.runs.last_mut() {
-                    r.throw = Some(at);
-                }
-                if let Some(r) = s.runs.len().checked_sub(1) {
-                    fly_one(stage, s, me, r);
-                }
-            }
-            s.players[me].runes[i].cooldown_left = cooldown;
-            fired += 1;
-        }
+        let rule = Rule::Ready { proc };
+        fired += u32::from(fire_rune(stage, s, me, i, hit, at, events, rule));
     }
     fired
+}
+
+/// What decides whether held rune `i` fires, and what the fire does to its cooldown.
+#[derive(Clone, Copy)]
+enum Rule {
+    /// The normal fire: only a rune at cooldown 0, after the proc draw when there is a `proc`
+    /// factor; the cooldown is set where the fire started.
+    Ready { proc: Option<u16> },
+    /// The forced fire (`fire_all`): no cooldown read, no draw and no cooldown set.
+    Forced,
+}
+
+/// Held rune `i` fires its on-hit attack around `at`, if `rule` lets it and its slot is free.
+/// Returns whether the fire started. The order of the checks is the normal fire's: the cooldown,
+/// the entry and the attack, the proc draw, then the slot.
+// Always inlined: `on_hit` runs it for every rune on every combo hit, and the rule is a constant
+// there, so the normal fire compiles as it did before the forced fire shared its body.
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn fire_rune(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    i: usize,
+    hit: EntityId,
+    at: Point,
+    events: &mut Vec<DomainEvent>,
+    rule: Rule,
+) -> bool {
+    let HeldRune {
+        rune,
+        cooldown_left,
+    } = s.players[me].runes[i];
+    if matches!(rule, Rule::Ready { .. }) && cooldown_left > 0 {
+        return false;
+    }
+    let Some(entry) = s.runes.on_hit(rune) else {
+        return false;
+    };
+    let cooldown_ticks = entry.cooldown_ticks;
+    let damage = entry.damage;
+    let Some(attack) = stage.rune_attacks[usize::from(rune.index())] else {
+        return false;
+    };
+    if let Rule::Ready { proc: Some(p) } = rule {
+        if s.rng.attack.below(100) >= u32::from(p) {
+            return false;
+        }
+    }
+    let slot = FIRST_SLOT.saturating_add(rune.index());
+    let facing = s.players[me].facing;
+    if rune == Rune::HomingMissiles {
+        let (missiles, range) = (entry.missiles.unwrap_or(1), entry.range.unwrap_or(Fx(0)));
+        if !launch(
+            stage, s, me, hit, at, missiles, range, attack, damage, events,
+        ) {
+            return false;
+        }
+    } else {
+        let thrown = rune == Rune::Boomerang;
+        let from = if thrown { s.players[me].at } else { at };
+        if !attacks::start_rune(stage, s, me, slot, from, facing, attack, damage, events) {
+            return false;
+        }
+        if thrown {
+            // It was pushed last; its first step counts the tick it is thrown on.
+            if let Some(r) = s.runs.last_mut() {
+                r.throw = Some(at);
+            }
+            if let Some(r) = s.runs.len().checked_sub(1) {
+                fly_one(stage, s, me, r);
+            }
+        }
+    }
+    if matches!(rule, Rule::Ready { .. }) {
+        // The validator holds the cooldown to the cap; the clamp keeps an unvalidated file
+        // there. Rune Haste shortens it as it is set.
+        s.players[me].runes[i].cooldown_left = rune_haste_ticks(
+            cooldown_ticks.min(MAX_RUNE_COOLDOWN_TICKS),
+            s.players[me].rune_haste_pct.min(s.max_rune_haste_pct),
+        );
+    }
+    true
+}
+
+/// The rune-fire primitive (combat.md 6.4, "Rune fire"): every on-hit rune held fires once around
+/// `at`, in the order held, with no proc draw, no cooldown read and no cooldown set. A rune whose
+/// slot is busy still refuses (one attack per rune at a time), so it is "every rune whose slot is
+/// free"; a rune the same hit just fired normally is busy and does not fire twice, which is why
+/// a caller runs it after the hit's normal fire (`on_hit`). Returns how many fired; they are not
+/// the weapon gauge's `per_rune` fires. It clears no flag: `fire_owed` does for the owed fire, the
+/// counter's payout calls this with its own.
+pub(super) fn fire_all(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    hit: EntityId,
+    at: Point,
+    events: &mut Vec<DomainEvent>,
+) -> u32 {
+    let mut fired = 0;
+    for i in 0..s.players[me].runes.len() {
+        fired += u32::from(fire_rune(stage, s, me, i, hit, at, events, Rule::Forced));
+    }
+    fired
+}
+
+/// A combo hit of a player that owes a rune fire: clears the flag, then fires every rune
+/// (`fire_all`). Cold: `collide::damage` calls it behind one byte test.
+#[inline(never)]
+pub(super) fn fire_owed(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    hit: EntityId,
+    at: Point,
+    events: &mut Vec<DomainEvent>,
+) {
+    s.players[me].combat.rune_fire_owed = 0;
+    fire_all(stage, s, me, hit, at, events);
 }
 
 /// A combo step hit `target`, which still stands: each damage-over-time rune held puts its

@@ -18,13 +18,13 @@ use crate::inline::InlineVec;
 use crate::limits::MAX_REPEATS_QUEUED;
 use serde_json::{Value, json};
 
-fn slot(i: u8) -> PlayerIdx {
+pub(super) fn slot(i: u8) -> PlayerIdx {
     PlayerIdx::new(i).expect("a slot")
 }
 
 /// A party's world and state with the tick's other work taken away and the foes parked far apart
 /// except the first `near`, which stand at the origin of the test (0, 0) in a row 8 pixels apart.
-fn bare(n: u8, near: usize) -> (World, State) {
+pub(super) fn bare(n: u8, near: usize) -> (World, State) {
     let e: Engine = worst_case::warmed_up().into_party(n);
     let (w, s) = match e.run() {
         Run::V2 { world, state, .. } => (world, state),
@@ -71,7 +71,7 @@ fn circle_phase(w: &World) -> (AttackIndex, u8, i32) {
     panic!("an attack with an active circle");
 }
 
-fn entry(w: &World, owner: u8, due: u32, percent: u16, anchor: RepeatAnchor) -> Repeat {
+pub(super) fn entry(w: &World, owner: u8, due: u32, percent: u16, anchor: RepeatAnchor) -> Repeat {
     let (attack, phase, _) = circle_phase(w);
     Repeat {
         owner,
@@ -89,7 +89,7 @@ fn entry(w: &World, owner: u8, due: u32, percent: u16, anchor: RepeatAnchor) -> 
     }
 }
 
-fn list(s: &State, enemies: &[usize]) -> RepeatAnchor {
+pub(super) fn list(s: &State, enemies: &[usize]) -> RepeatAnchor {
     RepeatAnchor::HitList(
         enemies
             .iter()
@@ -297,7 +297,7 @@ fn the_bundled_run_is_dormant() {
 // ---- The proc factor: `runes::on_hit(.., proc)` ----
 
 /// A state whose first player holds every rune, all ready, and the foe it is to be fired at.
-fn runes_ready() -> (World, State, EntityId, Point) {
+pub(super) fn runes_ready() -> (World, State, EntityId, Point) {
     let (w, mut s) = bare(1, 1);
     for r in &mut s.players[slot(0)].runes {
         r.cooldown_left = 0;
@@ -307,7 +307,7 @@ fn runes_ready() -> (World, State, EntityId, Point) {
 }
 
 /// The on-hit runes that would fire when ready: held, with a rule entry and an attack.
-fn candidates(w: &World, s: &State) -> Vec<usize> {
+pub(super) fn candidates(w: &World, s: &State) -> Vec<usize> {
     (0..s.players[slot(0)].runes.len())
         .filter(|&i| {
             let r = s.players[slot(0)].runes[i].rune;
@@ -323,7 +323,7 @@ fn fired(s: &State) -> Vec<usize> {
 }
 
 /// How many `below(100)` draws the attack stream has taken since `before`.
-fn draws_since(before: &crate::rng::SplitMix64, s: &State) -> usize {
+pub(super) fn draws_since(before: &crate::rng::SplitMix64, s: &State) -> usize {
     (0..=64)
         .find(|&n| {
             let mut r = before.clone();

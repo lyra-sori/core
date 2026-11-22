@@ -359,7 +359,14 @@ use crate::sim::state::Linger;
 
 /// An area of `owner` standing at `at`, resolved as an opening would: `ticks`, `rate`, the step's
 /// `damage` and `pct` percent of it per pulse, a circle of 40 px, no pull and no rider.
-fn linger(owner: u8, anchor: LingerAnchor, ticks: u16, rate: u16, damage: u32, pct: u16) -> Linger {
+pub(super) fn linger(
+    owner: u8,
+    anchor: LingerAnchor,
+    ticks: u16,
+    rate: u16,
+    damage: u32,
+    pct: u16,
+) -> Linger {
     Linger {
         owner,
         anchor,
@@ -377,21 +384,21 @@ fn linger(owner: u8, anchor: LingerAnchor, ticks: u16, rate: u16, damage: u32, p
     }
 }
 
-fn place(at: Point) -> LingerAnchor {
+pub(super) fn place(at: Point) -> LingerAnchor {
     LingerAnchor::Place {
         at,
         facing: Dir::UP,
     }
 }
 
-const HERE: Point = Point {
+pub(super) const HERE: Point = Point {
     x: Fx::px(500),
     y: Fx::px(500),
 };
 
 /// A state with the foes' defence and hit points as the tests need, enemy `i` for `i < n` standing
 /// on `HERE`.
-fn crowd(players: u8, n: usize) -> (World, State) {
+pub(super) fn crowd(players: u8, n: usize) -> (World, State) {
     let (w, mut s) = bare(players);
     for e in s.enemies.iter_mut().take(n) {
         e.at = HERE;
@@ -400,7 +407,7 @@ fn crowd(players: u8, n: usize) -> (World, State) {
     (w, s)
 }
 
-fn pulse(w: &World, s: &mut State) -> Vec<DomainEvent> {
+pub(super) fn pulse(w: &World, s: &mut State) -> Vec<DomainEvent> {
     let mut ev = Vec::new();
     zones::deal_lingers(w, s, &mut ev);
     ev
