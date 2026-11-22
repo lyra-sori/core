@@ -105,13 +105,35 @@ fn a_style_with_neither_kind_has_no_grant() {
     assert_eq!(folded(&[]), None);
     let other = json!({ "type": "combo_tempo_pct", "max_stacks": 2, "effects": [
         { "type": "speed_pct", "pct": 5 }] });
-    assert_eq!(folded(&[other.clone()]), None);
+    assert_eq!(folded(std::slice::from_ref(&other)), None);
     let mut r = rig(&Setup::new(vec![other]), 1);
     let Run::V2 { world, state, .. } = r.e.run_mut() else {
         panic!("the live rules");
     };
     assert!(!world.has_down_grant);
     assert!(world.down_of(state, ME).is_none());
+}
+
+/// F1: the world gives each style, and each number of places taken, its fold.
+#[test]
+fn the_world_reads_the_grant_of_the_style() {
+    let setup = down_setup(vec![knock(json!([path("AAB")]), None, None), bonus(50)])
+        .level(0, vec![knock(json!([path("AAAB")]), Some(60), None)]);
+    let mut r = rig(&setup, 1);
+    for (taken, steps, after) in [(0usize, 1usize, 0u32), (1, 2, 60)] {
+        places(&mut r, taken);
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        assert!(world.has_down_grant);
+        let g = world.down_of(state, ME).expect("a grant");
+        assert_eq!(g.down_bonus_pct, Some(50), "{taken} places");
+        assert_eq!(
+            (g.steps.len(), g.vulnerable_after),
+            (steps, after),
+            "{taken} places"
+        );
+    }
 }
 
 // ---- The play: a rig on the Sword ----
@@ -173,11 +195,6 @@ impl Setup {
         self
     }
 
-    fn factor(mut self, pct: u32) -> Setup {
-        self.factor = Some(pct);
-        self
-    }
-
     fn attack(mut self, presses: &str, attack: Value) -> Setup {
         self.attacks.push((presses.to_owned(), attack));
         self
@@ -185,11 +202,6 @@ impl Setup {
 
     fn smash_effect(mut self, effect: Value) -> Setup {
         self.smash = Some(effect);
-        self
-    }
-
-    fn without(mut self, presses: &str) -> Setup {
-        self.removed.push(presses.to_owned());
         self
     }
 
@@ -412,13 +424,6 @@ fn press(smash: bool) -> Input {
 }
 
 impl Rig {
-    /// All `n` foes (the first `n`, the others stay out of reach) in reach this tick on.
-    fn crowd(&mut self, n: usize) {
-        for (i, at) in self.at.iter_mut().enumerate() {
-            *at = if i < n { REACH } else { FAR };
-        }
-    }
-
     fn place(&mut self) {
         let s = st(&mut self.e);
         s.enemies.retain(|x| self.foes.contains(&x.id));
@@ -754,8 +759,9 @@ fn what_names_a_step() {
     assert!(!downs(one, "AAAB"));
     // Levels: a place adds a step, a later effect-only level adds none.
     let lv = down_setup(vec![knock(json!([path("AAB")]), None, None)])
-        .level(0, vec![knock(json!([path("AAAB")]), None, None)]);
-    for (taken, aaab) in [(0, false), (1, true)] {
+        .level(0, vec![knock(json!([path("AAAB")]), None, None)])
+        .level(1, vec![knock(json!([]), Some(30), None)]);
+    for (taken, aaab) in [(0, false), (1, true), (2, true)] {
         for (presses, want) in [("AAB", true), ("AAAB", aaab)] {
             let mut r = rig(&lv, 1);
             places(&mut r, taken);
@@ -781,8 +787,14 @@ fn only_the_players_combo_swing_knocks_down() {
     assert_eq!(r.downs().len(), 5, "control: a plain B downs the crowd");
     let mut r = rig(&gauged, 5);
     st(&mut r.e).players[ME].combat.weapon_gauge = 1000;
+    st(&mut r.e).players[ME].combat.step_flags = KNOCKDOWN | SECOND_HIT;
     r.walk("B", 40);
     assert_eq!(st(&mut r.e).players[ME].combat.weapon_gauge, 0, "spent");
+    assert_eq!(
+        st(&mut r.e).players[ME].combat.step_flags & (KNOCKDOWN | SECOND_HIT),
+        0,
+        "the spend clears the bits and stamps none"
+    );
     assert!(r.downs().is_empty(), "the full-gauge attack downs none");
 
     for who in ["companion", "downed"] {
@@ -1006,8 +1018,9 @@ fn boss_rig(setup: &Setup, px: i32, parts: usize, stagger: u16, shield: u32) -> 
     }
     arm_stagger(&mut r.e, 100);
     let s = st(&mut r.e);
-    let ids: Vec<EntityId> = (0..parts).map(|k| EntityId(s.next_id + k as u32)).collect();
-    s.next_id += parts as u32;
+    let parts32 = u32::try_from(parts).expect("a few parts");
+    let ids: Vec<EntityId> = (0..parts32).map(|k| EntityId(s.next_id + k)).collect();
+    s.next_id += parts32;
     let b = s.boss.as_mut().expect("a boss");
     b.invulnerable = 0;
     b.stagger.staggered = 0;

@@ -175,11 +175,9 @@ fn the_knockdown_is_bounded() {
         k[key] = json!(bad);
         refused_at(&own(vec![k]), &format!("{at}.{key}"), "");
     }
-    for (key, good) in [("vulnerable_after", 300)] {
-        let mut k = knockdown(json!(["smashes"]));
-        k[key] = json!(good);
-        valid(&own(vec![k]));
-    }
+    let mut k = knockdown(json!(["smashes"]));
+    k["vulnerable_after"] = json!(300);
+    valid(&own(vec![k]));
     // A later level may list no step when it names an effect, and none when it names nothing.
     let later = |k: Value| {
         file_with(
