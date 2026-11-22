@@ -12855,10 +12855,10 @@
         },
         {
           "additionalProperties": false,
-          "description": "The style's area bonus on its lingering area: each field changes the area the full-gauge\nattack opens. One per level; at least one field is named. Typed and viewed only: no rule\nreads it yet.",
+          "description": "The style's area bonus on its lingering areas: each field changes every lingering area the\nplayer opens, once, as it opens (a later pick changes nothing inside an open area): the\nticks percent longer (rounded up, held to `MAX_LINGER_TICKS`), the reach percent wider\n(rounded toward zero, held to the widest shape) and the chance it fires a ready on-hit\nrune, which replaces the area's own. A later level replaces a field it names. One per\nlevel; at least one field is named. The pack check refuses it where the weapon names no\nlingering area and where a number would take one past its cap.",
           "properties": {
             "proc_pct": {
-              "description": "The chance the area fires a ready on-hit rune, in percent: 1 to `MAX_PROC_PCT`.",
+              "description": "The chance the area fires a ready on-hit rune, in percent: 1 to `MAX_PROC_PCT`. It replaces\nthe area's own chance, and gives an area with none one.",
               "format": "uint32",
               "maximum": 100,
               "minimum": 1,
@@ -12868,7 +12868,7 @@
               ]
             },
             "range_pct": {
-              "description": "More reach for the area, in percent: 1 to `MAX_RANGE_PCT`.",
+              "description": "More reach for the area, in percent: 1 to `MAX_RANGE_PCT`. A circle's and an arc's radius, a\nline's length and width; rounded toward zero, held to the widest shape.",
               "format": "uint32",
               "maximum": 100,
               "minimum": 1,
@@ -12878,7 +12878,7 @@
               ]
             },
             "ticks_pct": {
-              "description": "More ticks for the area, in percent: 1 to `MAX_PCT`.",
+              "description": "More ticks for the area, in percent: 1 to `MAX_PCT`. Rounded up, held to `MAX_LINGER_TICKS`;\nthe pulse rate stays.",
               "format": "uint32",
               "maximum": 1000,
               "minimum": 1,
