@@ -239,16 +239,17 @@ fn it_pulses_longer() {
     assert_eq!(got, (1..=12).map(|k| k * 15).collect::<Vec<u32>>());
 }
 
-/// O3: an enemy 90 px out is reached only by the widened vortex, one 100 px out by neither.
+/// O3: an enemy 90 px out is reached only by the widened vortex, one 110 px out by neither (a
+/// foe is hit when its body touches the shape, so the far one stands past the shape and the body).
 #[test]
 fn it_reaches_further() {
-    let (w, mut s) = crowd_of(None, &[90, 100]);
+    let (w, mut s) = crowd_of(None, &[90, 110]);
     assert!(pulses(&w, &mut s, 0, 300).is_empty());
-    let (w, mut s) = crowd_of(None, &[90, 100]);
+    let (w, mut s) = crowd_of(None, &[90, 110]);
     assert!(pulses(&w, &mut s, 1, 300).is_empty());
-    let (w, mut s) = crowd_of(Some(BONUS), &[90, 100]);
+    let (w, mut s) = crowd_of(Some(BONUS), &[90, 110]);
     assert!(!pulses(&w, &mut s, 0, 300).is_empty());
-    let (w, mut s) = crowd_of(Some(BONUS), &[90, 100]);
+    let (w, mut s) = crowd_of(Some(BONUS), &[90, 110]);
     assert!(pulses(&w, &mut s, 1, 300).is_empty());
 }
 
@@ -367,7 +368,12 @@ fn every_area_of_the_owner_is_widened_and_no_one_elses() {
     open(&w, &mut s, run);
     assert_eq!(s.lingers.len(), 2);
     assert_eq!(s.lingers[0].shape, circle_of(96));
-    assert_eq!(s.lingers[1].shape, circle_of(72 * 120 / 100));
+    assert_eq!(
+        s.lingers[1].shape,
+        ZoneShape::Circle {
+            radius: Fx(Fx::px(72).0 * 120 / 100)
+        }
+    );
     assert_eq!(s.lingers[1].anchor, LingerAnchor::Player);
     assert_eq!(s.lingers[1].ticks, 240);
     // An enemy's run opens nothing, whatever the grants.

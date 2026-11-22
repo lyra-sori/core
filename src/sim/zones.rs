@@ -84,19 +84,29 @@ pub(super) fn open_linger(world: &World, s: &mut State, i: usize) {
         }
     };
     let narrow = |v: u32| u16::try_from(v).unwrap_or(u16::MAX);
+    // The style's area bonus, resolved here and kept: a later pick changes nothing inside an open
+    // area. With none the numbers are the node's own.
+    let (ticks, shape, proc_pct) = match world.area_of(s, me) {
+        None => (node.ticks, node.shape.clone(), node.proc_pct),
+        Some(g) => (
+            node.ticks_with(g.ticks_pct),
+            node.shape_with(g.range_pct),
+            g.proc_pct.or(node.proc_pct),
+        ),
+    };
     let linger = Linger {
         owner,
         anchor,
-        ticks_left: narrow(node.ticks),
-        ticks: narrow(node.ticks),
+        ticks_left: narrow(ticks),
+        ticks: narrow(ticks),
         next_pulse: narrow(node.rate_ticks),
         rate_ticks: narrow(node.rate_ticks),
         damage,
         damage_pct: narrow(node.damage_pct),
-        shape: node.shape.clone(),
+        shape,
         pull: node.pull.unwrap_or_default(),
         cuts_orbs: node.cuts_orbs,
-        proc_pct: node.proc_pct.map(narrow),
+        proc_pct: proc_pct.map(narrow),
         damage_type: p.damage_type,
     };
     s.lingers.push(linger);
