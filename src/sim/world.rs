@@ -41,7 +41,7 @@ pub(crate) use grants::{
     TriggerGrant,
 };
 #[cfg(test)]
-pub(super) use grants::{counter_fold, spirit_fold, tempo_fold, trigger_fold};
+pub(super) use grants::{counter_fold, encore_fold, spirit_fold, tempo_fold, trigger_fold};
 pub(crate) use tuning::Tuning;
 
 /// An agent definition of the run, by its place in `AgentDefs`: what an agent keeps of its

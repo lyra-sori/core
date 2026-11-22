@@ -72,11 +72,21 @@ pub(crate) struct TriggerGrant {
     pub end_ring: bool,
 }
 
-/// A style's encore resolved once: the whole length of its window, held to `MAX_ENCORE_TICKS`
-/// (ADR-SVC-1). Data only: no rule reads it yet.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A style's encore resolved once: the step it names, the presses it skips, the whole length of
+/// its window, the speed and the wave presses it gives, each inside its cap (ADR-SVC-1). The
+/// window's rule and the HUD's length read the same fold.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct EncoreGrant {
+    /// The step whose last active phase end opens the window.
+    pub step: crate::expertise::StepRef,
+    /// The A presses the first combo of the window starts with: 1 to `MAX_COMBO_DEPTH - 2`.
+    pub skip_presses: u8,
     pub ticks: u32,
+    /// The attack speed percent the window adds, held to `MAX_ATTACK_SPEED_PCT`.
+    pub speed_pct: u32,
+    /// The presses a smash wave counts more in the window, 0 for none, held to
+    /// `MAX_COUNTED_PRESSES`.
+    pub wave_presses: u32,
 }
 
 /// A style's combo tempo resolved once: the most stacks, each stack's attack speed and whether a
@@ -398,7 +408,7 @@ pub(super) fn grant_tempos(
 
 /// The encore of each style and number of places of its path taken (the same index as
 /// `grant_weapons`): the `encore` kinds of the style's own level, then of each place taken, in
-/// path order, the last level that names one giving the window's length, clamped (ADR-SVC-1).
+/// path order, folded by `encore_fold` (ADR-SVC-1).
 /// Empty when no style of the weapon names one.
 pub(super) fn grant_encores(
     main: &WeaponRef<Weapon>,
@@ -412,14 +422,13 @@ pub(super) fn grant_encores(
         return Vec::new();
     };
     let encore_of = |s: &crate::expertise::Style, taken: usize| {
-        path_kinds(s, taken)
-            .filter_map(|k| match k {
-                StyleKind::Encore(e) => Some(EncoreGrant {
-                    ticks: e.ticks.clamp(1, u32::from(crate::limits::MAX_ENCORE_TICKS)),
-                }),
-                _ => None,
-            })
-            .last()
+        let mut grant = None;
+        for k in path_kinds(s, taken) {
+            if let StyleKind::Encore(e) = k {
+                encore_fold(&mut grant, e);
+            }
+        }
+        grant
     };
     let mut out = Vec::new();
     for style in &expertise.styles {
@@ -641,6 +650,23 @@ fn breaker_folded(g: &mut BreakerGrant, b: &crate::expertise::Breaker) {
             }
         }
     }
+}
+
+/// `e` laid over the encore `g` holds, every number inside its cap: the required fields replace
+/// the earlier ones, and a `wave_presses` it does not name stays (so a later level restating the
+/// four required fields does not drop the capstone's term).
+pub(in crate::sim) fn encore_fold(g: &mut Option<EncoreGrant>, e: &crate::expertise::Encore) {
+    let kept = g.as_ref().map_or(0, |g| g.wave_presses);
+    let max_skip = crate::validate::limits::MAX_COMBO_DEPTH - 2;
+    *g = Some(EncoreGrant {
+        step: e.step.clone(),
+        skip_presses: u8::try_from(e.skip_presses.clamp(1, max_skip)).unwrap_or(1),
+        ticks: e.ticks.clamp(1, u32::from(crate::limits::MAX_ENCORE_TICKS)),
+        speed_pct: e.speed_pct.min(crate::run_stats::MAX_ATTACK_SPEED_PCT),
+        wave_presses: e
+            .wave_presses
+            .map_or(kept, |n| n.min(crate::expertise::MAX_COUNTED_PRESSES)),
+    });
 }
 
 impl TriggerGrant {

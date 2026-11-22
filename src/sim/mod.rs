@@ -277,6 +277,8 @@ mod damage_tests;
 #[cfg(test)]
 mod drops_tests;
 #[cfg(test)]
+mod encore_tests;
+#[cfg(test)]
 mod equip_support;
 #[cfg(test)]
 mod magnet_tests;
