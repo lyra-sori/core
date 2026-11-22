@@ -14,8 +14,20 @@ use stella_rain_core::snapshot::EntityKind;
 /// bonus: the first press inside the window, while the evade or its dash-strike ticks still run,
 /// starts the dash branch and takes it. Otherwise it is that bot unchanged.
 pub fn counter_input(engine: &Engine, tick: u32) -> Input {
-    run_input_for(engine, tick, &[EntityKind::Enemy], u32::MAX)
+    let mut input = run_input_for(engine, tick, &[EntityKind::Enemy], u32::MAX);
+    if let Some(c) = engine.snapshot().players[0].counter
+        && c.window_left > 0
+        && !c.taken
+    {
+        input.main = true;
+        input.smash = false;
+        input.evade = false;
+    }
+    input
 }
+
+/// How many presses the combo of the Echo String chain holds when its fifth step has been pressed.
+const DEPTH: usize = 5;
 
 /// The shared bot with `main` pulsed, pressed on every other tick, while the combo is under
 /// `DEPTH` presses, so the chain A, AA, AAA, AAAA, AAAAA is pressed through, and released at
@@ -23,7 +35,10 @@ pub fn counter_input(engine: &Engine, tick: u32) -> Input {
 /// starts from the root. The bot's `smash` is kept: a run that only presses `main` falls long
 /// before its end, and a held `main` never chains.
 pub fn combo_input(engine: &Engine, tick: u32) -> Input {
-    run_input(engine, tick)
+    let mut input = run_input(engine, tick);
+    let depth = engine.snapshot().players[0].combo.presses.len();
+    input.main = depth < DEPTH && tick % 2 == 0;
+    input
 }
 
 #[cfg(test)]
