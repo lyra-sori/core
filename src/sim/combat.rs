@@ -157,7 +157,8 @@ pub(super) fn queue_repeats(world: &World, s: &mut State, i: usize) {
     else {
         return;
     };
-    if step.repeats.is_empty() || step.hold.is_some() {
+    let spirit = smash_repeats_of(world, s, me, i);
+    if (step.repeats.is_empty() && spirit == 0) || step.hold.is_some() {
         return;
     }
     let phase = super::attacks::phase(world, r, r.phase as usize);
@@ -216,6 +217,71 @@ pub(super) fn queue_repeats(world: &World, s: &mut State, i: usize) {
             queued: s.tick,
         });
     }
+    // The spirit's smash repeats follow the step's own, in order: the same `place` entry a style's
+    // repeat makes, hit or not, with the run's own range, no bleed and no proc factor.
+    for k in 0..spirit {
+        if s.repeats.len() >= MAX_REPEATS_QUEUED {
+            return;
+        }
+        let Some(entry) = spirit_entry(world, s, me, k) else {
+            continue;
+        };
+        let level =
+            super::player::level_of(s.players[me].combo.levels, s.players[me].combo.depth - 1);
+        if entry.min_charge_level.is_some_and(|m| u32::from(level) < m) {
+            continue;
+        }
+        s.repeats.push(Repeat {
+            owner: slot,
+            due: s.tick.saturating_add(entry.after_ticks),
+            percent: u16::try_from(entry.repeat_pct).unwrap_or(u16::MAX),
+            proc_pct: None,
+            anchor: RepeatAnchor::Place {
+                at: from,
+                facing: s.runs[i].facing,
+            },
+            attack: s.runs[i].attack,
+            phase: phase_at,
+            damage,
+            width_pct: s.runs[i].width_pct,
+            bleed: 0,
+            stack_given: 0,
+            queued: s.tick,
+        });
+    }
+}
+
+/// How many smash repeats the spirit level player `me` has names for the step run `i` just
+/// finished: none unless the step is a smash step of the combo (not the dash branch, not the
+/// full-gauge attack) and the level names the effect. Cold: one `has_spirit` test.
+fn smash_repeats_of(world: &World, s: &State, me: PlayerIdx, i: usize) -> usize {
+    if !world.has_spirit {
+        return 0;
+    }
+    let c = &s.players[me].combo;
+    if c.dash
+        || !super::player::last_press_smash(c)
+        || super::hit_boxes::is_full_gauge_run(world, s, me, &s.runs[i])
+    {
+        return 0;
+    }
+    world
+        .spirit_of(s, me)
+        .and_then(|g| g.fx(s.players[me].combat.spirit_level))
+        .map_or(0, |fx| fx.smash_repeat.len())
+}
+
+/// Entry `k` of the spirit's smash repeats at the level the owner has now.
+fn spirit_entry<'a>(
+    world: &'a World,
+    s: &State,
+    me: PlayerIdx,
+    k: usize,
+) -> Option<&'a crate::expertise::SmashRepeat> {
+    world
+        .spirit_of(s, me)
+        .and_then(|g| g.fx(s.players[me].combat.spirit_level))
+        .and_then(|fx| fx.smash_repeat.get(k))
 }
 
 /// Deals the repeats that are due, in the order they were queued, after the echoes and before the

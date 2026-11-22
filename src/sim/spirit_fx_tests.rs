@@ -1303,17 +1303,30 @@ fn a_full_queue_drops_the_entries_that_do_not_fit() {
     r2.level(3);
     let len = st(&mut r2.e).repeats.len();
     assert_eq!(len, crate::limits::MAX_REPEATS_QUEUED - 1);
-    let _ = r2.smash_queue(0, 0, 1, false, &[FAR], 60);
-    let s = st(&mut r2.e);
+    let mut seen = (0usize, 0u16);
+    {
+        // The queue is not empty from the start: run the press by hand.
+        let c = &mut st(&mut r2.e).players[ME];
+        c.combo.depth = 0;
+        c.combo.path = 0;
+        c.combo.window_left = 60;
+        for k in 0..60 {
+            r2.place(&[FAR]);
+            let i = Input {
+                smash: k == 0,
+                ..Input::default()
+            };
+            r2.e.step(&[i, Input::default(), Input::default()]);
+            let q = &st(&mut r2.e).repeats;
+            if q.len() > seen.0 {
+                seen = (q.len(), q.last().map_or(0, |e| e.percent));
+            }
+        }
+    }
     assert_eq!(
-        s.repeats.len(),
-        crate::limits::MAX_REPEATS_QUEUED,
-        "one fits, two dropped"
-    );
-    assert_eq!(
-        s.repeats.last().map(|e| e.percent),
-        Some(10),
-        "the first entry fit"
+        seen,
+        (crate::limits::MAX_REPEATS_QUEUED, 10),
+        "the first entry fit, the two behind it were dropped"
     );
 }
 

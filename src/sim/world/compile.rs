@@ -269,6 +269,12 @@ impl World {
             world.has_proc |= any_step(&copy.combo, &|s| s.proc_pct.is_some());
             collect_bleeds(&copy.combo, &mut world.repeat_bleeds);
         }
+        // A spirit level's smash repeat queues too, though no step of the tree names a repeat.
+        world.has_repeat |= world
+            .grant_spirits
+            .iter()
+            .flatten()
+            .any(|g| g.levels.iter().any(|fx| !fx.smash_repeat.is_empty()));
         world.has_stagger = world
             .defs
             .defs_iter()

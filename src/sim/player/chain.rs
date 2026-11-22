@@ -54,7 +54,7 @@ pub(in crate::sim) fn combo_proc(stage: &World, s: &State, me: PlayerIdx) -> Opt
 }
 
 /// The charge level recorded for the combo's step at `index` in `levels` (4 bits a step).
-pub(super) fn level_of(levels: u32, index: u8) -> u8 {
+pub(in crate::sim) fn level_of(levels: u32, index: u8) -> u8 {
     (levels >> (4 * u32::from(index)) & 0xf) as u8
 }
 

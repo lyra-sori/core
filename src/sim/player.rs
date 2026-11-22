@@ -148,9 +148,10 @@ pub(super) use hold::{break_charge, stand_down, super_armour};
 mod chain;
 pub(crate) use chain::combo_view;
 pub(super) use chain::{
-    COMBO_SLOT, TRIGGER_RING_SLOT, combo_proc, initial_combo, last_press_smash, step_at, toward,
+    COMBO_SLOT, TRIGGER_RING_SLOT, combo_proc, initial_combo, last_press_smash, level_of, step_at,
+    toward,
 };
-use chain::{Reset, combo, combo_reset, level_of, press_of_pressed, strike, with_level};
+use chain::{Reset, combo, combo_reset, press_of_pressed, strike, with_level};
 
 /// The stick's full deflection on each axis; −128 counts as −127.
 const STICK_MAX: i8 = 127;
