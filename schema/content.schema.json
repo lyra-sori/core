@@ -10703,7 +10703,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The player's normal steps pull what they hit as `SmashEffect::Pull` does: `distance`\n(1 px to `MAX_PULL_DISTANCE`) over `ticks` (1 to `MAX_PULL_TICKS`). Unshipped: no rule\nreads it yet.",
+          "description": "The player's normal steps pull a regular enemy they hit as `SmashEffect::Pull` does:\n`distance` (1 px to `MAX_PULL_DISTANCE`) over `ticks` (1 to `MAX_PULL_TICKS`), with no\nstagger; an elite, a part and the boss are not pulled. Stamped at the step's start from\nthe spirit level.",
           "properties": {
             "distance": {
               "description": "A length in 1/256 pixel units. In files it is the plain integer.",
@@ -14344,7 +14344,7 @@
               "type": "null"
             }
           ],
-          "description": "The base tree's size stacks: how much each stack widens, how many there are and how long\nthey last. Never a `SmashEffect`. Typed only: no rule reads it yet."
+          "description": "The base tree's size stacks: how much each stack widens, how many there are and how long\nthey last. A landed smash step adds one stack at its first hit (never past `max_stacks`,\nthe timer restarting), the stacks end together after `ticks`, and while they stand every\nhit box a combo step builds is `stacks * pct_per_stack` percent wider through the range\nterm. Never a `SmashEffect`."
         },
         "smash": {
           "anyOf": [
