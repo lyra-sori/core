@@ -21,7 +21,7 @@ const HAMMER: [&str; 3] = ["crush", "quake", "bulwark"];
 
 /// The bundled expertise with thresholds small enough that the seeded points hold every level.
 fn expertise() -> Expertise {
-    let mut file: Value = serde_json::from_slice(crate::before::EXPERTISE).unwrap();
+    let mut file: Value = crate::before::expertise_file();
     file["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
     Expertise::parse(file.to_string().as_bytes(), Versions::CURRENT).expect("the test expertise")
 }

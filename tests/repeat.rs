@@ -24,7 +24,7 @@ fn factor_kind(step: &[&str]) -> Value {
 }
 
 fn expertise_file(kinds: Value) -> Value {
-    let mut file: Value = serde_json::from_slice(crate::before::EXPERTISE).unwrap();
+    let mut file: Value = crate::before::expertise_file();
     file["weapons"][0]["styles"][0]["kinds"] = kinds;
     file
 }
@@ -291,7 +291,7 @@ fn a_weapons_file_cannot_name_a_repeat_or_a_factor() {
 #[test]
 fn the_views_carry_the_kinds() {
     let file = {
-        let mut file: Value = serde_json::from_slice(crate::before::EXPERTISE).unwrap();
+        let mut file: Value = crate::before::expertise_file();
         file["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
         for w in file["weapons"].as_array_mut().unwrap() {
             w["base"] = json!([]);
@@ -667,7 +667,7 @@ use crate::common::{START_X, START_Y, enemy, hold, idle, stage_full, wave};
 
 /// Style 0 names `kinds` on its first level; every other style names none.
 fn expertise_with(kinds: Vec<Value>) -> Expertise {
-    let mut file: Value = serde_json::from_slice(crate::before::EXPERTISE).unwrap();
+    let mut file: Value = crate::before::expertise_file();
     file["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
     for w in file["weapons"].as_array_mut().unwrap() {
         w["base"] = json!([]);
