@@ -27,7 +27,7 @@ fn encore_with(key: &str, value: Value) -> Value {
 
 fn knockdown(steps: Value) -> Value {
     json!({ "type": "knockdown_steps", "steps": steps, "vulnerable_after": 60,
-        "second_hit_pct": 50 })
+        "second_hit": { "steps": ["smashes"], "pct": 50 } })
 }
 
 fn down_bonus(pct: u32) -> Value {
@@ -170,21 +170,12 @@ fn the_knockdown_is_bounded() {
     refused_at(&own(vec![knockdown(json!([]))]), &format!("{at}.steps"), "");
     let seven = json!(vec!["smashes"; 7]);
     refused_at(&own(vec![knockdown(seven)]), &format!("{at}.steps"), "");
-    for (key, bad) in [
-        ("vulnerable_after", 0),
-        ("vulnerable_after", 301),
-        ("second_hit_pct", 0),
-        ("second_hit_pct", 1001),
-    ] {
+    for (key, bad) in [("vulnerable_after", 0), ("vulnerable_after", 301)] {
         let mut k = knockdown(json!(["smashes"]));
         k[key] = json!(bad);
         refused_at(&own(vec![k]), &format!("{at}.{key}"), "");
     }
-    for (key, good) in [
-        ("vulnerable_after", 300),
-        ("second_hit_pct", 1000),
-        ("second_hit_pct", 1),
-    ] {
+    for (key, good) in [("vulnerable_after", 300)] {
         let mut k = knockdown(json!(["smashes"]));
         k[key] = json!(good);
         valid(&own(vec![k]));
@@ -220,6 +211,183 @@ fn the_knockdown_is_bounded() {
         "already listed",
     );
     valid(&own(vec![knockdown(json!(["normals", "smashes"]))]));
+}
+
+fn second_hit(steps: Value, pct: u32) -> Value {
+    json!({ "steps": steps, "pct": pct })
+}
+
+fn knockdown_with(steps: Value, hit: Option<Value>) -> Value {
+    let mut k = json!({ "type": "knockdown_steps", "steps": steps });
+    if let Some(h) = hit {
+        k["second_hit"] = h;
+    }
+    k
+}
+
+const AAAB: [&str; 4] = ["main", "main", "main", "smash"];
+const AAAAB: [&str; 5] = ["main", "main", "main", "main", "smash"];
+const AAAAAB: [&str; 6] = ["main", "main", "main", "main", "main", "smash"];
+
+/// Y1: the second hit's type parses, serializes back and shows in the view; the old key is gone.
+#[test]
+fn the_second_hit_round_trips_and_the_old_key_is_refused() {
+    let kind = knockdown_with(json!([AAAAAB]), Some(second_hit(json!([AAAAAB]), 50)));
+    let parsed: StyleKind = serde_json::from_value(kind.clone()).expect("the kind parses");
+    assert_eq!(serde_json::to_value(&parsed).unwrap(), kind);
+    let bare = knockdown_with(json!([AAAAAB]), None);
+    let parsed: StyleKind = serde_json::from_value(bare.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&parsed).unwrap(), bare);
+    assert!(
+        serde_json::to_value(&parsed)
+            .unwrap()
+            .get("second_hit")
+            .is_none()
+    );
+    let mut old = knockdown_with(json!([AAAAAB]), None);
+    old["second_hit_pct"] = json!(50);
+    assert!(serde_json::from_value::<StyleKind>(old.clone()).is_err());
+    parse_error(&own(vec![old]));
+    // The view carries `second_hit` with its steps and pct, and no `second_hit_pct`.
+    let shown = knockdown(json!(["smashes"]));
+    assert_eq!(
+        shown["second_hit"],
+        json!({ "steps": ["smashes"], "pct": 50 })
+    );
+    assert!(shown.get("second_hit_pct").is_none());
+}
+
+/// Y2: the second hit's bounds.
+#[test]
+fn the_second_hit_is_bounded() {
+    let at = format!("{K0}[0].second_hit");
+    let with = |hit: Value| own(vec![knockdown_with(json!(["smashes"]), Some(hit))]);
+    for bad in [0, 1001] {
+        refused_at(
+            &with(second_hit(json!(["smashes"]), bad)),
+            &format!("{at}.pct"),
+            "",
+        );
+    }
+    for good in [1, 1000] {
+        valid(&with(second_hit(json!(["smashes"]), good)));
+    }
+    refused_at(&with(second_hit(json!([]), 50)), &format!("{at}.steps"), "");
+    let seven = json!(vec!["smashes"; 7]);
+    refused_at(&with(second_hit(seven, 50)), &format!("{at}.steps"), "");
+    let long = json!([
+        "main", "main", "main", "main", "main", "main", "main", "smash"
+    ]);
+    refused_at(&with(second_hit(long, 50)), &format!("{at}.steps[0]"), "");
+    refused_at(
+        &with(second_hit(json!(["smashes", AAB()]), 50)),
+        &format!("{at}.steps[1]"),
+        "already listed",
+    );
+}
+
+#[allow(non_snake_case)]
+fn AAB() -> Value {
+    json!(["main", "main", "smash"])
+}
+
+/// Y3: each second-hit step is one the style's folded knockdown steps list.
+#[test]
+fn a_second_hit_step_is_a_knockdown_step() {
+    let word = "the step is not a knockdown step of the style";
+    let at = format!("{K0}[0].second_hit.steps[0]");
+    let kd = |steps: Value, hit: Value| own(vec![knockdown_with(steps, Some(hit))]);
+    refused_at(
+        &kd(json!([AAAAAB]), second_hit(json!([AAAB]), 50)),
+        &at,
+        word,
+    );
+    // A group with one unlisted member.
+    refused_at(
+        &kd(json!([AAAAAB]), second_hit(json!(["smashes"]), 50)),
+        &at,
+        word,
+    );
+    valid(&kd(json!([AAAAAB]), second_hit(json!([AAAAAB]), 50)));
+    valid(&kd(json!(["smashes"]), second_hit(json!([AAB()]), 50)));
+    valid(&kd(json!(["smashes"]), second_hit(json!(["smashes"]), 50)));
+}
+
+/// Y4: a later level's second hit over an earlier level's list.
+#[test]
+fn a_later_level_may_name_a_second_hit_over_an_earlier_list() {
+    let later = |k: Value| {
+        file_with(
+            vec![knockdown_with(json!([AAAAAB, AAAAB]), None)],
+            [Some(vec![k]), None, None],
+        )
+    };
+    let at = "$.weapons[0].styles[0].upgrade_1[0].kinds[0]";
+    valid(&later(knockdown_with(
+        json!([]),
+        Some(second_hit(json!([AAAAAB]), 50)),
+    )));
+    // A step only this level's own list adds.
+    valid(&later(knockdown_with(
+        json!([AAAB]),
+        Some(second_hit(json!([AAAB]), 50)),
+    )));
+    // A step no level lists.
+    refused_at(
+        &later(knockdown_with(
+            json!([]),
+            Some(second_hit(json!([AAAB]), 50)),
+        )),
+        &format!("{at}.second_hit.steps[0]"),
+        "the step is not a knockdown step of the style",
+    );
+    refused_at(&later(knockdown_with(json!([]), None)), at, "names nothing");
+}
+
+/// Y5: the effect marker's tag, and that it is unshipped until the rule lands.
+#[test]
+fn the_second_hit_marker_is_named_second_hit() {
+    use stella_rain_core::expertise::StyleEffectName;
+    assert_eq!(StyleEffectName::KnockdownSecondHit.tag(), "second_hit");
+    let kind = knockdown(json!(["smashes"]));
+    let parsed: StyleKind = serde_json::from_value(kind).unwrap();
+    let tags: Vec<(&str, String)> = parsed
+        .effects()
+        .into_iter()
+        .map(|(e, at)| (e.tag(), at))
+        .collect();
+    assert!(
+        tags.contains(&("second_hit", ".second_hit".to_string())),
+        "{tags:?}"
+    );
+}
+
+/// Y6: nothing names the old key.
+#[test]
+fn nothing_names_the_old_second_hit_key() {
+    for dir in ["src", "tests", "content"] {
+        for hit in grep_old_key(std::path::Path::new(dir)) {
+            // This file names the key to refuse it, in Y1 only.
+            assert!(hit.ends_with("style_encore_down_area.rs"), "{hit}");
+        }
+    }
+    assert!(!String::from_utf8_lossy(Pack::BUNDLED).contains("second_hit_pct"));
+}
+
+fn grep_old_key(dir: &std::path::Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let needle = ["second_hit", "_pct"].concat();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            out.extend(grep_old_key(&path));
+        } else if let Ok(text) = std::fs::read_to_string(&path) {
+            if text.contains(&needle) {
+                out.push(path.display().to_string());
+            }
+        }
+    }
+    out
 }
 
 /// K4: the down bonus and the area bonus.
@@ -462,7 +630,7 @@ fn the_views_carry_the_kinds() {
               "step": ["main", "main", "main", "main", "main", "smash"],
               "skip_presses": 2, "ticks": 180, "speed_pct": 25, "wave_presses": 1 },
             { "type": "knockdown_steps", "steps": ["smashes"], "vulnerable_after": 60,
-              "second_hit_pct": 50 },
+              "second_hit": { "steps": ["smashes"], "pct": 50 } },
             { "type": "down_bonus_pct", "pct": 50 },
             { "type": "area_bonus", "ticks_pct": 33, "range_pct": 20, "proc_pct": 100 }
         ])
@@ -508,7 +676,7 @@ fn the_pack_refuses_each_unshipped_kind_and_effect() {
     }
     for (kind, key) in [
         (knockdown(json!(["smashes"])), "vulnerable_after"),
-        (knockdown(json!(["smashes"])), "second_hit_pct"),
+        (knockdown(json!(["smashes"])), "second_hit"),
         (area(), "ticks_pct"),
         (area(), "range_pct"),
         (area(), "proc_pct"),

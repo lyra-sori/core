@@ -116,7 +116,7 @@ fn the_list_of_effects_is_the_schemas() {
     ]));
     want.extend(in_order(
         new_fields::<super::KnockdownSteps>(&["steps"]),
-        &["vulnerable_after", "second_hit_pct"],
+        &["vulnerable_after", "second_hit"],
     ));
     want.extend(in_order(
         new_fields::<super::AreaBonus>(&[]),
@@ -138,7 +138,7 @@ fn the_unshipped_effects_are_the_remaining() {
         unshipped,
         [
             KnockdownVulnerableAfter,
-            KnockdownSecondHitPct,
+            KnockdownSecondHit,
             AreaTicksPct,
             AreaRangePct,
             AreaProcPct,
