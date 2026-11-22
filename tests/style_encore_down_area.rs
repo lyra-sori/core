@@ -344,24 +344,6 @@ fn a_later_level_may_name_a_second_hit_over_an_earlier_list() {
     refused_at(&later(knockdown_with(json!([]), None)), at, "names nothing");
 }
 
-/// Y5: the effect marker's tag, and that it is unshipped until the rule lands.
-#[test]
-fn the_second_hit_marker_is_named_second_hit() {
-    use stella_rain_core::expertise::StyleEffectName;
-    assert_eq!(StyleEffectName::KnockdownSecondHit.tag(), "second_hit");
-    let kind = knockdown(json!(["smashes"]));
-    let parsed: StyleKind = serde_json::from_value(kind).unwrap();
-    let tags: Vec<(&str, String)> = parsed
-        .effects()
-        .into_iter()
-        .map(|(e, at)| (e.tag(), at))
-        .collect();
-    assert!(
-        tags.contains(&("second_hit", ".second_hit".to_string())),
-        "{tags:?}"
-    );
-}
-
 /// Y6: nothing names the old key.
 #[test]
 fn nothing_names_the_old_second_hit_key() {

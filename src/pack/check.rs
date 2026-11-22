@@ -160,42 +160,6 @@ fn has_size_stack_base(base: &Weapon) -> bool {
     base.size_stacks.is_some()
 }
 
-/// A kind whose rule has not landed is refused at the kind, for every weapon of the expertise file
-/// whether or not the weapons file has a tree for it (`StyleKindName::shipped`).
-fn check_shipped(expertise: &Expertise, issues: &mut Vec<validate::Issue>) {
-    for (w, we) in expertise.weapons().iter().enumerate() {
-        for (s, style) in we.styles.iter().enumerate() {
-            let at = format!("$.weapons[{w}].styles[{s}]");
-            let mut levels = vec![(format!("{at}.kinds"), style.kinds.as_slice())];
-            for (field, option) in style_levels(style) {
-                if let Some(o) = option {
-                    levels.push((format!("{at}.{field}[0].kinds"), o.kinds.as_slice()));
-                }
-            }
-            for (path, kinds) in levels {
-                for (k, kind) in kinds.iter().enumerate() {
-                    let name = kind.name();
-                    if !name.shipped() {
-                        issues.push(validate::Issue {
-                            path: format!("{path}[{k}]"),
-                            message: format!("the kind {} is not shipped yet", name.tag()),
-                        });
-                    }
-                    // An effect or field inside a shipped kind is gated the same way.
-                    for (effect, suffix) in kind.effects() {
-                        if !effect.shipped() {
-                            issues.push(validate::Issue {
-                                path: format!("{path}[{k}]{suffix}"),
-                                message: format!("the effect {} is not shipped yet", effect.tag()),
-                            });
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 /// The steps as the buttons that reach them, `AAB, B`: the members a message names.
 fn step_names(steps: &[Vec<Press>]) -> String {
     let names: Vec<String> = steps
@@ -462,7 +426,6 @@ pub(super) fn check_style_grants(
     presets: &AttackPresets,
 ) -> Result<(), PackError> {
     let mut issues = Vec::new();
-    check_shipped(expertise, &mut issues);
     for (w, we) in expertise.weapons().iter().enumerate() {
         let Some(base) = weapons.tree(we.weapon.as_str(), None) else {
             continue;

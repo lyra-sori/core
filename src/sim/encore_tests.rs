@@ -1777,13 +1777,9 @@ fn no_press_factor_no_effect() {
     assert_eq!(smash_after(&none, "AAA", Some(600)), 0, "nothing reads it");
 }
 
-/// T31: the effect ships.
+/// T31: a wave-press encore builds.
 #[test]
-fn the_wave_presses_effect_is_shipped() {
-    use crate::expertise::StyleEffectName;
-    assert!(StyleEffectName::EncoreWavePresses.shipped());
-    assert!(StyleEffectName::AreaTicksPct.shipped());
-    assert!(StyleEffectName::AreaProcPct.shipped());
+fn a_wave_presses_encore_builds() {
     let waves = Setup::new(vec![kind(aaaaab(), 2, 180, Some(3))]).key(3);
     let _ = waves.pack();
 }

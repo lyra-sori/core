@@ -24,9 +24,7 @@
 //! closed list of effects scales the stagger and the poise damage the player deals, the damage of
 //! a smash on a boss part and the burst round a target the player staggers; a path may name it at
 //! several levels, the effects stacking in path order (ADR-SIM-9). A repeat and a factor are runtime-only fields of the
-//! step on the style's copy of the tree. A kind is unshipped until the rule that plays it lands
-//! (`StyleKindName::shipped`): parse and the schema accept it, the pack check refuses it.
-//!
+//! step on the style's copy of the tree.//!
 //! The file is untrusted (ADR-SVC-1), as the rewards are: a size limit before parsing, strict
 //! parsing, the current versions only, and every field bounded. The thresholds rise strictly,
 //! the factor is above 1, no pool is empty, every weapon preset has three complete styles, and
@@ -126,8 +124,7 @@ pub use types::{
     AreaBonus, Breaker, BreakerEffect, BurstEffect, ComboTempo, CounterBonus, CounterEffect,
     Encore, ExpertiseEffect, ExpertiseFile, ExpertiseOption, Gauge, GaugeSpend, GiantTrigger,
     KnockdownSteps, SecondHit, SetStat, SmashRepeat, Spirit, SpiritEffect, StepGrant, StepGroup,
-    StepRef, Style, StyleEffectName, StyleKind, StyleKindName, TempoEffect, TriggerEffect,
-    WeaponExpertise,
+    StepRef, Style, StyleKind, StyleKindName, TempoEffect, TriggerEffect, WeaponExpertise,
 };
 
 /// Expertise content that passed validation, and the SHA-256 of the bytes it came from.
