@@ -703,8 +703,8 @@ fn the_bundled_file_names_kinds_and_every_other_level_is_a_stat() {
             }
         }
     }
-    // 6 style levels and the 18 built upgrade and capstone levels.
-    assert_eq!(built, 24);
+    // 9 style levels and the 27 built upgrade and capstone levels.
+    assert_eq!(built, 36);
 }
 
 /// C1: the upgrade levels of the stacking kinds, of the orb break, of the repeat bleed and of the
