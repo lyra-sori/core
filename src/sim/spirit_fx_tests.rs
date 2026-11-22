@@ -856,3 +856,250 @@ fn the_raise_is_checked_one_to_the_top() {
         assert!(!e.contains("not shipped"), "{bad}: {e}");
     }
 }
+
+// ---- T10 to T15: rune_surge ----
+
+use crate::sim::runes::FIRST_SLOT;
+
+const COOLING: u32 = 5_000;
+
+/// What a press showed: the owed flag after each tick, the rune runs started (a slot's run that was
+/// not there the tick before), and the runes' cooldowns at the end.
+struct Trace {
+    owed: Vec<u8>,
+    started: u32,
+    cooldowns: Vec<u32>,
+}
+
+impl Rig {
+    /// Player `me` holds `list` as on-hit runes.
+    fn hold(&mut self, me: usize, list: &[(Rune, u32)]) {
+        let r =
+            &mut st(&mut self.e).players[PlayerIdx::new(u8::try_from(me).unwrap()).unwrap()].runes;
+        r.clear();
+        for &(rune, cooldown_left) in list {
+            r.push(HeldRune {
+                rune,
+                cooldown_left,
+            });
+        }
+    }
+
+    /// The combo at `depth` presses along `path` (one bit a press, 1 for a smash), then one press
+    /// (`smash`: B, else A), with a full gauge when `full`, foes at `px`, for `ticks` ticks.
+    fn press_from(
+        &mut self,
+        depth: u8,
+        path: u32,
+        smash: bool,
+        full: bool,
+        px: &[i32],
+        ticks: u32,
+    ) -> Trace {
+        let c = &mut st(&mut self.e).players[ME];
+        c.combo.depth = depth;
+        c.combo.path = path;
+        c.combo.window_left = 60;
+        if full {
+            c.combat.weapon_gauge = 1000;
+        }
+        let mut t = Trace {
+            owed: Vec::new(),
+            started: 0,
+            cooldowns: Vec::new(),
+        };
+        let mut before = 0;
+        for k in 0..ticks {
+            self.place(px);
+            let i = Input {
+                main: k == 0 && !smash,
+                smash: k == 0 && smash,
+                ..Input::default()
+            };
+            self.e.step(&[i, Input::default(), Input::default()]);
+            let s = st(&mut self.e);
+            t.owed.push(s.players[ME].combat.rune_fire_owed);
+            let me = s.players.id(ME);
+            let now = s
+                .runs
+                .iter()
+                .filter(|x| x.owner == me && x.slot >= FIRST_SLOT)
+                .count();
+            t.started += u32::try_from(now.saturating_sub(before)).unwrap();
+            before = now;
+        }
+        t.cooldowns = st(&mut self.e).players[ME]
+            .runes
+            .iter()
+            .map(|r| r.cooldown_left)
+            .collect();
+        t
+    }
+}
+
+fn surge(steps: Value) -> Value {
+    json!({ "type": "rune_surge", "steps": steps })
+}
+
+const AAAAA: (u8, u32) = (5, 0);
+const A_ONLY: u32 = 0;
+const B_AT_5: u32 = 0b10_0000;
+
+/// T10: an empty surge owes a fire when its level is reached: the full-gauge smash that raises to
+/// level 2 forces the cooling rune at its first hit; the next one, already at the top of what the
+/// level raises, owes none.
+#[test]
+fn the_level_reached_fires_the_runes_once() {
+    let levels = json!([[], [surge(json!([]))], []]);
+    let mut r = rig(pack(levels, true, None), 1);
+    r.hold(0, &[(Rune::Explosion, COOLING)]);
+    r.level(1);
+    let t = r.press_from(AAAAA.0, A_ONLY, true, true, &[INNER], 40);
+    assert_eq!(st(&mut r.e).players[ME].combat.spirit_level, 2);
+    assert_eq!(t.started, 1, "one forced fire");
+    assert_eq!(
+        t.cooldowns,
+        vec![COOLING - 40],
+        "the cooldown just ran down"
+    );
+    assert_eq!(t.owed.last(), Some(&0));
+    // At level 2 the next full-gauge smash raises to 3: level 3 names no surge, nothing is owed.
+    r.idle(40);
+    let t = r.press_from(AAAAA.0, A_ONLY, true, true, &[INNER], 40);
+    assert_eq!(t.started, 0);
+}
+
+/// T11: the trap: a stamp made before `spend_gauge` would be wiped by its `restart_step()`. The
+/// AAAAAB that reaches level 3 fires once; at level 3 the listed AAAAAB fires once again; and a
+/// raise of two counts as reached when it jumps over the level.
+#[test]
+fn the_flag_survives_the_gauges_spend() {
+    let aaaaab = json!([["main", "main", "main", "main", "main", "smash"]]);
+    let levels = json!([[], [], [surge(aaaaab)]]);
+    let mut r = rig(pack(levels.clone(), true, None), 1);
+    r.hold(0, &[(Rune::Explosion, COOLING)]);
+    r.level(2);
+    let t = r.press_from(AAAAA.0, A_ONLY, true, true, &[INNER], 40);
+    assert_eq!(st(&mut r.e).players[ME].combat.spirit_level, 3);
+    assert_eq!(t.started, 1, "reached");
+    assert_eq!(
+        t.owed[0], 1,
+        "owed after take_step, though spend_gauge restarted the step"
+    );
+    r.idle(40);
+    r.hold(0, &[(Rune::Explosion, COOLING)]);
+    let t = r.press_from(AAAAA.0, A_ONLY, true, true, &[INNER], 40);
+    assert_eq!(t.started, 1, "listed, not reached");
+    // A raise of two from level 0 to 2 passes level... and level 3 is reached from 1.
+    let mut r = rig(pack_raise(levels, true, None, Some(2)), 1);
+    r.hold(0, &[(Rune::Explosion, COOLING)]);
+    r.level(1);
+    let t = r.press_from(AAAAA.0, A_ONLY, true, true, &[INNER], 40);
+    assert_eq!(st(&mut r.e).players[ME].combat.spirit_level, 3);
+    assert_eq!(t.started, 1, "a jump of two reaches the level");
+}
+
+/// T12: listed steps: AA owes at its start and fires at its first landed hit; A and AAA owe
+/// nothing; the group `normals` owes on every A-only step and on no smash.
+#[test]
+fn only_the_listed_steps_owe() {
+    let levels = json!([[], [], [surge(json!([["main", "main"]]))]]);
+    let mut r = rig(pack(levels, true, None), 1);
+    r.hold(0, &[(Rune::Explosion, COOLING)]);
+    r.level(3);
+    let t = r.press_from(1, A_ONLY, false, false, &[INNER], 40);
+    assert_eq!((t.owed[0], t.started), (1, 1), "AA");
+    r.idle(40);
+    r.hold(0, &[(Rune::Explosion, COOLING)]);
+    assert_eq!(
+        r.press_from(0, A_ONLY, false, false, &[INNER], 40).started,
+        0,
+        "A"
+    );
+    r.idle(40);
+    assert_eq!(
+        r.press_from(2, A_ONLY, false, false, &[INNER], 40).started,
+        0,
+        "AAA"
+    );
+
+    let levels = json!([[], [], [surge(json!(["normals"]))]]);
+    let mut r = rig(pack(levels, true, None), 1);
+    r.hold(0, &[(Rune::Explosion, COOLING)]);
+    r.level(3);
+    for depth in 0..5u8 {
+        r.hold(0, &[(Rune::Explosion, COOLING)]);
+        let t = r.press_from(depth, A_ONLY, false, false, &[INNER], 40);
+        assert_eq!(t.started, 1, "normal step {}", depth + 1);
+        r.idle(40);
+    }
+    r.hold(0, &[(Rune::Explosion, COOLING)]);
+    let t = r.press_from(0, A_ONLY, true, false, &[INNER], 40);
+    assert_eq!(t.started, 0, "a smash");
+    let _ = B_AT_5;
+}
+
+/// T12: the dash branch owes none, though its steps are A-only.
+#[test]
+fn a_dash_branch_step_owes_nothing() {
+    let levels = json!([[], [], [surge(json!(["normals"]))]]);
+    let mut r = rig(pack(levels, true, None), 1);
+    r.hold(0, &[(Rune::Explosion, COOLING)]);
+    r.level(3);
+    st(&mut r.e).players[ME].combo.dash_strike_left = 30;
+    let t = r.press_from(0, A_ONLY, false, false, &[INNER], 5);
+    assert!(
+        st(&mut r.e).players[ME].combo.dash,
+        "the press took the dash branch"
+    );
+    assert!(t.owed.iter().all(|&o| o == 0));
+}
+
+/// T13: the owed fire is lost with the step: a step that hits nothing leaves the flag 0 the tick
+/// after, and the next step's hit fires nothing; a style change clears it too.
+#[test]
+fn the_owed_fire_is_lost_with_the_step() {
+    let levels = json!([[], [], [surge(json!([["main"]]))]]);
+    let mut r = rig(pack(levels, true, None), 1);
+    r.hold(0, &[(Rune::Explosion, COOLING)]);
+    r.level(3);
+    let t = r.press_from(0, A_ONLY, false, false, &[FAR], 60);
+    assert_eq!(t.owed[0], 1);
+    assert_eq!(t.owed.last(), Some(&0), "lost at the step's end");
+    assert_eq!(t.started, 0);
+    // The next step (AA, not listed) hits and fires nothing.
+    let t = r.press_from(1, A_ONLY, false, false, &[INNER], 40);
+    assert_eq!(t.started, 0);
+}
+
+/// T14: no second path: a surge fire is a forced fire: it adds nothing to the gauge's `per_rune`
+/// and sets no cooldown (the cooldown only runs down).
+#[test]
+fn a_surge_fire_is_a_forced_fire() {
+    let levels = json!([[], [], [surge(json!([["main"]]))]]);
+    let mut r = rig(pack(levels, true, None), 1);
+    r.hold(0, &[(Rune::Explosion, COOLING), (Rune::Thunder, 7)]);
+    r.level(3);
+    let gauge = st(&mut r.e).players[ME].combat.weapon_gauge;
+    let t = r.press_from(0, A_ONLY, false, false, &[INNER], 30);
+    assert_eq!(t.started, 2);
+    assert_eq!(t.cooldowns, vec![COOLING - 30, 0]);
+    let after = st(&mut r.e).players[ME].combat.weapon_gauge;
+    assert!(
+        after - gauge <= 20,
+        "the step's own fill only: {gauge} -> {after}"
+    );
+}
+
+/// T15: no spirit, level 0: never owes; a party of three: the surge fires its own player's runes.
+#[test]
+fn nothing_owes_without_a_level() {
+    let levels = json!([[surge(json!(["normals"]))], [], []]);
+    let mut r = rig(pack(levels, true, None), 1);
+    r.hold(0, &[(Rune::Explosion, COOLING)]);
+    let t = r.press_from(0, A_ONLY, false, false, &[INNER], 40);
+    assert_eq!((t.owed[0], t.started), (0, 0), "level 0");
+    r.level(1);
+    let t = r.press_from(0, A_ONLY, false, false, &[INNER], 40);
+    assert_eq!(t.started, 1, "level 1");
+}

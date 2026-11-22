@@ -361,10 +361,8 @@ fn the_pack_refuses_each_unshipped_spirit_effect() {
     ]));
     let ok = pack_issues(vec![gauge_kind(), plain], None);
     assert_eq!(ok, "", "{ok}");
-    let effects = [
-        json!({ "type": "rune_surge", "steps": [] }),
-        json!({ "type": "smash_repeat", "repeats": [{ "after_ticks": 30, "repeat_pct": 50 }] }),
-    ];
+    let effects =
+        [json!({ "type": "smash_repeat", "repeats": [{ "after_ticks": 30, "repeat_pct": 50 }] })];
     for effect in effects {
         let tag = effect["type"].as_str().unwrap().to_string();
         let issues = pack_issues(vec![gauge_kind(), one_level(json!([effect]))], None);
