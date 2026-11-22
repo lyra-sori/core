@@ -214,3 +214,272 @@ fn a_pulse_of_the_opening_area_does_not_spend_it() {
     assert_eq!(owed(&s, 0), 0);
     assert_eq!(rune_slots(&s, 0), vec![slot_of(Rune::Explosion)]);
 }
+
+// ---- Run level: a pack, an engine, real steps ----
+
+use super::trigger_tests::{Rig, full_effects, levelled_value, rig_from, st, trigger_kind};
+use crate::fixed::Fx;
+use crate::input::Input;
+use crate::pack::Pack;
+use serde_json::{Value, json};
+
+fn node_json(rider: bool) -> Value {
+    json!({ "anchor": "player", "ticks": 180, "rate_ticks": 20,
+        "shape": { "type": "circle", "radius": 72 * 256 },
+        "damage_pct": 30, "proc_pct": 30, "opens_with_runes": rider })
+}
+
+fn load(v: &Value) -> Pack {
+    Pack::from_bytes(&serde_json::to_vec(v).unwrap()).expect("the test pack")
+}
+
+/// The Hammer's first step with the node on its active phase.
+fn step_pack(rider: bool) -> Pack {
+    let mut v = levelled_value(vec![], vec![], vec![], vec![]);
+    let hammer = v["weapons"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["id"] == "giant_hammer")
+        .expect("the Hammer");
+    hammer["trees"][0]["weapon"]["combo"]["main"]["attack"]["inline"][1]["linger"] =
+        node_json(rider);
+    load(&v)
+}
+
+/// The Rune Bloom spin's shape: a full-gauge smash of a 12-tick wind-up, 4 active ticks with a
+/// 72 px box and the node, a 20-tick recovery; `per_rune` 4 on the gauge, and the trigger's end
+/// ring when `trigger` names it.
+fn spin_value(rider: bool, trigger: bool) -> Value {
+    let extra = if trigger {
+        let mut e = full_effects();
+        e.push(json!({ "type": "end_ring" }));
+        vec![trigger_kind(e)]
+    } else {
+        vec![]
+    };
+    let mut v = levelled_value(extra, vec![], vec![], vec![]);
+    let hammer = v["expertise"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["weapon"] == "giant_hammer")
+        .expect("the Hammer's expertise");
+    let gauge = &mut hammer["styles"][0]["kinds"][0];
+    gauge["per_rune"] = json!(4);
+    gauge["spend"]["attack"] = json!({ "inline": [
+        { "kind": "wind_up", "ticks": 12 },
+        { "kind": "active", "ticks": 4, "type": "slash", "damage": 100,
+          "hit_box": { "type": "circle", "radius": 72 * 256,
+                       "offset": { "forward": 0, "right": 0 } },
+          "linger": node_json(rider) },
+        { "kind": "recovery", "ticks": 20 }
+    ] });
+    v
+}
+
+/// What one tick left of player 0: the flag, the rune runs, the open areas, the gauge.
+#[derive(Debug, PartialEq, Eq, Clone)]
+struct Tick {
+    owed: u8,
+    runes: Vec<u8>,
+    areas: usize,
+    gauge: (u32, u32),
+}
+
+fn look(r: &mut Rig) -> Tick {
+    let s = st(&mut r.e);
+    let c = &s.players[slot(0)].combat;
+    Tick {
+        owed: c.rune_fire_owed,
+        runes: rune_slots(s, 0),
+        areas: s.lingers.len(),
+        gauge: (c.weapon_gauge, c.gauge_step_fill),
+    }
+}
+
+fn cooling_rune(r: &mut Rig) {
+    held(st(&mut r.e), 0, &[(Rune::Explosion, COOLING)]);
+}
+
+/// Presses (A, or the smash) on the first tick and runs `ticks` ticks in all.
+fn run(r: &mut Rig, smash: bool, ticks: u32) -> Vec<Tick> {
+    (0..ticks)
+        .map(|k| {
+            let press = k == 0;
+            r.step([
+                Input {
+                    main: press && !smash,
+                    smash: press && smash,
+                    ..Input::default()
+                },
+                Input::default(),
+                Input::default(),
+            ]);
+            look(r)
+        })
+        .collect()
+}
+
+fn idle(r: &mut Rig, ticks: u32) -> Vec<Tick> {
+    (0..ticks)
+        .map(|_| {
+            r.step([Input::default(); 3]);
+            look(r)
+        })
+        .collect()
+}
+
+/// How many times a rune run starts (the list goes from shorter to longer).
+fn rune_starts(t: &[Tick]) -> usize {
+    t.windows(2)
+        .filter(|w| w[1].runes.len() > w[0].runes.len())
+        .count()
+        + usize::from(t.first().is_some_and(|f| !f.runes.is_empty()))
+}
+
+const FAR_ALONG: i32 = 4_000 * 256;
+
+fn step_rig(rider: bool, along: i32) -> Rig {
+    let mut r = rig_from(1, step_pack(rider), 1);
+    r.along = along;
+    cooling_rune(&mut r);
+    r
+}
+
+/// R1: a real step with an enemy in its box: the hit fires the cooling rune once, the flag is
+/// spent, the area stands, and the next step fires nothing forced; the control never fires.
+#[test]
+fn a_real_steps_first_hit_fires_the_rune_once() {
+    let mut r = step_rig(true, Fx::px(24).0);
+    let t = run(&mut r, false, 40);
+    let opened = t.iter().position(|x| x.areas == 1).expect("the area opens");
+    let fired = t
+        .iter()
+        .position(|x| !x.runes.is_empty())
+        .expect("the owed fire lands");
+    assert!(fired >= opened, "no fire before the area opens");
+    assert_eq!(rune_starts(&t), 1, "once");
+    assert!(t[opened..fired].iter().all(|x| x.owed <= 1));
+    assert!(t[fired..].iter().all(|x| x.owed == 0), "spent at the hit");
+    assert_eq!(t.last().unwrap().areas, 1, "the area stands");
+    // The next step's hit fires nothing forced.
+    while !look(&mut r).runes.is_empty() {
+        idle(&mut r, 1);
+    }
+    let next = run(&mut r, false, 40);
+    assert_eq!(rune_starts(&next), 0);
+    assert!(next.iter().all(|x| x.owed == 0));
+    // The control.
+    let mut c = step_rig(false, Fx::px(24).0);
+    let t = run(&mut c, false, 40);
+    assert!(t.iter().any(|x| x.areas == 1));
+    assert!(t.iter().all(|x| x.owed == 0 && x.runes.is_empty()));
+}
+
+/// R2: no enemy in reach: the flag reads 1 from the opening to the step's end, then 0; an enemy
+/// that walks in is hit by pulses, and the next step's hit fires nothing forced.
+#[test]
+fn with_no_enemy_in_reach_the_fire_is_lost_at_the_steps_end() {
+    let mut r = step_rig(true, FAR_ALONG);
+    let t = run(&mut r, false, 40);
+    let first = t.iter().position(|x| x.owed == 1).expect("owed");
+    let last = t.iter().rposition(|x| x.owed == 1).unwrap();
+    assert!(t[first..=last].iter().all(|x| x.owed == 1), "1 throughout");
+    assert!(last > first, "owed over the active phase and after");
+    assert!(t[last + 1..].iter().all(|x| x.owed == 0), "then 0");
+    assert!(!t[last + 1..].is_empty());
+    assert_eq!(rune_starts(&t), 0);
+    assert!(t.iter().all(|x| x.areas <= 1));
+    // An enemy walks in: the pulses hit it, the cooling rune never fires, the flag stays 0.
+    r.along = Fx::px(24).0;
+    let mut hit = false;
+    let mut seen = Vec::new();
+    for _ in 0..40 {
+        r.step([Input::default(); 3]);
+        hit |=
+            r.e.events()
+                .iter()
+                .any(|e| matches!(e, crate::event::DomainEvent::Hit { .. }));
+        seen.push(look(&mut r));
+    }
+    assert!(hit, "a pulse hits the enemy that walked in");
+    assert_eq!(rune_starts(&seen), 0);
+    assert!(seen.iter().all(|x| x.owed == 0));
+    let next = run(&mut r, false, 40);
+    assert_eq!(
+        rune_starts(&next),
+        0,
+        "the next step's hit fires nothing forced"
+    );
+}
+
+fn spin_rig(rider: bool, trigger: bool) -> Rig {
+    let mut r = rig_from(1, load(&spin_value(rider, trigger)), 1);
+    cooling_rune(&mut r);
+    r
+}
+
+/// R3: the spin: a B at a full gauge opens the area, the first landed hit fires the cooling rune
+/// once, the gauge takes no `per_rune` from that fire, and the pulses at 20 and 40 fire none.
+#[test]
+fn the_spins_opening_hit_fires_once_and_the_pulses_fire_none() {
+    let mut r = spin_rig(true, false);
+    st(&mut r.e).players[slot(0)].combat.weapon_gauge = 100;
+    let t = run(&mut r, true, 80);
+    assert!(t.iter().any(|x| x.areas == 1), "the area opens");
+    assert_eq!(
+        rune_starts(&t),
+        1,
+        "the opening hit fires once, no pulse fires"
+    );
+    let fired = t.iter().position(|x| !x.runes.is_empty()).unwrap();
+    assert!(t[fired..].iter().all(|x| x.owed == 0));
+    assert!(
+        t.iter().all(|x| x.gauge == (0, 0)),
+        "the spent gauge takes nothing from the forced fire: {:?}",
+        t.last()
+    );
+}
+
+/// R4: the giant trigger's end ring plays the same attack: it opens its area and never owes.
+#[test]
+fn the_end_ring_opens_its_area_and_never_owes() {
+    let mut r = spin_rig(true, true);
+    st(&mut r.e).players[slot(0)].combat.weapon_gauge = 100;
+    r.set_trigger(0, 3);
+    let t = idle(&mut r, 30);
+    assert!(t.iter().any(|x| x.areas == 1), "the ring's area opens");
+    assert!(t.iter().all(|x| x.owed == 0), "and owes nothing");
+    assert_eq!(rune_starts(&t), 0);
+}
+
+/// R5: a save taken while the fire is owed decodes to the same state; the restored run hashes
+/// like the unsaved one on every later tick. (No rune is held: a held rune with no slot filled is
+/// refused by a load.)
+#[test]
+fn a_save_taken_while_the_fire_is_owed_restores_the_run() {
+    use crate::savepoint::{decode_state, encode_state};
+    let mut r = rig_from(1, step_pack(true), 1);
+    r.along = FAR_ALONG;
+    let mut t = run(&mut r, false, 40);
+    while t.last().is_some_and(|x| x.owed == 0) {
+        t = run(&mut r, false, 1);
+    }
+    assert_eq!(look(&mut r).owed, 1, "saved while owed");
+    let fresh = r.e.clone();
+    let bytes = encode_state(&r.e);
+    let (saved, ..) = decode_state(&bytes, &fresh).expect("the save decodes");
+    let mut restored = fresh.clone();
+    let before = r.e.state_hash();
+    match restored.run_mut() {
+        crate::engine::Run::V2 { state, .. } => *state = saved.v2(),
+        crate::engine::Run::V1 { .. } => panic!("the live rules"),
+    }
+    assert_eq!(restored.state_hash(), before, "decodes equal");
+    for _ in 0..40 {
+        r.e.step(&[Input::default(); 3]);
+        restored.step(&[Input::default(); 3]);
+        assert_eq!(restored.state_hash(), r.e.state_hash());
+    }
+}
