@@ -89,6 +89,23 @@ pub(crate) struct EncoreGrant {
     pub wave_presses: u32,
 }
 
+/// A style's knockdown steps and down bonus resolved once, every number inside its cap
+/// (ADR-SVC-1): the steps that knock down, how long the knockdown's `vulnerable` outlasts it, the
+/// steps that hit a downed foe a second time and at what percent, and the style's own down bonus.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct DownGrant {
+    /// Every `knockdown_steps` entry along the style's own level and the places taken, in order.
+    pub steps: Vec<crate::expertise::StepRef>,
+    /// Ticks the knockdown's `vulnerable` outlasts the knockdown, 0 for none.
+    pub vulnerable_after: u32,
+    /// The steps whose hits deal a second hit on a downed foe (a subset of `steps`).
+    pub second_hit_steps: Vec<crate::expertise::StepRef>,
+    /// The percent of the swing's damage the second hit deals, 0 with no second hit.
+    pub second_hit_pct: u32,
+    /// The style's own down bonus, replacing the rules'; `None` keeps the rules'.
+    pub down_bonus_pct: Option<u32>,
+}
+
 /// A style's combo tempo resolved once: the most stacks, each stack's attack speed and whether a
 /// full-stack smash keeps them, every number inside its cap (ADR-SVC-1, ADR-SIM-5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -442,6 +459,40 @@ pub(super) fn grant_encores(
     out
 }
 
+/// The knockdown steps and down bonus of each style and number of places of its path taken (the
+/// same index as `grant_weapons`): the `knockdown_steps` and `down_bonus_pct` kinds of the style's
+/// own level, then of each place taken, in path order, folded by `down_fold` (ADR-SVC-1).
+/// Empty when no style of the weapon names one.
+pub(super) fn grant_downs(
+    main: &WeaponRef<Weapon>,
+    base: Option<&Weapon>,
+    content: &RunContent,
+) -> Vec<Option<DownGrant>> {
+    let (WeaponRef::Preset { id, .. }, Some(_)) = (main, base) else {
+        return Vec::new();
+    };
+    let Some(expertise) = content.expertise().weapon(id) else {
+        return Vec::new();
+    };
+    let down_of = |s: &crate::expertise::Style, taken: usize| {
+        let mut grant = None;
+        for k in path_kinds(s, taken) {
+            down_fold(&mut grant, k);
+        }
+        grant
+    };
+    let mut out = Vec::new();
+    for style in &expertise.styles {
+        for taken in 0..PATH_PLACES {
+            out.push(down_of(style, taken));
+        }
+    }
+    if out.iter().all(Option::is_none) {
+        out.clear();
+    }
+    out
+}
+
 /// The giant trigger of each style and number of places of its path taken (the same index as
 /// `grant_weapons`): the `giant_trigger` kinds of the style's own level, then of each place
 /// taken, in path order, a later level's length and effects replacing the earlier ones (see
@@ -667,6 +718,38 @@ pub(in crate::sim) fn encore_fold(g: &mut Option<EncoreGrant>, e: &crate::expert
             .wave_presses
             .map_or(kept, |n| n.min(crate::expertise::MAX_COUNTED_PRESSES)),
     });
+}
+
+/// `kind` laid over the down grant `g` holds, every number inside its cap: the steps of a
+/// `knockdown_steps` add to the list, its `vulnerable_after` replaces the earlier one, its
+/// `second_hit` replaces the earlier steps and percent together, and a `down_bonus_pct` sets the
+/// style's bonus. Any other kind changes nothing.
+pub(in crate::sim) fn down_fold(g: &mut Option<DownGrant>, kind: &StyleKind) {
+    use crate::expertise::{MAX_KNOCKDOWN_STEPS, MAX_VULNERABLE_AFTER_TICKS};
+    match kind {
+        StyleKind::KnockdownSteps(k) => {
+            let grant = g.get_or_insert_with(DownGrant::default);
+            grant
+                .steps
+                .extend(k.steps.iter().take(MAX_KNOCKDOWN_STEPS).cloned());
+            if let Some(v) = k.vulnerable_after {
+                grant.vulnerable_after = v.clamp(1, MAX_VULNERABLE_AFTER_TICKS);
+            }
+            if let Some(hit) = &k.second_hit {
+                grant.second_hit_steps = hit
+                    .steps
+                    .iter()
+                    .take(MAX_KNOCKDOWN_STEPS)
+                    .cloned()
+                    .collect();
+                grant.second_hit_pct = hit.pct.clamp(1, MAX_PCT);
+            }
+        }
+        StyleKind::DownBonusPct { pct } => {
+            g.get_or_insert_with(DownGrant::default).down_bonus_pct = Some((*pct).min(MAX_PCT));
+        }
+        _ => {}
+    }
 }
 
 impl TriggerGrant {

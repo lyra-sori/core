@@ -37,11 +37,13 @@ pub(crate) use defs::{AgentDef, AgentDefs, BossDef, HordeDefs, HordeSpec};
 #[cfg(test)]
 use defs::{leash_eligible, roams};
 pub(crate) use grants::{
-    BreakerGrant, BurstGrant, CounterGrant, EncoreGrant, OrbBreakGrant, SpiritGrant, TempoGrant,
-    TriggerGrant,
+    BreakerGrant, BurstGrant, CounterGrant, DownGrant, EncoreGrant, OrbBreakGrant, SpiritGrant,
+    TempoGrant, TriggerGrant,
 };
 #[cfg(test)]
-pub(super) use grants::{counter_fold, encore_fold, spirit_fold, tempo_fold, trigger_fold};
+pub(super) use grants::{
+    counter_fold, down_fold, encore_fold, spirit_fold, tempo_fold, trigger_fold,
+};
 pub(crate) use tuning::Tuning;
 
 /// An agent definition of the run, by its place in `AgentDefs`: what an agent keeps of its
@@ -258,6 +260,12 @@ pub(crate) struct World {
     grant_encores: Vec<Option<EncoreGrant>>,
     /// Some style names an encore: the view looks for one only then.
     pub has_encore: bool,
+    /// The knockdown steps and down bonus each of those copies has (the `knockdown_steps` and
+    /// `down_bonus_pct` kinds along the style's own level and the path levels taken, folded), at
+    /// the same index; empty when no style names one.
+    grant_downs: Vec<Option<DownGrant>>,
+    /// Some style names knockdown steps or a down bonus: the hit looks for one only then.
+    pub has_down_grant: bool,
     /// The giant trigger each of those copies has (the first `giant_trigger` kind of the style's
     /// own level and the path levels taken), at the same index; empty when no style names one.
     grant_triggers: Vec<Option<TriggerGrant>>,
@@ -432,6 +440,15 @@ impl World {
             return None;
         }
         self.grant_encores.get(self.grant_slot(s, me)?)?.as_ref()
+    }
+
+    /// The knockdown steps and down bonus player `me`'s style gives, read from the same slot as
+    /// `weapon_of`; none after one bool test for a run that names none.
+    pub(crate) fn down_of(&self, s: &super::state::State, me: PlayerIdx) -> Option<&DownGrant> {
+        if !self.has_down_grant {
+            return None;
+        }
+        self.grant_downs.get(self.grant_slot(s, me)?)?.as_ref()
     }
 
     /// The giant trigger player `me`'s style gives, read from the same slot as `weapon_of`; none
