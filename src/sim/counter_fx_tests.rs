@@ -7,7 +7,9 @@ use super::counter_tests::{
 };
 use super::entity::Who;
 use super::runes::FIRST_SLOT;
-use super::state::{Dir, HeldRune, OrbState, ZoneState};
+use super::state::{
+    Dir, EliteState, HeldRune, MoveOrder, OrbState, PartState, ShrineState, Stagger, ZoneState,
+};
 use super::world::{CounterGrant, counter_fold};
 use crate::attack::ZoneShape;
 use crate::engine::{Engine, Run};
@@ -907,4 +909,568 @@ fn the_counter_and_the_helper_clear_the_same_orbs() {
     }
     assert_eq!(orbs_left(&mut h), by_counter);
     assert_eq!(named(&as_json(&ev), "OrbBroken"), events);
+}
+
+// ---- pull_round: T18 to T24 ----
+
+fn pull_kind(radius: u32, ticks: u32, more: Vec<Value>) -> Value {
+    let mut effects = more;
+    effects.push(json!({ "type": "pull_round", "radius_px": radius, "ticks": ticks }));
+    counter_kind(json!(effects))
+}
+
+/// Enemy `i` placed `dx` px along x from player 0 (the swings go down, so none is hit).
+fn put(r: &mut Rig, i: usize, dx: i32) {
+    let s = st(&mut r.e);
+    let me = s.players[ME].at;
+    s.enemies[i].at = Point {
+        x: Fx(me.x.0 + Fx::px(dx).0),
+        y: me.y,
+    };
+    s.enemies[i].order = None;
+    s.enemies[i].hp = 1_000_000_000;
+}
+
+/// The distance between enemy `i` and player 0 in raw units.
+fn gap_of(r: &mut Rig, i: usize) -> i64 {
+    let s = st(&mut r.e);
+    let (me, e) = (s.players[ME].at, s.enemies[i].at);
+    let (dx, dy) = (
+        i64::from(e.x.0) - i64::from(me.x.0),
+        i64::from(e.y.0) - i64::from(me.y.0),
+    );
+    i64::try_from((dx * dx + dy * dy).unsigned_abs().isqrt()).unwrap()
+}
+
+/// Player 0's agent radius and the contact distance of an enemy of the rig's def.
+fn contact(r: &mut Rig) -> i64 {
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let radius = world.defs.agent(state.enemies[0].def).radius.0;
+    i64::from(world.tuning.player_radius) + i64::from(radius)
+}
+
+/// Every enemy of the rig has a circle of `px` pixels.
+fn agent_radius(r: &mut Rig, px: i32) {
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let def = state.enemies[0].def;
+    std::sync::Arc::make_mut(world).defs.agent_mut(def).radius = Fx::px(px);
+}
+
+/// Player 0's counter pays now, as at a first landed hit on enemy 0 of `hit` damage: the mark
+/// is set (so the counter's stagger factor applies) and `counter_pay` runs.
+fn pay(r: &mut Rig, hit: u32) -> Vec<Value> {
+    let mut events = Vec::new();
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    state.players[ME].combat.counter_bonus_step = 1;
+    let g = world.counter_of(state, ME).expect("a counter").clone();
+    super::player::counter_pay(world, state, ME, &g, (Who::Enemy(0), hit), &mut events);
+    as_json(&events)
+}
+
+fn ordered(r: &mut Rig) -> Vec<bool> {
+    st(&mut r.e)
+        .enemies
+        .iter()
+        .map(|e| e.order.is_some())
+        .collect()
+}
+
+fn idle_ticks(r: &mut Rig, n: u32) {
+    for _ in 0..n {
+        r.e.step(&[Input::default(); 3]);
+    }
+}
+
+/// T18 (pulls the round): regular enemies at 40 px, 90 px and 100 px (a circle of 10 px reaches
+/// the 96 px round) get a move order; after the effect's `ticks` each stands where its circle
+/// touches the player's; one at 150 px is not moved; a shorter `ticks` arrives sooner.
+#[test]
+fn pull_round_draws_the_round_in() {
+    for ticks in [12u32, 3] {
+        let mut r = rig(1, vec![pull_kind(96, ticks, vec![])], 4);
+        agent_radius(&mut r, 10);
+        face_down(&mut r);
+        for (i, dx) in [40, 90, 100, 150].into_iter().enumerate() {
+            put(&mut r, i, dx);
+        }
+        let before = st(&mut r.e).enemies[3].at;
+        pay(&mut r, 10);
+        assert_eq!(
+            ordered(&mut r),
+            vec![true, true, true, false],
+            "ticks {ticks}"
+        );
+        assert_eq!(st(&mut r.e).enemies[3].at, before);
+        let contact = contact(&mut r);
+        if ticks == 12 {
+            idle_ticks(&mut r, 3);
+            assert!(gap_of(&mut r, 2) > contact, "not there yet");
+            idle_ticks(&mut r, 9);
+        } else {
+            idle_ticks(&mut r, ticks);
+        }
+        for i in 0..3 {
+            assert_eq!(gap_of(&mut r, i), contact, "enemy {i}, ticks {ticks}");
+        }
+    }
+}
+
+/// T19 (not the unhurtable): a shrine, a mimic in disguise and a dead enemy in the round are not
+/// moved; a downed player's counter pulls nothing.
+#[test]
+fn pull_round_leaves_the_unhurtable() {
+    let mut r = rig(1, vec![pull_kind(96, 12, vec![])], 4);
+    face_down(&mut r);
+    for i in 0..4 {
+        put(&mut r, i, 60);
+    }
+    {
+        let s = st(&mut r.e);
+        s.enemies[0].shrine = Some(Box::new(ShrineState {
+            fight: None,
+            guardians: vec![],
+        }));
+        let at = s.enemies[1].at;
+        s.enemies[1].elite = Some(EliteState {
+            home: at,
+            called: false,
+            boss_call: Default::default(),
+            disguised: true,
+            stagger: Stagger::default(),
+        });
+        s.enemies[2].hp = 0;
+    }
+    pay(&mut r, 10);
+    assert_eq!(
+        ordered(&mut r),
+        vec![false, false, false, true],
+        "the regular one only"
+    );
+    // A downed player's payout pulls nothing.
+    let mut d = rig(1, vec![pull_kind(96, 12, vec![])], 1);
+    face_down(&mut d);
+    put(&mut d, 0, 60);
+    st(&mut d.e).players[ME].hp = 0;
+    pay(&mut d, 10);
+    assert_eq!(ordered(&mut d), vec![false]);
+}
+
+/// An elite's gauge.
+fn gauge(r: &mut Rig, i: usize) -> u32 {
+    st(&mut r.e).enemies[i]
+        .elite
+        .as_ref()
+        .expect("an elite")
+        .stagger
+        .gauge
+}
+
+fn make_elite(r: &mut Rig, i: usize) {
+    let s = st(&mut r.e);
+    let at = s.enemies[i].at;
+    s.enemies[i].elite = Some(EliteState {
+        home: at,
+        called: false,
+        boss_call: Default::default(),
+        disguised: false,
+        stagger: Stagger::default(),
+    });
+}
+
+/// Rules with a stagger gauge of 1000 for the rig's enemy def.
+fn with_stagger(r: &mut Rig) {
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let def = state.enemies[0].def;
+    let w = std::sync::Arc::make_mut(world);
+    w.defs.agent_mut(def).stagger_max = Some(1_000);
+    w.has_stagger = true;
+}
+
+fn stagger_300() -> Vec<Value> {
+    vec![json!({ "type": "stagger_pct", "pct": 300 })]
+}
+
+/// T20 (elites resist): an elite in the round keeps its place and its gauge gains the pull's
+/// value (30) scaled by the counter's `stagger_pct` 300: 90; two elites each gain 90; one
+/// outside the radius, a staggered one and a dead one gain nothing.
+#[test]
+fn an_elite_in_the_round_resists_and_fills() {
+    let mut r = rig(1, vec![pull_kind(96, 12, stagger_300())], 6);
+    with_stagger(&mut r);
+    face_down(&mut r);
+    for (i, dx) in [60, 80, 150, 70, 50, 40].into_iter().enumerate() {
+        put(&mut r, i, dx);
+    }
+    // 0 is the hit enemy, regular. 1 and 4: elites in the round. 2: outside. 3: staggered. 5: dead.
+    for i in [1, 2, 3, 4, 5] {
+        make_elite(&mut r, i);
+    }
+    st(&mut r.e).enemies[3]
+        .elite
+        .as_mut()
+        .unwrap()
+        .stagger
+        .staggered = 100;
+    st(&mut r.e).enemies[5].hp = 0;
+    let places: Vec<Point> = st(&mut r.e).enemies.iter().map(|e| e.at).collect();
+    pay(&mut r, 10);
+    assert_eq!(
+        (gauge(&mut r, 1), gauge(&mut r, 4)),
+        (90, 90),
+        "each elite in the round gains the pull's 30 scaled by 300"
+    );
+    assert_eq!(gauge(&mut r, 2), 0, "outside the radius");
+    assert_eq!(gauge(&mut r, 3), 0, "staggered");
+    assert_eq!(gauge(&mut r, 5), 0, "dead");
+    let s = st(&mut r.e);
+    for i in [1, 2, 3, 4, 5] {
+        assert!(s.enemies[i].order.is_none(), "elite {i} is not pulled");
+        assert_eq!(s.enemies[i].at, places[i]);
+    }
+    assert!(s.enemies[0].order.is_some(), "the regular enemy is");
+}
+
+/// The boss stood up at `body` px along x from player 0 with parts at the offsets (px), as
+/// `size_tests` stands one up: the run is played until one spawns.
+fn boss_rig(body: i32, parts: &[i32]) -> Rig {
+    let mut r = rig(1, vec![pull_kind(96, 12, stagger_300())], 0);
+    for _ in 0..40_000 {
+        if st(&mut r.e).boss.is_some() {
+            break;
+        }
+        r.idle(1);
+    }
+    face_down(&mut r);
+    let s = st(&mut r.e);
+    let me = s.players[ME].at;
+    let id0 = s.next_id;
+    s.next_id += 4;
+    let b = s.boss.as_mut().expect("a boss");
+    b.invulnerable = 0;
+    b.hp = b.hp.max(1);
+    b.at = Point {
+        x: Fx(me.x.0 + Fx::px(body).0),
+        y: me.y,
+    };
+    let kind = b.kind;
+    b.parts = parts
+        .iter()
+        .enumerate()
+        .map(|(i, &off)| PartState {
+            id: EntityId(id0 + u32::try_from(i).unwrap()),
+            name: crate::id::ContentId::from("horn"),
+            kind,
+            hp: 1_000_000_000,
+            max_hp: 1_000_000_000,
+            defence: 0,
+            offset: Point {
+                x: Fx::px(off),
+                y: Fx(0),
+            },
+            radius: Fx::px(20).0,
+            statuses: Default::default(),
+        })
+        .collect();
+    r
+}
+
+fn boss_gauge(r: &mut Rig) -> u32 {
+    st(&mut r.e).boss.as_ref().expect("a boss").stagger.gauge
+}
+
+/// T21 (the boss): with its body at 80 px, with only a part inside the round and with the body
+/// and two parts inside, its gauge gains 90 once; the boss is never moved; an invulnerable boss
+/// gains nothing; with no stagger rules the pull still moves the regular enemies and fills
+/// nothing.
+#[test]
+fn the_boss_takes_the_pull_fill_once() {
+    // The body, then only a part (the body 600 px away, a part 520 px back toward the player),
+    // then the body and two parts.
+    for (body, parts) in [(80, vec![]), (600, vec![-520]), (80, vec![0, 10])] {
+        let mut r = boss_rig(body, &parts);
+        let before = st(&mut r.e).boss.as_ref().unwrap().at;
+        pay(&mut r, 10);
+        assert_eq!(boss_gauge(&mut r), 90, "body {body}, parts {parts:?}");
+        assert_eq!(
+            st(&mut r.e).boss.as_ref().unwrap().at,
+            before,
+            "never moved"
+        );
+    }
+    // Nowhere near the round: nothing.
+    let mut r = boss_rig(600, &[]);
+    pay(&mut r, 10);
+    assert_eq!(boss_gauge(&mut r), 0);
+    // Invulnerable: stun::fill's own rule.
+    let mut r = boss_rig(80, &[]);
+    st(&mut r.e).boss.as_mut().unwrap().invulnerable = 10;
+    pay(&mut r, 10);
+    assert_eq!(boss_gauge(&mut r), 0);
+    // No stagger rules: regular enemies are still pulled, nothing fills.
+    let mut r = rig(1, vec![pull_kind(96, 12, stagger_300())], 2);
+    face_down(&mut r);
+    put(&mut r, 0, 60);
+    put(&mut r, 1, 70);
+    make_elite(&mut r, 1);
+    assert!(!{
+        let Run::V2 { world, .. } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        world.has_stagger
+    });
+    pay(&mut r, 10);
+    assert_eq!(ordered(&mut r), vec![true, false]);
+    assert_eq!(gauge(&mut r, 1), 0);
+}
+
+/// Foe 0 is hit at 24 px ahead (down) every tick, the rest stand `behind` px behind (up) each
+/// tick up to the first hit; the play records the tick of the first hit and, per tick, which
+/// of the other foes has a move order.
+struct PullPlay {
+    hit: Option<usize>,
+    orders: Vec<Vec<bool>>,
+    events: Vec<Vec<Value>>,
+}
+
+fn play_pull(r: &mut Rig, behind_px: &[i32], ticks: u32) -> PullPlay {
+    {
+        let p = &mut st(&mut r.e).players[ME];
+        p.combat.counter_window = 30;
+        p.combo.dash_strike_left = 1_000;
+    }
+    let mut o = PullPlay {
+        hit: None,
+        orders: vec![],
+        events: vec![],
+    };
+    for k in 0..ticks {
+        {
+            let s = st(&mut r.e);
+            let me = s.players[ME].at;
+            s.enemies[0].at = Point {
+                x: me.x,
+                y: Fx(me.y.0 + Fx::px(24).0),
+            };
+            s.enemies[0].hp = s.enemies[0].hp.max(1_000_000_000 - 1).max(1);
+            for (i, &d) in behind_px.iter().enumerate() {
+                let e = &mut s.enemies[i + 1];
+                e.at = Point {
+                    x: me.x,
+                    y: Fx(me.y.0 - Fx::px(d).0),
+                };
+                if o.hit.is_some() {
+                    e.order = None;
+                }
+            }
+        }
+        let input = Input {
+            main: k == 0,
+            ..Input::default()
+        };
+        r.e.step(&[input, Input::default(), Input::default()]);
+        let k = usize::try_from(k).unwrap();
+        let lost = st(&mut r.e).enemies[0].hp < 1_000_000_000;
+        if lost && o.hit.is_none() {
+            o.hit = Some(k);
+        }
+        o.orders.push(
+            st(&mut r.e).enemies[1..]
+                .iter()
+                .map(|e| e.order.is_some())
+                .collect(),
+        );
+        o.events.push(as_json(r.e.events()));
+    }
+    o
+}
+
+/// T22 (once, at the first hit): the pull happens at the first landed combo hit and not at the
+/// take; a second hit of the step pulls nothing more; a whiffed counter pulls nothing.
+#[test]
+fn pull_round_runs_once_at_the_first_hit() {
+    let mut r = rig(1, vec![pull_kind(96, 12, vec![])], 3);
+    face_down(&mut r);
+    let o = play_pull(&mut r, &[60, 70], 50);
+    let hit = o.hit.expect("the counter lands");
+    assert!(hit > 0, "the hit comes after the take");
+    assert!(
+        o.orders[..hit].iter().all(|t| t.iter().all(|x| !x)),
+        "not at the take"
+    );
+    assert_eq!(o.orders[hit], vec![true, true], "at the first hit");
+    assert!(
+        o.orders[hit + 1..].iter().all(|t| t.iter().all(|x| !x)),
+        "orders are cleared after the first hit and none came again"
+    );
+    // A whiff pulls nothing.
+    let mut w = rig(1, vec![pull_kind(96, 12, vec![])], 3);
+    face_down(&mut w);
+    {
+        let p = &mut st(&mut w.e).players[ME];
+        p.combat.counter_window = 30;
+        p.combo.dash_strike_left = 1_000;
+    }
+    for k in 0..50 {
+        for i in 0..3 {
+            put(&mut w, i, 400);
+        }
+        let input = Input {
+            main: k == 0,
+            ..Input::default()
+        };
+        w.e.step(&[input, Input::default(), Input::default()]);
+        assert!(ordered(&mut w).iter().all(|x| !x));
+    }
+}
+
+/// T23 (order of the payout): all six payout effects with a refund and a gauge fill: after one
+/// hit the gauge's event comes before the bullet clear's, the pull's orders, the stacks and the
+/// rune run are all there, and the same counter with the effects listed in reverse gives the
+/// same events and the same state.
+#[test]
+fn the_payout_has_a_fixed_order() {
+    let effects = || {
+        vec![
+            json!({ "type": "refund_evade" }),
+            json!({ "type": "gauge_fill_pct", "pct": 25 }),
+            json!({ "type": "pull_round", "radius_px": 96, "ticks": 12 }),
+            json!({ "type": "fill_size_stacks" }),
+            json!({ "type": "clear_bullets", "radius_px": 96 }),
+            json!({ "type": "fire_runes" }),
+        ]
+    };
+    let play = |reverse: bool| {
+        let mut list = effects();
+        if reverse {
+            list.reverse();
+        }
+        let kinds = vec![gauge_kind(json!({})), counter_kind(json!(list))];
+        let mut r = sized(1, kinds, 2, true);
+        face_down(&mut r);
+        let near = behind(&mut r, 0, 50, 0);
+        st(&mut r.e).orbs.push(orb(near, true));
+        held(&mut r, 0, &[(Rune::Explosion, COOLING)]);
+        {
+            let p = &mut st(&mut r.e).players[ME];
+            p.evade_charges = 2;
+            p.evade_recovering.clear();
+            p.evade_recovering.push(300);
+        }
+        let o = play_pull(&mut r, &[60], 50);
+        let hit = o.hit.expect("a hit");
+        let events: Vec<String> = o.events[hit]
+            .iter()
+            .map(|e| e["type"].as_str().unwrap().to_string())
+            .collect();
+        let s = st(&mut r.e);
+        let c = &s.players[ME].combat;
+        let runs = s.runs.iter().filter(|x| x.slot >= FIRST_SLOT).count();
+        (
+            events,
+            o.orders[hit].clone(),
+            (c.size_stacks, c.size_ticks > 0, c.weapon_gauge),
+            runs,
+            s.players[ME].evade_recovering.len(),
+            r.e.state_hash(),
+        )
+    };
+    let (events, orders, stacks, runs, recovering, hash) = play(false);
+    let gauge_at = events
+        .iter()
+        .position(|e| e == "GaugeFilled")
+        .expect("the fill event");
+    let orb_at = events
+        .iter()
+        .position(|e| e == "OrbBroken")
+        .expect("the clear event");
+    assert!(
+        gauge_at < orb_at,
+        "the gauge fill precedes the bullet clear: {events:?}"
+    );
+    assert_eq!(orders, vec![true], "the pull's order");
+    assert_eq!(stacks, (3, true, 25), "the stacks and the gauge");
+    assert_eq!((runs, recovering), (1, 0), "a rune run, the refund");
+    assert_eq!(play(true), (events, orders, stacks, runs, recovering, hash));
+}
+
+/// T24 (determinism): two engines from the same stage, seed and inputs with all four named hash
+/// equal on every tick; a savepoint taken after the take and before the first hit and restored
+/// plays the same payout once. (No rune is held in this one: a savepoint refuses runes the slots
+/// do not match, so the rune fire's own determinism is the first half's hash and T1's runs.)
+#[test]
+fn the_four_effects_are_deterministic_and_survive_a_savepoint() {
+    let kinds = || {
+        vec![counter_kind(json!([
+            { "type": "pull_round", "radius_px": 96, "ticks": 12 },
+            { "type": "fill_size_stacks" },
+            { "type": "clear_bullets", "radius_px": 96 },
+            { "type": "fire_runes" }
+        ]))]
+    };
+    let setup = || {
+        let mut r = sized(1, kinds(), 2, true);
+        face_down(&mut r);
+        // The style the rig put on the player is a tree point taken: the savepoint wants the
+        // level that earns it.
+        if let Some(g) = st(&mut r.e).players.career_mut(ME).expertise.as_mut() {
+            g.level = 10;
+        }
+        let near = behind(&mut r, 0, 50, 0);
+        st(&mut r.e).orbs.push(orb(near, true));
+        {
+            let p = &mut st(&mut r.e).players[ME];
+            p.combat.counter_window = 30;
+            p.combo.dash_strike_left = 1_000;
+        }
+        r
+    };
+    let drive = |r: &mut Rig, k: u32| {
+        let input = Input {
+            main: k == 0,
+            ..Input::default()
+        };
+        let (_, ev) = r.step([input, Input::default(), Input::default()]);
+        (r.e.state_hash(), count(&ev, "OrbBroken"))
+    };
+    let (mut a, mut b) = (setup(), setup());
+    for k in 0..40 {
+        assert_eq!(drive(&mut a, k).0, drive(&mut b, k).0, "tick {k}");
+    }
+    // The savepoint: after the take (tick 0), before the first landed hit.
+    let mut a = setup();
+    drive(&mut a, 0);
+    assert_eq!(a.payout(0), 1, "taken, not yet paid");
+    let pack = pack_patched(kinds(), with_stacks);
+    let fresh_setup = RunSetup {
+        mode: "time_limit".into(),
+        weapon: "giant_hammer".into(),
+        seed: 20_261_114,
+        ..RunSetup::default()
+    };
+    let fresh = Engine::start_party_with(&fresh_setup, pack.content(), 1).expect("a run");
+    let bytes = crate::savepoint::encode_state(&a.e);
+    let (state, ledger, counted, stats) =
+        crate::savepoint::decode_state(&bytes, &fresh).expect("the state decodes");
+    let mut b = Rig {
+        e: fresh.with_saved(state, ledger, counted, stats),
+        foes: a.foes.clone(),
+    };
+    assert_eq!(b.payout(0), 1, "the owed flag round-trips");
+    let (mut cleared_a, mut cleared_b) = (0, 0);
+    for k in 1..40 {
+        let (ha, ca) = drive(&mut a, k);
+        let (hb, cb) = drive(&mut b, k);
+        assert_eq!(ha, hb, "tick {k}");
+        (cleared_a, cleared_b) = (cleared_a + ca, cleared_b + cb);
+    }
+    assert_eq!((cleared_a, cleared_b), (1, 1), "the payout plays once");
+    assert_eq!(b.payout(0), 0);
 }

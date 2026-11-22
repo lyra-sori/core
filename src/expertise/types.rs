@@ -702,9 +702,9 @@ impl StyleEffectName {
             | Self::SpiritSmashRepeat
             | Self::CounterFireRunes
             | Self::CounterFillSizeStacks
-            | Self::CounterClearBullets => true,
-            Self::CounterPullRound
-            | Self::EncoreWavePresses
+            | Self::CounterClearBullets
+            | Self::CounterPullRound => true,
+            Self::EncoreWavePresses
             | Self::KnockdownVulnerableAfter
             | Self::KnockdownSecondHitPct
             | Self::AreaTicksPct

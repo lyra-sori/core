@@ -241,7 +241,12 @@ fn pack_issues_with(kinds: Vec<Value>, stacks: bool) -> String {
 }
 
 /// The new effects whose rule has landed: the pack loads them.
-const SHIPPED: [&str; 3] = ["fire_runes", "fill_size_stacks", "clear_bullets"];
+const SHIPPED: [&str; 4] = [
+    "fire_runes",
+    "fill_size_stacks",
+    "clear_bullets",
+    "pull_round",
+];
 
 /// E3: the pack check refuses each new effect as unshipped, at its entry; a counter naming the six
 /// built effects loads.
