@@ -25,16 +25,13 @@ fn the_list_of_kinds_is_the_schemas() {
 
 /// The test a rule task edits when it flips an arm of `shipped`.
 #[test]
-fn the_unshipped_kinds_are_the_four_wave_three_kinds() {
-    use StyleKindName::{AreaBonus, DownBonusPct, Encore, KnockdownSteps};
+fn the_unshipped_kinds_are_the_three() {
+    use StyleKindName::{AreaBonus, DownBonusPct, KnockdownSteps};
     let unshipped: Vec<StyleKindName> = StyleKindName::ALL
         .into_iter()
         .filter(|n| !n.shipped())
         .collect();
-    assert_eq!(
-        unshipped,
-        [Encore, KnockdownSteps, DownBonusPct, AreaBonus,]
-    );
+    assert_eq!(unshipped, [KnockdownSteps, DownBonusPct, AreaBonus]);
 }
 
 #[test]
@@ -131,7 +128,7 @@ fn the_list_of_effects_is_the_schemas() {
 
 /// The test a rule task edits when it flips an arm of `StyleEffectName::shipped`.
 #[test]
-fn the_unshipped_effects_are_the_new_ones() {
+fn the_unshipped_effects_are_the_remaining() {
     use StyleEffectName::*;
     let unshipped: Vec<StyleEffectName> = StyleEffectName::ALL
         .into_iter()
@@ -140,7 +137,6 @@ fn the_unshipped_effects_are_the_new_ones() {
     assert_eq!(
         unshipped,
         [
-            EncoreWavePresses,
             KnockdownVulnerableAfter,
             KnockdownSecondHitPct,
             AreaTicksPct,

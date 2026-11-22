@@ -56,6 +56,10 @@ pub(in crate::sim) fn advance_runs(world: &World, s: &mut State, events: &mut Ve
             if world.has_repeat && last_active_ends(world, r) {
                 crate::sim::combat::queue_repeats(world, s, kept);
             }
+            // The encore's window opens at the same moment: one `bool` at a phase change.
+            if world.has_encore && last_active_ends(world, &s.runs[kept]) {
+                crate::sim::combat::encore_check(world, s, kept);
+            }
             let r = &mut s.runs[kept];
             r.phase += 1;
             r.tick = 0;

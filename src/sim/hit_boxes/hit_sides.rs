@@ -69,6 +69,22 @@ fn shot(w: &Swing) -> Shot {
     }
 }
 
+/// A player's own combo swing has hit the boss, or a part, while it is staggered: the step's flag
+/// the encore's boss clause reads at the step's last active phase end. Called as the hit lands,
+/// before that hit's own stagger fill, so a hit that itself staggers the boss does not count. A
+/// companion's, a rune's and a skill's swing are not the player's combo swing. Cold: the caller
+/// has checked `World::has_encore`.
+#[inline(never)]
+fn encore_boss_stamp(s: &mut State, w: &Swing) {
+    if !w.combo || !crate::sim::stun::is_staggered(s, Who::Boss) {
+        return;
+    }
+    let Some(me) = s.players.of_id(w.owner) else {
+        return;
+    };
+    s.players[me].combat.step_flags |= crate::limits::STEP_FLAG_BOSS_STAGGERED;
+}
+
 /// The boss, its parts and the enemies, in entity-ID order. An invulnerable boss shields its
 /// parts, as it does from orbs.
 pub(super) fn hit_enemy_side(
@@ -86,6 +102,9 @@ pub(super) fn hit_enemy_side(
         if boss.invulnerable == 0 {
             let (id, at, radius) = (boss.id, boss.at, def.radius.0);
             if boss.hp > 0 && covers(w, at, radius) && take_hit(s, w, id) {
+                if stage.has_encore {
+                    encore_boss_stamp(s, w);
+                }
                 let c = counterable(stage, s, me, w, id);
                 damage(stage, s, me, shot(w), Who::Boss, events);
                 super::stun::counter_bonus_stun(
@@ -109,6 +128,9 @@ pub(super) fn hit_enemy_side(
                 };
                 let (id, hp, radius) = (part.id, part.hp, part.radius);
                 if hp > 0 && covers(w, s.at(Who::BossPart(i)), radius) && take_hit(s, w, id) {
+                    if stage.has_encore {
+                        encore_boss_stamp(s, w);
+                    }
                     let owner = s.boss_state().id;
                     let c = counterable(stage, s, me, w, owner);
                     // The breaker's factor on a smash step's hit on a part.

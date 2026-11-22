@@ -83,9 +83,25 @@ pub(in crate::sim) fn counted_presses(c: &ComboState, extra: u32) -> u32 {
         .min(crate::expertise::MAX_COUNTED_PRESSES)
 }
 
-/// The presses the spirit level `me` has now adds to a smash's counted presses (`extra_presses`),
-/// 0 without a spirit. Read when the attack starts; the sum is held by `counted_presses`.
+/// The presses a smash's counted presses gain beyond the path's, read when the attack starts: the
+/// spirit level's `extra_presses` and the encore's `wave_presses` while its window runs, one sum.
+/// The sum is held by `counted_presses`.
 pub(in crate::sim) fn extra_counted_presses(stage: &World, s: &State, me: PlayerIdx) -> u32 {
+    spirit_presses(stage, s, me).saturating_add(encore_presses(stage, s, me))
+}
+
+/// The presses the encore's window adds to a smash's counted presses (`wave_presses`), 0 outside
+/// the window and where none is named.
+fn encore_presses(stage: &World, s: &State, me: PlayerIdx) -> u32 {
+    if !stage.has_encore || s.players[me].combat.encore_ticks == 0 {
+        return 0;
+    }
+    stage.encore_of(s, me).map_or(0, |g| g.wave_presses)
+}
+
+/// The presses the spirit level `me` has now adds to a smash's counted presses (`extra_presses`),
+/// 0 without a spirit.
+fn spirit_presses(stage: &World, s: &State, me: PlayerIdx) -> u32 {
     if !stage.has_spirit {
         return 0;
     }
@@ -323,6 +339,13 @@ fn take_step(
             return;
         }
     }
+    // The encore: the first combo started while it is ready begins `skip_presses` deep, and the
+    // press may differ (auto mode's, along its recorded path).
+    let smash = if !onward && stage.has_encore && s.players[me].combat.encore_ready == 1 {
+        encore_start(stage, s, me, main, smash, by_hand).unwrap_or(smash)
+    } else {
+        smash
+    };
     let c = &mut s.players[me].combo;
     c.hand |= by_hand;
     c.path |= u32::from(smash) << c.depth;
@@ -396,6 +419,50 @@ fn take_step(
             tempo_on_smash(stage, s, me, events);
         }
     }
+}
+
+/// A combo that starts at the root while the encore is ready starts as though `skip_presses` A
+/// presses had been taken: the combo is put at that depth with the path of A presses, and the
+/// press that follows plays the step there. Returns the press the step is, `None` for a start the
+/// tree or the encore cannot play (a dash-branch start, a step missing at that depth, an auto
+/// combo whose recorded path does not start with the skipped presses): that start is plain and the
+/// encore stays ready. The auto press at the root is the auto path's bit 0, but the step played
+/// is at depth `skip`, so a press that is not by hand is the path's bit `skip`. Cold: one `bool`
+/// and one flag test in `take_step`.
+#[inline(never)]
+fn encore_start(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    main: &Weapon,
+    smash: bool,
+    by_hand: bool,
+) -> Option<bool> {
+    let skip = stage.encore_of(s, me)?.skip_presses;
+    let c = &mut s.players[me].combo;
+    if c.dash {
+        return None;
+    }
+    let press = if by_hand {
+        smash
+    } else {
+        let low = (1u32 << skip) - 1;
+        if c.auto_path & low != 0 || c.auto_depth <= skip {
+            return None;
+        }
+        c.auto_path >> skip & 1 == 1
+    };
+    // The tree has the skipped presses and the step the press reaches after them.
+    let mut branches = &main.combo;
+    for _ in 0..skip {
+        branches = &branches.get(false)?.next;
+    }
+    branches.get(press)?;
+    c.depth = skip;
+    c.path = 0;
+    c.levels = 0;
+    s.players[me].combat.encore_ready = 0;
+    Some(press)
 }
 
 /// The current step's attack starts in the combo slot along the facing, at the
@@ -476,15 +543,7 @@ pub(super) fn strike(
     range_pct = range_pct.saturating_add(size_range_pct(stage, s, me));
     let strike = attacks::Strike {
         bonus_pct,
-        speed_pct: if stage.has_tempo {
-            // The stacks held when the attack starts, under the run's cap (ADR-SIM-9).
-            crate::run_stats::capped_attack_speed_pct(
-                levels::attack_speed(s, me).saturating_add(tempo_speed_pct(stage, s, me)),
-                s.max_attack_speed_pct,
-            )
-        } else {
-            levels::attack_speed(s, me)
-        },
+        speed_pct: style_speed_pct(stage, s, me),
         range_pct,
         smash,
     };
@@ -493,6 +552,29 @@ pub(super) fn strike(
     s.players[me].combo.running = attacks::start_player(
         stage, s, me, COMBO_SLOT, facing, attack, damage, strike, events,
     );
+}
+
+/// The attack speed percent a step starts with: the levels' own, plus the style's terms under the
+/// run's cap (the tempo's stacks and the encore's window, both as held when the attack starts,
+/// ADR-SIM-9); the levels' alone when no style names either.
+fn style_speed_pct(stage: &World, s: &State, me: PlayerIdx) -> u32 {
+    if stage.has_tempo || stage.has_encore {
+        let styled = tempo_speed_pct(stage, s, me).saturating_add(encore_speed_pct(stage, s, me));
+        crate::run_stats::capped_attack_speed_pct(
+            levels::attack_speed(s, me).saturating_add(styled),
+            s.max_attack_speed_pct,
+        )
+    } else {
+        levels::attack_speed(s, me)
+    }
+}
+
+/// The attack speed percent the encore's window adds while it runs, 0 outside it.
+fn encore_speed_pct(stage: &World, s: &State, me: PlayerIdx) -> u32 {
+    if !stage.has_encore || s.players[me].combat.encore_ticks == 0 {
+        return 0;
+    }
+    stage.encore_of(s, me).map_or(0, |g| g.speed_pct)
 }
 
 /// The direction from the main character to the entity `target`, if it is there and not on

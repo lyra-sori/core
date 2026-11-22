@@ -68,6 +68,15 @@
 //! `hit_boxes::hit_enemy_side` (a smash step's hit on a boss part); a fourth, on the ticks of the
 //! stagger the fill starts, is `breaker_stagger_ticks` in the same call, once the gauge is full.
 //! Its burst is `stagger_burst`, called by `stun::fill` right after `stagger` in the same call.
+//! The encore (when the style names the `encore` kind): a combo step the grant names, whose
+//! last active phase ends having set the crowd sweep or hit the boss while it was staggered
+//! (`STEP_FLAG_BOSS_STAGGERED`, set in `hit_boxes::hit_enemy_side`), opens the window
+//! (`combat::encore_check`: `encore_ticks`, `encore_ready`); `encore_tick` in `update` counts it
+//! down for a downed player too and clears ready at 0, and `stand_down` ends it. The first combo
+//! started from the root while ready begins `skip_presses` deep (`encore_start` in `take_step`,
+//! auto mode's press the auto path's bit `skip`), and while the window runs `strike` adds its
+//! `speed_pct` to the attack speed under the run's cap (`style_speed_pct`) and its `wave_presses`
+//! to a smash's counted presses (`extra_counted_presses`).
 //! The rally (when the rules name it): `rally_from_hit` from `hurt_player`, `rally_win_back` from
 //! `collide::damage`, `rally_tick` in `update`, `rally_lapse` on a down, `rally_clamp` where the
 //! most hit points fall.
@@ -148,6 +157,8 @@ use hold::{begin_hold, begins_hold, cancel, charging, held_move_pct, holding};
 pub(super) use hold::{break_charge, stand_down, super_armour};
 mod chain;
 pub(crate) use chain::combo_view;
+#[cfg(test)]
+pub(super) use chain::counted_presses;
 pub(super) use chain::{
     COMBO_SLOT, TRIGGER_RING_SLOT, combo_proc, initial_combo, last_press_smash, level_of, step_at,
     toward,
@@ -191,6 +202,17 @@ fn stick_direction(x: i8, y: i8) -> Option<Dir> {
     })
 }
 
+/// One tick of player `me`'s encore window: it counts down and, at 0, ready clears with it (the
+/// invariant the view reads: ready only while a window runs).
+fn encore_tick(s: &mut State, me: PlayerIdx) {
+    let c = &mut s.players[me].combat;
+    if c.encore_ticks > 0 {
+        c.encore_ticks -= 1;
+        if c.encore_ticks == 0 {
+            c.encore_ready = 0;
+        }
+    }
+}
 /// One tick of the main character: timers run down, it turns to its stick, evades on a ready
 /// press (cancelling its combo step), walks its combo, then dashes or moves.
 pub(super) fn update(
@@ -219,6 +241,8 @@ pub(super) fn update(
     skill::tick(s, me);
     // The size stacks' timer too (one compare when none are held).
     size_tick(stage, s, me);
+    // The encore's window counts down too (one compare when none runs).
+    encore_tick(s, me);
     // The spirit's countdown runs for a downed player too, and is read before this tick's press.
     if stage.has_spirit {
         spirit_tick(stage, s, me, events);

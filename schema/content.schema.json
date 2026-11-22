@@ -12713,7 +12713,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The style's encore: after `skip_presses` presses of the combo the step reached by `step`\nis entered as though they were played, for `ticks`, with the attack speed raised by\n`speed_pct` (ADR-SIM-9 points 2 to 7). One per level; a path may name it at several\nlevels, a later level restating the required fields. `sim_version` 2 only. Typed and\nviewed only: no rule reads it yet.",
+          "description": "The style's encore: when the step reached by `step` ends its last active phase having set\nthe crowd sweep, or having hit the boss while it was staggered, a window of `ticks` opens;\nthe next combo started in it begins as though `skip_presses` A presses had been taken, and\nwhile it runs the player's steps start `speed_pct` faster (inside the attack-speed\nceiling) and their smashes count `wave_presses` more presses (ADR-SIM-9 points 3 and 4).\nOne per level; a path may name it at several levels, a later level restating the required\nfields. The pack check refuses it where the rules name no `sweep_min_enemies`.\n`sim_version` 2 only.",
           "properties": {
             "skip_presses": {
               "description": "The presses skipped: 1 to `MAX_COMBO_DEPTH - 2` (fewer than the five-A shape's presses).",
@@ -12734,7 +12734,7 @@
               "description": "The step the encore enters (a group: each member the tree has); 1 to `MAX_COMBO_DEPTH`\npresses."
             },
             "ticks": {
-              "description": "How long the encore runs: 1 to `MAX_ENCORE_TICKS`.",
+              "description": "How long the window runs, counting the tick it opens in: 1 to `MAX_ENCORE_TICKS`.",
               "format": "uint32",
               "maximum": 1800,
               "minimum": 1,
@@ -12745,7 +12745,7 @@
               "type": "string"
             },
             "wave_presses": {
-              "description": "The presses each wave adds to the combo's count: 1 to `MAX_COUNTED_PRESSES`.",
+              "description": "The presses a smash started while the window runs counts more, added to the spirit's and\nheld to `MAX_COUNTED_PRESSES` with them: 1 to `MAX_COUNTED_PRESSES`.",
               "format": "uint32",
               "maximum": 16,
               "minimum": 1,

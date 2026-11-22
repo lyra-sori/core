@@ -41,7 +41,7 @@ pub(crate) use grants::{
     TriggerGrant,
 };
 #[cfg(test)]
-pub(super) use grants::{counter_fold, spirit_fold, tempo_fold, trigger_fold};
+pub(super) use grants::{counter_fold, encore_fold, spirit_fold, tempo_fold, trigger_fold};
 pub(crate) use tuning::Tuning;
 
 /// An agent definition of the run, by its place in `AgentDefs`: what an agent keeps of its
@@ -253,8 +253,8 @@ pub(crate) struct World {
     grant_tempos: Vec<Option<TempoGrant>>,
     /// Some style names a combo tempo: the tick looks for one only then.
     pub has_tempo: bool,
-    /// The encore each of those copies has (the last `encore` kind along the style's own level and
-    /// the path levels taken), at the same index; empty when no style names one.
+    /// The encore each of those copies has (the `encore` kinds along the style's own level and the
+    /// path levels taken, folded), at the same index; empty when no style names one.
     grant_encores: Vec<Option<EncoreGrant>>,
     /// Some style names an encore: the view looks for one only then.
     pub has_encore: bool,
@@ -425,7 +425,8 @@ impl World {
     }
 
     /// The encore player `me`'s style gives, read from the same slot as `weapon_of`; none after
-    /// one bool test for a run that names no encore. Data only: the length of its window.
+    /// one bool test for a run that names no encore. The window's rule and the HUD's length read
+    /// the same grant.
     pub(crate) fn encore_of(&self, s: &super::state::State, me: PlayerIdx) -> Option<&EncoreGrant> {
         if !self.has_encore {
             return None;

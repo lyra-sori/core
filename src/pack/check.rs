@@ -350,13 +350,14 @@ pub(super) fn check_unshipped_fields(
     Ok(())
 }
 
-/// The kinds that name `knockdown_steps` or `down_bonus_pct` where the rules name no `down_ticks`:
-/// each is an issue at its path (ADR-SIM-9 points 3 and 4).
-fn down_ticks_issues(expertise: &Expertise, rules: &Rules) -> Vec<validate::Issue> {
+/// The kinds `needs` picks out, each an issue at its path saying it needs the rules' `key`: the
+/// style's own kinds and each level's (ADR-SIM-9 points 3 and 4).
+fn needs_rule_issues(
+    expertise: &Expertise,
+    needs: fn(&StyleKind) -> bool,
+    key: &str,
+) -> Vec<validate::Issue> {
     let mut issues = Vec::new();
-    if rules.down_ticks() != 0 {
-        return issues;
-    }
     for (w, we) in expertise.weapons().iter().enumerate() {
         for (s, style) in we.styles.iter().enumerate() {
             let at = format!("$.weapons[{w}].styles[{s}]");
@@ -368,14 +369,11 @@ fn down_ticks_issues(expertise: &Expertise, rules: &Rules) -> Vec<validate::Issu
             }
             for (path, kinds) in levels {
                 for (k, kind) in kinds.iter().enumerate() {
-                    if matches!(
-                        kind,
-                        StyleKind::KnockdownSteps(_) | StyleKind::DownBonusPct { .. }
-                    ) {
+                    if needs(kind) {
                         issues.push(validate::Issue {
                             path: format!("{path}[{k}]"),
                             message: format!(
-                                "the kind {} needs the rules' down_ticks",
+                                "the kind {} needs the rules' {key}",
                                 kind.name().tag()
                             ),
                         });
@@ -385,6 +383,52 @@ fn down_ticks_issues(expertise: &Expertise, rules: &Rules) -> Vec<validate::Issu
         }
     }
     issues
+}
+
+/// The kinds that name `knockdown_steps` or `down_bonus_pct` where the rules name no `down_ticks`:
+/// each is an issue at its path (ADR-SIM-9 points 3 and 4).
+fn down_ticks_issues(expertise: &Expertise, rules: &Rules) -> Vec<validate::Issue> {
+    if rules.down_ticks() != 0 {
+        return Vec::new();
+    }
+    needs_rule_issues(
+        expertise,
+        |k| {
+            matches!(
+                k,
+                StyleKind::KnockdownSteps(_) | StyleKind::DownBonusPct { .. }
+            )
+        },
+        "down_ticks",
+    )
+}
+
+/// The kinds that name `encore` where the rules name no `sweep_min_enemies`: each is an issue at
+/// its path. The window opens on the crowd sweep or on a staggered boss; a pack that forgot the
+/// key would play half the encore without saying so.
+fn encore_sweep_issues(expertise: &Expertise, rules: &Rules) -> Vec<validate::Issue> {
+    if rules.sweep_min_enemies().is_some_and(|n| n > 0) {
+        return Vec::new();
+    }
+    needs_rule_issues(
+        expertise,
+        |k| matches!(k, StyleKind::Encore(_)),
+        "sweep_min_enemies",
+    )
+}
+
+/// A style naming `encore` needs the rules' `sweep_min_enemies`. It runs after the rules parse,
+/// which the style check precedes.
+pub(super) fn check_encore_sweep(expertise: &Expertise, rules: &Rules) -> Result<(), PackError> {
+    let issues = encore_sweep_issues(expertise, rules);
+    if issues.is_empty() {
+        Ok(())
+    } else {
+        Err(PackError::File {
+            file: "expertise",
+            error: validate::Error::Invalid(issues),
+        })
+    }
 }
 
 /// A style naming `knockdown_steps` or `down_bonus_pct` needs the rules' `down_ticks`. It runs
@@ -401,7 +445,8 @@ pub(super) fn check_down_ticks(expertise: &Expertise, rules: &Rules) -> Result<(
     }
 }
 
-/// The style check's refusal with the `down_ticks` issues added, when the rules parsed: the
+/// The style check's refusal with the `down_ticks` and `sweep_min_enemies` issues added, when the
+/// rules parsed: the
 /// refusal a pack reports stays the style check's, and a pack with both faults shows both.
 pub(super) fn with_down_ticks(
     refusal: PackError,
@@ -417,6 +462,7 @@ pub(super) fn with_down_ticks(
             Some(rules),
         ) => {
             issues.extend(down_ticks_issues(expertise, rules));
+            issues.extend(encore_sweep_issues(expertise, rules));
             PackError::File {
                 file: "expertise",
                 error: validate::Error::Invalid(issues),
@@ -627,7 +673,8 @@ pub(super) fn check_style_grants(
                         // part hits of the player's hits.
                         StyleKind::Breaker(_) => continue,
                         // The encore reads the tree: its step, and the step the skipped presses
-                        // reach, must be steps the base tree has.
+                        // reach, must be steps the base tree has (its rules key is read once the
+                        // rules parse: `check_encore_sweep`).
                         StyleKind::Encore(e) => {
                             if e.step.members_in(&tree.combo).is_empty() {
                                 issues.push(validate::Issue {
