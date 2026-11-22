@@ -162,7 +162,7 @@ pub const MAX_ENCORE_TICKS: u16 = 1_800;
 pub const MAX_ENCORE_READY: u8 = 1;
 /// Whether a throw's repeats already gave their stack (a flag).
 pub const MAX_STACK_GIVEN: u8 = 1;
-/// The per-step flag bits (a bitset in `PlayerCombat::step_flags`, bits 0 to 3): bit 0 is set
+/// The per-step flag bits (a bitset in `PlayerCombat::step_flags`, bits 0 to 5): bit 0 is set
 /// when the outer-half gauge bonus is paid this step.
 pub const STEP_FLAG_OUTER_PAID: u8 = 1 << 0;
 /// Bit 1: the step already gave its one size stack (at its first landed hit).

@@ -161,7 +161,9 @@ pub(crate) fn weapon_with_style(base: &Weapon, style: &Style, taken: usize) -> W
                 // The size-stack rider changes no step: `World::repeat_stack_of`, read at the deal.
                 StyleKind::RepeatSizeStack {} => {}
                 // The encore changes no step: `World::encore_of`, read where the window opens
-                // and counts. The rest: no rule reads these yet, typed and viewed only.
+                // and counts. Nor do the knockdown steps and the down bonus: `World::down_of`,
+                // read where the step starts (its stamp) and where a hit lands. The area bonus:
+                // no rule reads it yet, typed and viewed only.
                 StyleKind::Encore(_)
                 | StyleKind::KnockdownSteps(_)
                 | StyleKind::DownBonusPct { .. }

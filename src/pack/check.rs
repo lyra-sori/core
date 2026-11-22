@@ -269,6 +269,7 @@ fn kind_attacks(kind: &StyleKind) -> Vec<&crate::attack::AttackRef> {
         | StyleKind::RepeatRangePct { .. }
         | StyleKind::RepeatProcPct { .. }
         | StyleKind::RepeatSizeStack {}
+        // The kinds below change no step of the tree.
         | StyleKind::Encore(_)
         | StyleKind::KnockdownSteps(_)
         | StyleKind::DownBonusPct { .. }
@@ -718,7 +719,8 @@ pub(super) fn check_style_grants(
                             }
                             continue;
                         }
-                        // Each knockdown step must reach a step of the tree.
+                        // Each knockdown step must reach a step of the tree (the second-hit steps
+                        // are checked against the knockdown steps by the style check).
                         StyleKind::KnockdownSteps(n) => {
                             for (i, step) in n.steps.iter().enumerate() {
                                 if step.members_in(&tree.combo).is_empty() {

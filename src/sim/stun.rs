@@ -487,7 +487,8 @@ pub(super) fn stagger_tick(stage: &World, s: &mut State, events: &mut Vec<Domain
     }
 }
 
-/// Knocks enemy `i` down when the knockback of `me`'s smash lands on it (C09): it must be a living
+/// Knocks enemy `i` down when the knockback of `me`'s smash lands on it (C09), or the counter's
+/// burst does (`land_knock_down` carries a style's knockdown steps): it must be a living
 /// regular enemy (no elite) and `me` must be up. A fresh knockdown keeps the rules' `down_ticks`
 /// (through the hard-control list when one is named, as a stun does, and is refused past it or
 /// while the enemy is stun-immune), cancels its running attack, ends a flinch and reports the
@@ -503,7 +504,9 @@ pub(super) fn knock_down(
     land_knock_down(stage, s, me, i, 0, events);
 }
 
-/// `knock_down` with the ticks the knockdown's `vulnerable` is to outlast it by (0 for none).
+/// `knock_down` with the ticks the `vulnerable` status the knockdown puts on is to outlast it by
+/// (0 for none). A style's knockdown steps call it with their `vulnerable_after`, for a regular
+/// enemy, before the base smash's own effect (a knockback then lengthens nothing).
 pub(super) fn land_knock_down(
     stage: &World,
     s: &mut State,

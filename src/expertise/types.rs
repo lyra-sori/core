@@ -353,13 +353,16 @@ pub enum StyleKind {
     /// fields. The pack check refuses it where the rules name no `sweep_min_enemies`.
     /// `sim_version` 2 only.
     Encore(Encore),
-    /// The style's knockdown steps: the steps listed knock a foe down. One per level; a path may
-    /// name it at several levels, a later level's list adding steps. The pack check refuses it
-    /// where the rules name no `down_ticks`. Typed and viewed only: no rule reads it yet.
+    /// The style's knockdown steps: the hits of a listed step knock a regular enemy down for the
+    /// rules' `down_ticks`, as a hard control, whatever the base smash is; an elite, the boss or a
+    /// part that resists takes the rules' knockdown stagger value once per landed hit instead. One
+    /// per level; a path may name it at several levels, a later level's list adding steps. The
+    /// pack check refuses it where the rules name no `down_ticks`.
     KnockdownSteps(KnockdownSteps),
     /// The style's down bonus: `pct` percent more damage to a foe that is down (1 to `MAX_PCT`).
-    /// One per style path; the pack check refuses it where the rules name no `down_ticks`. Typed
-    /// and viewed only: no rule reads it yet.
+    /// It replaces the rules' `down_bonus_pct` (up or down) for that player's smash hits on a
+    /// downed enemy. One per style path; the pack check refuses it where the rules name no
+    /// `down_ticks`.
     DownBonusPct {
         #[schemars(range(min = 1, max = MAX_PCT))]
         pct: u32,
@@ -401,12 +404,15 @@ pub struct KnockdownSteps {
     /// `MAX_KNOCKDOWN_STEPS` at a later level of the path; an entry names each member the tree
     /// has, and no member is listed twice along the path.
     pub steps: Vec<StepRef>,
-    /// Ticks after the knockdown the foe turns vulnerable: 1 to `MAX_VULNERABLE_AFTER_TICKS`.
+    /// How many ticks the `vulnerable` status of a listed step's knockdown outlasts the foe
+    /// standing: 1 to `MAX_VULNERABLE_AFTER_TICKS`. A later level's replaces the earlier one. The
+    /// pack check refuses it where the rules name no `vulnerable_pcts.knockdown`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = MAX_VULNERABLE_AFTER_TICKS))]
     pub vulnerable_after: Option<u32>,
-    /// A second hit on a foe already down, for the hits of the steps it names only. A later
-    /// level's replaces the earlier one whole.
+    /// A second hit on a foe already down (read before the hit's own knockdown), for the hits of
+    /// the steps it names only, once per landing of the swing. A later level's replaces the
+    /// earlier one whole.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub second_hit: Option<SecondHit>,
 }
