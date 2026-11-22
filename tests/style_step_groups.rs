@@ -65,7 +65,7 @@ fn parse_at(file: &Value, sim_version: u32) -> Result<Expertise, Error> {
 /// The expertise file with the first weapon's first style naming `own` and its `upgrade_1`,
 /// `upgrade_2` and `capstone` levels naming `up1`, `up2` and `cap` (`None`: as the fixture has it).
 fn file_with(own: Vec<Value>, levels: [Option<Vec<Value>>; 3]) -> Value {
-    let mut file: Value = serde_json::from_slice(crate::before::EXPERTISE).unwrap();
+    let mut file: Value = crate::before::expertise_file();
     file["weapons"][0]["styles"][0]["kinds"] = json!(own);
     for (field, kinds) in ["upgrade_1", "upgrade_2", "capstone"].iter().zip(levels) {
         if let Some(kinds) = kinds {
@@ -390,7 +390,7 @@ fn a_rider_round_trips_and_is_bounded_at_its_key() {
 #[test]
 fn the_views_carry_the_riders() {
     let riders = vec![range_pct(20), proc_pct(50), size_stack()];
-    let mut file: Value = serde_json::from_slice(crate::before::EXPERTISE).unwrap();
+    let mut file: Value = crate::before::expertise_file();
     file["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
     for w in file["weapons"].as_array_mut().unwrap() {
         if w["weapon"] != "giant_hammer" {

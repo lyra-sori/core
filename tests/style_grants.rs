@@ -60,7 +60,7 @@ fn test_expertise(kinds: bool) -> Expertise {
 }
 
 fn expertise_for(weapon: &str, kinds: bool) -> Expertise {
-    let mut file: Value = serde_json::from_slice(crate::before::EXPERTISE).unwrap();
+    let mut file: Value = crate::before::expertise_file();
     file["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
     for w in file["weapons"].as_array_mut().unwrap() {
         if w["weapon"] != weapon {
@@ -487,7 +487,7 @@ fn a_gauge_attack_differs_from_every_attack_of_the_base_tree() {
 /// G5: the views carry a gauge kind compactly (no attack inside) and the bundled pack names none.
 #[test]
 fn the_views_carry_the_gauge_kind() {
-    let mut file: Value = serde_json::from_slice(crate::before::EXPERTISE).unwrap();
+    let mut file: Value = crate::before::expertise_file();
     file["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
     let w = file["weapons"]
         .as_array_mut()
@@ -568,7 +568,7 @@ fn bleed_stacks_need_a_bleed_smash() {
 /// S4: the views carry a spirit kind compactly and the bundled pack names none.
 #[test]
 fn the_views_carry_the_spirit_kind() {
-    let mut file: Value = serde_json::from_slice(crate::before::EXPERTISE).unwrap();
+    let mut file: Value = crate::before::expertise_file();
     file["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
     let w = file["weapons"]
         .as_array_mut()
@@ -598,7 +598,7 @@ fn the_views_carry_the_spirit_kind() {
 
 /// Style 0 grants the two-level charge on every smash (the group), nothing else.
 fn smashes_expertise() -> Expertise {
-    let mut file: Value = serde_json::from_slice(crate::before::EXPERTISE).unwrap();
+    let mut file: Value = crate::before::expertise_file();
     file["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
     for w in file["weapons"].as_array_mut().unwrap() {
         w["base"] = json!([]);
