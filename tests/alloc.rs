@@ -223,8 +223,8 @@ pub(crate) const BENCH_TICK_ALLOCS: [(&str, Allocs); 7] = [
 ];
 
 /// The allocator calls of the two party benches (`benches/worst_tick_3p.rs`, `benches/rollback.rs`),
-/// by case: today's counts, not zero. The three-player tick allocates as the solo one does; the
-/// rollback is the clone's allocations plus the 8 ticks'. A clone shares the engine's world and
+/// by case: today's counts. The three-player tick allocates nothing, as the solo one does; the
+/// rollback is the clone's allocations alone (its 8 ticks add none). A clone shares the engine's world and
 /// content behind `Arc`s and copies only the state: `rollback` fell 1744 -> 368 allocs and
 /// `rollback_equip` 1859 -> 483 (reallocs and frees unchanged); the level-offer fields leaving the
 /// gauge and progress took 4 more off each, to 364 and 479; `State.kinds` and `State.runes`
@@ -232,13 +232,16 @@ pub(crate) const BENCH_TICK_ALLOCS: [(&str, Allocs); 7] = [
 /// `due`, `taken` and `banished` lists) took 11 more off each, to 346 and 461. The rule of `BENCH_TICK_ALLOCS`
 /// holds: a count that falls is re-pinned lower, one that rises is a regression. A separate const
 /// so that `tests/bench_region.rs` keeps zipping the six solo cases. `worst_tick_3p` 2 -> 1: the
-/// swing sort works in place, so its crowd tick lost the sort's buffer.
+/// swing sort works in place, so its crowd tick lost the sort's buffer; then 1 -> 0:
+/// `tick_down_and_revive` walks the slots from a copy of the presence mask and builds no list, which
+/// also took 8 allocs and 8 frees (one list per played tick) off each rollback: `rollback` 345 -> 337
+/// (frees 8 -> 0), `rollback_equip` 459 -> 451 (frees 119 -> 111), `rollback_combat_3p` 351 -> 343 (frees 8 -> 0).
 pub(crate) const PARTY_BENCH_ALLOCS: [(&str, Allocs); 5] = [
-    ("worst_tick_3p", pin(1, 0, 1)),
-    ("rollback", pin(345, 14, 8)),
-    ("rollback_equip", pin(459, 23, 119)),
+    ("worst_tick_3p", pin(0, 0, 0)),
+    ("rollback", pin(337, 14, 0)),
+    ("rollback_equip", pin(451, 23, 111)),
     ("rollback_combat", pin(331, 11, 0)),
-    ("rollback_combat_3p", pin(351, 11, 8)),
+    ("rollback_combat_3p", pin(343, 11, 0)),
 ];
 
 fn party_pinned(case: &str) -> Allocs {
@@ -1148,7 +1151,7 @@ fn an_elite_spawned_event_names_its_asset_without_allocating() {
 }
 
 /// A steady tick of an equipment-mode party of three: the up-player snapshot, the box and the
-/// target roll are plain values, no heap; the only allocation is the slot list of `tick_down_and_revive` (ADR-SIM-6). Every slot's weapon taps every other tick (slots 1 and 2 act
+/// target roll are plain values, no heap, so the tick allocates and frees nothing (ADR-SIM-6). Every slot's weapon taps every other tick (slots 1 and 2 act
 /// since ADR-SIM-7), one of them a tick apart.
 #[test]
 fn a_steady_party_tick_allocates_and_frees_nothing() {
@@ -1187,12 +1190,9 @@ fn a_steady_party_tick_allocates_and_frees_nothing() {
         stella_rain_core::engine::Outcome::Running,
         "the measured ticks are those of a live run, not of a finished one"
     );
-    // A live party's tick builds the slot list once (`tick_down_and_revive`: one allocation and
-    // one free, nothing else, measured). The bound below is 2 and may only fall.
     let at = nonzero(&per_tick, 1201);
     assert!(
-        at.iter()
-            .all(|&(_, allocs, frees)| allocs <= 2 && frees <= 2),
+        at.is_empty(),
         "(tick, allocs, frees) in a party's ticks: {at:?}"
     );
 }
@@ -1514,8 +1514,8 @@ fn spirit_effects_run() -> (Vec<Allocs>, usize) {
 /// A run goes first: the first one builds shared IDs.
 #[test]
 fn the_surge_repeats_and_size_stack_add_no_allocation_after_load() {
-    drop(surge_repeats_run(1, true));
-    let (ticks, raised, hits) = surge_repeats_run(1, true);
+    drop(surge_repeats_run(1));
+    let (ticks, raised, hits) = surge_repeats_run(1);
     let grew: Vec<_> = ticks
         .iter()
         .enumerate()
@@ -1531,41 +1531,31 @@ fn the_surge_repeats_and_size_stack_add_no_allocation_after_load() {
     assert!(hits >= 50, "only {hits} hits landed");
 }
 
-/// D2 for a party of three. A party's tick calls the allocator once as it is (one allocation and
-/// one free a tick in a control run too: the party benches pin it), so the guard is a zero delta:
-/// the same run with none of the three effects, under the counting allocator, makes exactly the
-/// same calls on every counted tick, (the totals over the window are asserted first, so a failure says which kind it is).
+/// D2 for a party of three: a party's tick allocates nothing, as the solo one does, so every
+/// counted tick of the run is zero, with no control run.
 #[test]
-fn a_party_with_the_surge_repeats_and_size_stack_allocates_as_its_control_does() {
-    drop(surge_repeats_run(3, true));
-    let (ticks, raised, hits) = surge_repeats_run(3, true);
-    let (control, _, _) = surge_repeats_run(3, false);
-    assert!(raised >= 2, "only {raised} ticks raised a level");
-    assert!(hits >= 50, "only {hits} hits landed");
-    let sum = |t: &[Allocs]| {
-        t.iter().fold((0, 0, 0), |a, c| {
-            (a.0 + c.allocs, a.1 + c.reallocs, a.2 + c.frees)
-        })
-    };
-    assert_eq!(sum(&ticks), sum(&control), "totals over the window");
-    let apart: Vec<_> = ticks
+fn a_party_with_the_surge_repeats_and_size_stack_allocates_nothing_after_load() {
+    drop(surge_repeats_run(3));
+    let (ticks, raised, hits) = surge_repeats_run(3);
+    let grew: Vec<_> = ticks
         .iter()
-        .zip(&control)
         .enumerate()
-        .filter(|(_, (a, b))| a != b)
-        .map(|(i, (a, b))| (i + 1, *a, *b))
+        .filter(|(_, c)| **c != pin(0, 0, 0))
+        .map(|(i, c)| (i + 1, *c))
         .collect();
     assert_eq!(
-        apart,
+        grew,
         vec![],
-        "ticks that differ from the control's, (tick, run, control)"
+        "ticks that called the allocator, (tick, counts)"
     );
+    assert!(raised >= 2, "only {raised} ticks raised a level");
+    assert!(hits >= 50, "only {hits} hits landed");
 }
 
 /// 1800 ticks of the run above, the last 600 counted (the run ledger's list of star picks grows
 /// by doubling, at tick 1967 for this seed, which is not these effects): each counted tick's allocator counts, the
 /// ticks that raised a level and the hits that landed in them.
-fn surge_repeats_run(party: u8, effects: bool) -> (Vec<Allocs>, usize, usize) {
+fn surge_repeats_run(party: u8) -> (Vec<Allocs>, usize, usize) {
     use serde_json::{Value, json};
     use stella_rain_core::id::PlayerIdx;
     use stella_rain_core::input::EquipAction;
@@ -1604,23 +1594,15 @@ fn surge_repeats_run(party: u8, effects: bool) -> (Vec<Allocs>, usize, usize) {
     let repeats: Vec<Value> = (1..=4)
         .map(|i| json!({ "after_ticks": 10 * i, "repeat_pct": 20 }))
         .collect();
-    let level = if effects {
-        json!([
-            { "type": "rune_surge", "steps": [["main"], ["main", "main"]] },
-            { "type": "smash_repeat", "repeats": repeats }
-        ])
-    } else {
-        json!([])
-    };
-    let own: Vec<Value> = if effects {
-        vec![
-            json!({ "type": "repeat", "step": "smashes", "anchor": "place",
-                    "after_ticks": 10, "repeat_pct": 50 }),
-            json!({ "type": "repeat_size_stack" }),
-        ]
-    } else {
-        vec![]
-    };
+    let level = json!([
+        { "type": "rune_surge", "steps": [["main"], ["main", "main"]] },
+        { "type": "smash_repeat", "repeats": repeats }
+    ]);
+    let own: Vec<Value> = vec![
+        json!({ "type": "repeat", "step": "smashes", "anchor": "place",
+                "after_ticks": 10, "repeat_pct": 50 }),
+        json!({ "type": "repeat_size_stack" }),
+    ];
     let w = v["expertise"]["weapons"]
         .as_array_mut()
         .unwrap()
