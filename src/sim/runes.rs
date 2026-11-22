@@ -141,7 +141,9 @@ enum Rule {
 /// Held rune `i` fires its on-hit attack around `at`, if `rule` lets it and its slot is free.
 /// Returns whether the fire started. The order of the checks is the normal fire's: the cooldown,
 /// the entry and the attack, the proc draw, then the slot.
-#[inline]
+// Always inlined: `on_hit` runs it for every rune on every combo hit, and the rule is a constant
+// there, so the normal fire compiles as it did before the forced fire shared its body.
+#[inline(always)]
 #[allow(clippy::too_many_arguments)]
 fn fire_rune(
     stage: &World,
@@ -163,12 +165,7 @@ fn fire_rune(
     let Some(entry) = s.runes.on_hit(rune) else {
         return false;
     };
-    // The validator holds the cooldown to the cap; the clamp keeps an unvalidated file
-    // there. Rune Haste shortens it as it is set.
-    let cooldown = rune_haste_ticks(
-        entry.cooldown_ticks.min(MAX_RUNE_COOLDOWN_TICKS),
-        s.players[me].rune_haste_pct.min(s.max_rune_haste_pct),
-    );
+    let cooldown_ticks = entry.cooldown_ticks;
     let damage = entry.damage;
     let Some(attack) = stage.rune_attacks[usize::from(rune.index())] else {
         return false;
@@ -204,7 +201,12 @@ fn fire_rune(
         }
     }
     if matches!(rule, Rule::Ready { .. }) {
-        s.players[me].runes[i].cooldown_left = cooldown;
+        // The validator holds the cooldown to the cap; the clamp keeps an unvalidated file
+        // there. Rune Haste shortens it as it is set.
+        s.players[me].runes[i].cooldown_left = rune_haste_ticks(
+            cooldown_ticks.min(MAX_RUNE_COOLDOWN_TICKS),
+            s.players[me].rune_haste_pct.min(s.max_rune_haste_pct),
+        );
     }
     true
 }
