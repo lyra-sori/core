@@ -1691,6 +1691,645 @@
           ]
         }
       ]
+    },
+    {
+      "weapon": "giant_yo_yo",
+      "styles": [
+        {
+          "id": "big_top",
+          "effect": "none",
+          "kinds": [
+            {
+              "type": "replace_step",
+              "step": [
+                "smash"
+              ],
+              "grant": {
+                "charge": {
+                  "max_ticks": 90,
+                  "move_pct": 50,
+                  "levels": [
+                    {
+                      "at_ticks": 30,
+                      "perfect_pct": 50,
+                      "perfect_ticks": 6,
+                      "attack": {
+                        "inline": [
+                          {
+                            "kind": "wind_up",
+                            "ticks": 10,
+                            "move_pct": 50
+                          },
+                          {
+                            "kind": "active",
+                            "ticks": 5,
+                            "hit_box": {
+                              "type": "circle",
+                              "radius": 9216,
+                              "offset": {
+                                "forward": 24576,
+                                "right": 0
+                              }
+                            },
+                            "type": "anemo",
+                            "damage": 30000,
+                            "move_pct": 50
+                          },
+                          {
+                            "kind": "recovery",
+                            "ticks": 20,
+                            "move_pct": 50
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "at_ticks": 60,
+                      "perfect_pct": 50,
+                      "perfect_ticks": 6,
+                      "attack": {
+                        "inline": [
+                          {
+                            "kind": "wind_up",
+                            "ticks": 10,
+                            "move_pct": 50
+                          },
+                          {
+                            "kind": "active",
+                            "ticks": 40,
+                            "hit_box": {
+                              "type": "circle",
+                              "radius": 9216,
+                              "offset": {
+                                "forward": 0,
+                                "right": 0
+                              }
+                            },
+                            "type": "anemo",
+                            "damage": 8000,
+                            "move_pct": 50,
+                            "rehit_ticks": 10
+                          },
+                          {
+                            "kind": "recovery",
+                            "ticks": 20,
+                            "move_pct": 50
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "type": "gauge",
+              "max": 100,
+              "per_step": 3,
+              "step_cap": 4,
+              "outer_half_pct": 50,
+              "spend": {
+                "type": "full_smash",
+                "attack": {
+                  "inline": [
+                    {
+                      "kind": "wind_up",
+                      "ticks": 12
+                    },
+                    {
+                      "kind": "active",
+                      "ticks": 4,
+                      "hit_box": {
+                        "type": "circle",
+                        "radius": 20480,
+                        "offset": {
+                          "forward": 12288,
+                          "right": 0
+                        }
+                      },
+                      "type": "strike",
+                      "damage": 12000,
+                      "linger": {
+                        "anchor": "place",
+                        "ticks": 180,
+                        "rate_ticks": 15,
+                        "shape": {
+                          "type": "circle",
+                          "radius": 20480
+                        },
+                        "damage_pct": 20,
+                        "pull": 2048
+                      }
+                    },
+                    {
+                      "kind": "recovery",
+                      "ticks": 20
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "type": "spirit",
+              "decay_ticks": 1200,
+              "levels": [
+                [
+                  {
+                    "type": "size_stack_cap",
+                    "stacks": 1
+                  }
+                ],
+                [
+                  {
+                    "type": "size_stack_ticks_pct",
+                    "pct": 50
+                  }
+                ],
+                [
+                  {
+                    "type": "normal_pull",
+                    "distance": 2048,
+                    "ticks": 8
+                  }
+                ]
+              ]
+            }
+          ],
+          "upgrade_1": [
+            {
+              "id": "big_top_up_1",
+              "effect": "none",
+              "kinds": [
+                {
+                  "type": "spirit",
+                  "decay_ticks": 1800,
+                  "levels": [
+                    []
+                  ]
+                }
+              ]
+            }
+          ],
+          "upgrade_2": [
+            {
+              "id": "big_top_up_2",
+              "effect": "none",
+              "kinds": [
+                {
+                  "type": "area_bonus",
+                  "ticks_pct": 33,
+                  "range_pct": 20
+                }
+              ]
+            }
+          ],
+          "capstone": [
+            {
+              "id": "big_top_cap",
+              "effect": "none",
+              "kinds": [
+                {
+                  "type": "spirit",
+                  "decay_ticks": 1800,
+                  "levels": [
+                    [],
+                    [],
+                    [
+                      {
+                        "type": "size_stacks_per_hit",
+                        "stacks": 2
+                      }
+                    ]
+                  ]
+                }
+              ]
+            }
+          ],
+          "stats": [
+            {
+              "effect": "attack_pct",
+              "by_level": [
+                50,
+                100,
+                150,
+                200,
+                250,
+                300,
+                350,
+                400,
+                450,
+                500
+              ]
+            },
+            {
+              "effect": "attack_speed_pct",
+              "by_level": [
+                30,
+                60,
+                90,
+                120,
+                150,
+                180,
+                210,
+                240,
+                270,
+                300
+              ]
+            },
+            {
+              "effect": "skill_cooldown_pct",
+              "by_level": [
+                10,
+                20,
+                30,
+                40,
+                50,
+                60,
+                70,
+                80,
+                90,
+                100
+              ]
+            },
+            {
+              "effect": "range_pct",
+              "by_level": [
+                20,
+                40,
+                60,
+                80,
+                100,
+                120,
+                140,
+                160,
+                180,
+                200
+              ]
+            }
+          ]
+        },
+        {
+          "id": "counter_snap",
+          "effect": "none",
+          "kinds": [
+            {
+              "type": "counter_bonus",
+              "window_ticks": 30,
+              "effects": [
+                {
+                  "type": "damage_pct",
+                  "pct": 100
+                },
+                {
+                  "type": "stagger_pct",
+                  "pct": 300
+                },
+                {
+                  "type": "stun_ticks",
+                  "ticks": 45
+                },
+                {
+                  "type": "pull_round",
+                  "radius_px": 96,
+                  "ticks": 8
+                }
+              ]
+            }
+          ],
+          "upgrade_1": [
+            {
+              "id": "counter_snap_up_1",
+              "effect": "none",
+              "kinds": [
+                {
+                  "type": "counter_bonus",
+                  "window_ticks": 34,
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "upgrade_2": [
+            {
+              "id": "counter_snap_up_2",
+              "effect": "none",
+              "kinds": [
+                {
+                  "type": "counter_bonus",
+                  "window_ticks": 34,
+                  "effects": [
+                    {
+                      "type": "fill_size_stacks"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "capstone": [
+            {
+              "id": "counter_snap_cap",
+              "effect": "none",
+              "kinds": [
+                {
+                  "type": "counter_bonus",
+                  "window_ticks": 34,
+                  "effects": [
+                    {
+                      "type": "refund_evade"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "stats": [
+            {
+              "effect": "attack_pct",
+              "by_level": [
+                33,
+                66,
+                99,
+                132,
+                165,
+                198,
+                231,
+                264,
+                297,
+                330
+              ]
+            },
+            {
+              "effect": "attack_speed_pct",
+              "by_level": [
+                100,
+                200,
+                300,
+                400,
+                500,
+                600,
+                700,
+                800,
+                900,
+                1000
+              ]
+            },
+            {
+              "effect": "skill_cooldown_pct",
+              "by_level": [
+                20,
+                40,
+                60,
+                80,
+                100,
+                120,
+                140,
+                160,
+                180,
+                200
+              ]
+            },
+            {
+              "effect": "range_pct",
+              "by_level": [
+                50,
+                100,
+                150,
+                200,
+                250,
+                300,
+                350,
+                400,
+                450,
+                500
+              ]
+            }
+          ]
+        },
+        {
+          "id": "echo_string",
+          "effect": "none",
+          "kinds": [
+            {
+              "type": "smash_effect",
+              "effect": {
+                "type": "bleed"
+              }
+            },
+            {
+              "type": "repeat",
+              "step": "normals",
+              "after_ticks": 8,
+              "repeat_pct": 50,
+              "anchor": "place",
+              "proc_pct": 30
+            },
+            {
+              "type": "repeat",
+              "step": "normals",
+              "after_ticks": 16,
+              "repeat_pct": 40,
+              "anchor": "place",
+              "proc_pct": 30
+            }
+          ],
+          "upgrade_1": [
+            {
+              "id": "echo_string_up_1",
+              "effect": "none",
+              "kinds": [
+                {
+                  "type": "repeat_range_pct",
+                  "pct": 20
+                }
+              ]
+            }
+          ],
+          "upgrade_2": [
+            {
+              "id": "echo_string_up_2",
+              "effect": "none",
+              "kinds": [
+                {
+                  "type": "repeat_size_stack"
+                }
+              ]
+            }
+          ],
+          "capstone": [
+            {
+              "id": "echo_string_cap",
+              "effect": "none",
+              "kinds": [
+                {
+                  "type": "repeat",
+                  "step": [
+                    "main",
+                    "main",
+                    "main",
+                    "main",
+                    "main"
+                  ],
+                  "after_ticks": 24,
+                  "repeat_pct": 40,
+                  "anchor": "place",
+                  "proc_pct": 30
+                },
+                {
+                  "type": "repeat",
+                  "step": [
+                    "main",
+                    "main",
+                    "main",
+                    "main",
+                    "main"
+                  ],
+                  "after_ticks": 32,
+                  "repeat_pct": 40,
+                  "anchor": "place",
+                  "proc_pct": 30
+                }
+              ]
+            }
+          ],
+          "stats": [
+            {
+              "effect": "attack_pct",
+              "by_level": [
+                30,
+                60,
+                90,
+                120,
+                150,
+                180,
+                210,
+                240,
+                270,
+                300
+              ]
+            },
+            {
+              "effect": "attack_speed_pct",
+              "by_level": [
+                30,
+                60,
+                90,
+                120,
+                150,
+                180,
+                210,
+                240,
+                270,
+                300
+              ]
+            },
+            {
+              "effect": "skill_cooldown_pct",
+              "by_level": [
+                10,
+                20,
+                30,
+                40,
+                50,
+                60,
+                70,
+                80,
+                90,
+                100
+              ]
+            },
+            {
+              "effect": "range_pct",
+              "by_level": [
+                80,
+                160,
+                240,
+                320,
+                400,
+                480,
+                560,
+                640,
+                720,
+                800
+              ]
+            }
+          ]
+        }
+      ],
+      "common": [
+        {
+          "id": "damage",
+          "effect": "attack_pct",
+          "amount": 10
+        },
+        {
+          "id": "attack_speed",
+          "effect": "attack_speed_pct",
+          "amount": 10
+        },
+        {
+          "id": "hit_box",
+          "effect": "range_pct",
+          "amount": 10
+        },
+        {
+          "id": "vitality",
+          "effect": "max_hp",
+          "amount": 10000
+        },
+        {
+          "id": "swiftness",
+          "effect": "speed_pct",
+          "amount": 5
+        }
+      ],
+      "base": [
+        {
+          "effect": "attack_pct",
+          "by_level": [
+            10,
+            20,
+            30,
+            40,
+            50,
+            60,
+            70,
+            80,
+            90,
+            100
+          ]
+        },
+        {
+          "effect": "attack_speed_pct",
+          "by_level": [
+            10,
+            20,
+            30,
+            40,
+            50,
+            60,
+            70,
+            80,
+            90,
+            100
+          ]
+        },
+        {
+          "effect": "max_hp",
+          "by_level": [
+            10000,
+            20000,
+            30000,
+            40000,
+            50000,
+            60000,
+            70000,
+            80000,
+            90000,
+            100000
+          ]
+        }
+      ]
     }
   ]
 }
