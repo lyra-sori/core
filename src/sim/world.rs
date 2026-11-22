@@ -37,7 +37,8 @@ pub(crate) use defs::{AgentDef, AgentDefs, BossDef, HordeDefs, HordeSpec};
 #[cfg(test)]
 use defs::{leash_eligible, roams};
 pub(crate) use grants::{
-    BreakerGrant, BurstGrant, CounterGrant, OrbBreakGrant, SpiritGrant, TempoGrant, TriggerGrant,
+    BreakerGrant, BurstGrant, CounterGrant, EncoreGrant, OrbBreakGrant, SpiritGrant, TempoGrant,
+    TriggerGrant,
 };
 #[cfg(test)]
 pub(super) use grants::{counter_fold, spirit_fold, tempo_fold, trigger_fold};
@@ -252,6 +253,11 @@ pub(crate) struct World {
     grant_tempos: Vec<Option<TempoGrant>>,
     /// Some style names a combo tempo: the tick looks for one only then.
     pub has_tempo: bool,
+    /// The encore each of those copies has (the last `encore` kind along the style's own level and
+    /// the path levels taken), at the same index; empty when no style names one.
+    grant_encores: Vec<Option<EncoreGrant>>,
+    /// Some style names an encore: the view looks for one only then.
+    pub has_encore: bool,
     /// The giant trigger each of those copies has (the first `giant_trigger` kind of the style's
     /// own level and the path levels taken), at the same index; empty when no style names one.
     grant_triggers: Vec<Option<TriggerGrant>>,
@@ -370,6 +376,15 @@ impl World {
             return None;
         }
         self.grant_tempos.get(self.grant_slot(s, me)?)?.as_ref()
+    }
+
+    /// The encore player `me`'s style gives, read from the same slot as `weapon_of`; none after
+    /// one bool test for a run that names no encore. Data only: the length of its window.
+    pub(crate) fn encore_of(&self, s: &super::state::State, me: PlayerIdx) -> Option<&EncoreGrant> {
+        if !self.has_encore {
+            return None;
+        }
+        self.grant_encores.get(self.grant_slot(s, me)?)?.as_ref()
     }
 
     /// The giant trigger player `me`'s style gives, read from the same slot as `weapon_of`; none

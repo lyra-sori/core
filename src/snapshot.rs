@@ -804,8 +804,8 @@ pub struct RallyView {
     pub ticks_left: u32,
 }
 
-/// A player's size stacks (Wave 3): the stacks held and the ticks before they lapse. Not state,
-/// built each frame; the style's own cap is a later typed view.
+/// A player's size stacks (Wave 3): the stacks held, the ticks before they lapse and the style's
+/// cap and whole length. Not state, built each frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SizeView {
@@ -813,10 +813,15 @@ pub struct SizeView {
     pub stacks: u32,
     /// The ticks before the stacks lapse.
     pub ticks_left: u32,
+    /// The stacks the style can hold; 0 when the style names none.
+    pub max_stacks: u32,
+    /// The ticks the stacks last after the latest one, the whole length; 0 when the style names
+    /// none.
+    pub ticks: u32,
 }
 
-/// A player's encore window (Wave 3): the ticks it has left and whether the encore is ready. Not
-/// state, built each frame.
+/// A player's encore window (Wave 3): the ticks it has left, whether the encore is ready and the
+/// window's whole length. Not state, built each frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EncoreView {
@@ -825,6 +830,8 @@ pub struct EncoreView {
     /// The encore is ready; absent is the key missing.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ready: bool,
+    /// The window's whole length in ticks; 0 when the style names no encore.
+    pub ticks: u32,
 }
 
 /// A lingering area (Wave 3), friendly: where it stands, how long it has left and the whole

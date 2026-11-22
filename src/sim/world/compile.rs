@@ -1,8 +1,8 @@
 //! World::new and the resolvers it runs once when the run is built.
 
 use super::grants::{
-    any_step, collect_bleeds, grant_breakers, grant_counters, grant_gauges, grant_repeat_breaks,
-    grant_spirits, grant_tempos, grant_triggers, grant_weapons,
+    any_step, collect_bleeds, grant_breakers, grant_counters, grant_encores, grant_gauges,
+    grant_repeat_breaks, grant_spirits, grant_tempos, grant_triggers, grant_weapons,
 };
 use super::{
     AgentDefs, BossDef, BossIndex, HordeDefs, HordeSpec, ProgramIndex, RangedPool, Tuning, World,
@@ -159,6 +159,7 @@ impl World {
         let grant_spirits = grant_spirits(main, weapon.as_ref(), content);
         let grant_counters = grant_counters(main, weapon.as_ref(), content);
         let grant_tempos = grant_tempos(main, weapon.as_ref(), content);
+        let grant_encores = grant_encores(main, weapon.as_ref(), content);
         let grant_triggers = grant_triggers(main, weapon.as_ref(), content);
         let grant_breakers = grant_breakers(main, weapon.as_ref(), content);
         let grant_repeat_breaks = grant_repeat_breaks(main, weapon.as_ref(), content);
@@ -231,6 +232,8 @@ impl World {
             grant_counters,
             has_tempo: grant_tempos.iter().any(Option::is_some),
             grant_tempos,
+            has_encore: grant_encores.iter().any(Option::is_some),
+            grant_encores,
             has_trigger: grant_triggers.iter().any(Option::is_some),
             grant_triggers,
             grant_rings: Vec::new(),
