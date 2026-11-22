@@ -537,6 +537,14 @@ fn the_accessor_returns_the_rows_and_the_bundled_chart_has_nine() {
                     ("echo_string", 25_000)
                 ]
             ),
+            (
+                "giant_umbrella",
+                vec![
+                    ("rune_bloom", 25_000),
+                    ("parry_plunge", 25_000),
+                    ("rain_dance", 25_000)
+                ]
+            ),
         ]
     );
 }
