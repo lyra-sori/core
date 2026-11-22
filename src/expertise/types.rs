@@ -367,9 +367,13 @@ pub enum StyleKind {
         #[schemars(range(min = 1, max = MAX_PCT))]
         pct: u32,
     },
-    /// The style's area bonus on its lingering area: each field changes the area the full-gauge
-    /// attack opens. One per level; at least one field is named. Typed and viewed only: no rule
-    /// reads it yet.
+    /// The style's area bonus on its lingering areas: each field changes every lingering area the
+    /// player opens, once, as it opens (a later pick changes nothing inside an open area): the
+    /// ticks percent longer (rounded up, held to `MAX_LINGER_TICKS`), the reach percent wider
+    /// (rounded toward zero, held to the widest shape) and the chance it fires a ready on-hit
+    /// rune, which replaces the area's own. A later level replaces a field it names. One per
+    /// level; at least one field is named. The pack check refuses it where the weapon names no
+    /// lingering area and where a number would take one past its cap.
     AreaBonus(AreaBonus),
 }
 
@@ -434,15 +438,18 @@ pub struct SecondHit {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AreaBonus {
-    /// More ticks for the area, in percent: 1 to `MAX_PCT`.
+    /// More ticks for the area, in percent: 1 to `MAX_PCT`. Rounded up, held to `MAX_LINGER_TICKS`;
+    /// the pulse rate stays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = MAX_PCT))]
     pub ticks_pct: Option<u32>,
-    /// More reach for the area, in percent: 1 to `MAX_RANGE_PCT`.
+    /// More reach for the area, in percent: 1 to `MAX_RANGE_PCT`. A circle's and an arc's radius, a
+    /// line's length and width; rounded toward zero, held to the widest shape.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = MAX_RANGE_PCT))]
     pub range_pct: Option<u32>,
-    /// The chance the area fires a ready on-hit rune, in percent: 1 to `MAX_PROC_PCT`.
+    /// The chance the area fires a ready on-hit rune, in percent: 1 to `MAX_PROC_PCT`. It replaces
+    /// the area's own chance, and gives an area with none one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = MAX_PROC_PCT))]
     pub proc_pct: Option<u32>,

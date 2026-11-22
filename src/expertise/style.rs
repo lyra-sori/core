@@ -163,7 +163,7 @@ pub(crate) fn weapon_with_style(base: &Weapon, style: &Style, taken: usize) -> W
                 // The encore changes no step: `World::encore_of`, read where the window opens
                 // and counts. Nor do the knockdown steps and the down bonus: `World::down_of`,
                 // read where the step starts (its stamp) and where a hit lands. The area bonus:
-                // no rule reads it yet, typed and viewed only.
+                // `World::area_of`, read where a lingering area opens (`zones::open_linger`).
                 StyleKind::Encore(_)
                 | StyleKind::KnockdownSteps(_)
                 | StyleKind::DownBonusPct { .. }

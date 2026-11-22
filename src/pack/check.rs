@@ -269,7 +269,8 @@ fn kind_attacks(kind: &StyleKind) -> Vec<&crate::attack::AttackRef> {
         | StyleKind::RepeatRangePct { .. }
         | StyleKind::RepeatProcPct { .. }
         | StyleKind::RepeatSizeStack {}
-        // The kinds below change no step of the tree.
+        // The kinds below change no step of the tree (the area bonus is read against the lingering
+        // areas of the finished tree: `check_area_bonuses`).
         | StyleKind::Encore(_)
         | StyleKind::KnockdownSteps(_)
         | StyleKind::DownBonusPct { .. }

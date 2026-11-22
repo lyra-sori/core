@@ -14,7 +14,9 @@
 //!   nodes are carried out, so which are dropped is deterministic.
 //!
 //! - A lingering area (`State.lingers`, opened by `open_linger` and pulsed by `deal_lingers`) is a
-//!   player's friendly area that an active phase leaves behind; it counts inside the same cap.
+//!   player's friendly area that an active phase leaves behind; it counts inside the same cap. The
+//!   owner's style may lengthen it, widen it and set its proc as it opens (the area bonus,
+//!   `World::area_of`); the entry keeps those numbers.
 //!
 //! What it does not do yet: a zone has no combo credit or smash of its own; a friendly zone
 //! hurts as a plain hit.
@@ -34,7 +36,8 @@ use super::{MAX_ZONES_ALIVE, World, count};
 /// Opens the lingering area that the active phase run `i` has just begun names (ADR-SIM-9 points
 /// 3 and 4). Every number is the node's, the phase's or the run's, resolved here and kept: the
 /// opening step's damage (atk-up and type bonus fixed at the attack's start) and the phase's
-/// damage type are read once, and the shape is the node's own (a wider run does not widen it).
+/// damage type are read once, and the shape is the node's own (a wider run does not widen it)
+/// unless the owner's style names an area bonus, which is resolved here too.
 /// A `place` area stands on the centre of the phase's hit box now; a `player` one follows its
 /// owner. Nothing opens for a run whose owner is no player or is out, for a phase that deals
 /// nothing, or when `MAX_LINGERS_ALIVE`, `MAX_LINGERS_PER_OWNER` or, with the zones, the zone cap

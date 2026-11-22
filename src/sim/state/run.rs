@@ -362,7 +362,8 @@ pub(crate) struct Repeat {
 /// held below `MAX_ZONES_ALIVE`, which the placement check will count it inside). It pulses every `rate_ticks` until `ticks_left` runs out. Every
 /// number is resolved when the area opens (a style's area bonus is baked into `shape` and
 /// `proc_pct`, as `Repeat` fixes `damage` and `width_pct` when queued), so a later style change
-/// changes nothing inside it. Hashed and saved; the lingering rules are not here yet.
+/// changes nothing inside it (`zones::open_linger` reads the owner's area grant once). Hashed and
+/// saved.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Linger {
     /// The slot of the player whose area it is.
