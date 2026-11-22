@@ -1871,3 +1871,62 @@ fn a_run_naming_no_down_kind_sets_none_and_a_never_played_one_moves_nothing() {
         assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
     }
 }
+
+/// K5: a style change clears both step bits (the pick calls `restart_step()`): with the bits set
+/// mid-step and no style held, picking the style leaves both clear.
+#[test]
+fn a_style_change_clears_both_bits() {
+    let mut r = rig(&with_hit(50), 0);
+    {
+        let s = st(&mut r.e);
+        let g = s.players.career_mut(ME).expertise.as_mut().unwrap();
+        g.style = None;
+        g.level = 10;
+        s.players[ME].combat.step_flags = KNOCKDOWN | SECOND_HIT;
+    }
+    r.e.act(ME, crate::input::EquipAction::TreePick { option: 0 })
+        .expect("the style pick");
+    let s = st(&mut r.e);
+    assert_eq!(
+        s.players.career(ME).expertise.as_ref().unwrap().style,
+        Some(0),
+        "the style was picked"
+    );
+    assert_eq!(s.players[ME].combat.step_flags, 0, "both bits are clear");
+}
+
+/// B4: an enemy a Breaker's stagger burst knocked down takes the style's bonus from the next
+/// smash (the burst calls the same `knock_down` the counter's burst does).
+#[test]
+fn a_burst_downed_enemy_takes_the_style_bonus() {
+    let breaker = json!({ "type": "breaker", "effects": [
+        { "type": "on_stagger_burst", "radius_px": 128, "effects": [{ "type": "knock_down" }] }] });
+    let setup = down_setup(vec![bonus(50), breaker])
+        .smash_effect(Value::Null)
+        .rule("down_ticks", json!(180));
+    let mut r = rig(&setup, 2);
+    make_elite(&mut r, 0);
+    arm_stagger(&mut r.e, 100);
+    {
+        let Run::V2 { world, .. } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        // A smash fills the elite's whole gauge: its stagger bursts.
+        Arc::make_mut(world).tuning.stagger_smash = 100;
+    }
+    r.walk("B", 0);
+    r.until_down(1, 60)
+        .expect("the burst knocks the regular enemy down");
+    // The burst downs the regular enemy in the same hit pass, before its own first hit, so the
+    // baseline is a control run on a standing enemy with no burst.
+    let y0 = hit_damage(&styled(Some(50)), "B", false, false);
+    r.reset_combo();
+    r.walk("B", 40);
+    let again = *r.damages_of(1).last().expect("a hit");
+    // `vulnerable` 20 from the burst's knockdown and the style's bonus 50.
+    assert_eq!(
+        u64::from(again),
+        y0 * 180 / 100,
+        "the style's bonus, not the rules' 25"
+    );
+}
