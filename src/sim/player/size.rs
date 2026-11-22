@@ -34,7 +34,8 @@ pub(in crate::sim) fn size_from_hits(
     };
     let cap = u8::try_from(numbers.max_stacks.min(u32::from(MAX_SIZE_STACKS))).unwrap_or(u8::MAX);
     let c = &mut s.players[me].combat;
-    c.size_stacks = c.size_stacks.saturating_add(1).min(cap);
+    let per_hit = u8::try_from(numbers.per_hit.min(u32::from(MAX_SIZE_STACKS))).unwrap_or(u8::MAX);
+    c.size_stacks = c.size_stacks.saturating_add(per_hit).min(cap);
     c.size_ticks = u16::try_from(numbers.ticks.min(u32::from(MAX_SIZE_TICKS))).unwrap_or(u16::MAX);
     c.step_flags |= STEP_FLAG_STACK_GIVEN;
 }
