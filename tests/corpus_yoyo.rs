@@ -94,6 +94,7 @@ pub(crate) fn yoyo_reach_at(case: &Path) -> YoYoReach {
         if let Some(c) = me.counter {
             window_ticks = c.window_ticks;
         }
+        let max_stacks = me.size.as_ref().map_or(0, |z| z.max_stacks);
         // An area is new when no area of the previous tick stands at its place with one more
         // tick left.
         let mut now = Vec::new();
@@ -127,6 +128,10 @@ pub(crate) fn yoyo_reach_at(case: &Path) -> YoYoReach {
                     }
                 }
                 DomainEvent::ComboStep { depth, .. } => r.steps.push((tick, *depth)),
+                DomainEvent::EvadeRefunded { .. } => r.refunds.push(tick),
+                DomainEvent::SizeStacksGained { source, stacks, .. } => {
+                    r.size_gains.push((tick, *source, *stacks, max_stacks))
+                }
                 _ => {}
             }
         }
@@ -303,7 +308,72 @@ fn counter_snap_miss(r: &YoYoReach) -> Option<String> {
             ));
         }
     }
-    None
+    refund_miss(r).or_else(|| fill_miss(r))
+}
+
+/// Whether a counter was taken at most `PAY_WITHIN` ticks before tick `t`.
+fn take_before(r: &YoYoReach, t: u32) -> bool {
+    r.taken
+        .iter()
+        .any(|&(take, _)| take <= t && t - take <= PAY_WITHIN)
+}
+
+/// The capstone's refund (`refund_evade` is the only source of an `EvadeRefunded` in this style):
+/// none before the capstone, one at or after it, each belonging to a take.
+fn refund_miss(r: &YoYoReach) -> Option<String> {
+    let t_cap = pick_ticks(r)[3];
+    if let Some(t) = r.refunds.iter().find(|&&t| t < t_cap) {
+        return Some(format!(
+            "an evade refund at tick {t} falls before the capstone (tick {t_cap}): refund before the capstone"
+        ));
+    }
+    if !r.refunds.iter().any(|&t| t >= t_cap) {
+        return Some(format!(
+            "no evade refund after the capstone (tick {t_cap}): {:?}",
+            r.refunds
+        ));
+    }
+    r.refunds.iter().find(|&&t| !take_before(r, t)).map(|t| {
+        format!(
+            "refund with no counter take in the {PAY_WITHIN} ticks before tick {t}: {:?}",
+            r.taken
+        )
+    })
+}
+
+/// Up 2's fill: the source, not the stacks' level, proves `fill_size_stacks` fired. No counter
+/// gain before up 2, one at or after it, each at the cap and belonging to a take.
+fn fill_miss(r: &YoYoReach) -> Option<String> {
+    let t_up2 = pick_ticks(r)[2];
+    let fills: Vec<_> = r
+        .size_gains
+        .iter()
+        .filter(|g| g.1 == SizeStackSource::Counter)
+        .collect();
+    if let Some(g) = fills.iter().find(|g| g.0 < t_up2) {
+        return Some(format!(
+            "a counter size gain at tick {} falls before up_2 (tick {t_up2}): size fill before up_2",
+            g.0
+        ));
+    }
+    if fills.is_empty() {
+        return Some(format!(
+            "no counter size fill after up_2 (tick {t_up2}): {:?}",
+            r.size_gains
+        ));
+    }
+    if let Some(g) = fills.iter().find(|g| g.2 < g.3) {
+        return Some(format!(
+            "the counter fill at tick {} holds {} of {} stacks: fill below the cap",
+            g.0, g.2, g.3
+        ));
+    }
+    fills.iter().find(|g| !take_before(r, g.0)).map(|g| {
+        format!(
+            "fill with no counter take in the {PAY_WITHIN} ticks before tick {}: {:?}",
+            g.0, r.taken
+        )
+    })
 }
 
 /// Echo String: a repeat hit in each of the four segments, none before the style's first combo
