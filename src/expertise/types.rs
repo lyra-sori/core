@@ -524,12 +524,9 @@ impl StyleKindName {
             | Self::GiantTrigger
             | Self::Breaker
             | Self::RepeatRangePct
-            | Self::RepeatProcPct => true,
-            Self::RepeatSizeStack
-            | Self::Encore
-            | Self::KnockdownSteps
-            | Self::DownBonusPct
-            | Self::AreaBonus => false,
+            | Self::RepeatProcPct
+            | Self::RepeatSizeStack => true,
+            Self::Encore | Self::KnockdownSteps | Self::DownBonusPct | Self::AreaBonus => false,
         }
     }
 }

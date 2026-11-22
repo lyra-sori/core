@@ -35,7 +35,7 @@ pub(super) use area::{Area, centre, zone_area};
 pub(super) use land::apply_ends;
 pub(super) use land::is_full_gauge_run;
 pub(super) use land::resolve;
-pub(super) use swings::{Swing, area_of, origin_of};
+pub(super) use swings::{Swing, area_of, origin_of, outer_half};
 
 use super::{aided, attacks, beam_to, hitter, knock_enemy, player, pull_enemy, runes, state, stun};
 use area::{Line, Sector, circle, covers};

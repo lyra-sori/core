@@ -1444,3 +1444,213 @@ fn a_spirit_repeat_sets_the_worlds_repeat_flag() {
     assert!(flag(one_repeat()));
     assert!(!flag(json!([[], [], []])));
 }
+
+// ---- T22 to T27: repeat_size_stack ----
+
+fn place_own(after: u32) -> Value {
+    json!({ "type": "repeat", "step": "smashes", "anchor": "place",
+            "after_ticks": after, "repeat_pct": 50 })
+}
+
+fn rider() -> Value {
+    json!({ "type": "repeat_size_stack" })
+}
+
+/// A spirit level 3 naming one smash repeat `after` ticks after the smash.
+fn spirit_after(after: u32) -> Value {
+    json!([
+        [],
+        [],
+        [repeats_of(
+            json!([{ "after_ticks": after, "repeat_pct": 40 }])
+        )]
+    ])
+}
+
+/// The rider's rig: the style's place repeat (10 ticks) and the rider, the spirit at level 3.
+fn rider_rig(levels: Value, foes: u32) -> Rig {
+    let mut r = rig(
+        pack_full(levels, true, None, None, &[place_own(10), rider()]),
+        foes,
+    );
+    r.level(3);
+    r
+}
+
+impl Rig {
+    /// Where, along the queued entry's facing from its place, a foe stands in the box's inner half
+    /// and in its outer half: `(inner, outer)` points, from a scan of the real widened box.
+    fn spots(&mut self, e: &Repeat) -> (Point, Point) {
+        let Run::V2 { world, state } = self.e.run_mut() else {
+            panic!("the live rules");
+        };
+        let RepeatAnchor::Place { at, facing } = e.anchor else {
+            panic!("a place entry");
+        };
+        let h =
+            crate::sim::attacks::widened_box(world, e.attack, usize::from(e.phase), e.width_pct)
+                .expect("a box");
+        let area = crate::sim::hit_boxes::area_of(&h, at, facing);
+        let radius = world.defs.agent(state.enemies[0].def).radius.0;
+        let scale = i64::from(crate::trig::SCALE);
+        let at_px = |px: i32| Point {
+            x: Fx(at.x.0
+                + i32::try_from(i64::from(facing.x) * i64::from(Fx::px(px).0) / scale).unwrap()),
+            y: Fx(at.y.0
+                + i32::try_from(i64::from(facing.y) * i64::from(Fx::px(px).0) / scale).unwrap()),
+        };
+        let (mut inner, mut outer) = (None, None);
+        for px in 0..900 {
+            let p = at_px(px);
+            if !area.covers(p, radius) {
+                continue;
+            }
+            if crate::sim::hit_boxes::outer_half(&h, at, p) {
+                outer = Some(p);
+            } else {
+                inner = Some(p);
+            }
+        }
+        (inner.expect("an inner spot"), outer.expect("an outer spot"))
+    }
+
+    /// Stands foe `i` at `p`, alive.
+    fn put(&mut self, i: usize, p: Point) {
+        let f = &mut st(&mut self.e).enemies[i];
+        f.hp = BIG;
+        f.at = p;
+    }
+
+    /// A smash with every foe far; the queued entries.
+    fn throw(&mut self) -> Queued {
+        self.smash_queue(0, 0, 1, false, &[FAR; 8], 60)
+            .expect("queued")
+    }
+
+    /// Runs until `done` ticks after the first entry is due with the foes at `spots`; the stacks
+    /// after each tick.
+    fn run_to_due(&mut self, due: u32, extra: u32, spots: &[Point]) -> Vec<(u8, u16)> {
+        let mut out = Vec::new();
+        while st(&mut self.e).tick < due + extra {
+            for (i, p) in spots.iter().enumerate() {
+                self.put(i, *p);
+            }
+            st(&mut self.e).players[ME].hp = 1_000;
+            self.e.step(&[Input::default(); 3]);
+            out.push(self.stacks());
+        }
+        out
+    }
+}
+
+/// T22: a repeat that hits the outer half adds one stack `(1, 300)`; one that hits only the inner
+/// half adds none.
+#[test]
+fn a_repeat_in_the_outer_half_adds_one_stack() {
+    let mut r = rider_rig(json!([[], [], []]), 1);
+    let q = r.throw();
+    let (inner, outer) = r.spots(&q.entries[0]);
+    let t = r.run_to_due(q.entries[0].due, 3, &[outer]);
+    assert_eq!(*t.last().unwrap(), (1, 300 - 2).min((1, 300)), "{t:?}");
+    assert!(t.contains(&(1, 300)), "{t:?}");
+    let mut r = rider_rig(json!([[], [], []]), 1);
+    let q = r.throw();
+    let (inner2, _) = r.spots(&q.entries[0]);
+    assert_eq!(inner, inner2);
+    let t = r.run_to_due(q.entries[0].due, 3, &[inner]);
+    assert!(t.iter().all(|x| x.0 == 0), "inner half: {t:?}");
+}
+
+/// T23: once a throw: two entries of one throw (one due the same tick, one later) add one stack;
+/// a second throw after the first finished adds its own.
+#[test]
+fn a_throw_gives_one_stack_whatever_its_entries() {
+    for later in [10, 25] {
+        let mut r = rider_rig(spirit_after(later), 1);
+        let q = r.throw();
+        assert_eq!(q.entries.len(), 2);
+        assert_eq!(q.entries[0].queued, q.entries[1].queued, "one throw");
+        let (_, outer) = r.spots(&q.entries[0]);
+        let t = r.run_to_due(q.entries[1].due, 4, &[outer]);
+        assert_eq!(t.iter().map(|x| x.0).max(), Some(1), "after {later}: {t:?}");
+        assert_eq!(st(&mut r.e).repeats.len(), 0, "both dealt");
+    }
+    // A second throw once the first is done gives its own stack.
+    let mut r = rider_rig(json!([[], [], []]), 1);
+    let q = r.throw();
+    let (_, outer) = r.spots(&q.entries[0]);
+    r.run_to_due(q.entries[0].due, 3, &[outer]);
+    assert_eq!(r.stacks().0, 1);
+    r.idle(10);
+    let q = r.throw();
+    let t = r.run_to_due(q.entries[0].due, 3, &[outer]);
+    assert_eq!(t.last().map(|x| x.0), Some(2), "its own: {t:?}");
+}
+
+/// T24: five foes in the outer half of one entry: one stack; a foe already down adds none.
+#[test]
+fn many_foes_in_the_outer_half_still_give_one_stack() {
+    let mut r = rider_rig(json!([[], [], []]), 5);
+    let q = r.throw();
+    let (_, outer) = r.spots(&q.entries[0]);
+    let t = r.run_to_due(q.entries[0].due, 3, &[outer; 5]);
+    assert_eq!(t.iter().map(|x| x.0).max(), Some(1), "{t:?}");
+    let mut r = rider_rig(json!([[], [], []]), 1);
+    let q = r.throw();
+    let (_, outer) = r.spots(&q.entries[0]);
+    // A foe at 0 hp is no hit: its spot is refreshed alive by `put`, so keep it down by hand.
+    let mut got = Vec::new();
+    while st(&mut r.e).tick < q.entries[0].due + 3 {
+        let f = &mut st(&mut r.e).enemies[0];
+        f.hp = 0;
+        f.at = outer;
+        r.e.step(&[Input::default(); 3]);
+        got.push(r.stacks().0);
+    }
+    assert!(got.iter().all(|&n| n == 0), "a downed foe: {got:?}");
+}
+
+/// T25: at the cap the count stays and the timer restarts; 2 of 3 becomes 3.
+#[test]
+fn the_rider_stops_at_the_cap_and_restarts_the_timer() {
+    let mut r = rider_rig(json!([[], [], []]), 1);
+    let q = r.throw();
+    let (_, outer) = r.spots(&q.entries[0]);
+    {
+        let c = &mut st(&mut r.e).players[ME].combat;
+        c.size_stacks = 2;
+        c.size_ticks = 50;
+    }
+    let t = r.run_to_due(q.entries[0].due, 2, &[outer]);
+    assert!(t.contains(&(3, 300)), "2 of 3 becomes 3: {t:?}");
+    r.idle(10);
+    let q = r.throw();
+    {
+        let c = &mut st(&mut r.e).players[ME].combat;
+        c.size_stacks = 3;
+        c.size_ticks = 50;
+    }
+    let t = r.run_to_due(q.entries[0].due, 2, &[outer]);
+    assert!(
+        t.contains(&(3, 300)),
+        "held at the cap, timer restarted: {t:?}"
+    );
+}
+
+/// T27: two engines with the rider, a smash repeat and a surge hash alike on every tick.
+#[test]
+fn the_rider_is_deterministic() {
+    let run = || {
+        let mut r = rider_rig(spirit_after(20), 1);
+        let q = r.throw();
+        let (_, outer) = r.spots(&q.entries[0]);
+        let mut hashes = Vec::new();
+        while st(&mut r.e).tick < q.entries[0].due + 40 {
+            r.put(0, outer);
+            r.e.step(&[Input::default(); 3]);
+            hashes.push(r.e.state_hash());
+        }
+        hashes
+    };
+    assert_eq!(run(), run());
+}
