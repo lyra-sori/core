@@ -545,17 +545,26 @@ pub(super) fn strike(
 }
 
 /// The attack speed percent a step starts with: the levels' own, plus the style's terms under the
-/// run's cap (the tempo's stacks held when the attack starts, ADR-SIM-9); the levels' alone when no
-/// style names one.
+/// run's cap (the tempo's stacks and the encore's window, both as held when the attack starts,
+/// ADR-SIM-9); the levels' alone when no style names either.
 fn style_speed_pct(stage: &World, s: &State, me: PlayerIdx) -> u32 {
-    if stage.has_tempo {
+    if stage.has_tempo || stage.has_encore {
+        let styled = tempo_speed_pct(stage, s, me).saturating_add(encore_speed_pct(stage, s, me));
         crate::run_stats::capped_attack_speed_pct(
-            levels::attack_speed(s, me).saturating_add(tempo_speed_pct(stage, s, me)),
+            levels::attack_speed(s, me).saturating_add(styled),
             s.max_attack_speed_pct,
         )
     } else {
         levels::attack_speed(s, me)
     }
+}
+
+/// The attack speed percent the encore's window adds while it runs, 0 outside it.
+fn encore_speed_pct(stage: &World, s: &State, me: PlayerIdx) -> u32 {
+    if !stage.has_encore || s.players[me].combat.encore_ticks == 0 {
+        return 0;
+    }
+    stage.encore_of(s, me).map_or(0, |g| g.speed_pct)
 }
 
 /// The direction from the main character to the entity `target`, if it is there and not on
