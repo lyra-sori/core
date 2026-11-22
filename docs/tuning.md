@@ -91,6 +91,8 @@
 | `MAX_ENCORE_TICKS` | 1800 | ticks | ADR-SIM-5 |
 | `MAX_ENCORE_READY` | 1 | flag | ADR-SIM-5 |
 | `MAX_STACK_GIVEN` | 1 | flag | ADR-SIM-5 |
+| `MAX_STEP_FLAGS` | 1 | mask | ADR-SIM-5 |
+| `STEP_FLAG_OUTER_PAID` | 1 | bit | ADR-SIM-5 |
 | `MAX_LINGERS_ALIVE` | 16 | entries | ADR-SIM-5 |
 | `MAX_LINGERS_PER_OWNER` | 4 | entries | ADR-SIM-5 |
 | `MAX_LINGER_TICKS` | 1800 | ticks | ADR-SIM-5 |

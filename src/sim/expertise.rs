@@ -485,7 +485,7 @@ pub(super) fn tree_pick(
             player.combat.counter_bonus_step = 0;
             player.combat.counter_payout = 0;
             player.combat.weapon_gauge = 0;
-            player.combat.gauge_step_fill = 0;
+            player.combat.restart_gauge_step();
             player.combat.spirit_level = 0;
             player.combat.spirit_decay = 0;
             // And the old style's combo tempo stacks.

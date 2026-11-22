@@ -238,6 +238,7 @@ impl Encode for PlayerCombat {
             rune_fire_owed,
             encore_ticks,
             encore_ready,
+            step_flags,
         } = self;
         perfect_window.encode(w);
         perfect_slow.encode(w);
@@ -259,12 +260,13 @@ impl Encode for PlayerCombat {
         rune_fire_owed.encode(w);
         encore_ticks.encode(w);
         encore_ready.encode(w);
+        step_flags.encode(w);
     }
 }
 
 impl Decode for PlayerCombat {
     fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
-        use super::foes::within;
+        use super::foes::{within, within_mask};
         use crate::limits::*;
         Ok(PlayerCombat {
             perfect_window: within(
@@ -315,6 +317,7 @@ impl Decode for PlayerCombat {
             rune_fire_owed: within(r.u8()?, MAX_RUNE_FIRE_OWED, "rune_fire_owed past its bound")?,
             encore_ticks: within(r.u16()?, MAX_ENCORE_TICKS, "encore_ticks past its bound")?,
             encore_ready: within(r.u8()?, MAX_ENCORE_READY, "encore_ready past its bound")?,
+            step_flags: within_mask(r.u8()?, MAX_STEP_FLAGS, "step_flags past its mask")?,
         })
     }
 }

@@ -142,6 +142,19 @@ pub(crate) struct PlayerCombat {
     /// Ticks left of the encore window, and 1 while the encore is ready.
     pub encore_ticks: u16,
     pub encore_ready: u8,
+    /// Per-step flags, a bitset; bit 0 (`STEP_FLAG_OUTER_PAID`) is set when the outer-half gauge
+    /// bonus is paid this step. Reset wherever `gauge_step_fill` is (`restart_gauge_step`); a bit
+    /// outside `MAX_STEP_FLAGS` is refused at decode. Zero until a rule sets a bit.
+    pub step_flags: u8,
+}
+
+impl PlayerCombat {
+    /// A new gauge step begins: its fill and its flags start over. Called where a combo step
+    /// starts, the full-gauge smash spends the gauge and a style change empties it.
+    pub(crate) fn restart_gauge_step(&mut self) {
+        self.gauge_step_fill = 0;
+        self.step_flags = 0;
+    }
 }
 
 impl Clone for PlayerState {

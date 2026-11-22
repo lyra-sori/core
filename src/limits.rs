@@ -162,6 +162,12 @@ pub const MAX_ENCORE_TICKS: u16 = 1_800;
 pub const MAX_ENCORE_READY: u8 = 1;
 /// Whether a throw's repeats already gave their stack (a flag).
 pub const MAX_STACK_GIVEN: u8 = 1;
+/// The per-step flag bits (a bitset in `PlayerCombat::step_flags`): bit 0 is set when the
+/// outer-half gauge bonus is paid this step.
+pub const STEP_FLAG_OUTER_PAID: u8 = 1 << 0;
+/// The step flags a decode accepts, a mask: every bit a rule may set (a later bit is added to this
+/// OR). Tuning value: bounds a decode and fixes no behaviour (ADR-SIM-5 point 9).
+pub const MAX_STEP_FLAGS: u8 = STEP_FLAG_OUTER_PAID;
 /// Lingering areas alive at once; held below `MAX_ZONES_ALIVE`, inside which the placement check
 /// will count them once a rule opens one.
 pub const MAX_LINGERS_ALIVE: usize = 16;
@@ -309,6 +315,8 @@ pub const LIMITS: &[LimitEntry] = &[
     LimitEntry::new("MAX_ENCORE_TICKS", "1800", "ticks", "ADR-SIM-5"),
     LimitEntry::new("MAX_ENCORE_READY", "1", "flag", "ADR-SIM-5"),
     LimitEntry::new("MAX_STACK_GIVEN", "1", "flag", "ADR-SIM-5"),
+    LimitEntry::new("MAX_STEP_FLAGS", "1", "mask", "ADR-SIM-5"),
+    LimitEntry::new("STEP_FLAG_OUTER_PAID", "1", "bit", "ADR-SIM-5"),
     LimitEntry::new("MAX_LINGERS_ALIVE", "16", "entries", "ADR-SIM-5"),
     LimitEntry::new("MAX_LINGERS_PER_OWNER", "4", "entries", "ADR-SIM-5"),
     LimitEntry::new("MAX_LINGER_TICKS", "1800", "ticks", "ADR-SIM-5"),
@@ -516,6 +524,8 @@ mod tests {
             ("MAX_ENCORE_TICKS", "1800", "ticks"),
             ("MAX_ENCORE_READY", "1", "flag"),
             ("MAX_STACK_GIVEN", "1", "flag"),
+            ("MAX_STEP_FLAGS", "1", "mask"),
+            ("STEP_FLAG_OUTER_PAID", "1", "bit"),
             ("MAX_LINGERS_ALIVE", "16", "entries"),
             ("MAX_LINGERS_PER_OWNER", "4", "entries"),
             ("MAX_LINGER_TICKS", "1800", "ticks"),
