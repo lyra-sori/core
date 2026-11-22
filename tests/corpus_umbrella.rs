@@ -748,3 +748,36 @@ fn the_rain_dance_promise_names_each_missed_predicate() {
     r.repeats.truncate(5);
     miss_of(rain_dance_miss(&r), "repeat ticks within");
 }
+
+#[test]
+fn the_combo_input_reaches_depth_5_on_the_umbrella() {
+    use crate::party_bot::PartyBot;
+    use stella_rain_core::input::Input;
+    use stella_rain_core::run_content::RunContent;
+    use stella_rain_core::run_replay::RunRecorder;
+    use stella_rain_core::run_setup::RunSetup;
+    for world in 1..=3 {
+        let setup = RunSetup {
+            seed: world,
+            weapon: WEAPON.into(),
+            unlocked_styles: Some(vec!["rain_dance".into()]),
+            ..crate::common::run::time_limit_setup()
+        };
+        let bot = PartyBot::building(1);
+        let mut rec = RunRecorder::start_with(&setup, RunContent::bundled()).unwrap();
+        let mut deep = false;
+        for _ in 0..3_000 {
+            let t = rec.engine().tick();
+            let mut input = crate::steer_bot::combo_input(rec.engine(), t);
+            input.action = bot.action(rec.engine(), 0, t);
+            rec.step(&[input, Input::default(), Input::default()])
+                .unwrap();
+            deep |= rec
+                .engine()
+                .events()
+                .iter()
+                .any(|e| matches!(e, DomainEvent::ComboStep { depth: 5, .. }));
+        }
+        assert!(deep, "no depth 5 step in 3,000 ticks of world {world}");
+    }
+}
