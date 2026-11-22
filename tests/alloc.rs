@@ -2272,11 +2272,49 @@ enum Area {
     Idle,
     /// No bonus, the same tree (the control of a run that never opens one).
     ControlOfIdle,
+    /// The areas of `Plays` with no bonus, whose nodes name `opens_with_runes`; no rune is held,
+    /// so the owed fire does nothing.
+    Rider,
+    /// `Rider` with the field off (its control).
+    ControlOfRider,
+    /// `Rider` with the Explosion rune equipped, so an owed fire starts a rune's attack.
+    RiderRunes,
+    /// `RiderRunes` with the field off (its control).
+    ControlOfRiderRunes,
+}
+
+impl Area {
+    fn plays(self) -> bool {
+        matches!(
+            self,
+            Self::Plays
+                | Self::ControlOfPlays
+                | Self::Rider
+                | Self::ControlOfRider
+                | Self::RiderRunes
+                | Self::ControlOfRiderRunes
+        )
+    }
+
+    fn names_the_field(self) -> bool {
+        matches!(self, Self::Rider | Self::RiderRunes)
+    }
+
+    fn holds_a_rune(self) -> bool {
+        matches!(self, Self::RiderRunes | Self::ControlOfRiderRunes)
+    }
 }
 
 /// D3 and D4: 1800 ticks of a run on the Sword (its first style naming `mode`), the last 600
 /// counted: each counted tick's allocator counts, the ticks an area was added in and the hits.
 fn area_run(party: u8, mode: Area) -> (Vec<Allocs>, usize, usize) {
+    let (ticks, opened, hits, _) = area_run_full(party, mode);
+    (ticks, opened, hits)
+}
+
+/// `area_run` and, besides, the counted window's hits that a rune's attack landed and the run's
+/// final state hash.
+fn area_run_full(party: u8, mode: Area) -> (Vec<Allocs>, usize, usize, (usize, u64)) {
     use serde_json::{Value, json};
     use stella_rain_core::id::PlayerIdx;
     use stella_rain_core::input::EquipAction;
@@ -2308,6 +2346,9 @@ fn area_run(party: u8, mode: Area) -> (Vec<Allocs>, usize, usize) {
         if let Some(p) = proc {
             node["proc_pct"] = json!(p);
         }
+        if mode.names_the_field() {
+            node["opens_with_runes"] = json!(true);
+        }
         json!({ "inline": [
             { "kind": "wind_up", "ticks": 1 },
             { "kind": "active", "type": "strike", "ticks": 2, "linger": node,
@@ -2322,7 +2363,7 @@ fn area_run(party: u8, mode: Area) -> (Vec<Allocs>, usize, usize) {
         .find(|w| w["id"] == "giant_sword")
         .expect("the Sword");
     let tree = &mut w["trees"][0]["weapon"];
-    if matches!(mode, Area::Plays | Area::ControlOfPlays) {
+    if mode.plays() {
         tree["combo"]["main"]["attack"] = attack("place", None);
         tree["combo"]["main"]["next"]["main"]["attack"] = attack("player", Some(30));
     } else {
@@ -2352,17 +2393,32 @@ fn area_run(party: u8, mode: Area) -> (Vec<Allocs>, usize, usize) {
         ..RunSetup::default()
     };
     let mut e = Engine::start_party_with(&setup, pack.content(), party).expect("a run");
+    let rune_slot = crate::common::equip::rune_slot(&json!({}), 0);
     for i in 0..party {
         let me = PlayerIdx::new(i).expect("a slot");
+        if mode.holds_a_rune() {
+            e.script_runes(me, &[stella_rain_core::rune::Rune::Explosion])
+                .expect("a rune");
+        }
         e.script_expertise(me, 550).expect("points");
     }
     e.step(&[Input::default(); 3]);
     for i in 0..party {
         let me = PlayerIdx::new(i).expect("a slot");
+        if mode.holds_a_rune() {
+            e.act(
+                me,
+                EquipAction::Equip {
+                    item: 0,
+                    slot: u32::try_from(rune_slot).unwrap(),
+                },
+            )
+            .expect("the rune equips");
+        }
         e.act(me, EquipAction::TreePick { option: 0 })
             .expect("the style pick");
     }
-    let (mut opened, mut hits) = (0, 0);
+    let (mut opened, mut hits, mut rune_hits) = (0, 0, 0);
     let mut before = 0;
     let mut ticks = Vec::new();
     for tick in 1..=1800u32 {
@@ -2382,10 +2438,15 @@ fn area_run(party: u8, mode: Area) -> (Vec<Allocs>, usize, usize) {
                 .iter()
                 .filter(|ev| matches!(ev, DomainEvent::Hit { .. }))
                 .count();
+            rune_hits += e
+                .events()
+                .iter()
+                .filter(|ev| matches!(ev, DomainEvent::Hit { rune: Some(_), .. }))
+                .count();
         }
         before = now;
     }
-    (ticks, opened, hits)
+    (ticks, opened, hits, (rune_hits, e.state_hash()))
 }
 
 /// D3: a solo run in which the style's areas open, pulse and end, opened before the window and in
@@ -2432,6 +2493,81 @@ fn a_party_with_the_area_bonus_playing_allocates_as_its_control_does() {
     let (control, control_opened, _) = area_run(3, Area::ControlOfPlays);
     assert!(opened >= 2, "only {opened} areas opened in the window");
     assert!(control_opened >= 2, "the control opens areas too");
+    let apart: Vec<_> = ticks
+        .iter()
+        .zip(&control)
+        .enumerate()
+        .filter(|(_, (a, b))| a != b)
+        .map(|(i, (a, b))| (i + 1, *a, *b))
+        .collect();
+    assert_eq!(
+        apart,
+        vec![],
+        "ticks that differ from the control's, (tick, run, control)"
+    );
+}
+
+/// A1: a solo run whose areas name `opens_with_runes` with no rune held (the owed fire does
+/// nothing) allocates as its control does on every counted tick, tick for tick; areas opened in
+/// the window. Expected green at once: the setter is one byte store.
+#[test]
+fn an_opening_that_owes_a_fire_allocates_as_its_control_does() {
+    drop(area_run(1, Area::Rider));
+    let (ticks, opened, _) = area_run(1, Area::Rider);
+    let (control, control_opened, _) = area_run(1, Area::ControlOfRider);
+    assert!(opened >= 2, "only {opened} areas opened in the window");
+    assert_eq!(opened, control_opened);
+    let apart: Vec<_> = ticks
+        .iter()
+        .zip(&control)
+        .enumerate()
+        .filter(|(_, (a, b))| a != b)
+        .map(|(i, (a, b))| (i + 1, *a, *b))
+        .collect();
+    assert_eq!(
+        apart,
+        vec![],
+        "ticks that differ from the control's, (tick, run, control)"
+    );
+}
+
+/// A2: the same for a party of three (a party tick already allocates once in
+/// `tick_down_and_revive`, so the delta is against the control, not zero).
+#[test]
+fn a_party_whose_openings_owe_a_fire_allocates_as_its_control_does() {
+    drop(area_run(3, Area::Rider));
+    let (ticks, opened, _) = area_run(3, Area::Rider);
+    let (control, _, _) = area_run(3, Area::ControlOfRider);
+    assert!(opened >= 2, "only {opened} areas opened in the window");
+    let apart: Vec<_> = ticks
+        .iter()
+        .zip(&control)
+        .enumerate()
+        .filter(|(_, (a, b))| a != b)
+        .map(|(i, (a, b))| (i + 1, *a, *b))
+        .collect();
+    assert_eq!(
+        apart,
+        vec![],
+        "ticks that differ from the control's, (tick, run, control)"
+    );
+}
+
+/// A3: the fire itself: a solo run holding a rune, the field on against the control with it off:
+/// every counted tick's counts are equal, the hashes differ (the fire changed the run) and rune
+/// attacks landed more hits than the control's (a forced fire happened after an opening).
+#[test]
+fn the_forced_fire_after_an_opening_allocates_as_its_control_does() {
+    drop(area_run_full(1, Area::RiderRunes));
+    let (ticks, opened, _, (rune_hits, hash)) = area_run_full(1, Area::RiderRunes);
+    let (control, _, _, (control_rune_hits, control_hash)) =
+        area_run_full(1, Area::ControlOfRiderRunes);
+    assert!(opened >= 2, "only {opened} areas opened in the window");
+    assert_ne!(hash, control_hash, "the fire changed the run");
+    assert!(
+        rune_hits > control_rune_hits,
+        "forced fires landed {rune_hits} rune hits, the control {control_rune_hits}"
+    );
     let apart: Vec<_> = ticks
         .iter()
         .zip(&control)
