@@ -10,7 +10,7 @@ use super::gauge_fill_tests::{BASE, Cfg, FAR, INNER, ME, Rig, rig, st};
 use super::linger_tests::{HERE, crowd, linger, place, pulse};
 use super::repeat_tests::{bare, draws_since, slot};
 use super::runes::{FIRST_SLOT, MISSILE_SLOT};
-use super::state::{HeldRune, State};
+use super::state::{HeldRune, PartState, State};
 use super::{Shot, World, collide, combat, runes};
 use crate::bench_fixtures::worst_case;
 use crate::engine::Run;
@@ -432,10 +432,22 @@ fn an_enemy_the_boss_and_a_part_each_take_it() {
         .as_mut()
         .expect("the bundled worst case has a boss");
     boss.hp = 1_000_000;
-    let mut targets = vec![Who::Enemy(0), Who::Boss];
-    if base.boss.as_ref().is_some_and(|b| !b.parts.is_empty()) {
-        targets.push(Who::BossPart(0));
-    }
+    // The bundled worst case's boss has no part: give it one.
+    let id = EntityId(base.next_id);
+    base.next_id += 1;
+    let b = base.boss.as_mut().unwrap();
+    b.parts = vec![PartState {
+        id,
+        name: crate::id::ContentId::from("horn"),
+        kind: b.kind,
+        hp: 1_000_000,
+        max_hp: 1_000_000,
+        defence: 0,
+        offset: crate::fixed::Point::default(),
+        radius: crate::fixed::Fx::px(20).0,
+        statuses: Default::default(),
+    }];
+    let targets = [Who::Enemy(0), Who::Boss, Who::BossPart(0)];
     for target in targets {
         let mut s = base.clone();
         s.enemies[0].hp = 1_000_000;
@@ -498,7 +510,7 @@ fn only_the_owing_players_runes_fire() {
 /// A downed player's flag is cleared by the end-of-step clear (it has no step) and nothing fires.
 #[test]
 fn a_downed_players_flag_is_cleared_and_nothing_fires() {
-    let (w, mut s, ..) = owing(1, &[(Rune::Explosion, COOLING)]);
+    let (_, mut s, ..) = owing(1, &[(Rune::Explosion, COOLING)]);
     s.players[slot(0)].hp = 0;
     // A down stops the step (`stand_down`).
     let c = &mut s.players[slot(0)].combo;
@@ -506,7 +518,6 @@ fn a_downed_players_flag_is_cleared_and_nothing_fires() {
     super::player::rune_fire_tick(&mut s, slot(0));
     assert_eq!(owed(&s, 0), 0);
     assert!(rune_slots(&s, 0).is_empty());
-    let _ = w;
 }
 
 // ---- T10: determinism ----
