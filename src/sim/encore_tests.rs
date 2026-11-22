@@ -79,3 +79,705 @@ fn the_grant_holds_each_number_to_its_cap() {
 fn a_style_with_no_encore_has_none() {
     assert_eq!(folded(&[]), None);
 }
+
+// ---- The play: a rig on the Sword ----
+
+use super::state::{PlayerIdx, State};
+use crate::engine::{Engine, Run};
+use crate::fixed::{Fx, Point};
+use crate::id::EntityId;
+use crate::input::Input;
+use crate::pack::Pack;
+use crate::run_setup::RunSetup;
+
+const ME: PlayerIdx = PlayerIdx::SOLO;
+const BIG: u32 = 1_000_000_000;
+/// Ahead of the player, inside every Sword step's reach.
+const REACH: i32 = 16;
+/// Out of every step's reach.
+const FAR: i32 = -1;
+
+fn slot(i: u8) -> PlayerIdx {
+    PlayerIdx::new(i).expect("a slot")
+}
+
+fn st(e: &mut Engine) -> &mut State {
+    match e.run_mut() {
+        Run::V2 { state, .. } => state,
+        Run::V1 { .. } => panic!("the live rules"),
+    }
+}
+
+/// The encore kind with test numbers: `step`, `skip`, `ticks`, 25 percent speed, and the wave
+/// presses when named.
+fn kind(step: Value, skip: u32, ticks: u32, waves: Option<u32>) -> Value {
+    let mut k = json!({ "type": "encore", "step": step, "skip_presses": skip, "ticks": ticks,
+        "speed_pct": 25 });
+    if let Some(n) = waves {
+        k["wave_presses"] = json!(n);
+    }
+    k
+}
+
+/// What a test patches into the Sword's old-content pack: the first style's own kinds, the
+/// kinds of its three levels, the rules' `sweep_min_enemies`, the base tree's `press_factor`.
+#[derive(Clone, Default)]
+struct Setup {
+    own: Vec<Value>,
+    levels: [Option<Vec<Value>>; 3],
+    key: Option<u32>,
+    factor: Option<u32>,
+    /// Attacks laid over steps of the base tree: the presses ("AB") and the attack's JSON.
+    attacks: Vec<(String, Value)>,
+}
+
+impl Setup {
+    fn new(own: Vec<Value>) -> Setup {
+        Setup {
+            own,
+            ..Setup::default()
+        }
+    }
+
+    fn key(mut self, n: u32) -> Setup {
+        self.key = Some(n);
+        self
+    }
+
+    fn factor(mut self, pct: u32) -> Setup {
+        self.factor = Some(pct);
+        self
+    }
+
+    fn attack(mut self, presses: &str, attack: Value) -> Setup {
+        self.attacks.push((presses.to_owned(), attack));
+        self
+    }
+
+    fn level(mut self, i: usize, kinds: Vec<Value>) -> Setup {
+        self.levels[i] = Some(kinds);
+        self
+    }
+
+    fn value(&self) -> Value {
+        let mut v: Value = serde_json::from_slice(super::before::pack_bytes()).unwrap();
+        strip(&mut v["expertise"]);
+        if let Some(n) = self.key {
+            v["rules"]["sweep_min_enemies"] = json!(n);
+        }
+        let w = v["weapons"]["weapons"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|w| w["id"] == "giant_sword")
+            .expect("the Sword");
+        if let Some(pct) = self.factor {
+            w["trees"][0]["weapon"]["press_factor"] = json!({ "pct_per_press": pct });
+        }
+        for (presses, attack) in &self.attacks {
+            let mut at = &mut w["trees"][0]["weapon"]["combo"];
+            for (i, p) in presses.chars().enumerate() {
+                if i > 0 {
+                    at = &mut at["next"];
+                }
+                at = &mut at[if p == 'B' { "smash" } else { "main" }];
+            }
+            at["attack"] = attack.clone();
+        }
+        let w = v["expertise"]["weapons"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|w| w["weapon"] == "giant_sword")
+            .expect("the Sword's expertise");
+        let style = &mut w["styles"][0];
+        style["kinds"] = json!(self.own);
+        for (field, kinds) in ["upgrade_1", "upgrade_2", "capstone"]
+            .iter()
+            .zip(&self.levels)
+        {
+            if let Some(kinds) = kinds {
+                let level = &mut style[field][0];
+                level["effect"] = json!("none");
+                level.as_object_mut().unwrap().remove("amount");
+                level["kinds"] = json!(kinds);
+            }
+        }
+        v
+    }
+
+    fn pack(&self) -> Pack {
+        Pack::from_bytes(&serde_json::to_vec(&self.value()).unwrap()).expect("the test pack")
+    }
+}
+
+/// Every `kinds` list in the expertise loses its gauge and spirit entries, so a test names its own.
+fn strip(v: &mut Value) {
+    match v {
+        Value::Object(m) => {
+            for (k, x) in m.iter_mut() {
+                if k == "kinds" {
+                    if let Some(a) = x.as_array_mut() {
+                        a.retain(|k| k["type"] != "gauge" && k["type"] != "spirit");
+                    }
+                }
+                strip(x);
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(strip),
+        _ => {}
+    }
+}
+
+struct Rig {
+    e: Engine,
+    /// Where every foe stands each tick, in pixels ahead of the lead player (`FAR`: out of reach).
+    at: Vec<i32>,
+    /// The player the foes stand ahead of.
+    lead: u8,
+}
+
+fn rig(setup: &Setup, foes: u32) -> Rig {
+    rig_party(setup, foes, 1)
+}
+
+fn rig_party(setup: &Setup, foes: u32, players: u8) -> Rig {
+    let pack = setup.pack();
+    let run = RunSetup {
+        mode: "time_limit".into(),
+        weapon: "giant_sword".into(),
+        seed: 20_261_123,
+        ..RunSetup::default()
+    };
+    let mut e = Engine::start_party_with(&run, pack.content(), players).expect("a run");
+    while !st(&mut e).enemies.iter().any(|x| x.hp > 0 && !x.hidden()) {
+        e.step(&[Input::default(); 3]);
+    }
+    let s = st(&mut e);
+    let model = s
+        .enemies
+        .iter()
+        .find(|x| x.hp > 0 && !x.hidden())
+        .expect("one")
+        .clone();
+    s.enemies.clear();
+    for i in 0..foes {
+        let mut f = model.clone();
+        f.id = EntityId(s.next_id + i);
+        f.hp = BIG;
+        f.max_hp = BIG;
+        f.defence = 0;
+        s.enemies.push(f);
+    }
+    s.next_id += foes;
+    for i in 0..players {
+        let me = slot(i);
+        let p = &mut s.players[me];
+        p.hp = 1_000_000;
+        p.max_hp = 1_000_000;
+        p.invulnerable = 0;
+        if let Some(g) = s.players.career_mut(me).expertise.as_mut() {
+            g.style = Some(0);
+            g.level = 10;
+        }
+    }
+    Rig {
+        e,
+        at: vec![REACH; foes as usize],
+        lead: 0,
+    }
+}
+
+/// The player's input: one press, or nothing.
+fn press(smash: bool) -> Input {
+    Input {
+        main: !smash,
+        smash,
+        ..Input::default()
+    }
+}
+
+impl Rig {
+    /// All `n` foes (the first `n`, the others stay out of reach) in reach this tick on.
+    fn crowd(&mut self, n: usize) {
+        for (i, at) in self.at.iter_mut().enumerate() {
+            *at = if i < n { REACH } else { FAR };
+        }
+    }
+
+    fn place(&mut self) {
+        let s = st(&mut self.e);
+        let lead = slot(self.lead);
+        let (at, facing) = (s.players[lead].at, s.players[lead].facing);
+        let scale = i64::from(crate::trig::SCALE);
+        let (fx, fy) = (i64::from(facing.x), i64::from(facing.y));
+        for (f, &px) in s.enemies.iter_mut().zip(&self.at) {
+            f.hp = BIG;
+            f.at = if px == FAR {
+                Point {
+                    x: Fx(at.x.0 + Fx::px(4000).0),
+                    y: Fx(at.y.0 + Fx::px(4000).0),
+                }
+            } else {
+                let along = i64::from(Fx::px(px).0);
+                Point {
+                    x: Fx(at.x.0 + i32::try_from(fx * along / scale).unwrap_or(0)),
+                    y: Fx(at.y.0 + i32::try_from(fy * along / scale).unwrap_or(0)),
+                }
+            };
+        }
+    }
+
+    /// One tick with player 0's input and the others idle; the foes first stand where `at` says
+    /// and every player has its hit points.
+    fn tick(&mut self, input: Input) {
+        self.tick_all([input, Input::default(), Input::default()]);
+    }
+
+    fn tick_all(&mut self, inputs: [Input; 3]) {
+        self.place();
+        let s = st(&mut self.e);
+        for i in 0..3 {
+            if let Some(me) = PlayerIdx::new(i) {
+                if i < s.players.len() as u8 && s.players[me].hp > 0 {
+                    s.players[me].hp = 1_000_000;
+                }
+            }
+        }
+        self.e.step(&inputs);
+    }
+
+    fn idle(&mut self, ticks: u32) {
+        for _ in 0..ticks {
+            self.tick(Input::default());
+        }
+    }
+
+    /// `(encore_ticks, encore_ready)` of player `i`.
+    fn window_of(&mut self, i: u8) -> (u16, u8) {
+        let c = &st(&mut self.e).players[slot(i)].combat;
+        (c.encore_ticks, c.encore_ready)
+    }
+
+    fn window(&mut self) -> (u16, u8) {
+        self.window_of(self.lead)
+    }
+
+    fn depth(&mut self) -> u8 {
+        st(&mut self.e).players[slot(self.lead)].combo.depth
+    }
+
+    /// Player `i`'s view as JSON.
+    fn view(&self, i: usize) -> Value {
+        serde_json::to_value(&self.e.snapshot().players[i]).expect("a view")
+    }
+
+    /// Plays `presses` ("A" a main press, "B" a smash) by hand with every player of `who`: each
+    /// press is one tick of input after a tick with the button up, the next waits until the
+    /// combo has taken the step. Returns the lead's window after every tick of the walk and of
+    /// `tail` more ticks after the last press has been taken.
+    fn walk_for(&mut self, who: &[u8], presses: &str, tail: u32) -> Vec<(u16, u8)> {
+        let mut log = Vec::new();
+        let base = self.depth();
+        for (i, p) in presses.chars().enumerate() {
+            let before = log.len();
+            // A tick with the button up first: a held button is no new press.
+            self.tick_who(who, Input::default());
+            log.push(self.window());
+            self.tick_who(who, press(p == 'B'));
+            log.push(self.window());
+            while usize::from(self.depth()) < usize::from(base) + i + 1 {
+                self.tick_who(who, Input::default());
+                log.push(self.window());
+                assert!(
+                    log.len() - before < 300,
+                    "the press {p} at {i} is never taken"
+                );
+            }
+        }
+        for _ in 0..tail {
+            self.tick(Input::default());
+            log.push(self.window());
+        }
+        log
+    }
+
+    fn walk(&mut self, presses: &str, tail: u32) -> Vec<(u16, u8)> {
+        self.walk_for(&[0], presses, tail)
+    }
+
+    fn tick_who(&mut self, who: &[u8], input: Input) {
+        let mut inputs = [Input::default(); 3];
+        for &i in who {
+            inputs[usize::from(i)] = input;
+        }
+        self.tick_all(inputs);
+    }
+}
+
+/// The first entry of a walk's log that reads an open window.
+fn opened(log: &[(u16, u8)]) -> Option<(u16, u8)> {
+    log.iter().copied().find(|w| w.0 > 0)
+}
+
+fn smashes() -> Value {
+    json!("smashes")
+}
+
+/// The style the window tests use: the encore on AAAAAB, skip 2, 180 ticks, a key of 3.
+fn base() -> Setup {
+    Setup::new(vec![kind(aaaaab(), 2, 180, None)]).key(3)
+}
+
+fn idle_input() -> Input {
+    Input::default()
+}
+
+// ---- The window: the sweep clause ----
+
+/// T1: the named step's last active phase end opens the window with a crowd of the key's size,
+/// and counts that tick; a crowd of one less opens nothing.
+#[test]
+fn a_swept_named_step_opens_the_window() {
+    let mut r = rig(&base(), 3);
+    let log = r.walk("AAAAAB", 40);
+    assert_eq!(
+        opened(&log),
+        Some((179, 1)),
+        "ticks - 1 after the tick it opens"
+    );
+    let (left, _) = r.window();
+    assert_eq!(
+        r.view(0)["encore"]["ticks_left"],
+        left,
+        "the view reads the window"
+    );
+
+    let mut r = rig(&base(), 3);
+    r.crowd(2);
+    let log = r.walk("AAAAAB", 40);
+    assert_eq!(opened(&log), None, "two enemies are no sweep");
+    assert_eq!(r.window(), (0, 0));
+}
+
+/// T2: only the named step opens it: a path names one step, a group each member.
+#[test]
+fn only_the_named_step_opens_the_window() {
+    let mut r = rig(&base(), 3);
+    assert_eq!(opened(&r.walk("AAAAB", 40)), None, "AAAAB is not AAAAAB");
+
+    let smash_steps = Setup::new(vec![kind(smashes(), 2, 180, None)]).key(3);
+    let mut r = rig(&smash_steps, 3);
+    assert_eq!(
+        opened(&r.walk("AAAB", 40)),
+        Some((179, 1)),
+        "a group names every smash step"
+    );
+    let mut r = rig(&smash_steps, 3);
+    assert_eq!(opened(&r.walk("A", 40)), None, "an A press is no smash");
+    let mut r = rig(&smash_steps, 3);
+    assert_eq!(opened(&r.walk("AA", 40)), None, "nor is AA");
+}
+
+/// The state of a step with no hit box: AB's active phase has no box.
+fn boxless() -> Value {
+    json!({ "inline": [
+        { "kind": "wind_up", "ticks": 4 },
+        { "kind": "active", "ticks": 3 },
+        { "kind": "recovery", "ticks": 6 }] })
+}
+
+/// T3: the record is this swing's: an earlier swing's three enemies do not open the window of
+/// the named step that hits one; an evade in the named step's wind-up opens none.
+#[test]
+fn the_record_read_is_the_swings_own() {
+    let ab = Setup::new(vec![kind(json!(["main", "smash"]), 1, 180, None)]).key(3);
+    let mut r = rig(&ab, 3);
+    let log = r.walk("A", 20);
+    assert_eq!(opened(&log), None, "A is not the named step");
+    assert_eq!(
+        st(&mut r.e).players[ME].sweep_hits.len(),
+        3,
+        "A swept three"
+    );
+    r.crowd(1);
+    let log = r.walk("B", 60);
+    assert_eq!(
+        opened(&log),
+        None,
+        "B hit one: the record was cleared at its first active tick"
+    );
+    assert_eq!(st(&mut r.e).players[ME].sweep_hits.len(), 1);
+    // The control: the same two steps over three open it.
+    let mut r = rig(&ab, 3);
+    assert_eq!(
+        opened(&r.walk("AB", 60)),
+        Some((179, 1)),
+        "B over three qualifies"
+    );
+
+    // Cancelled in its wind-up.
+    let b = Setup::new(vec![kind(json!(["smash"]), 1, 180, None)]).key(3);
+    let mut r = rig(&b, 3);
+    r.tick(idle_input());
+    r.tick(press(true));
+    r.tick(idle_input());
+    r.tick(Input {
+        evade: true,
+        ..idle_input()
+    });
+    let mut log = Vec::new();
+    for _ in 0..80 {
+        r.tick(idle_input());
+        log.push(r.window());
+    }
+    assert_eq!(opened(&log), None, "an evaded step ends nothing");
+}
+
+/// T4: a new qualification while a window runs restarts both, ready again.
+#[test]
+fn a_new_qualification_restarts_the_window() {
+    let mut r = rig(&base(), 3);
+    r.walk("AAAAA", 0);
+    {
+        let c = &mut st(&mut r.e).players[ME].combat;
+        c.encore_ticks = 100;
+        c.encore_ready = 0;
+    }
+    let log = r.walk("B", 40);
+    assert!(
+        log[..2].iter().all(|w| w.1 == 0),
+        "ready stays off until it qualifies"
+    );
+    assert!(
+        log.contains(&(179, 1)),
+        "restarted: ticks - 1 and ready: {log:?}"
+    );
+}
+
+/// T5: the window counts down a tick at a time and ready clears with it.
+#[test]
+fn the_window_counts_down_and_ends() {
+    let five = Setup::new(vec![kind(aaaaab(), 2, 5, None)]).key(3);
+    let mut r = rig(&five, 3);
+    let log = r.walk("AAAAAB", 20);
+    let at = log.iter().position(|w| w.0 > 0).expect("it opens");
+    assert_eq!(
+        log[at..at + 5],
+        [(4, 1), (3, 1), (2, 1), (1, 1), (0, 0)],
+        "ready until the last tick"
+    );
+    assert!(r.view(0).get("encore").is_none(), "no window, no view");
+}
+
+/// T6: a down ends the window, the revive does not resume it, and another player's is untouched.
+#[test]
+fn a_down_ends_the_window() {
+    let mut r = rig(&base(), 3);
+    r.walk("AAAAAB", 40);
+    assert!(r.window().0 > 100, "a window runs");
+    st(&mut r.e).players[ME].hp = 0;
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    super::player::stand_down(world, state, ME, &mut Vec::new());
+    assert_eq!(r.window(), (0, 0), "on the tick of the down");
+    st(&mut r.e).players[ME].hp = 1_000_000;
+    r.idle(5);
+    assert_eq!(r.window(), (0, 0), "the revive does not resume it");
+
+    let mut r = rig_party(&base(), 3, 2);
+    {
+        let c = &mut st(&mut r.e).players[slot(1)].combat;
+        c.encore_ticks = 50;
+        c.encore_ready = 1;
+    }
+    st(&mut r.e).players[ME].hp = 0;
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    super::player::stand_down(world, state, ME, &mut Vec::new());
+    assert_eq!(r.window_of(1), (50, 1), "the other player's window stands");
+    r.idle(1);
+    assert_eq!(r.window_of(1), (49, 1), "and counts down");
+    assert_eq!(r.window_of(0), (0, 0));
+}
+
+/// T7: the view carries the window: its length is the fold's, ready only while ready, and a run
+/// whose style names no encore never shows one.
+#[test]
+fn the_view_carries_the_window() {
+    let with_place = base().level(0, vec![kind(aaaaab(), 3, 300, None)]);
+    let mut r = rig(&with_place, 3);
+    r.walk("AAAAAB", 10);
+    let (left, ready) = r.window();
+    assert_eq!(ready, 1);
+    assert_eq!(
+        r.view(0)["encore"],
+        json!({ "ticks_left": left, "ready": true, "ticks": 180 })
+    );
+    st(&mut r.e).players[ME].combat.encore_ready = 0;
+    assert_eq!(
+        r.view(0)["encore"],
+        json!({ "ticks_left": left, "ticks": 180 }),
+        "not ready: the key is absent"
+    );
+    st(&mut r.e)
+        .players
+        .career_mut(ME)
+        .expertise
+        .as_mut()
+        .expect("an expertise")
+        .path
+        .push(0);
+    assert_eq!(
+        r.view(0)["encore"]["ticks"],
+        300,
+        "the place's restated length"
+    );
+    r.idle(200);
+    assert!(r.view(0).get("encore").is_none(), "absent at no ticks");
+
+    // A style with no encore: no tick shows one.
+    let mut r = rig(&Setup::new(vec![]).key(3), 3);
+    let mut seen = false;
+    for k in 0..3 {
+        let log = r.walk(["AAAAAB", "AAAAB", "A"][k], 10);
+        seen |= opened(&log).is_some() || r.view(0).get("encore").is_some();
+    }
+    assert!(!seen, "no encore named, none played");
+}
+
+/// A Sword style that names a gauge a test fills by hand, and the encore on the smashes.
+fn gauged() -> Setup {
+    let gauge = json!({ "type": "gauge", "max": 1000, "per_step": 10, "step_cap": 20,
+        "spend": { "type": "full_smash", "attack": { "inline": [
+            { "kind": "wind_up", "ticks": 1 },
+            { "kind": "active", "ticks": 2, "type": "slash", "damage": 9000,
+              "hit_box": { "type": "circle", "radius": 12000,
+                           "offset": { "forward": 0, "right": 0 } } },
+            { "kind": "recovery", "ticks": 6 }] } } });
+    Setup::new(vec![gauge, kind(smashes(), 2, 180, None)]).key(3)
+}
+
+/// T8: who counts. The full-gauge attack, a dash-branch step, a companion's swing and a downed
+/// player's swing open nothing, and a step with no box never reads the record.
+#[test]
+fn the_full_gauge_attack_a_dash_step_a_companion_a_downed_player_and_a_boxless_step_open_none() {
+    // The full-gauge attack over five enemies: a window would open if it counted.
+    let mut r = rig(&gauged(), 5);
+    let log = r.walk("B", 40);
+    assert_eq!(opened(&log), Some((179, 1)), "control: a plain B qualifies");
+    let mut r = rig(&gauged(), 5);
+    st(&mut r.e).players[ME].combat.weapon_gauge = 1000;
+    let log = r.walk("B", 40);
+    assert_eq!(
+        st(&mut r.e).players[ME].combat.weapon_gauge,
+        0,
+        "the gauge was spent"
+    );
+    assert_eq!(opened(&log), None, "the full-gauge attack opens none");
+
+    // A dash-branch step, named by nothing.
+    let mut r = rig(&base(), 3);
+    r.walk("AAAAA", 0);
+    r.tick(idle_input());
+    r.tick(press(true));
+    r.tick(idle_input());
+    st(&mut r.e).players[ME].combo.dash = true;
+    let mut log = Vec::new();
+    for _ in 0..80 {
+        r.tick(idle_input());
+        log.push(r.window());
+    }
+    assert_eq!(opened(&log), None, "a dash-branch step opens none");
+
+    // A companion's swing: the run is not the player's combo run.
+    let mut r = rig(&base(), 3);
+    r.walk("AAAAA", 0);
+    r.tick(idle_input());
+    r.tick(press(true));
+    r.tick(idle_input());
+    st(&mut r.e).runs[0].owner = EntityId(u32::MAX - 1);
+    let mut log = Vec::new();
+    for _ in 0..80 {
+        r.tick(idle_input());
+        log.push(r.window());
+    }
+    assert_eq!(opened(&log), None, "a companion's swing opens none");
+
+    // A downed player's swing, with the stale record of three the sweep clause would read.
+    let mut r = rig(&base(), 3);
+    r.walk("AAAAA", 0);
+    r.tick(idle_input());
+    r.tick(press(true));
+    r.tick(idle_input());
+    let ids: Vec<EntityId> = st(&mut r.e).enemies.iter().map(|e| e.id).collect();
+    st(&mut r.e).players[ME].sweep_hits = ids;
+    st(&mut r.e).players[ME].hp = 0;
+    let mut log = Vec::new();
+    for _ in 0..80 {
+        r.tick(idle_input());
+        log.push(r.window());
+    }
+    assert_eq!(opened(&log), None, "a downed player's swing opens none");
+
+    // A step whose attack has no box never reads the record: a stale three does not open it.
+    let ab = Setup::new(vec![kind(json!(["main", "smash"]), 1, 180, None)])
+        .key(3)
+        .attack("AB", boxless());
+    let mut r = rig(&ab, 3);
+    r.walk("A", 0);
+    r.crowd(0);
+    let ids: Vec<EntityId> = st(&mut r.e).enemies.iter().map(|e| e.id).collect();
+    st(&mut r.e).players[ME].sweep_hits = ids;
+    let log = r.walk("B", 40);
+    assert_eq!(
+        st(&mut r.e).players[ME].sweep_hits.len(),
+        3,
+        "the boxless step never cleared the record"
+    );
+    assert_eq!(opened(&log), None, "and never read it");
+}
+
+/// T9: co-op: each player's window is its own.
+#[test]
+fn each_players_window_is_their_own() {
+    let mut r = rig_party(&base(), 3, 3);
+    let styles = [1u8, 0, 2];
+    for (i, style) in styles.iter().enumerate() {
+        let me = slot(u8::try_from(i).unwrap());
+        st(&mut r.e)
+            .players
+            .career_mut(me)
+            .expertise
+            .as_mut()
+            .expect("an expertise")
+            .style = Some(*style);
+    }
+    r.lead = 1;
+    r.walk_for(&[1], "AAAAAB", 40);
+    assert_eq!(r.window_of(0), (0, 0));
+    assert_eq!(r.window_of(2), (0, 0));
+    assert!(
+        r.window_of(1).0 > 0,
+        "player 1's swing over three opens player 1's window"
+    );
+
+    // Two players' swings over the same three each open their own.
+    let mut r = rig_party(&base(), 3, 2);
+    let (at, facing) = {
+        let s = st(&mut r.e);
+        (s.players[ME].at, s.players[ME].facing)
+    };
+    {
+        let s = st(&mut r.e);
+        s.players[slot(1)].at = at;
+        s.players[slot(1)].facing = facing;
+    }
+    r.walk_for(&[0, 1], "AAAAAB", 40);
+    assert!(
+        r.window_of(0).0 > 0 && r.window_of(1).0 > 0,
+        "each opens its own"
+    );
+}

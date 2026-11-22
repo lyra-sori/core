@@ -306,6 +306,24 @@ fn hammer_pack(kinds: Vec<Value>) -> Value {
         level["amount"] = json!(10);
         level["kinds"] = json!([]);
     }
+    // The encore needs the crowd sweep's key.
+    v["rules"]["sweep_min_enemies"] = json!(5);
+    v
+}
+
+/// The encore without `wave_presses` (that effect is unshipped until its rule lands).
+fn plain_encore() -> Value {
+    let mut e = encore();
+    e.as_object_mut().unwrap().remove("wave_presses");
+    e
+}
+
+/// The pack with the rules naming no `sweep_min_enemies`.
+fn without_sweep_key(mut v: Value) -> Value {
+    v["rules"]
+        .as_object_mut()
+        .unwrap()
+        .remove("sweep_min_enemies");
     v
 }
 
@@ -470,7 +488,6 @@ fn the_views_carry_the_kinds() {
 #[test]
 fn the_pack_refuses_each_unshipped_kind_and_effect() {
     for (i, (kind, tag)) in [
-        (encore(), "encore"),
         (knockdown(json!(["smashes"])), "knockdown_steps"),
         (down_bonus(50), "down_bonus_pct"),
         (area(), "area_bonus"),
@@ -509,4 +526,57 @@ fn the_pack_refuses_each_unshipped_kind_and_effect() {
         );
     }
     assert!(Pack::from_bytes(Pack::BUNDLED).is_ok());
+}
+
+/// P1: an encore needs the rules' `sweep_min_enemies`; the refusal comes with the style check's
+/// own issues.
+#[test]
+fn the_encore_needs_the_rules_sweep_min_enemies() {
+    let word = "the kind encore needs the rules' sweep_min_enemies";
+    let without = without_sweep_key(hammer_pack(vec![plain_encore()]));
+    assert!(pack_has(&without, &format!("{K0}[0]"), word));
+    let with = hammer_pack(vec![plain_encore()]);
+    assert!(pack_issues(&with).is_empty(), "{:?}", pack_issues(&with));
+    assert!(Pack::from_bytes(&serde_json::to_vec(&with).unwrap()).is_ok());
+    // A bad step and no key: both are reported.
+    let bad = without_sweep_key(hammer_pack(vec![encore_with(
+        "step",
+        json!(["smash", "main"]),
+    )]));
+    assert!(pack_has(&bad, &format!("{K0}[0].step"), "no such step"));
+    assert!(pack_has(&bad, &format!("{K0}[0]"), word));
+    // A style naming no encore needs no key.
+    let none = without_sweep_key(hammer_pack(vec![]));
+    assert!(pack_issues(&none).is_empty(), "{:?}", pack_issues(&none));
+}
+
+/// P2: the kind loads (with the key); the bundled pack names none.
+#[test]
+fn the_encore_kind_loads() {
+    let v = hammer_pack(vec![plain_encore()]);
+    assert!(Pack::from_bytes(&serde_json::to_vec(&v).unwrap()).is_ok());
+    assert!(Pack::from_bytes(Pack::BUNDLED).is_ok());
+}
+
+/// P4: an encore at the style's level and again at a place loads; twice in one level is refused.
+#[test]
+fn an_encore_may_be_restated_at_a_place_but_not_twice_in_a_level() {
+    let mut v = hammer_pack(vec![plain_encore()]);
+    let w = v["expertise"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["weapon"] == "giant_hammer")
+        .unwrap();
+    let level = &mut w["styles"][0]["upgrade_1"][0];
+    level["effect"] = json!("none");
+    level.as_object_mut().unwrap().remove("amount");
+    level["kinds"] = json!([plain_encore()]);
+    assert!(pack_issues(&v).is_empty(), "{:?}", pack_issues(&v));
+    let twice = hammer_pack(vec![plain_encore(), plain_encore()]);
+    assert!(pack_has(
+        &twice,
+        &format!("{K0}[1]"),
+        "already names an encore"
+    ));
 }

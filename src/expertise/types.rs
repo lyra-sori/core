@@ -526,8 +526,9 @@ impl StyleKindName {
             | Self::Breaker
             | Self::RepeatRangePct
             | Self::RepeatProcPct
-            | Self::RepeatSizeStack => true,
-            Self::Encore | Self::KnockdownSteps | Self::DownBonusPct | Self::AreaBonus => false,
+            | Self::RepeatSizeStack
+            | Self::Encore => true,
+            Self::KnockdownSteps | Self::DownBonusPct | Self::AreaBonus => false,
         }
     }
 }
