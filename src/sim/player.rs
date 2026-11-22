@@ -287,6 +287,7 @@ pub(super) fn update(
     if stage.has_counter_bonus {
         counter_tick(s, me);
     }
+    rune_fire_tick(s, me);
     if s.players[me].dash.is_some() {
         dash(stage, &mut s.players[me]);
     } else {
@@ -294,6 +295,13 @@ pub(super) fn update(
     }
 }
 
-/// Stub: the end-of-step clear of the owed rune fire (the next commit builds it).
-#[allow(dead_code)]
-pub(super) fn rune_fire_tick(_s: &mut State, _me: PlayerIdx) {}
+/// The owed rune fire is lost when the step ends without a landed combo hit: nothing starts a
+/// step then, so `restart_step` would not clear it before the next press. Not gated by a style
+/// kind, as `counter_tick` is by the counter bonus; one `u8` test.
+pub(super) fn rune_fire_tick(s: &mut State, me: PlayerIdx) {
+    let p = &mut s.players[me];
+    let c = &p.combo;
+    if p.combat.rune_fire_owed != 0 && !(c.running || c.charge.is_some() || c.hold.is_some()) {
+        p.combat.rune_fire_owed = 0;
+    }
+}

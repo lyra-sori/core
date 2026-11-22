@@ -137,7 +137,8 @@ pub(crate) struct PlayerCombat {
     /// The size stacks held, and the ticks left before they lapse.
     pub size_stacks: u8,
     pub size_ticks: u16,
-    /// 1 while a rune fire is owed (the opening of a lingering area), 0 otherwise.
+    /// 1 while a rune fire is owed (set by its consumer), until the step's first landed combo hit or
+    /// the step's end; 0 otherwise.
     pub rune_fire_owed: u8,
     /// Ticks left of the encore window, and 1 while the encore is ready.
     pub encore_ticks: u16,

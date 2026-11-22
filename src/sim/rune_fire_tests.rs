@@ -500,6 +500,9 @@ fn only_the_owing_players_runes_fire() {
 fn a_downed_players_flag_is_cleared_and_nothing_fires() {
     let (w, mut s, ..) = owing(1, &[(Rune::Explosion, COOLING)]);
     s.players[slot(0)].hp = 0;
+    // A down stops the step (`stand_down`).
+    let c = &mut s.players[slot(0)].combo;
+    (c.running, c.charge, c.hold) = (false, None, None);
     super::player::rune_fire_tick(&mut s, slot(0));
     assert_eq!(owed(&s, 0), 0);
     assert!(rune_slots(&s, 0).is_empty());
