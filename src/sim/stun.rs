@@ -316,13 +316,13 @@ pub(super) fn raised(stage: &World, s: &State, target: Who, vulnerable: u32) -> 
 
 /// The percent `vulnerable` and the down bonus make together, in place of `vulnerable` alone, for
 /// a smash step's hit on a downed enemy: kinds multiply, `(100 + v) * (100 + d) / 100 - 100` (C09).
-/// Any other target, or an enemy standing, keeps `vulnerable`.
-pub(super) fn down_raised(stage: &World, s: &State, target: Who, vulnerable: u32) -> u32 {
-    let pct = stage.tuning.down_bonus_pct;
+/// Any other target, or an enemy standing, keeps `vulnerable`. `pct` is the bonus the hitting
+/// player's hit takes: the rules' or the style's own.
+pub(super) fn down_raised(s: &State, target: Who, vulnerable: u32, pct: u32) -> u32 {
     let Who::Enemy(i) = target else {
         return vulnerable;
     };
-    if pct == 0 || s.enemies[i].control.knocked_down == 0 {
+    if s.enemies[i].control.knocked_down == 0 || pct == 0 {
         return vulnerable;
     }
     let both = (100 + u64::from(vulnerable)) * (100 + u64::from(pct)) / 100 - 100;
@@ -484,6 +484,18 @@ pub(super) fn knock_down(
     s: &mut State,
     me: PlayerIdx,
     i: usize,
+    events: &mut Vec<DomainEvent>,
+) {
+    land_knock_down(stage, s, me, i, 0, events);
+}
+
+/// `knock_down` with the ticks the knockdown's `vulnerable` is to outlast it by (0 for none).
+pub(super) fn land_knock_down(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    i: usize,
+    _vulnerable_after: u32,
     events: &mut Vec<DomainEvent>,
 ) {
     if !s.players[me].is_up() {

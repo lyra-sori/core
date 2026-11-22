@@ -222,7 +222,7 @@ pub(super) fn damage(
         && b.combo
         && crate::sim::player::last_press_smash(&s.players[me].combo)
     {
-        stun::down_raised(stage, s, target, vulnerable)
+        stun::down_raised(s, target, vulnerable, stage.tuning.down_bonus_pct)
     } else {
         vulnerable
     };
