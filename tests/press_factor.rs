@@ -248,15 +248,23 @@ fn a_stage_at_version_one_refuses_an_inline_press_factor() {
     );
 }
 
-/// The marker of an unshipped field: an inline weapon naming `size_stacks` is refused at a stage.
+/// The marker of an unshipped field: an inline weapon naming a rune-opening linger is refused
+/// at a stage (`size_stacks` is shipped).
 #[test]
 fn a_stage_refuses_an_inline_field_whose_rule_has_not_landed() {
     let mut w = weapon(None);
-    w["inline"]["size_stacks"] = json!({ "pct_per_stack": 20, "max_stacks": 3, "ticks": 300 });
+    w["inline"]["combo"]["main"]["attack"] = json!({ "inline": [
+        { "kind": "active", "ticks": 3, "type": "strike",
+          "hit_box": { "type": "circle", "offset": { "forward": 0, "right": 0 }, "radius": 8192 },
+          "linger": { "anchor": "place", "ticks": 180, "rate_ticks": 15,
+              "shape": { "type": "circle", "radius": 4096 },
+              "damage_pct": 30, "opens_with_runes": true } }
+    ] });
     let found = refused(&stage_of(w));
     assert!(
-        found.iter().any(|(p, m)| p.ends_with("size_stacks")
-            && m.contains("the field size_stacks is not shipped yet")),
+        found
+            .iter()
+            .any(|(_, m)| m.contains("the field opens_with_runes is not shipped yet")),
         "{found:?}"
     );
 }

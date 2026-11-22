@@ -173,8 +173,11 @@ impl ContentFieldName {
     /// here and the expected list of its test.
     pub const fn shipped(self) -> bool {
         match self {
-            Self::WeaponPressFactor | Self::PhaseLinger | Self::RulesSweepMinEnemies => true,
-            Self::WeaponSizeStacks | Self::LingerOpensWithRunes => false,
+            Self::WeaponPressFactor
+            | Self::WeaponSizeStacks
+            | Self::PhaseLinger
+            | Self::RulesSweepMinEnemies => true,
+            Self::LingerOpensWithRunes => false,
         }
     }
 }

@@ -150,7 +150,6 @@ fn the_unshipped_effects_are_the_new_ones() {
             SpiritSizeStackCap,
             SpiritSizeStackTicksPct,
             SpiritSizeStacksPerHit,
-            SpiritNormalPull,
             SpiritRuneCooldownPct,
             SpiritRuneSurge,
             SpiritExtraPresses,
