@@ -708,6 +708,12 @@ pub(in crate::sim) fn tempo_fold(g: &mut TempoGrant, t: &crate::expertise::Combo
 }
 
 impl CounterGrant {
+    /// Whether a taken counter pays anything at its first landed hit: the one gate of
+    /// `counter_pay`.
+    pub(in crate::sim) fn pays(&self) -> bool {
+        self.refund_evade || self.gauge_fill_pct > 0
+    }
+
     /// A counter bonus that does nothing yet: the longest window, no effect.
     pub(in crate::sim) fn none() -> CounterGrant {
         CounterGrant {

@@ -20,11 +20,23 @@ pub(in crate::sim) fn counter_pay(
     s: &mut State,
     me: PlayerIdx,
     g: &CounterGrant,
+    _hit: (Who, u32),
     events: &mut Vec<DomainEvent>,
 ) {
     if g.refund_evade {
         s.players[me].evade_recovering.pop();
     }
+    pay_gauge(stage, s, me, g, events);
+}
+
+/// The gauge share of the payout: `gauge_fill_pct` of the bar, never past it.
+fn pay_gauge(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    g: &CounterGrant,
+    events: &mut Vec<DomainEvent>,
+) {
     if g.gauge_fill_pct == 0 {
         return;
     }
