@@ -80,6 +80,29 @@ pub const HAMMER_BREAKER_SEED: u64 = 1;
 /// The building bot's seed of the `hammer_breaker` run case.
 pub const HAMMER_BREAKER_BOT_SEED: u64 = 6;
 
+/// How long the three Yo-Yo run cases run: 4 minutes, as the Hammer's.
+pub const YOYO_TICKS: u32 = 14_400;
+
+/// The world seed of the `yo_yo_big_top` run case, found by `search_corpus_run_seeds`: the first
+/// world seed in 1..=20 (with `YO_YO_BIG_TOP_BOT_SEED`) whose run keeps the promise of the case.
+pub const YO_YO_BIG_TOP_SEED: u64 = 1;
+/// The building bot's seed of the `yo_yo_big_top` run case.
+pub const YO_YO_BIG_TOP_BOT_SEED: u64 = 1;
+
+/// The world seed of the `yo_yo_counter_snap` run case, found by `search_corpus_run_seeds`: the
+/// first world seed in 1..=20 (with `YO_YO_COUNTER_SNAP_BOT_SEED`) whose run keeps the promise of
+/// the case.
+pub const YO_YO_COUNTER_SNAP_SEED: u64 = 1;
+/// The building bot's seed of the `yo_yo_counter_snap` run case.
+pub const YO_YO_COUNTER_SNAP_BOT_SEED: u64 = 1;
+
+/// The world seed of the `yo_yo_echo_string` run case, found by `search_corpus_run_seeds`: the
+/// first world seed in 1..=20 (with `YO_YO_ECHO_STRING_BOT_SEED`) whose run keeps the promise of
+/// the case.
+pub const YO_YO_ECHO_STRING_SEED: u64 = 1;
+/// The building bot's seed of the `yo_yo_echo_string` run case.
+pub const YO_YO_ECHO_STRING_BOT_SEED: u64 = 1;
+
 /// The seed of the runes reroll test: the first seed under R1's streams where the first offer
 /// after the reroll holds the three other rewards.
 pub const RUNES_REROLL_SEED: u32 = 9;
