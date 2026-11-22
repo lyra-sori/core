@@ -179,9 +179,23 @@ impl Rig {
     /// One press (`smash`: B, else A), then `ticks` ticks in all with every foe at `px`; the
     /// stacks and flags after each tick.
     fn step(&mut self, smash: bool, px: &[i32], ticks: u32) -> Vec<((u8, u16), u8)> {
+        self.step_placed(smash, px, ticks, ticks)
+    }
+
+    /// As `step`, but the foes are laid out only on the first `placed` ticks and move freely
+    /// after, so a pull's move order shows.
+    fn step_placed(
+        &mut self,
+        smash: bool,
+        px: &[i32],
+        placed: u32,
+        ticks: u32,
+    ) -> Vec<((u8, u16), u8)> {
         let mut out = Vec::new();
         for k in 0..ticks {
-            self.place(px);
+            if k < placed {
+                self.place(px);
+            }
             let i = Input {
                 main: k == 0 && !smash,
                 smash: k == 0 && smash,
@@ -366,16 +380,12 @@ fn a_normal_step_pulls_at_the_level_that_names_it() {
     let at = 24;
     let mut pulled = rig(PULL, 1);
     at_level(&mut pulled, 2);
-    let t = pulled.step(false, &[at], 1);
+    let t = pulled.step_placed(false, &[at], 5, 40);
     assert_eq!(t[0].1 & STEP_FLAG_NORMAL_PULL, STEP_FLAG_NORMAL_PULL);
-    pulled.step(false, &[at], 1);
-    pulled.idle(10);
     let mut plain = rig(PULL, 1);
     at_level(&mut plain, 1);
-    let t = plain.step(false, &[at], 1);
+    let t = plain.step_placed(false, &[at], 5, 40);
     assert_eq!(t[0].1 & STEP_FLAG_NORMAL_PULL, 0);
-    plain.step(false, &[at], 1);
-    plain.idle(10);
     assert!(gap(&mut pulled) < gap(&mut plain));
 }
 
@@ -405,4 +415,35 @@ fn a_smash_step_never_takes_the_pull_bit() {
     at_level(&mut r, 2);
     let t = r.step(true, &[INNER], 40);
     assert!(t.iter().all(|x| x.1 & STEP_FLAG_NORMAL_PULL == 0));
+}
+
+/// The pull's numbers: the current level's own entry, else the lowest entry that names one (a
+/// step that decayed never pulls harder than the player earned); none when no level names it.
+#[test]
+fn the_pull_numbers_are_the_levels_or_the_lowest_entry() {
+    use super::state::Pull;
+    use super::world::{SpiritFx, SpiritGrant};
+    let pull = |d| {
+        Some(Pull {
+            distance: d,
+            ticks: 6,
+        })
+    };
+    let fx = |normal_pull| SpiritFx {
+        normal_pull,
+        ..SpiritFx::default()
+    };
+    let g = SpiritGrant {
+        decay_ticks: 100,
+        levels: vec![fx(None), fx(pull(8)), fx(pull(12))],
+    };
+    assert_eq!(g.normal_pull_at(3), pull(12));
+    assert_eq!(g.normal_pull_at(2), pull(8));
+    assert_eq!(g.normal_pull_at(1), pull(8), "decayed: the lowest entry");
+    assert_eq!(g.normal_pull_at(0), pull(8));
+    let none = SpiritGrant {
+        decay_ticks: 100,
+        levels: vec![fx(None)],
+    };
+    assert_eq!(none.normal_pull_at(1), None);
 }

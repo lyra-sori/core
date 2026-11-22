@@ -30,6 +30,8 @@ use super::{VIEW_HALF_HEIGHT, VIEW_HALF_WIDTH, entity, snapshot, state};
 mod compile;
 mod defs;
 mod grants;
+#[cfg(test)]
+pub(crate) use grants::SpiritFx;
 mod tuning;
 pub(crate) use defs::{AgentDef, AgentDefs, BossDef, HordeDefs, HordeSpec};
 #[cfg(test)]

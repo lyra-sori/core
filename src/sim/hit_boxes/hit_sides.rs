@@ -162,6 +162,12 @@ pub(super) fn hit_enemy_side(
         {
             let c = counterable(stage, s, me, w, id);
             damage(stage, s, me, shot(w), Who::Enemy(i), events);
+            if w.combo
+                && w.smash.is_none()
+                && s.players[me].combat.step_flags & crate::limits::STEP_FLAG_NORMAL_PULL != 0
+            {
+                normal_pull_hit(stage, s, me, i);
+            }
             match w.smash {
                 Some(Smash::Pull(pull)) => super::pull_enemy(stage, s, me, i, pull),
                 Some(Smash::Knockback(push)) => {
@@ -375,5 +381,17 @@ pub(super) fn hit_companions_side(
                 events,
             );
         }
+    }
+}
+
+/// A normal step stamped with the pull bit hit regular enemy `i`: it is drawn toward its player
+/// by the spirit's numbers (`SpiritGrant::normal_pull_at`), as a smash's pull draws it. An elite
+/// is not pulled and the boss and its parts have no arm here; none of them takes the stagger a
+/// smash's pull gives (this hit is not a smash). Cold: only a step with the bit set.
+#[inline(never)]
+fn normal_pull_hit(stage: &World, s: &mut State, me: PlayerIdx, i: usize) {
+    let level = s.players[me].combat.spirit_level;
+    if let Some(pull) = stage.spirit_of(s, me).and_then(|g| g.normal_pull_at(level)) {
+        super::pull_enemy(stage, s, me, i, pull);
     }
 }

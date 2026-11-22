@@ -337,6 +337,9 @@ fn take_step(
     // A new step starts its fill, its flags and its owed rune fire again (the step cap,
     // ADR-SIM-5), whatever the pack names.
     s.players[me].combat.restart_step();
+    if !smash && stage.has_spirit {
+        stamp_normal_pull(stage, s, me);
+    }
     if smash && stage.has_spirit {
         // Every smash step restarts a raised level's countdown (the raise below sets it too).
         spirit_restart(stage, s, me);
@@ -501,6 +504,20 @@ pub(crate) fn combo_view(
         c.window_left,
         presses_of(c.auto_path, c.auto_depth),
     )
+}
+
+/// A normal step of a player whose spirit level names `normal_pull` starts with the step's pull
+/// bit set: the step's hits pull, whatever the level does before the step ends. The next step
+/// reads the level again (`restart_step` cleared the bit).
+fn stamp_normal_pull(stage: &World, s: &mut State, me: PlayerIdx) {
+    let level = s.players[me].combat.spirit_level;
+    if stage
+        .spirit_of(s, me)
+        .and_then(|g| g.fx(level))
+        .is_some_and(|fx| fx.normal_pull.is_some())
+    {
+        s.players[me].combat.step_flags |= crate::limits::STEP_FLAG_NORMAL_PULL;
+    }
 }
 
 #[cfg(test)]
