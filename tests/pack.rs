@@ -950,7 +950,7 @@ fn a_new_reward_is_listed_at_the_pack_version() {
     );
 }
 
-const STYLES: [&str; 9] = [
+const STYLES: [&str; 12] = [
     "titan_trigger",
     "momentum",
     "breaker",
@@ -960,6 +960,9 @@ const STYLES: [&str; 9] = [
     "big_top",
     "counter_snap",
     "echo_string",
+    "rune_bloom",
+    "parry_plunge",
+    "rain_dance",
 ];
 
 #[test]
@@ -970,12 +973,12 @@ fn the_bundled_pack_introduces_every_id_in_version_1() {
         (SCHEMA_VERSION, SIM_VERSION)
     );
     let i = &file.introduced;
-    // The Yo-Yo is a weapon of `sim_version` 2: all its IDs, the common options too, are the
+    // The Yo-Yo and the Umbrella are weapons of `sim_version` 2: all their IDs, the common options too, are the
     // pack's own version 2 (checked below); the other weapons' follow the rule of the loop.
     let expertise: Vec<_> = i
         .expertise
         .iter()
-        .filter(|w| w.weapon.as_str() != "giant_yo_yo")
+        .filter(|w| w.weapon.as_str() != "giant_yo_yo" && w.weapon.as_str() != "giant_umbrella")
         .flat_map(|w| w.ids.clone())
         .collect();
     let constellations = i.constellations.clone().unwrap_or_default();
@@ -991,7 +994,7 @@ fn the_bundled_pack_introduces_every_id_in_version_1() {
     ] {
         assert!(!list.is_empty(), "{name}");
         for e in list {
-            // The six equipment-only Rune Haste stars and the 36 IDs of the nine styles (a style
+            // The six equipment-only Rune Haste stars and the 48 IDs of the twelve styles (a style
             // and its upgrade 1, upgrade 2 and capstone) are the pack's own sim_version 2; the
             // old placeholder style IDs are gone from the table.
             let style = STYLES.iter().any(|s| {
@@ -1014,14 +1017,16 @@ fn the_bundled_pack_introduces_every_id_in_version_1() {
             assert_eq!(e.sim_version, want, "{name} {}", e.id);
         }
     }
-    let yo_yo = i
-        .expertise
-        .iter()
-        .find(|w| w.weapon.as_str() == "giant_yo_yo")
-        .expect("the Yo-Yo's IDs");
-    assert!(!yo_yo.ids.is_empty());
-    for e in &yo_yo.ids {
-        assert_eq!(e.sim_version, 2, "giant_yo_yo {}", e.id);
+    for weapon in ["giant_yo_yo", "giant_umbrella"] {
+        let w = i
+            .expertise
+            .iter()
+            .find(|w| w.weapon.as_str() == weapon)
+            .unwrap_or_else(|| panic!("{weapon}'s IDs"));
+        assert!(!w.ids.is_empty());
+        for e in &w.ids {
+            assert_eq!(e.sim_version, 2, "{weapon} {}", e.id);
+        }
     }
 }
 
