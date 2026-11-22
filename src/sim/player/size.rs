@@ -34,20 +34,34 @@ pub(in crate::sim) fn size_from_hits(
     };
     let cap = u8::try_from(numbers.max_stacks.min(u32::from(MAX_SIZE_STACKS))).unwrap_or(u8::MAX);
     let c = &mut s.players[me].combat;
-    c.size_stacks = c.size_stacks.saturating_add(1).min(cap);
+    let per_hit = u8::try_from(numbers.per_hit.min(u32::from(MAX_SIZE_STACKS))).unwrap_or(u8::MAX);
+    c.size_stacks = c.size_stacks.saturating_add(per_hit).min(cap);
     c.size_ticks = u16::try_from(numbers.ticks.min(u32::from(MAX_SIZE_TICKS))).unwrap_or(u16::MAX);
     c.step_flags |= STEP_FLAG_STACK_GIVEN;
 }
 
-/// One tick of the stacks' timer, run for a downed or out player too: when it reaches 0 every
-/// stack is gone at once.
-pub(in crate::sim) fn size_tick(s: &mut State, me: PlayerIdx) {
+/// One tick of the stacks' timer, run for a downed or out player too: held stacks and timer are
+/// first held to the numbers of the spirit level the player has now (a level that fell, or a
+/// style change, never leaves more than the cap or a longer timer), then when the timer reaches
+/// 0 every stack is gone at once. One compare when none are held.
+pub(in crate::sim) fn size_tick(stage: &World, s: &mut State, me: PlayerIdx) {
+    if s.players[me].combat.size_ticks == 0 {
+        return;
+    }
+    if let Some(n) = stage.size_stacks_of(s, me) {
+        let c = &mut s.players[me].combat;
+        c.size_stacks = c
+            .size_stacks
+            .min(u8::try_from(n.max_stacks).unwrap_or(u8::MAX));
+        // At least 1: a length of 0 (an unvalidated weapon) would underflow the countdown below.
+        c.size_ticks = c
+            .size_ticks
+            .min(u16::try_from(n.ticks).unwrap_or(u16::MAX).max(1));
+    }
     let c = &mut s.players[me].combat;
-    if c.size_ticks > 0 {
-        c.size_ticks -= 1;
-        if c.size_ticks == 0 {
-            c.size_stacks = 0;
-        }
+    c.size_ticks -= 1;
+    if c.size_ticks == 0 {
+        c.size_stacks = 0;
     }
 }
 

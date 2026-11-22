@@ -351,7 +351,7 @@ fn the_view_carries_the_new_effects() {
     );
 }
 
-/// E2: the pack check refuses `raise_per_smash` and each new effect as unshipped, at its path; a
+/// E2: the pack check refuses each effect no rule plays yet as unshipped, at its path; a
 /// spirit naming only the built three loads.
 #[test]
 fn the_pack_refuses_each_unshipped_spirit_effect() {
@@ -361,21 +361,8 @@ fn the_pack_refuses_each_unshipped_spirit_effect() {
     ]));
     let ok = pack_issues(vec![gauge_kind(), plain], None);
     assert_eq!(ok, "", "{ok}");
-    let raise = json!({ "type": "spirit", "decay_ticks": 100, "raise_per_smash": 2,
-        "levels": [[]] });
-    let issues = pack_issues(vec![gauge_kind(), raise], None);
-    assert!(
-        issues.contains("$.weapons[0].styles[0].kinds[1].raise_per_smash")
-            && issues.contains("the effect raise_per_smash is not shipped yet"),
-        "{issues}"
-    );
     let effects = [
-        json!({ "type": "size_stack_cap", "stacks": 1 }),
-        json!({ "type": "size_stack_ticks_pct", "pct": 50 }),
-        json!({ "type": "size_stacks_per_hit", "stacks": 1 }),
-        json!({ "type": "rune_cooldown_pct", "pct": 10 }),
         json!({ "type": "rune_surge", "steps": [] }),
-        json!({ "type": "extra_presses", "presses": 1 }),
         json!({ "type": "smash_repeat", "repeats": [{ "after_ticks": 30, "repeat_pct": 50 }] }),
     ];
     for effect in effects {

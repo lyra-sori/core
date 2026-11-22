@@ -216,7 +216,7 @@ pub(super) fn update(
     p.combo.dash_strike_left = p.combo.dash_strike_left.saturating_sub(1);
     skill::tick(s, me);
     // The size stacks' timer too (one compare when none are held).
-    size_tick(s, me);
+    size_tick(stage, s, me);
     // The spirit's countdown runs for a downed player too, and is read before this tick's press.
     if stage.has_spirit {
         spirit_tick(stage, s, me, events);

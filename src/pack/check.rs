@@ -728,6 +728,26 @@ pub(super) fn check_style_grants(
                                 });
                             }
                         }
+                        if matches!(
+                            effect,
+                            SpiritEffect::SizeStackCap { .. }
+                                | SpiritEffect::SizeStackTicksPct { .. }
+                                | SpiritEffect::SizeStacksPerHit { .. }
+                        ) && !has_size_stack_base(&tree)
+                        {
+                            issues.push(validate::Issue {
+                                path: format!("{at}.levels[{l}][{e}]"),
+                                message: "the weapon's base tree has no size-stack field".into(),
+                            });
+                        }
+                        if matches!(effect, SpiritEffect::ExtraPresses { .. })
+                            && tree.press_factor.is_none()
+                        {
+                            issues.push(validate::Issue {
+                                path: format!("{at}.levels[{l}][{e}]"),
+                                message: "the weapon's base tree has no press factor".into(),
+                            });
+                        }
                         if matches!(effect, SpiritEffect::SmashBleedStacks { .. })
                             && tree.smash != Some(crate::weapon::SmashEffect::Bleed {})
                         {

@@ -282,6 +282,34 @@ pub(crate) struct World {
 /// The places of a style's path (0 to 3 taken): the copies of one style.
 const PATH_PLACES: usize = 4;
 
+/// A player's size stacks as they play now: the weapon's numbers with the spirit's effects
+/// folded in, and the stacks one hit adds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SizeNumbers {
+    pub pct_per_stack: u32,
+    pub max_stacks: u32,
+    pub ticks: u32,
+    pub per_hit: u32,
+}
+
+impl SizeNumbers {
+    /// These numbers with one spirit level's size effects folded in, each held to its bound: the
+    /// cap adds to the weapon's, the length grows by a percent (floored), a hit adds the level's
+    /// stacks (one when it names none).
+    fn with_spirit(mut self, fx: &grants::SpiritFx) -> SizeNumbers {
+        let top = u32::from(crate::limits::MAX_SIZE_STACKS);
+        self.max_stacks = self.max_stacks.saturating_add(fx.size_stack_cap).min(top);
+        let grown = u64::from(self.ticks) * u64::from(fx.size_stack_ticks_pct) / 100;
+        self.ticks = u32::try_from(u64::from(self.ticks) + grown)
+            .unwrap_or(u32::MAX)
+            .min(u32::from(crate::limits::MAX_SIZE_TICKS));
+        if fx.size_stacks_per_hit > 0 {
+            self.per_hit = fx.size_stacks_per_hit.min(top);
+        }
+        self
+    }
+}
+
 impl World {
     /// The main character's weapon: the file's definition, or the stage's inline one.
     pub fn weapon(&self) -> Option<&Weapon> {
@@ -289,14 +317,27 @@ impl World {
     }
 
     /// The numbers of player `me`'s size stacks: the weapon's `size_stacks` as the base tree or
-    /// the style's copy names them. The one place the cap and the duration are read: the add,
-    /// the timer and the widening all call it.
+    /// the style's copy names them. The one place the cap, the length and the stacks a hit adds
+    /// are read: the add, the timer, the clamp and the widening all call it.
     pub(crate) fn size_stacks_of(
         &self,
         s: &super::state::State,
         me: PlayerIdx,
-    ) -> Option<crate::weapon::SizeStacks> {
-        self.weapon_of(s, me)?.size_stacks
+    ) -> Option<SizeNumbers> {
+        let base = self.weapon_of(s, me)?.size_stacks?;
+        let mut n = SizeNumbers {
+            pct_per_stack: base.pct_per_stack,
+            max_stacks: base.max_stacks,
+            ticks: base.ticks,
+            per_hit: 1,
+        };
+        if self.has_spirit {
+            let level = s.players[me].combat.spirit_level;
+            if let Some(fx) = self.spirit_of(s, me).and_then(|g| g.fx(level)) {
+                n = n.with_spirit(fx);
+            }
+        }
+        Some(n)
     }
 
     /// The weapon player `me` plays now: the base tree, or the copy with the grants of the style

@@ -10683,7 +10683,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Added to the base weapon's size-stack cap. 1 to `MAX_SIZE_STACKS`; the sum is held to\n`MAX_SIZE_STACKS` by the rule. Unshipped: no rule reads it yet.",
+          "description": "Added to the base weapon's size-stack cap. 1 to `MAX_SIZE_STACKS`; the sum is held to\n`MAX_SIZE_STACKS` by the rule, at the level the player has now. Needs the weapon's\n`size_stacks`.",
           "properties": {
             "stacks": {
               "format": "uint32",
@@ -10704,7 +10704,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The size stacks last this percent longer; the result is held to `MAX_SIZE_TICKS` by the\nrule. 1 to `MAX_PCT`. Unshipped: no rule reads it yet.",
+          "description": "The size stacks last this percent longer; the result is held to `MAX_SIZE_TICKS` by the\nrule (floored), at the level the player has now. 1 to `MAX_PCT`. Needs the weapon's\n`size_stacks`.",
           "properties": {
             "pct": {
               "format": "uint32",
@@ -10725,7 +10725,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Each hit adds this many size stacks. 1 to `MAX_SIZE_STACKS`. Unshipped: no rule reads it\nyet.",
+          "description": "A smash step adds this many size stacks at its first hit, held to the cap (one when the\nlevel names none). 1 to `MAX_SIZE_STACKS`. Needs the weapon's `size_stacks`.",
           "properties": {
             "stacks": {
               "format": "uint32",
@@ -10775,7 +10775,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The on-hit runes recover this percent faster; the rule holds the sum to the run's\n`max_rune_haste_pct`. 1 to `MAX_RUNE_HASTE_PCT`. Unshipped: no rule reads it yet.",
+          "description": "The on-hit runes recover this percent faster; the rule holds the sum to the run's\n`max_rune_haste_pct`. It shortens the cooldown a rune is given when it fires, never the\ndamage-over-time interval. 1 to `MAX_RUNE_HASTE_PCT`.",
           "properties": {
             "pct": {
               "format": "uint32",
@@ -10818,7 +10818,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The combo counts this many more presses. 1 to `MAX_COUNTED_PRESSES`. Unshipped: no rule\nreads it yet.",
+          "description": "A smash's press factor counts this many more presses, the sum held to\n`MAX_COUNTED_PRESSES`. 1 to `MAX_COUNTED_PRESSES`. Needs the weapon's `press_factor`.",
           "properties": {
             "presses": {
               "format": "uint32",
@@ -12514,7 +12514,7 @@
               "type": "array"
             },
             "raise_per_smash": {
-              "description": "How many levels a full-gauge smash raises the spirit by; absent: one. 1 to\n`MAX_SPIRIT_LEVEL`. The rule that lands with it folds a path so that a later level\nrestating the spirit without it keeps the earlier value; nothing folds or reads it yet.",
+              "description": "How many levels a full-gauge smash raises the spirit by; absent: one. 1 to\n`MAX_SPIRIT_LEVEL`. A spirit-wide number, not a level's: along a path a later level\nrestating the spirit without it keeps the earlier value. The `SpiritRaised` event carries\nthe level reached.",
               "format": "uint8",
               "maximum": 3,
               "minimum": 1,
