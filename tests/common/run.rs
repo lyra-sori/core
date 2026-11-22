@@ -103,6 +103,30 @@ pub const YO_YO_ECHO_STRING_SEED: u64 = 1;
 /// The building bot's seed of the `yo_yo_echo_string` run case.
 pub const YO_YO_ECHO_STRING_BOT_SEED: u64 = 5;
 
+/// How long the three Umbrella run cases run: 4 minutes, as the Hammer's and the Yo-Yo's.
+pub const UMBRELLA_TICKS: u32 = 14_400;
+
+/// The world seed of the `umbrella_rune_bloom` run case, found by `search_corpus_run_seeds`: the
+/// first world seed in 1..=20 (with `UMBRELLA_RUNE_BLOOM_BOT_SEED`) whose run keeps the promise of
+/// the case.
+pub const UMBRELLA_RUNE_BLOOM_SEED: u64 = 1;
+/// The building bot's seed of the `umbrella_rune_bloom` run case.
+pub const UMBRELLA_RUNE_BLOOM_BOT_SEED: u64 = 6;
+
+/// The world seed of the `umbrella_parry_plunge` run case, found by `search_corpus_run_seeds`: the
+/// first world seed in 1..=20 (with `UMBRELLA_PARRY_PLUNGE_BOT_SEED`) whose run keeps the promise
+/// of the case.
+pub const UMBRELLA_PARRY_PLUNGE_SEED: u64 = 2;
+/// The building bot's seed of the `umbrella_parry_plunge` run case.
+pub const UMBRELLA_PARRY_PLUNGE_BOT_SEED: u64 = 2;
+
+/// The world seed of the `umbrella_rain_dance` run case, found by `search_corpus_run_seeds`: the
+/// first world seed in 1..=20 (with `UMBRELLA_RAIN_DANCE_BOT_SEED`) whose run keeps the promise of
+/// the case.
+pub const UMBRELLA_RAIN_DANCE_SEED: u64 = 1;
+/// The building bot's seed of the `umbrella_rain_dance` run case.
+pub const UMBRELLA_RAIN_DANCE_BOT_SEED: u64 = 1;
+
 /// The seed of the runes reroll test: the first seed under R1's streams where the first offer
 /// after the reroll holds the three other rewards.
 pub const RUNES_REROLL_SEED: u32 = 9;

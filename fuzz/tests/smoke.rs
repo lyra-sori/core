@@ -240,9 +240,9 @@ fn the_smoke_corpus_has_every_case() {
             .count()
     };
     assert_eq!(count("stages"), 16);
-    assert_eq!(count("runs"), 17);
+    assert_eq!(count("runs"), 20);
     assert_eq!(corpus().len(), 16);
-    assert_eq!(run_replays().len(), 13);
+    assert_eq!(run_replays().len(), 16);
 }
 
 fn clear() -> (Vec<u8>, Vec<u8>) {

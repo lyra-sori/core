@@ -45,6 +45,9 @@ fn promise(name: &str, case: &Path) {
         "hammer_titan" => crate::corpus_hammer::assert_hammer_titan(case),
         "hammer_momentum" => crate::corpus_hammer::assert_hammer_momentum(case),
         "hammer_breaker" => crate::corpus_hammer::assert_hammer_breaker(case),
+        "umbrella_rune_bloom" => crate::corpus_umbrella::assert_umbrella_rune_bloom(case),
+        "umbrella_parry_plunge" => crate::corpus_umbrella::assert_umbrella_parry_plunge(case),
+        "umbrella_rain_dance" => crate::corpus_umbrella::assert_umbrella_rain_dance(case),
         "yo_yo_big_top" => crate::corpus_yoyo::assert_yoyo_big_top(case),
         "yo_yo_counter_snap" => crate::corpus_yoyo::assert_yoyo_counter_snap(case),
         "yo_yo_echo_string" => crate::corpus_yoyo::assert_yoyo_echo_string(case),
@@ -155,6 +158,9 @@ fn search_corpus_run_seeds() {
         "yo_yo_big_top",
         "yo_yo_counter_snap",
         "yo_yo_echo_string",
+        "umbrella_rune_bloom",
+        "umbrella_parry_plunge",
+        "umbrella_rain_dance",
     ] {
         if search(&tree, name).is_none() {
             missing.push(name);
