@@ -9,7 +9,7 @@ use crate::sim::state::{PlayerCombat, PlayerIdx, PlayerState, State};
 use crate::sim::{World, attacks, levels};
 
 /// What a friendly combo swing of one tick did, as the gauge reads it.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub(in crate::sim) struct Hits {
     /// The enemies the swing's hit boxes hit this tick, rehits included.
     pub n: u32,

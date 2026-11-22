@@ -92,7 +92,6 @@ pub(super) fn land(
                         outer: outer_hit(stage, s, w),
                         full_attack: is_full_attack(stage, s, w),
                         fired: std::mem::take(&mut s.scratch.rune_fires),
-                        ..Default::default()
                     };
                     super::player::gauge_from_hits(stage, s, w.owner, hits, events);
                 }
