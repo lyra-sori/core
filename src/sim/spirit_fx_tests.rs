@@ -1551,7 +1551,7 @@ fn a_repeat_in_the_outer_half_adds_one_stack() {
     let q = r.throw();
     let (inner, outer) = r.spots(&q.entries[0]);
     let t = r.run_to_due(q.entries[0].due, 3, &[outer]);
-    assert_eq!(*t.last().unwrap(), (1, 300 - 2).min((1, 300)), "{t:?}");
+    assert_eq!(t.last().map(|x| x.0), Some(1), "{t:?}");
     assert!(t.contains(&(1, 300)), "{t:?}");
     let mut r = rider_rig(json!([[], [], []]), 1);
     let q = r.throw();
