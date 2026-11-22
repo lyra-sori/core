@@ -195,6 +195,17 @@ fn spirit_kind(levels: Value, raise: Option<u32>) -> Value {
 
 /// As `pack`, the spirit also naming `raise_per_smash`.
 fn pack_raise(levels: Value, stacks: bool, press: Option<u32>, raise: Option<u32>) -> Pack {
+    pack_full(levels, stacks, press, raise, &[])
+}
+
+/// As `pack_raise`, the style also naming the kinds `extra`.
+fn pack_full(
+    levels: Value,
+    stacks: bool,
+    press: Option<u32>,
+    raise: Option<u32>,
+    extra: &[Value],
+) -> Pack {
     let mut v: Value = serde_json::from_slice(super::before::pack_bytes()).unwrap();
     strip(&mut v["expertise"]);
     let w = v["weapons"]["weapons"]
@@ -226,6 +237,10 @@ fn pack_raise(levels: Value, stacks: bool, press: Option<u32>, raise: Option<u32
               { "kind": "recovery", "ticks": 6 }] } } },
         spirit_kind(levels, raise)
     ]);
+    w["styles"][0]["kinds"]
+        .as_array_mut()
+        .unwrap()
+        .extend(extra.iter().cloned());
     Pack::from_bytes(&serde_json::to_vec(&v).unwrap()).expect("the test pack")
 }
 
@@ -1102,4 +1117,317 @@ fn nothing_owes_without_a_level() {
     r.level(1);
     let t = r.press_from(0, A_ONLY, false, false, &[INNER], 40);
     assert_eq!(t.started, 1, "level 1");
+}
+
+// ---- T16 to T21: smash_repeat ----
+
+use crate::sim::state::{Repeat, RepeatAnchor};
+
+fn slash(damage: u32) -> Value {
+    json!({ "inline": [
+        { "kind": "wind_up", "ticks": 1 },
+        { "kind": "active", "ticks": 2, "type": "slash", "damage": damage,
+          "hit_box": { "type": "circle", "radius": 12000,
+                       "offset": { "forward": 0, "right": 0 } } },
+        { "kind": "recovery", "ticks": 4 }] })
+}
+
+/// The smashes of the first style charge in three levels (10, 20 and 30 ticks held).
+fn charge_smashes() -> Value {
+    let levels: Vec<Value> = (1..=3)
+        .map(|i| json!({ "at_ticks": 10 * i, "attack": slash(9_000 + 1_000 * i) }))
+        .collect();
+    json!({ "type": "replace_step", "step": "smashes",
+        "grant": { "charge": { "levels": levels, "max_ticks": 100 } } })
+}
+
+fn repeats_of(list: Value) -> Value {
+    json!({ "type": "smash_repeat", "repeats": list })
+}
+
+fn one_repeat() -> Value {
+    json!([
+        [],
+        [],
+        [repeats_of(json!([{ "after_ticks": 20, "repeat_pct": 60 }]))]
+    ])
+}
+
+/// What a smash press queued: the tick it was seen, the entries, and the run's last width.
+struct Queued {
+    seen: u32,
+    entries: Vec<Repeat>,
+    width: u32,
+}
+
+impl Rig {
+    /// The combo at `depth` along `path`, B pressed (`full`: at a full gauge) and held for `hold`
+    /// ticks (1 is a tap), foes at `px`, for up to `ticks` ticks; what the queue first held.
+    fn smash_queue(
+        &mut self,
+        depth: u8,
+        path: u32,
+        hold: u32,
+        full: bool,
+        px: &[i32],
+        ticks: u32,
+    ) -> Option<Queued> {
+        let c = &mut st(&mut self.e).players[ME];
+        c.combo.depth = depth;
+        c.combo.path = path;
+        c.combo.window_left = 60;
+        if full {
+            c.combat.weapon_gauge = 1000;
+        }
+        let mut width = 0;
+        for k in 0..ticks {
+            self.place(px);
+            let i = Input {
+                smash: k < hold,
+                ..Input::default()
+            };
+            self.e.step(&[i, Input::default(), Input::default()]);
+            let s = st(&mut self.e);
+            if let Some(r) = s
+                .runs
+                .iter()
+                .find(|r| r.slot == crate::sim::player::COMBO_SLOT)
+            {
+                width = r.width_pct;
+            }
+            if !s.repeats.is_empty() {
+                return Some(Queued {
+                    seen: s.tick,
+                    entries: s.repeats.iter().copied().collect(),
+                    width,
+                });
+            }
+        }
+        None
+    }
+}
+
+/// T16: a smash that ends queues one entry on `Place`, `due` 20 later, 60 percent, no proc, no
+/// bleed, no stack given, queued at the end tick, the run's own width: even when it hit nothing;
+/// level 2 queues none.
+#[test]
+fn a_smash_queues_its_repeat_at_the_phase_end_hit_or_not() {
+    let mut r = rig(pack(one_repeat(), true, None), 1);
+    r.level(3);
+    let q = r.smash_queue(0, 0, 1, false, &[FAR], 60).expect("queued");
+    assert_eq!(q.entries.len(), 1);
+    let e = q.entries[0];
+    assert!(matches!(e.anchor, RepeatAnchor::Place { .. }));
+    assert_eq!(e.due - e.queued, 20);
+    assert!(e.queued <= q.seen);
+    assert_eq!(
+        (e.percent, e.proc_pct, e.bleed, e.stack_given),
+        (60, None, 0, 0)
+    );
+    assert_eq!(e.width_pct, q.width, "the run's own range");
+    assert_eq!(e.owner, 0);
+    let mut r = rig(pack(one_repeat(), true, None), 1);
+    r.level(2);
+    assert!(
+        r.smash_queue(0, 0, 1, false, &[FAR], 60).is_none(),
+        "level 2"
+    );
+}
+
+/// T16: it deals 60 percent to what stands in the widened box at `due`, and nothing before.
+#[test]
+fn the_smash_repeat_deals_at_its_due_tick() {
+    let mut r = rig(pack(one_repeat(), true, None), 1);
+    r.level(3);
+    let q = r.smash_queue(0, 0, 1, false, &[FAR], 60).expect("queued");
+    let due = q.entries[0].due;
+    let mut dropped_at = None;
+    for _ in 0..40 {
+        let before = st(&mut r.e).enemies[0].hp;
+        r.place(&[INNER]);
+        st(&mut r.e).enemies[0].hp = BIG;
+        r.e.step(&[Input::default(); 3]);
+        if st(&mut r.e).enemies[0].hp < before.min(BIG) && dropped_at.is_none() {
+            dropped_at = Some(st(&mut r.e).tick);
+        }
+    }
+    let at = dropped_at.expect("the repeat dealt");
+    assert!(at >= due, "tick {at} before due {due}");
+}
+
+/// T16: two entries (30 and 50 ticks) queue in order.
+#[test]
+fn two_entries_queue_in_order() {
+    let l = json!([
+        [],
+        [],
+        [repeats_of(json!([
+        { "after_ticks": 30, "repeat_pct": 10 }, { "after_ticks": 50, "repeat_pct": 20 }]))]
+    ]);
+    let mut r = rig(pack(l, true, None), 1);
+    r.level(3);
+    let q = r.smash_queue(0, 0, 1, false, &[FAR], 60).expect("queued");
+    let got: Vec<(u32, u16)> = q
+        .entries
+        .iter()
+        .map(|e| (e.due - e.queued, e.percent))
+        .collect();
+    assert_eq!(got, vec![(30, 10), (50, 20)]);
+}
+
+/// T17: at a full queue (`MAX_REPEATS_QUEUED`) the entry that does not fit and those behind it are
+/// dropped and the queue never passes the bound.
+#[test]
+fn a_full_queue_drops_the_entries_that_do_not_fit() {
+    let l = json!([
+        [],
+        [],
+        [repeats_of(json!([
+        { "after_ticks": 30, "repeat_pct": 10 }, { "after_ticks": 40, "repeat_pct": 20 },
+        { "after_ticks": 50, "repeat_pct": 30 }]))]
+    ]);
+    let mut r = rig(pack(l, true, None), 1);
+    r.level(3);
+    let q = r.smash_queue(0, 0, 1, false, &[FAR], 60).expect("queued");
+    let model = q.entries[0];
+    let s = st(&mut r.e);
+    s.repeats.clear();
+    for _ in 0..crate::limits::MAX_REPEATS_QUEUED - 1 {
+        s.repeats.push(Repeat {
+            due: s.tick + 1000,
+            ..model
+        });
+    }
+    let mut r2 = r;
+    r2.idle(30);
+    r2.level(3);
+    let len = st(&mut r2.e).repeats.len();
+    assert_eq!(len, crate::limits::MAX_REPEATS_QUEUED - 1);
+    let _ = r2.smash_queue(0, 0, 1, false, &[FAR], 60);
+    let s = st(&mut r2.e);
+    assert_eq!(
+        s.repeats.len(),
+        crate::limits::MAX_REPEATS_QUEUED,
+        "one fits, two dropped"
+    );
+    assert_eq!(
+        s.repeats.last().map(|e| e.percent),
+        Some(10),
+        "the first entry fit"
+    );
+}
+
+/// T18: `min_charge_level 2` on a 3-level charge: released at 1 queues none, at 2 and 3 queues it;
+/// a tap (level 0) queues none; an entry with no minimum always queues.
+#[test]
+fn the_minimum_charge_level_gates_the_entry() {
+    let l = json!([
+        [],
+        [],
+        [repeats_of(json!([
+        { "after_ticks": 20, "repeat_pct": 60, "min_charge_level": 2 }]))]
+    ]);
+    let queued = |hold: u32| {
+        let mut r = rig(
+            pack_full(l.clone(), true, None, None, &[charge_smashes()]),
+            1,
+        );
+        r.level(3);
+        r.smash_queue(0, 0, hold, false, &[FAR], 140).is_some()
+    };
+    assert!(!queued(1), "a tap: level 0");
+    assert!(!queued(15), "level 1");
+    assert!(queued(25), "level 2");
+    assert!(queued(35), "level 3");
+    let any = json!([
+        [],
+        [],
+        [repeats_of(json!([{ "after_ticks": 20, "repeat_pct": 60 }]))]
+    ]);
+    let mut r = rig(pack_full(any, true, None, None, &[charge_smashes()]), 1);
+    r.level(3);
+    assert!(
+        r.smash_queue(0, 0, 1, false, &[FAR], 140).is_some(),
+        "no minimum"
+    );
+}
+
+/// T19: a normal step, the full-gauge attack, the dash branch and a held smash queue none.
+#[test]
+fn only_a_plain_smash_step_queues() {
+    let mk = || {
+        let mut r = rig(pack(one_repeat(), true, None), 1);
+        r.level(3);
+        r
+    };
+    let mut r = mk();
+    let a = Input {
+        main: true,
+        ..Input::default()
+    };
+    for k in 0..60 {
+        r.place(&[FAR]);
+        let i = if k == 0 { a } else { Input::default() };
+        r.e.step(&[i, Input::default(), Input::default()]);
+        assert!(st(&mut r.e).repeats.is_empty(), "a normal step");
+    }
+    let mut r = mk();
+    assert!(
+        r.smash_queue(0, 0, 1, true, &[FAR], 60).is_none(),
+        "the full-gauge attack"
+    );
+    // The Sword's dash branch has no smash step, so none can be pressed there; the rule's
+    // `!combo.dash` guard is read, not played.
+    let held = json!({ "type": "replace_step", "step": "smashes",
+        "grant": { "hold": { "loop": json!({ "inline": [
+            { "kind": "active", "ticks": 2, "type": "slash", "damage": 9_000,
+              "hit_box": { "type": "circle", "radius": 12000,
+                           "offset": { "forward": 0, "right": 0 } } }] }), "release": slash(9_000), "max_ticks": 30 } } });
+    let mut r = rig(pack_full(one_repeat(), true, None, None, &[held]), 1);
+    r.level(3);
+    assert!(
+        r.smash_queue(0, 0, 10, false, &[FAR], 80).is_none(),
+        "a held smash"
+    );
+}
+
+/// T20: a style's own repeat bleed and range rider reach its repeats and not the spirit's.
+#[test]
+fn the_style_riders_do_not_reach_the_smash_repeat() {
+    let own = json!({ "type": "repeat", "step": "smashes", "anchor": "place",
+                      "after_ticks": 10, "repeat_pct": 50 });
+    let range = json!({ "type": "repeat_range_pct", "pct": 30 });
+    let bleed = json!({ "type": "repeat_bleed", "stacks": 1, "duration_ticks": 60,
+                        "damage": 5, "max_stacks": 3 });
+    for (rider, is_range) in [(range, true), (bleed, false)] {
+        let mut r = rig(
+            pack_full(one_repeat(), true, None, None, &[own.clone(), rider]),
+            1,
+        );
+        r.level(3);
+        let q = r.smash_queue(0, 0, 1, false, &[FAR], 60).expect("queued");
+        assert_eq!(q.entries.len(), 2, "the style's own, then the spirit's");
+        let (mine, spirit) = (q.entries[0], q.entries[1]);
+        if is_range {
+            assert_eq!(mine.width_pct, q.width + 30);
+        } else {
+            assert_ne!(mine.bleed, 0);
+        }
+        assert_eq!((spirit.width_pct, spirit.bleed), (q.width, 0));
+        assert_eq!(spirit.percent, 60);
+    }
+}
+
+/// T21: a pack whose only repeat is a spirit's names the world flag; one with none does not.
+#[test]
+fn a_spirit_repeat_sets_the_worlds_repeat_flag() {
+    let flag = |levels: Value| {
+        let mut r = rig(pack(levels, true, None), 1);
+        match r.e.run_mut() {
+            Run::V2 { world, .. } => world.has_repeat,
+            Run::V1 { .. } => panic!("the live rules"),
+        }
+    };
+    assert!(flag(one_repeat()));
+    assert!(!flag(json!([[], [], []])));
 }

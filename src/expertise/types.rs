@@ -700,9 +700,9 @@ impl StyleEffectName {
             | Self::SpiritRuneCooldownPct
             | Self::SpiritExtraPresses
             | Self::SpiritRaisePerSmash
-            | Self::SpiritRuneSurge => true,
-            Self::SpiritSmashRepeat
-            | Self::CounterPullRound
+            | Self::SpiritRuneSurge
+            | Self::SpiritSmashRepeat => true,
+            Self::CounterPullRound
             | Self::CounterFillSizeStacks
             | Self::CounterClearBullets
             | Self::CounterFireRunes

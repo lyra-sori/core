@@ -1,6 +1,6 @@
 //! The spirit's eight extra effects and `raise_per_smash` (ADR-SIM-9 points 3 and 4, ADR-SIM-5,
-//! ADR-SVC-1): typed, bounded and viewed; the pack check refuses each as unshipped until its rule
-//! lands, and checks a `smash_repeat` entry's `min_charge_level` against the style's charges.
+//! ADR-SVC-1): typed, bounded and viewed; every rule is in, and the pack check accepts each; it
+//! also checks a `smash_repeat` entry's `min_charge_level` against the style's charges.
 //! Test code only: the numbers are test values, not content.
 
 use serde_json::{Value, json};
@@ -351,25 +351,20 @@ fn the_view_carries_the_new_effects() {
     );
 }
 
-/// E2: the pack check refuses each effect no rule plays yet as unshipped, at its path; a
-/// spirit naming only the built three loads.
+/// E2: every spirit effect's rule is in, so the pack check refuses none as unshipped.
 #[test]
-fn the_pack_refuses_each_unshipped_spirit_effect() {
+fn no_spirit_effect_is_refused_as_unshipped() {
     let plain = one_level(json!([
         { "type": "damage_pct", "pct": 8 },
         { "type": "range_pct", "pct": 10 }
     ]));
     let ok = pack_issues(vec![gauge_kind(), plain], None);
     assert_eq!(ok, "", "{ok}");
-    let effects =
-        [json!({ "type": "smash_repeat", "repeats": [{ "after_ticks": 30, "repeat_pct": 50 }] })];
-    for effect in effects {
-        let tag = effect["type"].as_str().unwrap().to_string();
-        let issues = pack_issues(vec![gauge_kind(), one_level(json!([effect]))], None);
-        assert!(
-            issues.contains("$.weapons[0].styles[0].kinds[1].levels[0][0]")
-                && issues.contains(&format!("the effect {tag} is not shipped yet")),
-            "{tag}: {issues}"
-        );
-    }
+    // Every spirit effect's rule is in: none is refused as unshipped.
+    let all = one_level(json!([
+        { "type": "rune_surge", "steps": [] },
+        { "type": "smash_repeat", "repeats": [{ "after_ticks": 30, "repeat_pct": 50 }] }
+    ]));
+    let issues = pack_issues(vec![gauge_kind(), all], None);
+    assert!(!issues.contains("is not shipped yet"), "{issues}");
 }
