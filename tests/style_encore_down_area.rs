@@ -546,8 +546,11 @@ fn the_encore_needs_the_rules_sweep_min_enemies() {
     assert!(pack_has(&bad, &format!("{K0}[0].step"), "no such step"));
     assert!(pack_has(&bad, &format!("{K0}[0]"), word));
     // A style naming no encore needs no key.
-    let none = without_sweep_key(hammer_pack(vec![]));
-    assert!(pack_issues(&none).is_empty(), "{:?}", pack_issues(&none));
+    let mut bundled: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
+    assert!(bundled["rules"].get("sweep_min_enemies").is_none());
+    assert!(Pack::from_bytes(&serde_json::to_vec(&bundled).unwrap()).is_ok());
+    bundled["rules"]["sweep_min_enemies"] = json!(5);
+    assert!(Pack::from_bytes(&serde_json::to_vec(&bundled).unwrap()).is_ok());
 }
 
 /// P2: the kind loads (with the key); the bundled pack names none.

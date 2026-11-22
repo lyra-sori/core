@@ -403,6 +403,34 @@ fn down_ticks_issues(expertise: &Expertise, rules: &Rules) -> Vec<validate::Issu
     )
 }
 
+/// The kinds that name `encore` where the rules name no `sweep_min_enemies`: each is an issue at
+/// its path. The window opens on the crowd sweep or on a staggered boss; a pack that forgot the
+/// key would play half the encore without saying so.
+fn encore_sweep_issues(expertise: &Expertise, rules: &Rules) -> Vec<validate::Issue> {
+    if rules.sweep_min_enemies().is_some_and(|n| n > 0) {
+        return Vec::new();
+    }
+    needs_rule_issues(
+        expertise,
+        |k| matches!(k, StyleKind::Encore(_)),
+        "sweep_min_enemies",
+    )
+}
+
+/// A style naming `encore` needs the rules' `sweep_min_enemies`. It runs after the rules parse,
+/// which the style check precedes.
+pub(super) fn check_encore_sweep(expertise: &Expertise, rules: &Rules) -> Result<(), PackError> {
+    let issues = encore_sweep_issues(expertise, rules);
+    if issues.is_empty() {
+        Ok(())
+    } else {
+        Err(PackError::File {
+            file: "expertise",
+            error: validate::Error::Invalid(issues),
+        })
+    }
+}
+
 /// A style naming `knockdown_steps` or `down_bonus_pct` needs the rules' `down_ticks`. It runs
 /// after the rules parse, which the style check precedes.
 pub(super) fn check_down_ticks(expertise: &Expertise, rules: &Rules) -> Result<(), PackError> {
@@ -417,7 +445,8 @@ pub(super) fn check_down_ticks(expertise: &Expertise, rules: &Rules) -> Result<(
     }
 }
 
-/// The style check's refusal with the `down_ticks` issues added, when the rules parsed: the
+/// The style check's refusal with the `down_ticks` and `sweep_min_enemies` issues added, when the
+/// rules parsed: the
 /// refusal a pack reports stays the style check's, and a pack with both faults shows both.
 pub(super) fn with_down_ticks(
     refusal: PackError,
@@ -433,6 +462,7 @@ pub(super) fn with_down_ticks(
             Some(rules),
         ) => {
             issues.extend(down_ticks_issues(expertise, rules));
+            issues.extend(encore_sweep_issues(expertise, rules));
             PackError::File {
                 file: "expertise",
                 error: validate::Error::Invalid(issues),
