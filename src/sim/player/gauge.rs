@@ -4,6 +4,7 @@ use super::{TRIGGER_RING_SLOT, last_press_smash, strike};
 use crate::event::DomainEvent;
 use crate::expertise::Gauge;
 use crate::id::EntityId;
+use crate::limits::STEP_FLAG_OUTER_PAID;
 use crate::sim::state::{PlayerCombat, PlayerIdx, PlayerState, State};
 use crate::sim::{World, attacks, levels};
 
@@ -65,13 +66,24 @@ fn normal_fill(g: &Gauge, c: &mut PlayerCombat, hits: Hits) -> u32 {
     if room == 0 {
         return 0;
     }
-    let first = if fill == 0 { g.per_step } else { 0 };
+    let mut first = if fill == 0 { g.per_step } else { 0 };
+    // The outer-half bonus, once to a step: the flag records that the step's chance is spent,
+    // whether or not the cap clips what it adds.
+    if hits.outer && c.step_flags & STEP_FLAG_OUTER_PAID == 0 {
+        first += outer_bonus(g);
+        c.step_flags |= STEP_FLAG_OUTER_PAID;
+    }
     let want = u64::from(first) + u64::from(hits.n) * u64::from(g.per_hit);
     // The order of a tick's fills: `per_step`, then `per_hit` for each, then `per_rune` for each
     // rune that fired, each clipped to what room is left.
     let want = want.min(u64::from(room));
     let runes = (u64::from(hits.fired) * u64::from(g.per_rune)).min(u64::from(room) - want);
     u32::try_from(want + runes).unwrap_or(room)
+}
+
+/// `outer_half_pct` percent of `per_step`, floored (as the damage fill floors).
+fn outer_bonus(g: &Gauge) -> u32 {
+    u32::try_from(u64::from(g.per_step) * u64::from(g.outer_half_pct) / 100).unwrap_or(u32::MAX)
 }
 
 /// What a smash step's hits add this tick: nothing yet.

@@ -3,6 +3,7 @@
 use crate::attack::PhaseKind;
 use crate::event::{DomainEvent, HitKind};
 use crate::fixed::Fx;
+use crate::limits::STEP_FLAG_OUTER_PAID;
 use crate::sim::state::{PlayerIdx, State};
 
 use super::{
@@ -88,6 +89,7 @@ pub(super) fn land(
                 if gauge {
                     let hits = super::player::Hits {
                         n,
+                        outer: outer_hit(stage, s, w),
                         fired: std::mem::take(&mut s.scratch.rune_fires),
                         ..Default::default()
                     };
@@ -106,6 +108,55 @@ pub(super) fn land(
         }
     }
     apply_ends(stage, s);
+}
+
+/// Whether the combo swing `w` hit, this tick, an enemy beyond half of its step's reach, while
+/// its player's gauge names `outer_half_pct`, the step is a normal one and its bonus is not yet
+/// paid (`STEP_FLAG_OUTER_PAID` clear). Cold: it looks the run's phase up a second time, on each
+/// hitting tick of such a step until the bonus is paid, and a pack with no such gauge returns at
+/// the first test. A target is its centre, whoever it is (an enemy, an elite, the boss or a part).
+#[inline(never)]
+fn outer_hit(stage: &World, s: &State, w: &super::swings::Swing) -> bool {
+    let Some(me) = s.players.of_id(w.owner) else {
+        return false;
+    };
+    let p = &s.players[me];
+    if p.combat.step_flags & STEP_FLAG_OUTER_PAID != 0
+        || super::player::last_press_smash(&p.combo)
+        || !stage
+            .gauge_of(s, me)
+            .is_some_and(|g| g.outer_half_pct > 0 && g.per_step > 0)
+    {
+        return false;
+    }
+    let Source::Run(i) = w.source else {
+        return false;
+    };
+    let r = &s.runs[i];
+    let phase = super::attacks::phase(stage, r, r.phase as usize);
+    let (Some(h), Some(owner)) = (phase.hit_box(), s.find(r.owner)) else {
+        return false;
+    };
+    let from = super::swings::origin_of(s, r, h, owner);
+    let tick = s.tick;
+    hits_of(s, w)
+        .iter()
+        .filter(|hit| hit.1 == tick)
+        .any(|hit| centre_of(s, hit.0).is_some_and(|at| super::swings::outer_half(h, from, at)))
+}
+
+/// Where the target `id` stands: a boss part is found by its ID even when this tick's hit has
+/// just broken it, as the enemies of a tick stay in place until the dead are removed.
+fn centre_of(s: &State, id: crate::id::EntityId) -> Option<crate::fixed::Point> {
+    let part = s
+        .boss
+        .iter()
+        .flat_map(|b| &b.parts)
+        .position(|p| p.id == id);
+    match part {
+        Some(i) => Some(s.at(crate::sim::entity::Who::BossPart(i))),
+        None => s.find(id).map(|who| s.at(who)),
+    }
 }
 
 /// The crowd sweep (ADR-SIM-9 points 3 and 4): a combo swing records each distinct regular enemy
