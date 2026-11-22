@@ -991,3 +991,32 @@ fn the_world_reads_the_grant_of_the_places_taken() {
     assert!(!world.has_area);
     assert!(world.area_of(state, ME).is_none());
 }
+
+// ---- Dormancy ----
+
+/// D1: a style that names the bonus over a node but whose player never opens the area, and one
+/// that picks another style, hash like the same pack with the kind removed on every tick.
+/// Guard, expected green at once (the corpus and the observables, unedited, are the proof for the
+/// bundled pack).
+#[test]
+fn a_style_that_never_opens_an_area_plays_as_its_control() {
+    for style in [0u8, 1] {
+        let mut with = rig(&big_top(vec![area(Some(33), Some(20), Some(100))]), 1);
+        let mut without = rig(&big_top(vec![]), 1);
+        for r in [&mut with, &mut without] {
+            if let Some(g) = st(&mut r.e).players.career_mut(ME).expertise.as_mut() {
+                g.style = Some(style);
+            }
+        }
+        for tick in 0..240 {
+            drive(&mut with.e, false);
+            drive(&mut without.e, false);
+            assert_eq!(
+                with.e.state_hash(),
+                without.e.state_hash(),
+                "style {style}, tick {tick}"
+            );
+        }
+        assert!(st(&mut with.e).lingers.is_empty());
+    }
+}

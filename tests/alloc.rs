@@ -2259,3 +2259,189 @@ fn a_party_with_the_down_kinds_playing_allocates_as_its_control_does() {
         "ticks that differ from the control's, (tick, run, control)"
     );
 }
+
+/// What `area_run` names on the Sword's first style.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Area {
+    /// The style names an area bonus (33% longer, 20% wider, a proc of 100) and the first two
+    /// steps name a lingering area each: areas open, pulse and end.
+    Plays,
+    /// The same areas with no area bonus (the control of a run that plays).
+    ControlOfPlays,
+    /// The style names the bonus but the only area is on a smash step the run never presses.
+    Idle,
+    /// No bonus, the same tree (the control of a run that never opens one).
+    ControlOfIdle,
+}
+
+/// D3 and D4: 1800 ticks of a run on the Sword (its first style naming `mode`), the last 600
+/// counted: each counted tick's allocator counts, the ticks an area was added in and the hits.
+fn area_run(party: u8, mode: Area) -> (Vec<Allocs>, usize, usize) {
+    use serde_json::{Value, json};
+    use stella_rain_core::id::PlayerIdx;
+    use stella_rain_core::input::EquipAction;
+    use stella_rain_core::pack::Pack;
+    use stella_rain_core::run_setup::RunSetup;
+
+    let mut v: Value = serde_json::from_slice(crate::before::pack_bytes()).unwrap();
+    v["expertise"]["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+    fn strip(v: &mut Value) {
+        match v {
+            Value::Object(m) => {
+                for (k, x) in m.iter_mut() {
+                    if k == "kinds" {
+                        if let Some(a) = x.as_array_mut() {
+                            a.retain(|k| k["type"] != "gauge" && k["type"] != "spirit");
+                        }
+                    }
+                    strip(x);
+                }
+            }
+            Value::Array(a) => a.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    strip(&mut v["expertise"]);
+    let attack = |anchor: &str, proc: Option<u32>| {
+        let mut node = json!({ "anchor": anchor, "ticks": 40, "rate_ticks": 10,
+            "shape": { "type": "circle", "radius": 64 * 256 }, "damage_pct": 100 });
+        if let Some(p) = proc {
+            node["proc_pct"] = json!(p);
+        }
+        json!({ "inline": [
+            { "kind": "wind_up", "ticks": 1 },
+            { "kind": "active", "type": "strike", "ticks": 2, "linger": node,
+              "hit_box": { "type": "circle", "radius": 40 * 256,
+                           "offset": { "forward": 0, "right": 0 } } },
+            { "kind": "recovery", "ticks": 3 }] })
+    };
+    let w = v["weapons"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["id"] == "giant_sword")
+        .expect("the Sword");
+    let tree = &mut w["trees"][0]["weapon"];
+    if matches!(mode, Area::Plays | Area::ControlOfPlays) {
+        tree["combo"]["main"]["attack"] = attack("place", None);
+        tree["combo"]["main"]["next"]["main"]["attack"] = attack("player", Some(30));
+    } else {
+        tree["combo"]["smash"]["attack"] = attack("place", None);
+    }
+    let kinds = if matches!(mode, Area::Plays | Area::Idle) {
+        vec![json!({ "type": "area_bonus", "ticks_pct": 33, "range_pct": 20, "proc_pct": 100 })]
+    } else {
+        vec![]
+    };
+    let w = v["expertise"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["weapon"] == "giant_sword")
+        .expect("the Sword's expertise");
+    w["base"] = json!([]);
+    for s in w["styles"].as_array_mut().unwrap() {
+        s["stats"] = json!([]);
+    }
+    w["styles"][0]["kinds"] = json!(kinds);
+    let pack = Pack::from_bytes(&serde_json::to_vec(&v).unwrap()).expect("the pack loads");
+    let setup = RunSetup {
+        mode: "time_limit".into(),
+        weapon: "giant_sword".into(),
+        seed: 20_261_123,
+        ..RunSetup::default()
+    };
+    let mut e = Engine::start_party_with(&setup, pack.content(), party).expect("a run");
+    for i in 0..party {
+        let me = PlayerIdx::new(i).expect("a slot");
+        e.script_expertise(me, 550).expect("points");
+    }
+    e.step(&[Input::default(); 3]);
+    for i in 0..party {
+        let me = PlayerIdx::new(i).expect("a slot");
+        e.act(me, EquipAction::TreePick { option: 0 })
+            .expect("the style pick");
+    }
+    let (mut opened, mut hits) = (0, 0);
+    let mut before = 0;
+    let mut ticks = Vec::new();
+    for tick in 1..=1800u32 {
+        let input = Input {
+            main: tick % 7 == 0 && tick % 50 > 5,
+            ..Input::default()
+        };
+        let c = counted3(|| e.step(&[input, input, input]));
+        if tick > 1200 {
+            ticks.push(c);
+        }
+        let now = e.snapshot().lingers.len();
+        if tick > 1200 {
+            opened += usize::from(now > before);
+            hits += e
+                .events()
+                .iter()
+                .filter(|ev| matches!(ev, DomainEvent::Hit { .. }))
+                .count();
+        }
+        before = now;
+    }
+    (ticks, opened, hits)
+}
+
+/// D3: a solo run in which the style's areas open, pulse and end, opened before the window and in
+/// it, calls the allocator never after warm-up. A guard, not a driver: the rule touches state
+/// only. A run goes first: the first one builds shared IDs.
+#[test]
+fn the_area_bonus_adds_no_allocation_after_load() {
+    drop(area_run(1, Area::Plays));
+    let (ticks, opened, hits) = area_run(1, Area::Plays);
+    let grew: Vec<_> = ticks
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| **c != pin(0, 0, 0))
+        .map(|(i, c)| (i + 1, *c))
+        .collect();
+    assert_eq!(
+        grew,
+        vec![],
+        "ticks that called the allocator, (tick, counts)"
+    );
+    assert!(opened >= 2, "only {opened} areas opened in the window");
+    assert!(hits >= 50, "only {hits} hits landed in the window");
+}
+
+/// D2: a party of three whose styles name the bonus and open no area ticks like a control party
+/// that names none, tick for tick: a party tick already allocates once in `tick_down_and_revive`,
+/// so the guard is a zero delta against a control run, not zero. Expected green at once.
+#[test]
+fn a_party_with_an_area_bonus_and_no_area_allocates_as_its_control_does() {
+    drop(area_run(3, Area::Idle));
+    let (ticks, opened, _) = area_run(3, Area::Idle);
+    let (control, _, _) = area_run(3, Area::ControlOfIdle);
+    assert_eq!(opened, 0, "no area opens");
+    assert_eq!(ticks, control, "tick for tick");
+}
+
+/// D4: the run of D3 for a party of three equals its control's counts on every counted tick, where
+/// the control opens the same areas with no bonus (so the delta isolates the bonus); the ticks
+/// that differ are listed.
+#[test]
+fn a_party_with_the_area_bonus_playing_allocates_as_its_control_does() {
+    drop(area_run(3, Area::Plays));
+    let (ticks, opened, _) = area_run(3, Area::Plays);
+    let (control, control_opened, _) = area_run(3, Area::ControlOfPlays);
+    assert!(opened >= 2, "only {opened} areas opened in the window");
+    assert!(control_opened >= 2, "the control opens areas too");
+    let apart: Vec<_> = ticks
+        .iter()
+        .zip(&control)
+        .enumerate()
+        .filter(|(_, (a, b))| a != b)
+        .map(|(i, (a, b))| (i + 1, *a, *b))
+        .collect();
+    assert_eq!(
+        apart,
+        vec![],
+        "ticks that differ from the control's, (tick, run, control)"
+    );
+}
