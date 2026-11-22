@@ -305,8 +305,8 @@ fn the_economy_picks_are_applied() {
         items.len() as u64 * price
     };
     let mut total = 0;
-    // The Hammer and the Yo-Yo: both rows are priced alike.
-    assert_eq!(chart["weapons"].as_array().unwrap().len(), 2);
+    // The Hammer, the Yo-Yo and the Umbrella: the rows are priced alike.
+    assert_eq!(chart["weapons"].as_array().unwrap().len(), 3);
     total += priced("weapons", 12000);
     assert_eq!(chart["perk_sets"].as_array().unwrap().len(), 3);
     total += priced("perk_sets", 8000);
@@ -328,7 +328,7 @@ fn the_economy_picks_are_applied() {
     let expertise = nums(&chart["expertise_multiplier"]);
     assert_eq!(expertise, [3000, 6000, 9000, 12000, 15000]);
     total += expertise.iter().sum::<u64>();
-    assert_eq!(total, 168_000);
+    assert_eq!(total, 180_000);
     let lumine = nums(&chart["lumine_levels"]);
     assert_eq!(
         lumine,
