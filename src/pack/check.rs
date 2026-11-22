@@ -673,7 +673,8 @@ pub(super) fn check_style_grants(
                         // part hits of the player's hits.
                         StyleKind::Breaker(_) => continue,
                         // The encore reads the tree: its step, and the step the skipped presses
-                        // reach, must be steps the base tree has.
+                        // reach, must be steps the base tree has (its rules key is read once the
+                        // rules parse: `check_encore_sweep`).
                         StyleKind::Encore(e) => {
                             if e.step.members_in(&tree.combo).is_empty() {
                                 issues.push(validate::Issue {

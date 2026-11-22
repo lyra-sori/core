@@ -344,11 +344,14 @@ pub enum StyleKind {
     /// `sim_version` 2 only. A repeat that hits a foe in the outer half of its throw's reach adds
     /// one stack, at most one a throw; a `place` repeat only (a hit list stores no origin).
     RepeatSizeStack {},
-    /// The style's encore: after `skip_presses` presses of the combo the step reached by `step`
-    /// is entered as though they were played, for `ticks`, with the attack speed raised by
-    /// `speed_pct` (ADR-SIM-9 points 2 to 7). One per level; a path may name it at several
-    /// levels, a later level restating the required fields. `sim_version` 2 only. Typed and
-    /// viewed only: no rule reads it yet.
+    /// The style's encore: when the step reached by `step` ends its last active phase having set
+    /// the crowd sweep, or having hit the boss while it was staggered, a window of `ticks` opens;
+    /// the next combo started in it begins as though `skip_presses` A presses had been taken, and
+    /// while it runs the player's steps start `speed_pct` faster (inside the attack-speed
+    /// ceiling) and their smashes count `wave_presses` more presses (ADR-SIM-9 points 3 and 4).
+    /// One per level; a path may name it at several levels, a later level restating the required
+    /// fields. The pack check refuses it where the rules name no `sweep_min_enemies`.
+    /// `sim_version` 2 only.
     Encore(Encore),
     /// The style's knockdown steps: the steps listed knock a foe down. One per level; a path may
     /// name it at several levels, a later level's list adding steps. The pack check refuses it
@@ -377,13 +380,14 @@ pub struct Encore {
     /// The presses skipped: 1 to `MAX_COMBO_DEPTH - 2` (fewer than the five-A shape's presses).
     #[schemars(range(min = 1, max = MAX_COMBO_DEPTH - 2))]
     pub skip_presses: u32,
-    /// How long the encore runs: 1 to `MAX_ENCORE_TICKS`.
+    /// How long the window runs, counting the tick it opens in: 1 to `MAX_ENCORE_TICKS`.
     #[schemars(range(min = 1, max = MAX_ENCORE_TICKS))]
     pub ticks: u32,
     /// The attack speed percent gained: 1 to `MAX_ATTACK_SPEED_PCT`.
     #[schemars(range(min = 1, max = MAX_ATTACK_SPEED_PCT))]
     pub speed_pct: u32,
-    /// The presses each wave adds to the combo's count: 1 to `MAX_COUNTED_PRESSES`.
+    /// The presses a smash started while the window runs counts more, added to the spirit's and
+    /// held to `MAX_COUNTED_PRESSES` with them: 1 to `MAX_COUNTED_PRESSES`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = MAX_COUNTED_PRESSES))]
     pub wave_presses: Option<u32>,

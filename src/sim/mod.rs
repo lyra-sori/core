@@ -20,9 +20,9 @@
 //! | `statuses_and_aggro` | statuses run out and aggro fades, but damage-over-time statuses wait for `collide` (`entity`) |
 //! | `perfect_slow` | the perfect evade's slowed set (enemies in the reach of a player whose slow runs) is worked out from the tick's start positions, then every player's window, cooldown and slow run down one (`player`) |
 //! | `runes_tick` | each on-hit rune's cooldown counts down (`runes`) |
-//! | `advance_runs` | every running phased attack advances a tick (`attacks`) |
+//! | `advance_runs` | every running phased attack advances a tick; a combo step whose last active phase ends queues its repeats and may open its player's encore window (`attacks`, `combat`) |
 //! | `tether` | with two or more up players, when the farthest two are more than `TETHER_RANGE` apart, each up player farthest from the bounding box's centre that is not dashing is pulled toward it by an eighth of the overshoot, so a dash is never blocked; downed and out players are neither measured nor pulled (ADR-SIM-7, `player`) |
-//! | `player_update` | the main character turns to its stick, picks a target while aim assist or auto mode is on (`select`), recovers evade charges, evades, uses its stage skill (`skill`), walks its combo, then dashes or moves (`player`) |
+//! | `player_update` | the main character turns to its stick, picks a target while aim assist or auto mode is on (`select`), recovers evade charges, evades, uses its stage skill (`skill`), counts its encore window down (`encore_tick`), walks its combo, then dashes or moves (`player`) |
 //! | `runes_fly` | thrown runes' hit boxes (boomerang) fly a step, after the main character has moved (`runes`) |
 //! | `orbits` | each orbit starts a round of its orbs' attacks when its cooldown and the round before are over, and turns them (`orbit`) |
 //! | `boss_act` | the boss: phases, timeline, rules (`boss`) |

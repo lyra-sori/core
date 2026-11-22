@@ -68,6 +68,15 @@
 //! `hit_boxes::hit_enemy_side` (a smash step's hit on a boss part); a fourth, on the ticks of the
 //! stagger the fill starts, is `breaker_stagger_ticks` in the same call, once the gauge is full.
 //! Its burst is `stagger_burst`, called by `stun::fill` right after `stagger` in the same call.
+//! The encore (when the style names the `encore` kind): a combo step the grant names, whose
+//! last active phase ends having set the crowd sweep or hit the boss while it was staggered
+//! (`STEP_FLAG_BOSS_STAGGERED`, set in `hit_boxes::hit_enemy_side`), opens the window
+//! (`combat::encore_check`: `encore_ticks`, `encore_ready`); `encore_tick` in `update` counts it
+//! down for a downed player too and clears ready at 0, and `stand_down` ends it. The first combo
+//! started from the root while ready begins `skip_presses` deep (`encore_start` in `take_step`,
+//! auto mode's press the auto path's bit `skip`), and while the window runs `strike` adds its
+//! `speed_pct` to the attack speed under the run's cap (`style_speed_pct`) and its `wave_presses`
+//! to a smash's counted presses (`extra_counted_presses`).
 //! The rally (when the rules name it): `rally_from_hit` from `hurt_player`, `rally_win_back` from
 //! `collide::damage`, `rally_tick` in `update`, `rally_lapse` on a down, `rally_clamp` where the
 //! most hit points fall.
