@@ -1385,8 +1385,9 @@ pub(crate) fn definitions() -> Vec<Definition> {
 /// opening cut at `TUTORIAL_OPENING_TICKS`, the trial,
 /// a run that takes the black hole from an elite's star and uses it, the time_limit mode and its
 /// easy and rainy difficulties, the two short modes that end by the boss's kill and by the
-/// overtime, the elites run, and the Hammer's three styles (`hammer_titan`, `hammer_momentum`,
-/// `hammer_breaker`).
+/// overtime, the elites run, the Hammer's three styles (`hammer_titan`, `hammer_momentum`,
+/// `hammer_breaker`) and the Yo-Yo's three (`yo_yo_big_top`, `yo_yo_counter_snap`,
+/// `yo_yo_echo_string`).
 /// A run case: its name, setup, the derived pack it plays on (the bundled pack for `None`) and its commands.
 pub(crate) type RunDefinition = (&'static str, RunSetup, Option<Vec<u8>>, Vec<Command>);
 
@@ -1400,7 +1401,9 @@ fn run_definitions() -> Vec<RunDefinition> {
         HAMMER_MOMENTUM_BOT_SEED, HAMMER_MOMENTUM_SEED, HAMMER_TITAN_BOT_SEED, HAMMER_TITAN_SEED,
         KEPT_BOT_SEED, KILL_BOT_SEED, KILL_SEED, STAGE_SKILL_BOT_SEED, STAGE_SKILL_SEED,
         TIME_LIMIT_BOT_SEED, TIME_LIMIT_SEED, TRIAL_BOT_SEED, TRIAL_KINDS_BOT_SEED,
-        TRIAL_KINDS_SEED, TRIAL_SEED, trial_setup,
+        TRIAL_KINDS_SEED, TRIAL_SEED, YO_YO_BIG_TOP_BOT_SEED, YO_YO_BIG_TOP_SEED,
+        YO_YO_COUNTER_SNAP_BOT_SEED, YO_YO_COUNTER_SNAP_SEED, YO_YO_ECHO_STRING_BOT_SEED,
+        YO_YO_ECHO_STRING_SEED, trial_setup,
     };
     // The cases that keep the world seed they had play it with the bot's first seed.
     let kept = trial_setup().seed;
@@ -1446,6 +1449,20 @@ fn run_definitions() -> Vec<RunDefinition> {
             HAMMER_BREAKER_SEED,
             HAMMER_BREAKER_BOT_SEED,
         ),
+        // The Yo-Yo with one style locked, played 4 minutes: Big Top's vortex before and after
+        // its area bonus; Counter Snap's counter taken in every phase, steered to near misses;
+        // Echo String's repeats, steered to the capstone's fifth step.
+        equipment_run_definition("yo_yo_big_top", YO_YO_BIG_TOP_SEED, YO_YO_BIG_TOP_BOT_SEED),
+        equipment_run_definition(
+            "yo_yo_counter_snap",
+            YO_YO_COUNTER_SNAP_SEED,
+            YO_YO_COUNTER_SNAP_BOT_SEED,
+        ),
+        equipment_run_definition(
+            "yo_yo_echo_string",
+            YO_YO_ECHO_STRING_SEED,
+            YO_YO_ECHO_STRING_BOT_SEED,
+        ),
     ]
 }
 
@@ -1458,7 +1475,7 @@ pub(crate) fn live_trial_run() -> RunReplay {
 }
 
 /// The run cases in equipment mode (ADR-SIM-7): the case `name` played from the world seed `seed`
-/// with the building bot `PartyBot::building(bot_seed)`, steered as the offers-era case was. The
+/// with the building bot `PartyBot::building(bot_seed)`, steered as the offers-era case was; the Yo-Yo's Counter Snap and Echo String cases steer with `steer_bot`. The
 /// seed search (`corpus_seeds.rs`) and `run_definitions` both build a case here.
 pub(crate) fn equipment_run_definition(name: &str, seed: u64, bot_seed: u64) -> RunDefinition {
     use crate::party_bot::PartyBot;
@@ -1466,7 +1483,7 @@ pub(crate) fn equipment_run_definition(name: &str, seed: u64, bot_seed: u64) -> 
         play_equipment_run_from, play_equipment_run_in, play_equipment_run_with,
     };
     use common::equip_run::equipment_setup;
-    use common::run::{HAMMER_TICKS, TRIAL_LENGTH, time_limit_setup, trial_setup};
+    use common::run::{HAMMER_TICKS, TRIAL_LENGTH, YOYO_TICKS, time_limit_setup, trial_setup};
     let bot = PartyBot::building(bot_seed);
     let bundled = RunContent::bundled();
     let base = RunSetup {
@@ -1559,6 +1576,34 @@ pub(crate) fn equipment_run_definition(name: &str, seed: u64, bot_seed: u64) -> 
                 &bot,
             );
             ("hammer_breaker", setup, None, commands)
+        }
+        "yo_yo_big_top" | "yo_yo_counter_snap" | "yo_yo_echo_string" => {
+            // The Yo-Yo with one style unlocked: the bot's one-option `Style` offer takes it,
+            // whatever the seeds.
+            let (case, style) = match name {
+                "yo_yo_big_top" => ("yo_yo_big_top", "big_top"),
+                "yo_yo_counter_snap" => ("yo_yo_counter_snap", "counter_snap"),
+                _ => ("yo_yo_echo_string", "echo_string"),
+            };
+            let setup = equipment_setup(RunSetup {
+                weapon: "giant_yo_yo".into(),
+                unlocked_styles: Some(vec![style.into()]),
+                ..limited
+            });
+            // Counter Snap and Echo String are steered: the shared bot takes no counter after
+            // tick 2,400 and never reaches the fifth step of a combo (`tests/steer_bot.rs`).
+            let commands = match style {
+                "counter_snap" => {
+                    let input = crate::steer_bot::counter_input;
+                    play_equipment_run_with(&setup, bundled, YOYO_TICKS, input, &bot)
+                }
+                "echo_string" => {
+                    let input = crate::steer_bot::combo_input;
+                    play_equipment_run_with(&setup, bundled, YOYO_TICKS, input, &bot)
+                }
+                _ => play_equipment_run_from(&setup, YOYO_TICKS, &bot),
+            };
+            (case, setup, None, commands)
         }
         "easy" | "rainy" => {
             let difficulty = RunSetup {
