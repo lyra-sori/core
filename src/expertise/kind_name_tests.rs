@@ -140,10 +140,6 @@ fn the_unshipped_effects_are_the_new_ones() {
     assert_eq!(
         unshipped,
         [
-            CounterPullRound,
-            CounterFillSizeStacks,
-            CounterClearBullets,
-            CounterFireRunes,
             EncoreWavePresses,
             KnockdownVulnerableAfter,
             KnockdownSecondHitPct,

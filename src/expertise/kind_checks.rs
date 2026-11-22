@@ -467,7 +467,22 @@ pub(super) fn check_counter_bonus(
     for (e, effect) in c.effects.iter().enumerate().take(MAX_COUNTER_EFFECTS) {
         let at = format!("{at}.effects[{e}]");
         let (key, v, lo, hi) = match effect {
-            CounterEffect::PullRound { radius_px } | CounterEffect::ClearBullets { radius_px } => (
+            CounterEffect::PullRound { radius_px, ticks } => {
+                let most = validate::limits::MAX_PULL_TICKS;
+                if !(1..=most).contains(ticks) {
+                    issue(
+                        format!("{at}.ticks"),
+                        format!("1 to {most} (found {ticks})"),
+                    );
+                }
+                (
+                    "radius_px",
+                    i64::from(*radius_px),
+                    1,
+                    i64::from(MAX_BURST_RADIUS_PX),
+                )
+            }
+            CounterEffect::ClearBullets { radius_px } => (
                 "radius_px",
                 i64::from(*radius_px),
                 1,

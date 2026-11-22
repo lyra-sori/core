@@ -154,9 +154,8 @@ struct WeaponLists {
     common: Vec<IgnoredAny>,
 }
 
-/// Whether the weapon's base tree has a size-stack field for `repeat_size_stack` to fill. The
-/// field is typed and unshipped: no rule reads it yet, and the field's own refusal is
-/// `check_unshipped_fields`.
+/// Whether the weapon's base tree has a size-stack field for `repeat_size_stack`, the spirit's
+/// size effects and a counter's `fill_size_stacks` to fill.
 fn has_size_stack_base(base: &Weapon) -> bool {
     base.size_stacks.is_some()
 }
@@ -457,6 +456,7 @@ pub(super) fn check_style_grants(
             let mut repeats: Vec<(String, Vec<Press>)> = Vec::new();
             let mut gauges: Vec<(String, &crate::attack::AttackRef)> = Vec::new();
             let mut spirits: Vec<(String, &Spirit)> = Vec::new();
+            let mut counters: Vec<(String, &crate::expertise::CounterBonus)> = Vec::new();
             let mut triggers: Vec<String> = Vec::new();
             // Whether the path so far, this level included, names a `repeat`.
             let mut repeat_seen = false;
@@ -611,7 +611,10 @@ pub(super) fn check_style_grants(
                         // The counter bonus needs the run's perfect evade and the weapon's dash
                         // branch, which this check cannot see: a pack lacking either has a
                         // counter that never opens.
-                        StyleKind::CounterBonus(_) => continue,
+                        StyleKind::CounterBonus(c) => {
+                            counters.push((at.clone(), c));
+                            continue;
+                        }
                         // The combo tempo changes no step: nothing to check.
                         StyleKind::ComboTempoPct(_) => continue,
                         // The giant trigger changes no step either; the gauge that starts it is
@@ -701,6 +704,19 @@ pub(super) fn check_style_grants(
                 }
             }
             let most_charge = u32::try_from(most_charge).unwrap_or(u32::MAX);
+            // `fill_size_stacks` fills the base tree's size stacks: it needs the field.
+            for (at, counter) in counters {
+                for (e, effect) in counter.effects.iter().enumerate() {
+                    if matches!(effect, crate::expertise::CounterEffect::FillSizeStacks {})
+                        && !has_size_stack_base(&tree)
+                    {
+                        issues.push(validate::Issue {
+                            path: format!("{at}.effects[{e}]"),
+                            message: "the weapon's base tree has no size-stack field".into(),
+                        });
+                    }
+                }
+            }
             for (at, spirit) in spirits {
                 if gauges.is_empty() {
                     issues.push(validate::Issue {

@@ -327,7 +327,6 @@ pub(super) fn break_orbs(
 /// compiled index, which the pack check keeps apart from every attack of the base tree. One
 /// player's clear is the party's. Zones and unbreakable orbs stay.
 fn clear_orbs(stage: &World, s: &mut State, events: &mut Vec<DomainEvent>) {
-    let radius = i64::from(stage.tuning.orb_clear_radius);
     for me in s.players.indices() {
         let starting = s
             .runs
@@ -336,23 +335,35 @@ fn clear_orbs(stage: &World, s: &mut State, events: &mut Vec<DomainEvent>) {
         if !starting {
             continue;
         }
-        let from = s.players[me].at;
-        s.orbs.retain(|b| {
-            let (dx, dy) = (
-                i64::from(b.at.x.0) - i64::from(from.x.0),
-                i64::from(b.at.y.0) - i64::from(from.y.0),
-            );
-            let cleared = b.breakable && dx * dx + dy * dy <= radius * radius;
-            if cleared {
-                events.push(DomainEvent::OrbBroken {
-                    owner: b.owner,
-                    at: b.at,
-                    player: Some(me),
-                });
-            }
-            !cleared
-        });
+        break_orbs_within(s, me, stage.tuning.orb_clear_radius.into(), events);
     }
+}
+
+/// Removes every breakable orb whose centre is within `radius` (1/256 px, edge included) of
+/// player `me`'s centre, one `OrbBroken` each and no burst. The one loop of the full-gauge clear
+/// and of a counter's bullet clear. Zones and unbreakable orbs stay.
+pub(in crate::sim) fn break_orbs_within(
+    s: &mut State,
+    me: PlayerIdx,
+    radius: i64,
+    events: &mut Vec<DomainEvent>,
+) {
+    let from = s.players[me].at;
+    s.orbs.retain(|b| {
+        let (dx, dy) = (
+            i64::from(b.at.x.0) - i64::from(from.x.0),
+            i64::from(b.at.y.0) - i64::from(from.y.0),
+        );
+        let cleared = b.breakable && dx * dx + dy * dy <= radius * radius;
+        if cleared {
+            events.push(DomainEvent::OrbBroken {
+                owner: b.owner,
+                at: b.at,
+                player: Some(me),
+            });
+        }
+        !cleared
+    });
 }
 
 /// Whether `r` is player `me`'s full-gauge attack, told by its compiled index (a combo-slot run

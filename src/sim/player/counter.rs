@@ -20,11 +20,92 @@ pub(in crate::sim) fn counter_pay(
     s: &mut State,
     me: PlayerIdx,
     g: &CounterGrant,
+    (target, hit): (Who, u32),
     events: &mut Vec<DomainEvent>,
 ) {
     if g.refund_evade {
         s.players[me].evade_recovering.pop();
     }
+    pay_gauge(stage, s, me, g, events);
+    if g.pull_round > 0 {
+        pull_round(stage, s, me, g, hit, events);
+    }
+    if g.fill_size_stacks {
+        super::fill_size_stacks(stage, s, me);
+    }
+    if g.clear_bullets > 0 {
+        let radius = i64::from(g.clear_bullets);
+        super::super::hit_boxes::break_orbs_within(s, me, radius, events);
+    }
+    if g.fire_runes {
+        // Last, so the runes start on the hit's enemy after the rest has landed. The hit's own
+        // normal fire came first, so a rune it fired is busy and does not fire twice.
+        let (id, at) = (s.id_of(target), s.at(target));
+        super::super::runes::fire_all(stage, s, me, id, at, events);
+    }
+}
+
+/// The payout's pull round: every regular enemy whose circle overlaps the grant's radius around
+/// the player's centre and that a hit can hurt is drawn toward the player by at most that radius
+/// (so it ends at contact) over the grant's own ticks, as a move order (`pull_enemy`). An elite
+/// alive in the round resists and takes the pull's stagger fill once; so does the boss when its
+/// body or any part is in the round (a part's fill is the boss's gauge), once however many are.
+/// The boss and its parts are never moved. Each fill carries the hit's damage and the counter's
+/// and the breaker's factors (`stun::fill`). A downed or out player pulls nothing.
+fn pull_round(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    g: &CounterGrant,
+    hit: u32,
+    events: &mut Vec<DomainEvent>,
+) {
+    use super::super::{collide::overlaps, kills, stun};
+    if !s.players[me].is_up() {
+        return;
+    }
+    let (at, radius) = (s.players[me].at, g.pull_round);
+    let fill = stage.tuning.stagger_values[1];
+    let pull = crate::sim::state::Pull {
+        distance: radius,
+        ticks: g.pull_ticks,
+    };
+    for j in 0..s.enemies.len() {
+        let e = &s.enemies[j];
+        if e.hp == 0
+            || !kills::damageable(s, Who::Enemy(j))
+            || !overlaps(at, radius, e.at, stage.defs.agent(e.def).radius.0)
+        {
+            continue;
+        }
+        if e.elite.is_some() {
+            stun::fill(stage, s, Who::Enemy(j), me, fill, hit, events);
+        } else {
+            kills::pull_enemy(stage, s, me, j, pull);
+        }
+    }
+    let Some((def, boss)) = s.boss_pair(stage) else {
+        return;
+    };
+    let reached = boss.hp > 0
+        && (overlaps(at, radius, boss.at, def.radius.0)
+            || (0..boss.parts.len()).any(|i| {
+                boss.parts[i].hp > 0
+                    && overlaps(at, radius, s.at(Who::BossPart(i)), boss.parts[i].radius)
+            }));
+    if reached {
+        stun::fill(stage, s, Who::Boss, me, fill, hit, events);
+    }
+}
+
+/// The gauge share of the payout: `gauge_fill_pct` of the bar, never past it.
+fn pay_gauge(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    g: &CounterGrant,
+    events: &mut Vec<DomainEvent>,
+) {
     if g.gauge_fill_pct == 0 {
         return;
     }

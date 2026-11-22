@@ -136,7 +136,7 @@ fn the_counter_kind_is_bounded() {
         { "type": "advance", "distance": 256 },
         { "type": "refund_evade" },
         { "type": "gauge_fill_pct", "pct": 5 },
-        { "type": "pull_round", "radius_px": 96 },
+        { "type": "pull_round", "radius_px": 96, "ticks": 12 },
         { "type": "fill_size_stacks" },
         { "type": "clear_bullets", "radius_px": 96 },
         { "type": "fire_runes" },

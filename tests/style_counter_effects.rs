@@ -19,7 +19,7 @@ fn counter(effects: Value) -> Value {
 
 fn new_four() -> Value {
     json!([
-        { "type": "pull_round", "radius_px": 96 },
+        { "type": "pull_round", "radius_px": 96, "ticks": 12 },
         { "type": "fill_size_stacks" },
         { "type": "clear_bullets", "radius_px": 96 },
         { "type": "fire_runes" }
@@ -85,7 +85,13 @@ fn the_new_effects_round_trip() {
 #[test]
 fn the_new_effects_are_bounded() {
     for tag in ["pull_round", "clear_bullets"] {
-        let with = |r: u32| json!([counter(json!([{ "type": tag, "radius_px": r }]))]);
+        let with = |r: u32| {
+            let mut e = json!({ "type": tag, "radius_px": r });
+            if tag == "pull_round" {
+                e["ticks"] = json!(12);
+            }
+            json!([counter(json!([e]))])
+        };
         valid(with(1));
         valid(with(240));
         let at = format!("{PATH}.effects[0].radius_px");
@@ -115,6 +121,28 @@ fn the_new_effects_are_bounded() {
         ]))]),
         &format!("{PATH}.effects[1]"),
     );
+}
+
+/// C2b: the pull's `ticks` is required and runs 1 to `MAX_PULL_TICKS`; the round trip keeps it.
+#[test]
+fn the_pull_round_needs_its_ticks() {
+    use stella_rain_core::validate::limits::MAX_PULL_TICKS;
+    let with = |ticks: u32| {
+        json!([counter(json!([
+            { "type": "pull_round", "radius_px": 96, "ticks": ticks }
+        ]))])
+    };
+    valid(with(1));
+    valid(with(MAX_PULL_TICKS));
+    let at = format!("{PATH}.effects[0].ticks");
+    refused_at(with(0), &at);
+    refused_at(with(MAX_PULL_TICKS + 1), &at);
+    parse_error(json!([counter(json!([
+        { "type": "pull_round", "radius_px": 96 }
+    ]))]));
+    let kind = counter(json!([{ "type": "pull_round", "radius_px": 96, "ticks": 7 }]));
+    let parsed: StyleKind = serde_json::from_value(kind.clone()).expect("the kind parses");
+    assert_eq!(serde_json::to_value(&parsed).unwrap(), kind);
 }
 
 /// C3: a later level may name the counter with one new effect; every kind needs sim_version 2.
@@ -165,16 +193,35 @@ fn the_view_carries_the_new_effects() {
         let ready = serde_json::to_value(snap.players[0].tree_ready.as_ref().unwrap()).unwrap();
         ready["kinds"][0][0].clone()
     };
+    // The view keeps the radius alone: the pull's `ticks` is not drawn.
+    let mut shown = new_four();
+    shown[0] = json!({ "type": "pull_round", "radius_px": 96 });
     assert_eq!(
         view(counter(new_four())),
-        json!({ "type": "counter_bonus", "window_ticks": 30, "effects": new_four() })
+        json!({ "type": "counter_bonus", "window_ticks": 30, "effects": shown })
     );
     let old = view(counter(json!([{ "type": "damage_pct", "pct": 5 }])));
     assert_eq!(old, json!({ "type": "counter_bonus", "window_ticks": 30 }));
 }
 
 fn pack_issues(kinds: Vec<Value>) -> String {
+    pack_issues_with(kinds, false)
+}
+
+/// The pack check's issues for the Hammer's first style naming `kinds`; with `stacks` the
+/// Hammer's base tree has a `size_stacks` field.
+fn pack_issues_with(kinds: Vec<Value>, stacks: bool) -> String {
     let mut v: Value = serde_json::from_slice(crate::before::pack_bytes()).unwrap();
+    if stacks {
+        let w = v["weapons"]["weapons"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|w| w["id"] == "giant_hammer")
+            .expect("the Hammer");
+        w["trees"][0]["weapon"]["size_stacks"] =
+            json!({ "pct_per_stack": 20, "max_stacks": 3, "ticks": 300 });
+    }
     let w = v["expertise"]["weapons"]
         .as_array_mut()
         .unwrap()
@@ -193,6 +240,14 @@ fn pack_issues(kinds: Vec<Value>) -> String {
     }
 }
 
+/// The new effects whose rule has landed: the pack loads them.
+const SHIPPED: [&str; 4] = [
+    "fire_runes",
+    "fill_size_stacks",
+    "clear_bullets",
+    "pull_round",
+];
+
 /// E3: the pack check refuses each new effect as unshipped, at its entry; a counter naming the six
 /// built effects loads.
 #[test]
@@ -210,11 +265,40 @@ fn the_pack_refuses_each_unshipped_counter_effect() {
     let four = new_four();
     for (i, effect) in four.as_array().unwrap().iter().enumerate() {
         let tag = effect["type"].as_str().unwrap();
+        if SHIPPED.contains(&tag) {
+            let issues = pack_issues_with(vec![counter(json!([effect]))], true);
+            assert_eq!(issues, "", "{tag} is shipped: {issues}");
+            continue;
+        }
         let issues = pack_issues(vec![counter(json!([effect]))]);
         assert!(
             issues.contains("$.weapons[0].styles[0].kinds[0].effects[0]")
                 && issues.contains(&format!("the effect {tag} is not shipped yet")),
             "{i} {tag}: {issues}"
         );
+    }
+}
+
+/// T12: `fill_size_stacks` is accepted with a base `size_stacks` and refused without one at the
+/// effect's entry; the shipped effects that read nothing of the weapon (`fire_runes`, and later
+/// `pull_round` and `clear_bullets`) are accepted on any weapon.
+#[test]
+fn fill_size_stacks_needs_a_size_stack_base() {
+    let kinds = || vec![counter(json!([{ "type": "fill_size_stacks" }]))];
+    let with = pack_issues_with(kinds(), true);
+    assert_eq!(with, "", "{with}");
+    let without = pack_issues_with(kinds(), false);
+    assert!(
+        without.contains("$.weapons[0].styles[0].kinds[0].effects[0]")
+            && without.contains("the weapon's base tree has no size-stack field"),
+        "{without}"
+    );
+    for effect in new_four().as_array().unwrap() {
+        let tag = effect["type"].as_str().unwrap();
+        if tag == "fill_size_stacks" || !SHIPPED.contains(&tag) {
+            continue;
+        }
+        let issues = pack_issues_with(vec![counter(json!([effect]))], false);
+        assert_eq!(issues, "", "{tag} needs nothing of the weapon: {issues}");
     }
 }

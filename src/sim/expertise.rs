@@ -770,7 +770,7 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                         | CounterEffect::Advance { .. }
                         | CounterEffect::RefundEvade {}
                         | CounterEffect::GaugeFillPct { .. } => None,
-                        CounterEffect::PullRound { radius_px } => {
+                        CounterEffect::PullRound { radius_px, .. } => {
                             Some(CounterEffectView::PullRound {
                                 radius_px: *radius_px,
                             })

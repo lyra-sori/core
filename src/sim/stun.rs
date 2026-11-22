@@ -188,9 +188,9 @@ pub(super) fn counter_bonus_stun(
     let bonus = if combo {
         // The first landed combo hit of a taken step collects the counter's payout.
         if let Some(g) = super::player::counter_first_hit(stage, s, me)
-            && (g.refund_evade || g.gauge_fill_pct > 0)
+            && g.pays()
         {
-            super::player::counter_pay(stage, s, me, g, events);
+            super::player::counter_pay(stage, s, me, g, (target, hit), events);
         }
         super::player::counter_taken(stage, s, me).map_or(0, |g| g.stun_ticks)
     } else {

@@ -699,12 +699,12 @@ impl StyleEffectName {
             | Self::SpiritExtraPresses
             | Self::SpiritRaisePerSmash
             | Self::SpiritRuneSurge
-            | Self::SpiritSmashRepeat => true,
-            Self::CounterPullRound
+            | Self::SpiritSmashRepeat
+            | Self::CounterFireRunes
             | Self::CounterFillSizeStacks
             | Self::CounterClearBullets
-            | Self::CounterFireRunes
-            | Self::EncoreWavePresses
+            | Self::CounterPullRound => true,
+            Self::EncoreWavePresses
             | Self::KnockdownVulnerableAfter
             | Self::KnockdownSecondHitPct
             | Self::AreaTicksPct
@@ -1145,22 +1145,26 @@ pub enum CounterEffect {
         pct: u32,
     },
     /// At the counter's first landed combo hit, the enemies within `radius_px` of the player are
-    /// drawn in. 1 to `MAX_BURST_RADIUS_PX`. Unshipped: no rule reads it yet.
+    /// drawn in. 1 to `MAX_BURST_RADIUS_PX`. A regular enemy is drawn in to melee range; an
+    /// elite or the boss resists and takes the pull's stagger fill once.
     PullRound {
         #[schemars(range(min = 1, max = MAX_BURST_RADIUS_PX))]
         radius_px: u32,
+        /// The duration of the pull's move order, in ticks. 1 to `MAX_PULL_TICKS`.
+        #[schemars(range(min = 1, max = crate::validate::limits::MAX_PULL_TICKS))]
+        ticks: u32,
     },
     /// At the counter's first landed combo hit, the weapon's size stacks fill. A flag with no
-    /// field. Unshipped: no rule reads it yet.
+    /// field; it needs a base `size_stacks` on the weapon.
     FillSizeStacks {},
     /// At the counter's first landed combo hit, the enemy bullets within `radius_px` of the player
-    /// are cleared. 1 to `MAX_BURST_RADIUS_PX`. Unshipped: no rule reads it yet.
+    /// are cleared (zones stay). 1 to `MAX_BURST_RADIUS_PX`.
     ClearBullets {
         #[schemars(range(min = 1, max = MAX_BURST_RADIUS_PX))]
         radius_px: u32,
     },
     /// At the counter's first landed combo hit, the ready on-hit runes fire. A flag with no
-    /// field. Unshipped: no rule reads it yet.
+    /// field. Every on-hit rune fires once, with no draw and no cooldown.
     FireRunes {},
 }
 

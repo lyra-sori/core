@@ -93,7 +93,7 @@
 //! The counter bonus a style grants (`World::counter_of`, the `counter_bonus` style kind) is
 //! off the same way (the bundled pack names it): it reads and writes only `PlayerCombat::counter_window`,
 //! `counter_bonus_step` and `counter_payout` (owed from the take until the step's first landed
-//! combo hit, which pays the evade refund and the gauge fill), opens on a near miss of the evade and is taken by the first dash-branch
+//! combo hit, which pays the refund, the gauge fill, the pull round, the size-stack fill, the bullet clear and the rune fire), opens on a near miss of the evade and is taken by the first dash-branch
 //! step started inside it (`player::near_miss`, `counter_take`; damage, stagger factor, stun and
 //! slide in `strike`, `stun::fill`, `stun::counter_bonus_stun` and `magnetism`).
 //! `PlayerView.counter` and the two counter events are not state. A run whose styles name no
@@ -210,6 +210,8 @@ pub(crate) mod before;
 #[cfg(test)]
 mod codec_fields_tests;
 mod combat;
+#[cfg(test)]
+mod counter_fx_tests;
 #[cfg(test)]
 mod counter_tests;
 mod damage;
