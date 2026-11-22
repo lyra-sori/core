@@ -103,6 +103,9 @@ pub const YO_YO_ECHO_STRING_SEED: u64 = 1;
 /// The building bot's seed of the `yo_yo_echo_string` run case.
 pub const YO_YO_ECHO_STRING_BOT_SEED: u64 = 5;
 
+/// How long the three Umbrella run cases run: 4 minutes, as the Hammer's and the Yo-Yo's.
+pub const UMBRELLA_TICKS: u32 = 14_400;
+
 /// The seed of the runes reroll test: the first seed under R1's streams where the first offer
 /// after the reroll holds the three other rewards.
 pub const RUNES_REROLL_SEED: u32 = 9;
