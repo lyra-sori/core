@@ -142,6 +142,11 @@ impl World {
         }
         let weapon = content.weapons().resolve(main).cloned();
         let grant_weapons = grant_weapons(main, weapon.as_ref(), content);
+        let has_size_stacks = weapon.as_ref().is_some_and(|w| w.size_stacks.is_some())
+            || grant_weapons
+                .iter()
+                .flatten()
+                .any(|w| w.size_stacks.is_some());
         let grant_gauges = grant_gauges(main, weapon.as_ref(), content);
         let grant_spirits = grant_spirits(main, weapon.as_ref(), content);
         let grant_counters = grant_counters(main, weapon.as_ref(), content);
@@ -208,6 +213,7 @@ impl World {
             emitters: Vec::new(),
             rune_attacks: Vec::new(),
             grant_weapons,
+            has_size_stacks,
             has_gauge: grant_gauges.iter().any(Option::is_some),
             grant_gauges,
             has_spirit: grant_spirits.iter().any(Option::is_some),

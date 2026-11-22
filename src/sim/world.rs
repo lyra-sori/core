@@ -229,6 +229,9 @@ pub(crate) struct World {
     grant_gauges: Vec<Option<Gauge>>,
     /// Some style names a gauge: the tick looks for one only then.
     pub has_gauge: bool,
+    /// The run's weapon (the base tree or any style's copy) names `size_stacks`: the hit path
+    /// looks for a smash's stack only then.
+    pub has_size_stacks: bool,
     /// The spirit each of those copies has (the first `spirit` kind of the style's own level and
     /// the path levels taken), at the same index; empty when no style names one.
     grant_spirits: Vec<Option<SpiritGrant>>,
@@ -272,6 +275,17 @@ impl World {
     /// The main character's weapon: the file's definition, or the stage's inline one.
     pub fn weapon(&self) -> Option<&Weapon> {
         self.weapon.as_ref()
+    }
+
+    /// The numbers of player `me`'s size stacks: the weapon's `size_stacks` as the base tree or
+    /// the style's copy names them. The one place the cap and the duration are read: the add,
+    /// the timer and the widening all call it.
+    pub(crate) fn size_stacks_of(
+        &self,
+        s: &super::state::State,
+        me: PlayerIdx,
+    ) -> Option<crate::weapon::SizeStacks> {
+        self.weapon_of(s, me)?.size_stacks
     }
 
     /// The weapon player `me` plays now: the base tree, or the copy with the grants of the style

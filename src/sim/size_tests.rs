@@ -105,7 +105,6 @@ fn st(e: &mut Engine) -> &mut State {
 
 struct Rig {
     e: Engine,
-    foes: Vec<EntityId>,
 }
 
 fn rig(cfg: Cfg, foes: u32) -> Rig {
@@ -128,13 +127,11 @@ fn rig(cfg: Cfg, foes: u32) -> Rig {
         .expect("one")
         .clone();
     s.enemies.clear();
-    let mut ids = Vec::new();
     for i in 0..foes {
         let mut f = model.clone();
         f.id = EntityId(s.next_id + i);
         f.hp = BIG;
         f.max_hp = BIG;
-        ids.push(f.id);
         s.enemies.push(f);
     }
     s.next_id += foes;
@@ -145,7 +142,7 @@ fn rig(cfg: Cfg, foes: u32) -> Rig {
     if let Some(g) = s.players.career_mut(ME).expertise.as_mut() {
         g.style = Some(0);
     }
-    Rig { e, foes: ids }
+    Rig { e }
 }
 
 impl Rig {
@@ -234,9 +231,9 @@ fn a_step_start_clears_the_step_state_without_a_gauge() {
 /// and the step's flag says so.
 #[test]
 fn a_landed_smash_gives_one_stack_with_the_timer_and_the_flag() {
-    for foes in [1usize, 5] {
-        let mut r = rig(STACKS, foes as u32);
-        let t = r.step(true, &vec![INNER; foes], 40);
+    for foes in [1u32, 5] {
+        let mut r = rig(STACKS, foes);
+        let t = r.step(true, &vec![INNER; foes as usize], 40);
         let at = landing(&t, 1).expect("a stack was added");
         assert_eq!(t[at], ((1, 300), STEP_FLAG_STACK_GIVEN), "{foes} foes");
         assert!(t.iter().all(|x| x.0.0 <= 1), "once, not per enemy");
