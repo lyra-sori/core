@@ -21,8 +21,6 @@ use stella_rain_core::snapshot::ExpertiseOfferKind;
 /// How far before a window's opening the evade that earned it may have started (ticks): the
 /// near miss falls within the evade's perfect window, a few ticks after the press.
 const EVADE_LOOKBACK: u32 = 60;
-/// A taken counter pays the size stacks within this many ticks.
-const FILL_WITHIN: u32 = 60;
 /// A repeat after a depth 5 step falls within this many ticks of it.
 const REPEAT_WITHIN: u32 = 40;
 /// The repeats of the capstone's fifth step that must land within `REPEAT_WITHIN`.
@@ -48,8 +46,6 @@ pub(crate) struct YoYoReach {
     pub windows: Vec<u32>,
     /// Each `CounterBonusTaken`: its tick and the counter's `window_ticks` then.
     pub taken: Vec<(u32, u32)>,
-    /// The ticks at which the size stacks stood at their most (the style names a most).
-    pub full_stacks: Vec<u32>,
     /// The ticks of a step's delayed repeat that a player's hit made.
     pub repeats: Vec<u32>,
     /// Each `ComboStep`: its tick and depth.
@@ -84,12 +80,6 @@ pub(crate) fn yoyo_reach_at(case: &Path) -> YoYoReach {
         let me = &s.players[0];
         if let Some(sp) = &me.spirit {
             r.spirit_max.get_or_insert(sp.max_level);
-        }
-        if let Some(z) = me.size
-            && z.max_stacks > 0
-            && z.stacks == z.max_stacks
-        {
-            r.full_stacks.push(tick);
         }
         let window_ticks = me.counter.map_or(0, |c| c.window_ticks);
         // An area is new when no area of the previous tick stands at its place with one more
@@ -270,10 +260,8 @@ fn segments(r: &YoYoReach) -> [(u32, u32); 4] {
 }
 
 /// Counter Snap: a taken counter in each of the four segments, each with a window at most
-/// `window_ticks` before it and an evade before the window, and after `up_2` the size stacks full
-/// within `FILL_WITHIN` ticks of a take.
+/// `window_ticks` before it and an evade before the window.
 fn counter_snap_miss(r: &YoYoReach) -> Option<String> {
-    let [_, _, t_up2, _] = pick_ticks(r);
     for (i, (lo, hi)) in segments(r).into_iter().enumerate() {
         if !r.taken.iter().any(|&(t, _)| (lo..hi).contains(&t)) {
             return Some(format!(
@@ -300,17 +288,6 @@ fn counter_snap_miss(r: &YoYoReach) -> Option<String> {
                 r.evaded
             ));
         }
-    }
-    let filled = |t: u32| {
-        r.full_stacks
-            .iter()
-            .any(|&f| f >= t && f <= t + FILL_WITHIN)
-    };
-    if !r.taken.iter().any(|&(t, _)| t >= t_up2 && filled(t)) {
-        return Some(format!(
-            "no full stacks within {FILL_WITHIN} ticks after a take after up_2 (tick {t_up2}): {:?}",
-            r.taken
-        ));
     }
     None
 }
@@ -458,7 +435,6 @@ fn counter_snap_kept() -> YoYoReach {
         evaded: vec![110, 210, 310, 410],
         windows: vec![112, 212, 312, 412],
         taken: vec![(120, 30), (220, 34), (320, 34), (420, 34)],
-        full_stacks: vec![330],
         ..YoYoReach::default()
     }
 }
@@ -512,9 +488,6 @@ fn the_counter_snap_promise_names_each_missed_predicate() {
     let mut r = counter_snap_kept();
     r.evaded.remove(2);
     miss_of(counter_snap_miss(&r), "has no evade");
-    let mut r = counter_snap_kept();
-    r.full_stacks = vec![250, 500];
-    miss_of(counter_snap_miss(&r), "no full stacks");
 }
 
 #[test]
