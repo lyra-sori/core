@@ -112,8 +112,13 @@ fn st(e: &mut Engine) -> &mut State {
 /// The encore kind with test numbers: `step`, `skip`, `ticks`, 25 percent speed, and the wave
 /// presses when named.
 fn kind(step: Value, skip: u32, ticks: u32, waves: Option<u32>) -> Value {
+    kind_with(step, skip, ticks, 25, waves)
+}
+
+/// The encore kind with its speed named.
+fn kind_with(step: Value, skip: u32, ticks: u32, speed: u32, waves: Option<u32>) -> Value {
     let mut k = json!({ "type": "encore", "step": step, "skip_presses": skip, "ticks": ticks,
-        "speed_pct": 25 });
+        "speed_pct": speed });
     if let Some(n) = waves {
         k["wave_presses"] = json!(n);
     }
@@ -1459,4 +1464,198 @@ fn only_the_ready_player_starts_deep() {
     assert_eq!(combo_of(&mut r, 0).1, 3, "player 0 starts deep");
     assert_eq!(combo_of(&mut r, 1).1, 1, "player 1 starts at the root");
     assert_eq!(r.window_of(1), (0, 0));
+}
+
+// ---- Speed ----
+
+use crate::run_stats::StatEffect;
+
+/// The speed the player's combo run runs at, `None` with no run.
+fn run_speed(r: &mut Rig) -> Option<u32> {
+    let s = st(&mut r.e);
+    let me = s.players.id(ME);
+    s.runs
+        .iter()
+        .find(|x| x.slot == super::player::COMBO_SLOT && x.owner == me)
+        .map(|x| x.speed_pct)
+}
+
+/// The attack speed the levels give player 0, 0 or `pct`.
+fn levels_speed(r: &mut Rig, pct: u32) {
+    if let Some(p) = st(&mut r.e).players.career_mut(ME).progress.as_mut() {
+        p.totals[StatEffect::AttackSpeedPct as usize] = pct;
+        p.set_tenths[StatEffect::AttackSpeedPct as usize] = 0;
+    }
+}
+
+/// The ticks the step pressed now runs: the press's tick, then until the combo slot is free.
+fn step_ticks(r: &mut Rig, smash: bool) -> u32 {
+    r.tick(press(smash));
+    let mut ticks = 1;
+    loop {
+        let s = st(&mut r.e);
+        if !super::attacks::busy(s, s.players.id(ME), super::player::COMBO_SLOT) || ticks > 300 {
+            return ticks;
+        }
+        r.tick(idle_input());
+        ticks += 1;
+    }
+}
+
+fn speed_style(speed: u32) -> Setup {
+    Setup::new(vec![kind_with(aaaaab(), 2, 180, speed, None)]).key(3)
+}
+
+/// T24: a step started in the window runs `speed_pct` faster, one before it or after it does not,
+/// and a step in flight keeps its speed when the window ends.
+#[test]
+fn a_step_started_in_the_window_is_faster() {
+    let mut r = rig(&speed_style(25), 0);
+    levels_speed(&mut r, 0);
+    r.tick(press(false));
+    assert_eq!(run_speed(&mut r), Some(0), "before the window");
+    let plain = step_ticks(&mut rig_levels(&speed_style(25), 0), false);
+
+    let mut r = rig(&speed_style(25), 0);
+    levels_speed(&mut r, 0);
+    open_window(&mut r, 0, 600, 0);
+    r.tick(press(false));
+    assert_eq!(run_speed(&mut r), Some(25), "levels (0) plus 25");
+    let fast = step_ticks(&mut rig_levels(&speed_style(25), 25), false);
+    assert!(fast < plain, "the step is shorter: {fast} against {plain}");
+
+    // A step in flight keeps its speed when the window ends.
+    let mut r = rig(&speed_style(25), 0);
+    levels_speed(&mut r, 0);
+    open_window(&mut r, 0, 2, 0);
+    r.tick(press(false));
+    assert_eq!(run_speed(&mut r), Some(25));
+    r.idle(3);
+    assert_eq!(r.window(), (0, 0), "the window ended");
+    assert_eq!(run_speed(&mut r), Some(25), "the step in flight keeps it");
+
+    // After it.
+    let mut r = rig(&speed_style(25), 0);
+    levels_speed(&mut r, 0);
+    open_window(&mut r, 0, 1, 0);
+    r.idle(3);
+    r.tick(press(false));
+    assert_eq!(run_speed(&mut r), Some(0), "after the window");
+}
+
+/// A rig whose levels give `pct` attack speed and no window (the length of a step at a speed).
+fn rig_levels(setup: &Setup, pct: u32) -> Rig {
+    let mut r = rig(setup, 0);
+    levels_speed(&mut r, pct);
+    r
+}
+
+/// T25: the run's attack speed ceiling holds the sum.
+#[test]
+fn the_runs_ceiling_holds_the_encore_speed() {
+    let mut r = rig(&speed_style(50), 0);
+    levels_speed(&mut r, 90);
+    st(&mut r.e).max_attack_speed_pct = 100;
+    open_window(&mut r, 0, 600, 0);
+    r.tick(press(false));
+    assert_eq!(
+        run_speed(&mut r),
+        Some(100),
+        "90 + 50 held to the run's 100, not 140"
+    );
+
+    let mut r = rig(&speed_style(800), 0);
+    levels_speed(&mut r, 0);
+    open_window(&mut r, 0, 600, 0);
+    r.tick(press(false));
+    let cap = st(&mut r.e).max_attack_speed_pct;
+    assert_eq!(run_speed(&mut r), Some(cap), "800 is held to the run's cap");
+    assert!(cap < 800);
+}
+
+/// T26: with a tempo the speed is both terms under one cap, and the stacks end as before.
+#[test]
+fn a_tempo_and_an_encore_share_one_cap() {
+    let tempo = json!({ "type": "combo_tempo_pct", "max_stacks": 5,
+        "effects": [{ "type": "speed_pct", "pct": 4 }] });
+    let both = Setup::new(vec![tempo.clone(), kind(aaaaab(), 2, 180, None)]).key(3);
+    let tempo_only = Setup::new(vec![tempo]).key(3);
+    let stacks = |r: &mut Rig| st(&mut r.e).players[ME].combat.combo_tempo;
+
+    let mut r = rig(&both, 0);
+    levels_speed(&mut r, 0);
+    st(&mut r.e).players[ME].combat.combo_tempo = 2;
+    open_window(&mut r, 0, 600, 0);
+    r.tick(press(false));
+    assert_eq!(
+        run_speed(&mut r),
+        Some(2 * 4 + 25),
+        "two stacks of 4 and the encore's 25"
+    );
+
+    let mut r = rig(&both, 0);
+    levels_speed(&mut r, 0);
+    st(&mut r.e).players[ME].combat.combo_tempo = 2;
+    st(&mut r.e).max_attack_speed_pct = 20;
+    open_window(&mut r, 0, 600, 0);
+    r.tick(press(false));
+    assert_eq!(run_speed(&mut r), Some(20), "one cap over the sum");
+
+    // The tempo alone, for the control.
+    let mut c = rig(&tempo_only, 0);
+    levels_speed(&mut c, 0);
+    st(&mut c.e).players[ME].combat.combo_tempo = 2;
+    c.tick(press(false));
+    assert_eq!(run_speed(&mut c), Some(8));
+
+    // The stacks end as before: a combo that ends mid-way loses them, window or none.
+    r.idle(200);
+    c.idle(200);
+    assert_eq!((stacks(&mut r), stacks(&mut c)), (0, 0));
+}
+
+/// T27: every step takes the term: a smash, a released charge and a held step.
+#[test]
+fn every_kind_of_step_takes_the_encore_speed() {
+    // A smash.
+    let mut r = rig(&speed_style(25), 0);
+    levels_speed(&mut r, 0);
+    open_window(&mut r, 0, 600, 0);
+    r.tick(press(true));
+    assert_eq!(run_speed(&mut r), Some(25), "a smash");
+
+    // A released charge: AAA charges while the button is held.
+    let mut r = rig(&speed_style(25), 0);
+    levels_speed(&mut r, 0);
+    open_window(&mut r, 0, 600, 0);
+    r.walk("AA", 0);
+    r.tick(idle_input());
+    r.tick(press(false));
+    for _ in 0..5 {
+        r.tick(press(false));
+    }
+    assert!(st(&mut r.e).players[ME].combo.charge.is_some(), "charging");
+    r.tick(idle_input());
+    assert_eq!(
+        run_speed(&mut r),
+        Some(25),
+        "released at the window's speed"
+    );
+
+    // A held step: AA holds.
+    let hold = json!({ "type": "replace_step", "step": ["main", "main"],
+        "grant": { "hold": { "max_ticks": 60, "move_pct": 50,
+            "loop": { "inline": [{ "kind": "active", "ticks": 8, "type": "strike",
+                "rehit_ticks": 8,
+                "hit_box": { "type": "circle", "radius": 12288,
+                             "offset": { "forward": 0, "right": 0 } } }] },
+            "release": { "inline": [{ "kind": "wind_up", "ticks": 4 },
+                { "kind": "recovery", "ticks": 6 }] } } } });
+    let held = Setup::new(vec![hold, kind_with(aaaaab(), 2, 180, 25, None)]).key(3);
+    let mut r = rig(&held, 0);
+    levels_speed(&mut r, 0);
+    open_window(&mut r, 0, 600, 0);
+    r.walk("AA", 0);
+    assert_eq!(combo_of(&mut r, 0).1, 2);
+    assert_eq!(run_speed(&mut r), Some(25), "the held step's start");
 }
