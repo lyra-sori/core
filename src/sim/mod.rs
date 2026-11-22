@@ -206,6 +206,8 @@ pub(crate) use world::{
     AttackIndex, BossIndex, DefIndex, HordeSpec, ProgramIndex, RangedPool, World,
 };
 #[cfg(test)]
+mod area_tests;
+#[cfg(test)]
 pub(crate) mod before;
 #[cfg(test)]
 mod codec_fields_tests;

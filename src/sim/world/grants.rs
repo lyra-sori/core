@@ -106,6 +106,16 @@ pub(crate) struct DownGrant {
     pub down_bonus_pct: Option<u32>,
 }
 
+/// A style's area bonus resolved once: the percent more ticks and more reach for the lingering
+/// areas the style's player opens (0: none) and the chance those areas fire a ready on-hit rune
+/// (`None` keeps each area's own), every number inside its cap (ADR-SVC-1).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct AreaGrant {
+    pub ticks_pct: u32,
+    pub range_pct: u32,
+    pub proc_pct: Option<u32>,
+}
+
 /// A style's combo tempo resolved once: the most stacks, each stack's attack speed and whether a
 /// full-stack smash keeps them, every number inside its cap (ADR-SVC-1, ADR-SIM-5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -980,3 +990,7 @@ fn clamped(g: &Gauge) -> Gauge {
         smash_cap: g.smash_cap.min(max),
     }
 }
+
+/// `a` laid over the area grant `g`, every number inside its cap: each field `a` names replaces
+/// the earlier one, a field it does not name stays. Not played yet: changes nothing.
+pub(in crate::sim) fn area_fold(_g: &mut AreaGrant, _a: &crate::expertise::AreaBonus) {}

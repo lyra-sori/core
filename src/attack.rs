@@ -166,6 +166,18 @@ pub struct LingerNode {
     pub opens_with_runes: bool,
 }
 
+impl LingerNode {
+    /// The area's length `pct` percent longer. Not played yet: returns the node's own.
+    pub fn ticks_with(&self, _pct: u32) -> u32 {
+        self.ticks
+    }
+
+    /// The area's shape `pct` percent wider. Not played yet: returns the node's own.
+    pub fn shape_with(&self, _pct: u32) -> ZoneShape {
+        self.shape.clone()
+    }
+}
+
 /// A phase that carries its attacker forward: it covers `distance` over the phase's ticks, held
 /// to the map. The phase's `move_pct` is 0, so that the walk does not add to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -573,4 +585,103 @@ pub enum Expr {
         #[schemars(range(min = -crate::validate::limits::MAX_NUMBER, max = crate::validate::limits::MAX_NUMBER))]
          i32,
     ),
+}
+
+#[cfg(test)]
+mod linger_helper_tests {
+    use super::*;
+
+    fn node(ticks: u32, shape: ZoneShape) -> LingerNode {
+        LingerNode {
+            anchor: LingerAt::Place,
+            ticks,
+            rate_ticks: 15,
+            shape,
+            damage_pct: 100,
+            pull: None,
+            cuts_orbs: false,
+            proc_pct: None,
+            opens_with_runes: false,
+        }
+    }
+
+    fn circle(units: i32) -> ZoneShape {
+        ZoneShape::Circle { radius: Fx(units) }
+    }
+
+    /// H1: a longer area rounds up and is held to `MAX_LINGER_TICKS`.
+    #[test]
+    fn ticks_round_up_and_are_held() {
+        let at = |ticks: u32, pct: u32| node(ticks, circle(1)).ticks_with(pct);
+        assert_eq!(at(180, 33), 240);
+        assert_eq!(at(180, 0), 180);
+        assert_eq!(at(30, 1), 31);
+        assert_eq!(at(1_500, 33), 1_800);
+        assert_eq!(at(180, 1_000), 1_800);
+    }
+
+    /// H2: a circle's radius grows by the percent, toward zero, and stays at 0.
+    #[test]
+    fn a_circle_widens_toward_zero() {
+        let n = node(180, ZoneShape::Circle { radius: Fx::px(80) });
+        assert_eq!(n.shape_with(20), ZoneShape::Circle { radius: Fx::px(96) });
+        assert_eq!(n.shape_with(0), n.shape);
+        assert_eq!(node(1, circle(7)).shape_with(20), circle(8));
+    }
+
+    /// H3: an arc's radius grows and its half angle stays; a line's length and width both grow.
+    #[test]
+    fn an_arc_and_a_line_widen() {
+        let arc = ZoneShape::Arc {
+            radius: Fx::px(50),
+            half_angle: 45,
+        };
+        assert_eq!(
+            node(1, arc).shape_with(20),
+            ZoneShape::Arc {
+                radius: Fx::px(60),
+                half_angle: 45
+            }
+        );
+        let line = ZoneShape::Line {
+            length: Fx::px(100),
+            width: Fx::px(20),
+        };
+        assert_eq!(
+            node(1, line).shape_with(50),
+            ZoneShape::Line {
+                length: Fx::px(150),
+                width: Fx::px(30)
+            }
+        );
+    }
+
+    /// H4: every reach is held to `MAX_RADIUS`.
+    #[test]
+    fn a_reach_is_held_to_the_widest_shape() {
+        let max = crate::validate::limits::MAX_RADIUS;
+        assert_eq!(node(1, circle(64_000)).shape_with(20), circle(max));
+        let arc = ZoneShape::Arc {
+            radius: Fx(64_000),
+            half_angle: 9,
+        };
+        assert_eq!(
+            node(1, arc).shape_with(20),
+            ZoneShape::Arc {
+                radius: Fx(max),
+                half_angle: 9
+            }
+        );
+        let line = ZoneShape::Line {
+            length: Fx(64_000),
+            width: Fx(64_000),
+        };
+        assert_eq!(
+            node(1, line).shape_with(20),
+            ZoneShape::Line {
+                length: Fx(max),
+                width: Fx(max)
+            }
+        );
+    }
 }

@@ -37,12 +37,12 @@ pub(crate) use defs::{AgentDef, AgentDefs, BossDef, HordeDefs, HordeSpec};
 #[cfg(test)]
 use defs::{leash_eligible, roams};
 pub(crate) use grants::{
-    BreakerGrant, BurstGrant, CounterGrant, DownGrant, EncoreGrant, OrbBreakGrant, SpiritGrant,
-    TempoGrant, TriggerGrant,
+    AreaGrant, BreakerGrant, BurstGrant, CounterGrant, DownGrant, EncoreGrant, OrbBreakGrant,
+    SpiritGrant, TempoGrant, TriggerGrant,
 };
 #[cfg(test)]
 pub(super) use grants::{
-    counter_fold, down_fold, encore_fold, spirit_fold, tempo_fold, trigger_fold,
+    area_fold, counter_fold, down_fold, encore_fold, spirit_fold, tempo_fold, trigger_fold,
 };
 pub(crate) use tuning::Tuning;
 
