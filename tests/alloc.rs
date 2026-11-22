@@ -1704,9 +1704,8 @@ fn the_counter_effects_add_no_allocation_after_load() {
     assert!(taken >= 2, "only {taken} counters were taken");
 }
 
-/// D2 for a party of three: a party's tick calls the allocator once as it is (the party benches
-/// pin it), so the guard compares tick for tick with the control party that names a counter with
-/// none of the four effects.
+/// D2 for a party of three: the guard compares tick for tick with the control party that names a
+/// counter with none of the four effects (a party's tick allocates nothing itself).
 #[test]
 fn a_party_with_the_counter_effects_allocates_as_its_control_does() {
     drop(counter_effects_run(3, true));
@@ -1976,8 +1975,7 @@ fn the_encore_adds_no_allocation_after_load() {
 }
 
 /// D2: a party of three whose styles name an encore and never qualify ticks like a control party
-/// that names none, tick for tick: a party tick already allocates once in `tick_down_and_revive`,
-/// so the guard is a zero delta against a control run, not zero. Expected green at once.
+/// that names none, tick for tick: the guard is a zero delta against a control run. Expected green at once.
 #[test]
 fn a_party_with_an_encore_that_never_qualifies_allocates_as_its_control_does() {
     drop(encore_run(3, Encore::Never));
@@ -1987,8 +1985,8 @@ fn a_party_with_an_encore_that_never_qualifies_allocates_as_its_control_does() {
     assert_eq!(ticks, control, "tick for tick");
 }
 
-/// D4: the run of D3 for a party of three equals its control's counts on every counted tick (the
-/// party's one tick-slot allocation is the control's too), and windows opened in it.
+/// D4: the run of D3 for a party of three equals its control's counts on every counted tick (a
+/// party's tick allocates nothing itself), and windows opened in it.
 #[test]
 fn a_party_with_the_encore_playing_allocates_as_its_control_does() {
     drop(encore_run(3, Encore::Plays));
@@ -2202,8 +2200,7 @@ fn the_down_kinds_add_no_allocation_after_load() {
 }
 
 /// D2: a party of three whose styles name the kinds and never qualify ticks like a control party
-/// that names none, tick for tick: a party tick already allocates once in `tick_down_and_revive`,
-/// so the guard is a zero delta against a control run, not zero. Expected green at once.
+/// that names none, tick for tick: the guard is a zero delta against a control run. Expected green at once.
 #[test]
 fn a_party_with_down_kinds_that_never_qualify_allocates_as_its_control_does() {
     drop(down_run(3, Down::Never));
@@ -2454,8 +2451,7 @@ fn the_area_bonus_adds_no_allocation_after_load() {
 }
 
 /// D2: a party of three whose styles name the bonus and open no area ticks like a control party
-/// that names none, tick for tick: a party tick already allocates once in `tick_down_and_revive`,
-/// so the guard is a zero delta against a control run, not zero. Expected green at once.
+/// that names none, tick for tick: the guard is a zero delta against a control run. Expected green at once.
 #[test]
 fn a_party_with_an_area_bonus_and_no_area_allocates_as_its_control_does() {
     drop(area_run(3, Area::Idle));
@@ -2513,8 +2509,7 @@ fn an_opening_that_owes_a_fire_allocates_as_its_control_does() {
     );
 }
 
-/// A2: the same for a party of three (a party tick already allocates once in
-/// `tick_down_and_revive`, so the delta is against the control, not zero).
+/// A2: the same for a party of three (the delta is against the control run).
 #[test]
 fn a_party_whose_openings_owe_a_fire_allocates_as_its_control_does() {
     drop(area_run(3, Area::Rider));
