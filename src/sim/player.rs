@@ -191,6 +191,17 @@ fn stick_direction(x: i8, y: i8) -> Option<Dir> {
     })
 }
 
+/// One tick of player `me`'s encore window: it counts down and, at 0, ready clears with it (the
+/// invariant the view reads: ready only while a window runs).
+fn encore_tick(s: &mut State, me: PlayerIdx) {
+    let c = &mut s.players[me].combat;
+    if c.encore_ticks > 0 {
+        c.encore_ticks -= 1;
+        if c.encore_ticks == 0 {
+            c.encore_ready = 0;
+        }
+    }
+}
 /// One tick of the main character: timers run down, it turns to its stick, evades on a ready
 /// press (cancelling its combo step), walks its combo, then dashes or moves.
 pub(super) fn update(
@@ -219,6 +230,8 @@ pub(super) fn update(
     skill::tick(s, me);
     // The size stacks' timer too (one compare when none are held).
     size_tick(stage, s, me);
+    // The encore's window counts down too (one compare when none runs).
+    encore_tick(s, me);
     // The spirit's countdown runs for a downed player too, and is read before this tick's press.
     if stage.has_spirit {
         spirit_tick(stage, s, me, events);

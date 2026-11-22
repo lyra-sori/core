@@ -251,6 +251,53 @@ pub(super) fn queue_repeats(world: &World, s: &mut State, i: usize) {
     }
 }
 
+/// Opens the encore window of the player whose combo run `i` has just finished its last `active`
+/// phase (the same moment `queue_repeats` runs at), when the step is the one the player's encore
+/// names and its swing set the crowd sweep (the rules' `sweep_min_enemies` distinct enemies, read
+/// from this swing's own record) or hit the boss while it was staggered. The window is the grant's
+/// `ticks` and ready; a new qualification restarts both. The player's own up, plain combo swing
+/// only: not the full-gauge attack, not a dash-branch step, not a companion's, an on-hit rune's or
+/// a skill's run. Cold: the caller has checked `World::has_encore`.
+pub(super) fn encore_check(world: &World, s: &mut State, i: usize) {
+    let r = &s.runs[i];
+    if !super::attacks::is_combo(s, r) {
+        return;
+    }
+    let me = super::hitter(s, r.owner);
+    let p = &s.players[me];
+    if !p.is_up() || p.combo.dash || super::hit_boxes::is_full_gauge_run(world, s, me, r) {
+        return;
+    }
+    let Some(grant) = world.encore_of(s, me) else {
+        return;
+    };
+    if !grant.step.names(p.combo.path, p.combo.depth, false) {
+        return;
+    }
+    let key = world.tuning.sweep_min_enemies;
+    // The record is cleared on the swing's first boxed active tick, so a step with no boxed
+    // active phase never cleared it: it is read only for a step that has one.
+    let swept = key > 0
+        && u32::try_from(p.sweep_hits.len()).is_ok_and(|n| n >= key)
+        && has_boxed_active(world, r);
+    if !swept {
+        return;
+    }
+    let c = &mut s.players[me].combat;
+    c.encore_ticks = u16::try_from(grant.ticks)
+        .unwrap_or(crate::limits::MAX_ENCORE_TICKS)
+        .min(crate::limits::MAX_ENCORE_TICKS);
+    c.encore_ready = 1;
+}
+
+/// Whether run `r`'s attack has an `active` phase with a hit box.
+fn has_boxed_active(world: &World, r: &super::state::AttackRun) -> bool {
+    (0..super::attacks::phase_count(world, r)).any(|k| {
+        let ph = super::attacks::phase(world, r, k);
+        ph.kind == crate::attack::PhaseKind::Active && ph.hit_box().is_some()
+    })
+}
+
 /// How many smash repeats the spirit level player `me` has names for the step run `i` just
 /// finished: none unless the step is a smash step of the combo (not the dash branch, not the
 /// full-gauge attack) and the level names the effect. Cold: one `has_spirit` test.

@@ -560,7 +560,7 @@ fn a_new_qualification_restarts_the_window() {
 fn the_window_counts_down_and_ends() {
     let five = Setup::new(vec![kind(aaaaab(), 2, 5, None)]).key(3);
     let mut r = rig(&five, 3);
-    let log = r.walk("AAAAAB", 20);
+    let log = r.walk("AAAAAB", 80);
     let at = log.iter().position(|w| w.0 > 0).expect("it opens");
     assert_eq!(
         log[at..at + 5],
@@ -609,7 +609,7 @@ fn a_down_ends_the_window() {
 fn the_view_carries_the_window() {
     let with_place = base().level(0, vec![kind(aaaaab(), 3, 300, None)]);
     let mut r = rig(&with_place, 3);
-    r.walk("AAAAAB", 10);
+    r.walk("AAAAAB", 40);
     let (left, ready) = r.window();
     assert_eq!(ready, 1);
     assert_eq!(
@@ -639,10 +639,10 @@ fn the_view_carries_the_window() {
     assert!(r.view(0).get("encore").is_none(), "absent at no ticks");
 
     // A style with no encore: no tick shows one.
-    let mut r = rig(&Setup::new(vec![]).key(3), 3);
     let mut seen = false;
-    for k in 0..3 {
-        let log = r.walk(["AAAAAB", "AAAAB", "A"][k], 10);
+    for presses in ["AAAAAB", "AAAAB", "A"] {
+        let mut r = rig(&Setup::new(vec![]).key(3), 3);
+        let log = r.walk(presses, 40);
         seen |= opened(&log).is_some() || r.view(0).get("encore").is_some();
     }
     assert!(!seen, "no encore named, none played");
@@ -680,10 +680,7 @@ fn the_full_gauge_attack_a_dash_step_a_companion_a_downed_player_and_a_boxless_s
 
     // A dash-branch step, named by nothing.
     let mut r = rig(&base(), 3);
-    r.walk("AAAAA", 0);
-    r.tick(idle_input());
-    r.tick(press(true));
-    r.tick(idle_input());
+    r.walk("AAAAAB", 0);
     st(&mut r.e).players[ME].combo.dash = true;
     let mut log = Vec::new();
     for _ in 0..80 {
@@ -694,10 +691,7 @@ fn the_full_gauge_attack_a_dash_step_a_companion_a_downed_player_and_a_boxless_s
 
     // A companion's swing: the run is not the player's combo run.
     let mut r = rig(&base(), 3);
-    r.walk("AAAAA", 0);
-    r.tick(idle_input());
-    r.tick(press(true));
-    r.tick(idle_input());
+    r.walk("AAAAAB", 0);
     st(&mut r.e).runs[0].owner = EntityId(u32::MAX - 1);
     let mut log = Vec::new();
     for _ in 0..80 {
@@ -708,10 +702,7 @@ fn the_full_gauge_attack_a_dash_step_a_companion_a_downed_player_and_a_boxless_s
 
     // A downed player's swing, with the stale record of three the sweep clause would read.
     let mut r = rig(&base(), 3);
-    r.walk("AAAAA", 0);
-    r.tick(idle_input());
-    r.tick(press(true));
-    r.tick(idle_input());
+    r.walk("AAAAAB", 0);
     let ids: Vec<EntityId> = st(&mut r.e).enemies.iter().map(|e| e.id).collect();
     st(&mut r.e).players[ME].sweep_hits = ids;
     st(&mut r.e).players[ME].hp = 0;
@@ -721,13 +712,18 @@ fn the_full_gauge_attack_a_dash_step_a_companion_a_downed_player_and_a_boxless_s
         log.push(r.window());
     }
     assert_eq!(opened(&log), None, "a downed player's swing opens none");
+    assert_eq!(
+        st(&mut r.e).players[ME].sweep_hits.len(),
+        3,
+        "the stale record was still there to read"
+    );
 
     // A step whose attack has no box never reads the record: a stale three does not open it.
     let ab = Setup::new(vec![kind(json!(["main", "smash"]), 1, 180, None)])
         .key(3)
         .attack("AB", boxless());
     let mut r = rig(&ab, 3);
-    r.walk("A", 0);
+    r.walk("A", 20);
     r.crowd(0);
     let ids: Vec<EntityId> = st(&mut r.e).enemies.iter().map(|e| e.id).collect();
     st(&mut r.e).players[ME].sweep_hits = ids;
