@@ -973,8 +973,9 @@ fn the_bundled_pack_introduces_every_id_in_version_1() {
         (SCHEMA_VERSION, SIM_VERSION)
     );
     let i = &file.introduced;
-    // The Yo-Yo and the Umbrella are weapons of `sim_version` 2: all their IDs, the common options too, are the
-    // pack's own version 2 (checked below); the other weapons' follow the rule of the loop.
+    // The Yo-Yo and the Umbrella are weapons of `sim_version` 2: all their IDs, the common options
+    // too, are the pack's own version 2 (checked below); the other weapons' follow the rule of the
+    // loop.
     let expertise: Vec<_> = i
         .expertise
         .iter()
