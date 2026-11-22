@@ -325,11 +325,19 @@ pub enum DomainEvent {
         /// `value` reached the style's max.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         full: bool,
+        /// The style that owns the gauge, as `ExpertiseView.style` names it; absent only in a
+        /// recording written before the field.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        style: Option<ContentId>,
     },
     /// The full-gauge smash of `player` spent `amount`, the whole gauge (ADR-SIM-9).
     GaugeSpent {
         player: PlayerIdx,
         amount: u32,
+        /// The style that owns the gauge, as `ExpertiseView.style` names it; absent only in a
+        /// recording written before the field.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        style: Option<ContentId>,
     },
     /// The spirit level of `player` rose to `level` (1 to the style's top), by a full-gauge
     /// smash that was not already at the top (ADR-SIM-9).

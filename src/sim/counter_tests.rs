@@ -1111,11 +1111,11 @@ fn a_dash_b_counter_at_a_full_bar_plays_the_slam_with_the_bonus() {
     assert_eq!(count(&events, "CounterBonusTaken"), 1);
     assert_eq!(
         named(&events, "GaugeSpent"),
-        vec![json!({ "player": "first", "amount": 100, "style": STYLE })]
+        vec![json!({ "player": "first", "amount": 100, "style": "foresight_counter" })]
     );
     assert_eq!(
         named(&events, "GaugeFilled"),
-        vec![json!({ "player": "first", "amount": 25, "value": 25, "style": STYLE })],
+        vec![json!({ "player": "first", "amount": 25, "value": 25, "style": "foresight_counter" })],
         "the payout, once"
     );
     assert_eq!(r.bar(), 25);
@@ -1164,7 +1164,7 @@ fn the_cycle_is_pinned_with_the_refill_and_without_it_for_a_neutral_b() {
     let events: Vec<Value> = events.into_iter().flatten().collect();
     assert_eq!(
         named(&events, "GaugeSpent"),
-        vec![json!({ "player": "first", "amount": 100, "style": STYLE })]
+        vec![json!({ "player": "first", "amount": 100, "style": "foresight_counter" })]
     );
     assert_eq!(count(&events, "CounterBonusTaken"), 0);
     assert_eq!(count(&events, "GaugeFilled"), 0);

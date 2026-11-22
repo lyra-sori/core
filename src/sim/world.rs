@@ -234,6 +234,9 @@ pub(crate) struct World {
     /// The run's weapon (the base tree or any style's copy) names `size_stacks`: the hit path
     /// looks for a smash's stack only then.
     pub has_size_stacks: bool,
+    /// The ID of each style of the weapon's expertise, in slot order; empty unless some style names
+    /// a gauge (the gauge events name their style, `style_of`).
+    grant_styles: Vec<ContentId>,
     /// The spirit each of those copies has (the first `spirit` kind of the style's own level and
     /// the path levels taken), at the same index; empty when no style names one.
     grant_spirits: Vec<Option<SpiritGrant>>,
@@ -325,6 +328,17 @@ impl World {
             return None;
         }
         self.grant_gauges.get(self.grant_slot(s, me)?)?.as_ref()
+    }
+
+    /// The ID of the style player `me` holds, as `ExpertiseView.style` names it, read from the
+    /// recorded style; none after one bool test for a run that names no gauge, which is the only
+    /// reader. Cold: the gauge events call it.
+    pub(crate) fn style_of(&self, s: &super::state::State, me: PlayerIdx) -> Option<&ContentId> {
+        if !self.has_gauge {
+            return None;
+        }
+        let style = s.players.career(me).expertise.as_ref()?.style?;
+        self.grant_styles.get(usize::from(style))
     }
 
     /// The spirit player `me`'s style gives, read from the same slot as `weapon_of`; none after

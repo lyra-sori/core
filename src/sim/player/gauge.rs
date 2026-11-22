@@ -122,6 +122,7 @@ pub(super) fn gauge_filled(
         amount: added,
         value,
         full: value >= max,
+        style: stage.style_of(s, me).cloned(),
     });
 }
 
@@ -130,12 +131,16 @@ pub(super) fn gauge_filled(
 #[inline(never)]
 fn gauge_spent(
     events: &mut Vec<DomainEvent>,
-    _stage: &World,
-    _s: &State,
+    stage: &World,
+    s: &State,
     me: PlayerIdx,
     amount: u32,
 ) {
-    events.push(DomainEvent::GaugeSpent { player: me, amount });
+    events.push(DomainEvent::GaugeSpent {
+        player: me,
+        amount,
+        style: stage.style_of(s, me).cloned(),
+    });
 }
 
 /// Player `me` lost `lost` hit points to a hit: the gauge gains `max * lost * pct / (max_hp *

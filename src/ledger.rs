@@ -1114,7 +1114,7 @@ mod player_stats_tests {
 
     #[test]
     fn a_gauge_event_reads_old_json_and_round_trips_its_style() {
-        let old = r#"{"type":"GaugeFilled","data":{"player":0,"amount":5,"value":5}}"#;
+        let old = r#"{"type":"GaugeFilled","data":{"player":"first","amount":5,"value":5}}"#;
         let filled = serde_json::from_str::<DomainEvent>(old).unwrap();
         assert!(matches!(
             filled,
@@ -1124,7 +1124,7 @@ mod player_stats_tests {
                 ..
             }
         ));
-        let old = r#"{"type":"GaugeSpent","data":{"player":0,"amount":9}}"#;
+        let old = r#"{"type":"GaugeSpent","data":{"player":"first","amount":9}}"#;
         let spent = serde_json::from_str::<DomainEvent>(old).unwrap();
         assert!(matches!(spent, DomainEvent::GaugeSpent { style: None, .. }));
         assert!(!serde_json::to_string(&filled).unwrap().contains("style"));

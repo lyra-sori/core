@@ -148,6 +148,14 @@ impl World {
                 .flatten()
                 .any(|w| w.size_stacks.is_some());
         let grant_gauges = grant_gauges(main, weapon.as_ref(), content);
+        let grant_styles = match main {
+            WeaponRef::Preset { id, .. } if grant_gauges.iter().any(Option::is_some) => content
+                .expertise()
+                .weapon(id)
+                .map(|e| e.styles.iter().map(|s| s.id.clone()).collect())
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
         let grant_spirits = grant_spirits(main, weapon.as_ref(), content);
         let grant_counters = grant_counters(main, weapon.as_ref(), content);
         let grant_tempos = grant_tempos(main, weapon.as_ref(), content);
@@ -216,6 +224,7 @@ impl World {
             has_size_stacks,
             has_gauge: grant_gauges.iter().any(Option::is_some),
             grant_gauges,
+            grant_styles,
             has_spirit: grant_spirits.iter().any(Option::is_some),
             grant_spirits,
             has_counter_bonus: grant_counters.iter().any(Option::is_some),
