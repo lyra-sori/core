@@ -444,11 +444,11 @@ fn the_pack_refuses_an_unshipped_kind() {
     // A kind whose rule is not in is refused at the kind.
     pack_refused_at(
         &hammer_pack(
-            vec![json!({ "type": "down_bonus_pct", "pct": 10 })],
+            vec![json!({ "type": "area_bonus", "range_pct": 10 })],
             [None, None, None],
         ),
         &format!("{K0}[0]"),
-        "the kind down_bonus_pct is not shipped yet",
+        "the kind area_bonus is not shipped yet",
     );
     for rider in [range_pct(20), proc_pct(50)] {
         let first = if rider["type"] == "repeat_range_pct" {
@@ -479,7 +479,7 @@ fn the_pack_refuses_an_unshipped_kind() {
         .iter_mut()
         .find(|w| w["weapon"] == "giant_sword")
         .expect("the Sword's expertise");
-    sword["styles"][0]["kinds"] = json!([json!({ "type": "down_bonus_pct", "pct": 10 })]);
+    sword["styles"][0]["kinds"] = json!([json!({ "type": "area_bonus", "range_pct": 10 })]);
     assert!(
         is_refused(&v, "is not shipped yet"),
         "{:?}",
