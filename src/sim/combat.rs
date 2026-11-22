@@ -280,7 +280,9 @@ pub(super) fn encore_check(world: &World, s: &mut State, i: usize) {
     let swept = key > 0
         && u32::try_from(p.sweep_hits.len()).is_ok_and(|n| n >= key)
         && has_boxed_active(world, r);
-    if !swept {
+    // The step's swing hit the boss while it was staggered (stamped as the hit landed).
+    let boss = p.combat.step_flags & crate::limits::STEP_FLAG_BOSS_STAGGERED != 0;
+    if !swept && !boss {
         return;
     }
     let c = &mut s.players[me].combat;

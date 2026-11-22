@@ -838,8 +838,9 @@ fn each_players_window_is_their_own() {
 
 // ---- The boss clause ----
 
-/// `STEP_FLAG_BOSS_STAGGERED`'s bit, as the tests read it (the limits test pins the constant).
+/// `STEP_FLAG_BOSS_STAGGERED`'s bit, as the tests read it.
 const BOSS_STAGGERED: u8 = 1 << 3;
+const _: () = assert!(BOSS_STAGGERED == crate::limits::STEP_FLAG_BOSS_STAGGERED);
 
 use super::state::PartState;
 use std::sync::Arc;
