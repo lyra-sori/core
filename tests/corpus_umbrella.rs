@@ -34,6 +34,12 @@ const OPENING_HIT_WITHIN: u32 = 2;
 /// A rune's attack lands this many ticks after the fill or the opening that set it off (its
 /// one-tick lag).
 const RUNE_LAG: u32 = 1;
+/// Ticks a payout may follow its counter's take: measured on the blessed Yo-Yo cases (the
+/// Umbrella's own Parry Plunge takes no counter after its capstone), the largest gap between a
+/// `CounterBonusTaken` and the `EvadeRefunded` it paid was 2.
+const PAY_WITHIN: u32 = 5;
+/// The depth of the step the capstone's `rune_surge` entry `["main", "main"]` names.
+const CAPSTONE_DEPTH: u8 = 2;
 
 /// One lingering area that opened: its tick, whole length, radius (1/256 pixel), whether it
 /// follows its owner and the spirit's level when it opened.
@@ -74,6 +80,13 @@ pub(crate) struct UmbrellaReach {
     pub repeats: Vec<u32>,
     /// Each `ComboStep`: its tick and depth.
     pub steps: Vec<(u32, u8)>,
+    /// Each `EvadeRefunded`.
+    pub refunds: Vec<u32>,
+    /// Each `RuneFireSpent`: its tick, the runes it fired, the depth of the last `ComboStep`
+    /// before it and the spirit level at its tick.
+    pub fire_spends: Vec<(u32, u32, u8, u8)>,
+    /// The spirit's top level, once the style shows a spirit.
+    pub spirit_max: Option<u8>,
 }
 
 /// Re-simulates the case in `case` (a verified run) and reads what it did. Panics when the run
@@ -632,6 +645,9 @@ fn rune_bloom_kept() -> UmbrellaReach {
         // Ready before and between, never inside a spin's window.
         ready: vec![120, 250, 400],
         fills: vec![(130, n.per_rune), (390, n.per_step + n.per_rune)],
+        // The capstone's owed fire, at the AA step with the spirit at its top level.
+        fire_spends: vec![(450, 2, 2, 3)],
+        spirit_max: Some(3),
         ..UmbrellaReach::default()
     }
 }
@@ -642,6 +658,7 @@ fn parry_plunge_kept() -> UmbrellaReach {
         evaded: vec![110, 210],
         windows: vec![112, 212],
         taken: vec![(120, 30), (220, 34)],
+        // No counter is taken after the capstone: the refund predicates hold vacuously.
         ..UmbrellaReach::default()
     }
 }
@@ -696,6 +713,33 @@ fn the_rune_bloom_promise_names_each_missed_predicate() {
     let mut r = rune_bloom_kept();
     r.fills.truncate(1);
     miss_of(rune_bloom_miss(&r, &n), "after up_2: no gauge fill");
+    // The capstone's owed fire. The shared bot taps the AA step, so the charge level is not read:
+    // the rule fires at the step whatever the charge.
+    let mut r = rune_bloom_kept();
+    r.fire_spends.clear();
+    miss_of(
+        rune_bloom_miss(&r, &n),
+        "no owed fire spent at the capstone",
+    );
+    let mut r = rune_bloom_kept();
+    r.fire_spends = vec![(450, 0, 2, 3)];
+    miss_of(rune_bloom_miss(&r, &n), "no rune fired");
+    // The AAAAAB surge and the opening are not the capstone's: depth 3, and a level below the top.
+    let mut r = rune_bloom_kept();
+    r.fire_spends = vec![(450, 2, 3, 3)];
+    miss_of(
+        rune_bloom_miss(&r, &n),
+        "no owed fire spent at the capstone",
+    );
+    let mut r = rune_bloom_kept();
+    r.fire_spends = vec![(450, 2, 2, 2)];
+    miss_of(
+        rune_bloom_miss(&r, &n),
+        "no owed fire spent at the capstone",
+    );
+    let mut r = rune_bloom_kept();
+    r.fire_spends.insert(0, (350, 1, 2, 3));
+    miss_of(rune_bloom_miss(&r, &n), "fire before the capstone");
 }
 
 #[test]
@@ -731,6 +775,27 @@ fn the_parry_plunge_promise_names_each_missed_predicate() {
     let mut r = parry_plunge_kept();
     r.taken = vec![(90, 30)];
     miss_of(parry_plunge_miss(&r), "no counter taken");
+    // The capstone's refund. The blessed replay takes no counter after the capstone, so the
+    // predicate is vacuous there (a steering follow-up will make it bite); a taken counter after
+    // the capstone is what it reads, with a refund beside it.
+    let after_cap = || {
+        let mut r = parry_plunge_kept();
+        r.evaded.push(410);
+        r.windows.push(412);
+        r.taken.push((420, 34));
+        r.refunds = vec![422];
+        r
+    };
+    assert_eq!(parry_plunge_miss(&after_cap()), None);
+    let mut r = after_cap();
+    r.refunds.clear();
+    miss_of(parry_plunge_miss(&r), "has no evade refund");
+    let mut r = after_cap();
+    r.refunds = vec![122, 422];
+    miss_of(parry_plunge_miss(&r), "refund before the capstone");
+    let mut r = after_cap();
+    r.refunds = vec![430];
+    miss_of(parry_plunge_miss(&r), "refund with no counter take");
 }
 
 #[test]
