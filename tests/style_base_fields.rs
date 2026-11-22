@@ -150,7 +150,7 @@ fn node() -> Value {
         "damage_pct": 30, "pull": 8 * 256, "cuts_orbs": true, "proc_pct": 30 })
 }
 
-/// A node that names the rider whose rule is not in core yet.
+/// A node that names the rider that makes its opening owe a rune fire.
 fn runes_node() -> Value {
     node_with("opens_with_runes", json!(true))
 }
@@ -298,23 +298,12 @@ fn pack_issues(v: &Value, file: &str) -> Vec<(String, String)> {
     }
 }
 
-fn gated(v: &Value, file: &str, path: &str, field: &str) {
-    let issues = pack_issues(v, file);
-    assert!(
-        issues
-            .iter()
-            .any(|(p, m)| p == path && m.contains(&format!("the field {field} is not shipped yet"))),
-        "{path}: {issues:?}"
-    );
-}
-
-/// L4: the pack accepts a lingering node wherever an attack of a base tree stands (a step's, a
-/// charge level's and a hold's) and on a style's full-gauge attack or granted attack, and refuses
-/// the node that names `opens_with_runes` at the same places: a base tree's at the tree, through
-/// `Weapon::named_fields`, a style kind's at the kind, in the expertise file.
+/// L4: the pack accepts a lingering node, and the node that names `opens_with_runes`, wherever an
+/// attack of a base tree stands (a step's, a charge level's and a hold's) and on a style's
+/// full-gauge attack or granted attack.
 #[test]
-fn the_pack_accepts_a_node_on_any_attack_and_refuses_the_rune_rider() {
-    for (n, refused) in [(node(), false), (runes_node(), true)] {
+fn the_pack_accepts_both_nodes_on_any_attack() {
+    for n in [node(), runes_node()] {
         let active = |linger: bool| {
             let mut p = json!({ "kind": "active", "ticks": 3, "type": "strike",
                 "hit_box": { "type": "circle", "offset": { "forward": 0, "right": 0 },
@@ -325,11 +314,7 @@ fn the_pack_accepts_a_node_on_any_attack_and_refuses_the_rune_rider() {
             p
         };
         let check = |v: &Value, file: &str, path: &str| {
-            if refused {
-                gated(v, file, path, "opens_with_runes");
-            } else {
-                assert!(pack_issues(v, file).is_empty(), "{path}");
-            }
+            assert!(pack_issues(v, file).is_empty(), "{path}");
         };
         let tree_at = format!("{TREE}.linger");
         // A step's attack.
@@ -505,16 +490,17 @@ fn the_sweep_accessor_reads_the_key() {
     assert_eq!(parse_rules(&v, 2).unwrap().sweep_min_enemies(), Some(5));
 }
 
-/// M: the one unshipped field is the rune rider, and the tags are unique (the test a rule task
-/// edits when it flips an arm of `ContentFieldName::shipped`).
+/// M: every content field ships, and the tags are unique (the test a rule task edits when it
+/// adds an unshipped arm to `ContentFieldName::shipped`).
 #[test]
-fn the_unshipped_field_is_the_rune_rider() {
+fn every_content_field_ships() {
     use stella_rain_core::weapon::ContentFieldName::{LingerOpensWithRunes, WeaponSizeStacks};
     let unshipped: Vec<_> = ContentFieldName::ALL
         .into_iter()
         .filter(|n| !n.shipped())
         .collect();
-    assert_eq!(unshipped, [LingerOpensWithRunes]);
+    assert!(unshipped.is_empty(), "{unshipped:?}");
+    assert!(LingerOpensWithRunes.shipped());
     assert!(WeaponSizeStacks.shipped());
     assert!(ContentFieldName::RulesSweepMinEnemies.shipped());
     assert!(ContentFieldName::PhaseLinger.shipped());
@@ -640,11 +626,11 @@ fn a_node_on_a_phase_that_keeps_hits_is_accepted() {
     );
 }
 
-/// T14: the node is shipped; the rider that opens with a fire of the runes is not, in a stage's
-/// inline weapon (at `inline.linger`) and in a pack, at a step, a charge level, a hold, a style's
-/// full-gauge attack and a granted attack.
+/// T14: the node and the rider that opens with a fire of the runes are shipped, in a stage's
+/// inline weapon (at `inline.linger`) and in a pack's base tree step; a stage of `sim_version` 1
+/// still refuses both.
 #[test]
-fn the_node_ships_and_the_rune_rider_is_refused_everywhere() {
+fn the_node_and_the_rune_rider_ship() {
     use stella_rain_core::weapon::ContentFieldName;
     assert!(ContentFieldName::PhaseLinger.shipped());
     // A pack: a step.
@@ -655,7 +641,7 @@ fn the_node_ships_and_the_rune_rider_is_refused_everywhere() {
     let mut v = pack();
     v["weapons"]["weapons"][0]["trees"][0]["weapon"]["combo"]["main"]["attack"]["inline"][1]["linger"] =
         runes_node();
-    gated(&v, "weapons", &format!("{TREE}.linger"), "opens_with_runes");
+    assert!(pack_issues(&v, "weapons").is_empty());
     // A stage's inline weapon, at the stage's version.
     let weapon = |n: Value| {
         json!({ "inline": {
@@ -680,12 +666,8 @@ fn the_node_ships_and_the_rune_rider_is_refused_everywhere() {
         }
     };
     assert!(check(plain(), 2).is_empty());
-    let refused = check(runes_node(), 2);
-    assert!(
-        refused.iter().any(|(p, m)| p.ends_with("inline.linger")
-            && m.contains("the field opens_with_runes is not shipped yet")),
-        "{refused:?}"
-    );
+    let rider = check(runes_node(), 2);
+    assert!(rider.is_empty(), "{rider:?}");
     for n in [plain(), runes_node()] {
         assert!(
             check(n, 1)

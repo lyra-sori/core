@@ -145,7 +145,7 @@ pub enum ContentFieldName {
     /// `AttackPhase.linger`.
     PhaseLinger,
     /// `LingerNode.opens_with_runes`, named by a phase of a weapon's attack: the area that opens
-    /// with a fire of the ready runes (its fire is built, `runes::fire_all`; the area's setter is not).
+    /// with a fire of the ready runes (the opening sets `rune_fire_owed`, spent by `runes::fire_owed`).
     LingerOpensWithRunes,
     /// `RulesFile.sweep_min_enemies`.
     RulesSweepMinEnemies,
@@ -179,8 +179,8 @@ impl ContentFieldName {
             Self::WeaponPressFactor
             | Self::WeaponSizeStacks
             | Self::PhaseLinger
+            | Self::LingerOpensWithRunes
             | Self::RulesSweepMinEnemies => true,
-            Self::LingerOpensWithRunes => false,
         }
     }
 }

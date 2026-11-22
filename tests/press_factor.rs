@@ -248,10 +248,9 @@ fn a_stage_at_version_one_refuses_an_inline_press_factor() {
     );
 }
 
-/// The marker of an unshipped field: an inline weapon naming a rune-opening linger is refused
-/// at a stage (`size_stacks` is shipped).
+/// An inline weapon naming a rune-opening linger validates at a stage: the field is shipped.
 #[test]
-fn a_stage_refuses_an_inline_field_whose_rule_has_not_landed() {
+fn a_stage_accepts_an_inline_weapon_that_names_the_rune_rider() {
     let mut w = weapon(None);
     w["inline"]["combo"]["main"]["attack"] = json!({ "inline": [
         { "kind": "active", "ticks": 3, "type": "strike",
@@ -260,13 +259,9 @@ fn a_stage_refuses_an_inline_field_whose_rule_has_not_landed() {
               "shape": { "type": "circle", "radius": 4096 },
               "damage_pct": 30, "opens_with_runes": true } }
     ] });
-    let found = refused(&stage_of(w));
-    assert!(
-        found
-            .iter()
-            .any(|(_, m)| m.contains("the field opens_with_runes is not shipped yet")),
-        "{found:?}"
-    );
+    let stage = stage_of(w);
+    let verdict = stella_rain_core::validate::validate(&stage);
+    assert!(verdict.is_ok(), "{verdict:?}");
 }
 
 // --- The ring: consecutive active phases that keep one hit list --------------------------------
