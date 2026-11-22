@@ -53,7 +53,10 @@ pub(in crate::sim) fn size_tick(stage: &World, s: &mut State, me: PlayerIdx) {
         c.size_stacks = c
             .size_stacks
             .min(u8::try_from(n.max_stacks).unwrap_or(u8::MAX));
-        c.size_ticks = c.size_ticks.min(u16::try_from(n.ticks).unwrap_or(u16::MAX));
+        // At least 1: a length of 0 (an unvalidated weapon) would underflow the countdown below.
+        c.size_ticks = c
+            .size_ticks
+            .min(u16::try_from(n.ticks).unwrap_or(u16::MAX).max(1));
     }
     let c = &mut s.players[me].combat;
     c.size_ticks -= 1;
