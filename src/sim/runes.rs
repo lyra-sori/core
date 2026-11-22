@@ -228,6 +228,29 @@ fn spirit_haste(stage: &World, s: &State, me: PlayerIdx) -> u32 {
         .map_or(held, |fx| held.saturating_add(fx.rune_cooldown_pct))
 }
 
+/// A combo step of `me` has just started (after the gauge's spend, which restarts the step):
+/// when the spirit level it has now names a `rune_surge` and either the level rose at this press
+/// (`level_before` is the level read before the spend; a raise of two counts) or the step is
+/// one the surge lists, the step owes one fire of every on-hit rune at its first landed combo
+/// hit (`rune_fire_owed`, spent by `fire_owed`). An empty list is "the level reached only". Sets
+/// the flag and nothing else; the dash branch is never listed. Cold: one `has_spirit` test.
+#[inline(never)]
+pub(in crate::sim) fn surge_owed(stage: &World, s: &mut State, me: PlayerIdx, level_before: u8) {
+    let level = s.players[me].combat.spirit_level;
+    let Some(steps) = stage
+        .spirit_of(s, me)
+        .and_then(|g| g.fx(level))
+        .and_then(|fx| fx.rune_surge.as_deref())
+    else {
+        return;
+    };
+    let c = &s.players[me].combo;
+    let owed = level > level_before || steps.iter().any(|r| r.names(c.path, c.depth, c.dash));
+    if owed {
+        s.players[me].combat.rune_fire_owed = 1;
+    }
+}
+
 /// The rune-fire primitive (combat.md 6.4, "Rune fire"): every on-hit rune held fires once around
 /// `at`, in the order held, with no proc draw, no cooldown read and no cooldown set. A rune whose
 /// slot is busy still refuses (one attack per rune at a time), so it is "every rune whose slot is
