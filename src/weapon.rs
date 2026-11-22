@@ -99,9 +99,10 @@ pub struct PressFactor {
 }
 
 impl Weapon {
-    /// The decided optional fields this weapon names. The destructuring names every field: a new
-    /// one does not compile until it is decided here (shipped or not, `ContentFieldName`).
-    pub fn named_fields(&self) -> Vec<(ContentFieldName, &'static str)> {
+    /// The JSON keys of the decided optional fields this weapon names, for the `sim_version`
+    /// guard. The destructuring names every field: a new one does not compile until it is decided
+    /// here.
+    pub fn named_fields(&self) -> Vec<&'static str> {
         let Self {
             combo: _,
             dash: _,
@@ -114,10 +115,10 @@ impl Weapon {
         } = self;
         let mut out = Vec::new();
         if size_stacks.is_some() {
-            out.push((ContentFieldName::WeaponSizeStacks, "size_stacks"));
+            out.push("size_stacks");
         }
         if press_factor.is_some() {
-            out.push((ContentFieldName::WeaponPressFactor, "press_factor"));
+            out.push("press_factor");
         }
         // A phase's lingering node is no field of the weapon, but the rider it may name is a
         // decided optional field of its attacks: the one list a stage's inline weapon and a
@@ -126,62 +127,9 @@ impl Weapon {
             .into_iter()
             .any(crate::attack::attack_names_rune_opening)
         {
-            out.push((ContentFieldName::LingerOpensWithRunes, "linger"));
+            out.push("linger");
         }
         out
-    }
-}
-
-/// A content field outside a style whose shipping is a decision of its own (ADR-SIM-9 points 3
-/// and 4, ADR-SVC-1), the way `StyleEffectName` is one inside a style kind: the pack check refuses
-/// an unshipped field, while parse and the schema accept it. `shipped` is exhaustive with no
-/// wildcard.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ContentFieldName {
-    /// `Weapon.size_stacks`.
-    WeaponSizeStacks,
-    /// `Weapon.press_factor`.
-    WeaponPressFactor,
-    /// `AttackPhase.linger`.
-    PhaseLinger,
-    /// `LingerNode.opens_with_runes`, named by a phase of a weapon's attack: the area that opens
-    /// with a fire of the ready runes (the opening sets `rune_fire_owed`, spent by `runes::fire_owed`).
-    LingerOpensWithRunes,
-    /// `RulesFile.sweep_min_enemies`.
-    RulesSweepMinEnemies,
-}
-
-impl ContentFieldName {
-    /// Every name, in declaration order.
-    pub const ALL: [Self; 5] = [
-        Self::WeaponSizeStacks,
-        Self::WeaponPressFactor,
-        Self::PhaseLinger,
-        Self::LingerOpensWithRunes,
-        Self::RulesSweepMinEnemies,
-    ];
-
-    /// The field's JSON key.
-    pub const fn tag(self) -> &'static str {
-        match self {
-            Self::WeaponSizeStacks => "size_stacks",
-            Self::WeaponPressFactor => "press_factor",
-            Self::PhaseLinger => "linger",
-            Self::LingerOpensWithRunes => "opens_with_runes",
-            Self::RulesSweepMinEnemies => "sweep_min_enemies",
-        }
-    }
-
-    /// Whether the pack check lets a pack name it: its rule is in. The flip of a field is its arm
-    /// here and the expected list of its test.
-    pub const fn shipped(self) -> bool {
-        match self {
-            Self::WeaponPressFactor
-            | Self::WeaponSizeStacks
-            | Self::PhaseLinger
-            | Self::LingerOpensWithRunes
-            | Self::RulesSweepMinEnemies => true,
-        }
     }
 }
 

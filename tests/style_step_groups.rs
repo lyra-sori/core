@@ -414,11 +414,10 @@ fn is_refused(v: &Value, message: &str) -> bool {
     pack_issues(v).iter().any(|(_, m)| m.contains(message))
 }
 
-/// M1: parse accepts an unshipped kind; the pack check refuses it at the kind, whatever the tree.
-/// The size-stack rider needs a `place` repeat (a hit list stores no origin to measure the outer
+/// M1: the size-stack rider needs a `place` repeat (a hit list stores no origin to measure the outer
 /// half from); with one it loads, like the range and proc riders.
 #[test]
-fn the_pack_refuses_an_unshipped_kind() {
+fn a_size_stack_rider_needs_a_place_repeat_and_a_base_field() {
     parses(&own(vec![repeat(json!(A)), size_stack()]));
     pack_refused_at(
         &hammer_pack(vec![repeat(json!(A)), size_stack()], [None, None, None]),
@@ -441,7 +440,7 @@ fn the_pack_refuses_an_unshipped_kind() {
     hammer["trees"][0]["weapon"]["size_stacks"] =
         json!({ "pct_per_stack": 20, "max_stacks": 3, "ticks": 300 });
     loads(&v);
-    // The area bonus ships: over a weapon with no lingering area it is refused as a rule.
+    // The area bonus: over a weapon with no lingering area it is refused as a rule.
     pack_refused_at(
         &hammer_pack(
             vec![json!({ "type": "area_bonus", "range_pct": 10 })],
@@ -457,14 +456,9 @@ fn the_pack_refuses_an_unshipped_kind() {
             repeat(json!(A))
         };
         let v = hammer_pack(vec![first, rider], [None, None, None]);
-        assert!(
-            !is_refused(&v, "is not shipped yet"),
-            "{:?}",
-            pack_issues(&v)
-        );
         loads(&v);
     }
-    // A shipped kind is not refused for it.
+    // A repeat with a proc factor loads.
     loads(&hammer_pack(
         vec![repeat(json!(A)), factor(json!(AA))],
         [None, None, None],

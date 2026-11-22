@@ -875,7 +875,6 @@ fn the_raise_is_checked_one_to_the_top() {
     for bad in [0, 4] {
         let e = pack_error_raise(plain_levels(), true, None, Some(bad));
         assert!(e.contains(".raise_per_smash"), "{bad}: {e}");
-        assert!(!e.contains("not shipped"), "{bad}: {e}");
     }
 }
 
