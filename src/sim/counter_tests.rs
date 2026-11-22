@@ -46,6 +46,11 @@ fn all_effects() -> Value {
 
 /// The bundled pack with `kinds` on the Hammer's first style.
 pub(super) fn pack(kinds: Vec<Value>) -> Pack {
+    pack_patched(kinds, |_| {})
+}
+
+/// `pack` with `patch` laid over the pack's JSON before it loads.
+pub(super) fn pack_patched(kinds: Vec<Value>, patch: impl FnOnce(&mut Value)) -> Pack {
     let mut v: Value = serde_json::from_slice(super::before::pack_bytes()).unwrap();
     let w = v["expertise"]["weapons"]
         .as_array_mut()
@@ -65,6 +70,7 @@ pub(super) fn pack(kinds: Vec<Value>) -> Pack {
     {
         values.remove("counter");
     }
+    patch(&mut v);
     Pack::from_bytes(&serde_json::to_vec(&v).unwrap()).expect("the test pack")
 }
 
@@ -96,7 +102,7 @@ pub(super) fn rig(players: u8, kinds: Vec<Value>, foes: u32) -> Rig {
 
 /// A run of `e` with the foes stacked in front of player 0, the rule for the perfect evade and
 /// every player on style `style`.
-fn stand(mut e: Engine, players: u8, style: u8, foes: u32) -> Rig {
+pub(super) fn stand(mut e: Engine, players: u8, style: u8, foes: u32) -> Rig {
     while !st(&mut e).enemies.iter().any(|x| x.hp > 0 && !x.hidden()) {
         e.step(&[Input::default(); 3]);
     }

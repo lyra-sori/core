@@ -2,16 +2,18 @@
 //! `fire_runes`): the fold into the grant, and their payout at a taken counter's first landed
 //! combo hit. Every number is a test value, not content.
 
-use super::counter_tests::{ME, Rig, counter_kind, gauge_kind, rig, slot, st};
+use super::counter_tests::{ME, Rig, counter_kind, gauge_kind, pack_patched, rig, slot, st, stand};
+use super::entity::Who;
 use super::runes::FIRST_SLOT;
 use super::state::HeldRune;
 use super::world::{CounterGrant, counter_fold};
-use crate::engine::Run;
+use crate::engine::{Engine, Run};
 use crate::expertise::{CounterBonus, CounterEffect};
 use crate::fixed::Fx;
 use crate::id::EntityId;
 use crate::input::Input;
 use crate::rewards::MAX_BURST_RADIUS_PX;
+use crate::run_setup::RunSetup;
 use crate::rune::Rune;
 use crate::validate::limits::MAX_PULL_TICKS;
 use serde_json::{Value, json};
@@ -190,6 +192,18 @@ fn rises(before: &[(EntityId, u8)], after: &[(EntityId, u8)]) -> Vec<(EntityId, 
 /// Player `me` takes a counter (window open, dash-strike held) and the run plays `ticks` ticks,
 /// the press on the first; the others' inputs are idle.
 fn take(r: &mut Rig, me: u8, ticks: u32) -> Obs {
+    take_with(r, me, ticks, Input::default(), |_| ()).0
+}
+
+/// `take` pressing `press` (its `main` or `smash` set) on the first tick, with `probe` read from
+/// the run after every tick.
+fn take_with<T>(
+    r: &mut Rig,
+    me: u8,
+    ticks: u32,
+    press: Input,
+    mut probe: impl FnMut(&mut Rig) -> T,
+) -> (Obs, Vec<T>) {
     {
         let p = &mut st(&mut r.e).players[slot(me)];
         p.combat.counter_window = 30;
@@ -201,10 +215,15 @@ fn take(r: &mut Rig, me: u8, ticks: u32) -> Obs {
         starts: vec![],
     };
     let mut before = rune_counts(r);
+    let mut probes = Vec::new();
     for k in 0..ticks {
         let mut inputs = [Input::default(); 3];
         if k == 0 {
-            inputs[usize::from(me)].main = true;
+            inputs[usize::from(me)] = Input {
+                main: press.main || !press.smash,
+                smash: press.smash,
+                ..Input::default()
+            };
         }
         let (lost, ev) = r.step(inputs);
         let after = rune_counts(r);
@@ -212,8 +231,9 @@ fn take(r: &mut Rig, me: u8, ticks: u32) -> Obs {
         before = after;
         o.lost.push(lost);
         o.events.push(ev);
+        probes.push(probe(r));
     }
-    o
+    (o, probes)
 }
 
 fn cooldowns(r: &mut Rig, me: u8) -> Vec<u32> {
@@ -388,4 +408,205 @@ fn only_the_countering_players_runes_fire() {
     let (first, second) = (me_id(&mut r, 1), [me_id(&mut r, 0), me_id(&mut r, 2)]);
     assert_eq!(o.all_starts(), vec![(first, slot_of(Rune::Explosion))]);
     assert!(o.all_starts().iter().all(|(who, _)| !second.contains(who)));
+}
+
+// ---- fill_size_stacks: T7 to T11 ----
+
+/// The Hammer's base tree with `size_stacks { pct_per_stack 20, max_stacks 3, ticks 300 }`.
+fn with_stacks(v: &mut Value) {
+    let w = v["weapons"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["id"] == "giant_hammer")
+        .expect("the Hammer");
+    w["trees"][0]["weapon"]["size_stacks"] =
+        json!({ "pct_per_stack": 20, "max_stacks": 3, "ticks": 300 });
+}
+
+/// A run of `players` on the Hammer whose base tree holds size stacks, style 0 naming `kinds`.
+fn sized(players: u8, kinds: Vec<Value>, foes: u32, stacks: bool) -> Rig {
+    let pack = pack_patched(kinds, |v| {
+        if stacks {
+            with_stacks(v);
+        }
+    });
+    let setup = RunSetup {
+        mode: "time_limit".into(),
+        weapon: "giant_hammer".into(),
+        seed: 20_261_114,
+        ..RunSetup::default()
+    };
+    let e = Engine::start_party_with(&setup, pack.content(), players).expect("a run");
+    stand(e, players, 0, foes)
+}
+
+fn fill_stacks() -> Value {
+    counter_kind(json!([{ "type": "fill_size_stacks" }]))
+}
+
+fn held_stacks(r: &mut Rig, me: u8, stacks: u8, ticks: u16) {
+    let c = &mut st(&mut r.e).players[slot(me)].combat;
+    c.size_stacks = stacks;
+    c.size_ticks = ticks;
+}
+
+fn stacks_of(r: &mut Rig, me: u8) -> (u8, u16) {
+    let c = &st(&mut r.e).players[slot(me)].combat;
+    (c.size_stacks, c.size_ticks)
+}
+
+/// The stacks read at the end of the tick of the first landed hit.
+fn at_first_hit(r: &mut Rig, then: (u8, u16)) -> ((u8, u16), Obs) {
+    held_stacks(r, 0, then.0, then.1);
+    let (o, probes) = take_with(r, 0, 40, Input::default(), |r| stacks_of(r, 0));
+    let hit = o.first().expect("the counter lands");
+    (probes[hit], o)
+}
+
+/// T7 (fills): the first landed hit sets the stacks to the cap and the timer to its length,
+/// restarting a running timer, at the cap too; the next combo step is `3 * 20` percent wider.
+#[test]
+fn a_taken_counter_fills_the_size_stacks() {
+    for then in [(0, 0), (1, 10), (3, 10)] {
+        let mut r = sized(1, vec![fill_stacks()], 1, true);
+        let (now, o) = at_first_hit(&mut r, then);
+        assert_eq!(now, (3, 300), "from {then:?}");
+        let hit = o.first().unwrap();
+        // Before the hit nothing was filled.
+        assert!(
+            o.lost[..hit].iter().all(|&l| l == 0),
+            "the hit is the first damage"
+        );
+        // The next combo step starts `3 * 20` percent wider.
+        r.idle(60);
+        r.step([
+            Input {
+                main: true,
+                ..Input::default()
+            },
+            Input::default(),
+            Input::default(),
+        ]);
+        let s = st(&mut r.e);
+        let me = s.players.id(ME);
+        let width = s.runs.iter().find(|x| x.slot == 0 && x.owner == me);
+        assert_eq!(width.map(|x| x.width_pct), Some(3 * 20), "from {then:?}");
+    }
+}
+
+/// T8 (A's fold): a spirit level naming `size_stack_cap 1` and `size_stack_ticks_pct 50` makes
+/// the fill `(4, 450)`; a level that names none `(3, 300)`.
+#[test]
+fn the_fill_reads_the_effective_cap_and_length() {
+    let spirit = json!({ "type": "spirit", "decay_ticks": 1200, "levels": [[
+        { "type": "size_stack_cap", "stacks": 1 },
+        { "type": "size_stack_ticks_pct", "pct": 50 }
+    ], []] });
+    for (level, want) in [(1u8, (4, 450)), (2u8, (3, 300))] {
+        let mut r = sized(
+            1,
+            vec![gauge_kind(json!({})), spirit.clone(), fill_stacks()],
+            1,
+            true,
+        );
+        st(&mut r.e).players[ME].combat.spirit_level = level;
+        let (now, _) = at_first_hit(&mut r, (0, 0));
+        assert_eq!(now, want, "level {level}");
+    }
+}
+
+/// T9 (a smash counter): a counter step that is also a smash step ends at the cap, never above
+/// it; a non-smash counter step adds no stack beyond the fill.
+#[test]
+fn a_smash_counter_never_goes_past_the_cap() {
+    // A non-smash counter step: the fill alone.
+    let mut r = sized(1, vec![fill_stacks()], 1, true);
+    let (_, o) = take_with(&mut r, 0, 60, Input::default(), |_| ());
+    assert!(o.first().is_some());
+    assert_eq!(stacks_of(&mut r, 0).0, 3);
+    // The same counter step marked as a smash step: the fill, then `size_from_hits`' stack held
+    // to the cap. The path bit is set as a B press sets it.
+    let mut r = sized(1, vec![fill_stacks()], 1, true);
+    {
+        let p = &mut st(&mut r.e).players[ME];
+        p.combat.counter_window = 30;
+        p.combo.dash_strike_left = 1_000;
+    }
+    let mut peak = 0;
+    for k in 0..60 {
+        let mut input = Input::default();
+        if k == 0 {
+            input.main = true;
+        }
+        r.step([input, Input::default(), Input::default()]);
+        let c = &mut st(&mut r.e).players[ME].combo;
+        if c.depth > 0 {
+            c.path |= 1 << (c.depth - 1);
+        }
+        peak = peak.max(stacks_of(&mut r, 0).0);
+    }
+    assert_eq!(peak, 3, "the fill, then the smash's stack held to the cap");
+}
+
+/// T10 (none to fill): a weapon with no `size_stacks` sets nothing and does not panic; a downed
+/// player's counter and a whiffed counter fill nothing.
+#[test]
+fn nothing_is_filled_where_there_is_nothing_to_fill() {
+    let mut r = sized(1, vec![fill_stacks()], 1, false);
+    held_stacks(&mut r, 0, 0, 0);
+    let o = take(&mut r, 0, 40);
+    assert!(o.first().is_some());
+    assert_eq!(stacks_of(&mut r, 0), (0, 0));
+    // A downed player's payout (a player who went down between the take and the hit) fills
+    // nothing.
+    let mut r = sized(2, vec![fill_stacks()], 1, true);
+    held_stacks(&mut r, 0, 0, 0);
+    {
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        state.players[ME].hp = 0;
+        let g = world.counter_of(state, ME).expect("a counter").clone();
+        super::player::counter_pay(world, state, ME, &g, (Who::Enemy(0), 1), &mut Vec::new());
+    }
+    assert_eq!(stacks_of(&mut r, 0), (0, 0));
+    // A whiff fills nothing.
+    let mut r = sized(1, vec![fill_stacks()], 0, true);
+    let o = take(&mut r, 0, 40);
+    assert!(o.first().is_none());
+    assert_eq!(stacks_of(&mut r, 0), (0, 0));
+}
+
+/// T11 (once a counter): the second hit of the step does not refill after the stacks were spent
+/// or decayed; the next taken counter fills again.
+#[test]
+fn the_fill_is_paid_once_a_counter_too() {
+    let mut r = sized(1, vec![fill_stacks()], 2, true);
+    {
+        let p = &mut st(&mut r.e).players[ME];
+        p.combat.counter_window = 30;
+        p.combo.dash_strike_left = 1_000;
+    }
+    // The step's first landing fills; the stacks are then spent and the same step lands again
+    // (two foes, many ticks): no second fill.
+    let mut seen = false;
+    for k in 0..40 {
+        let input = Input {
+            main: k == 0,
+            ..Input::default()
+        };
+        let (lost, _) = r.step([input, Input::default(), Input::default()]);
+        if lost > 0 && !seen {
+            seen = true;
+            assert_eq!(stacks_of(&mut r, 0), (3, 300));
+            held_stacks(&mut r, 0, 0, 0);
+        } else if seen {
+            assert_eq!(stacks_of(&mut r, 0), (0, 0), "no second fill");
+        }
+    }
+    assert!(seen);
+    r.idle(60);
+    let (now, _) = at_first_hit(&mut r, (0, 0));
+    assert_eq!(now, (3, 300), "the next taken counter fills again");
 }
