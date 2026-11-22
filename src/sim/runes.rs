@@ -276,7 +276,8 @@ pub(super) fn fire_all(
 }
 
 /// A combo hit of a player that owes a rune fire: clears the flag, fires every rune
-/// (`fire_all`) and pushes `RuneFireSpent` with the count. Cold: `collide::damage` calls it behind one byte test.
+/// (`fire_all`) and pushes `RuneFireSpent` with the count. Cold: `collide::damage` calls it
+/// behind one byte test.
 #[inline(never)]
 pub(super) fn fire_owed(
     stage: &World,
