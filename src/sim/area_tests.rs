@@ -70,7 +70,7 @@ fn each_number_clamps_to_its_cap() {
 
 // ---- The opening, over a state ----
 
-use super::linger_tests::{ORIGIN, bare, circle_phase, name, node, open, push_run, slot};
+use super::linger_tests::{bare, name, node, open, push_run, slot};
 use super::state::{ExpertiseGauge, Linger, LingerAnchor, State};
 use super::world::PATH_PLACES;
 use super::{World, zones};
@@ -253,10 +253,6 @@ fn it_reaches_further() {
     assert!(pulses(&w, &mut s, 1, 300).is_empty());
 }
 
-fn grant_of(t: u32, r: u32, p: Option<u32>) -> Option<AreaGrant> {
-    grant(t, r, p)
-}
-
 /// O4: the area's chance is the style's, replacing the node's, and a ready on-hit rune fires on
 /// each pulse with a chance and not without one.
 #[test]
@@ -311,7 +307,7 @@ fn the_proc_is_the_styles_and_replaces_the_nodes() {
 fn only_the_numbers_named_move() {
     for mask in 0..8u32 {
         let (t, r, p) = (mask & 1 != 0, mask & 2 != 0, mask & 4 != 0);
-        let g = grant_of(
+        let g = grant(
             if t { 33 } else { 0 },
             if r { 20 } else { 0 },
             p.then_some(100),
@@ -332,7 +328,7 @@ fn each_player_reads_their_own_grant() {
     styled(
         &mut w,
         &mut s,
-        &[None, Some(BONUS), grant_of(50, 0, Some(100))],
+        &[None, Some(BONUS), grant(50, 0, Some(100))],
     );
     for i in 0..3 {
         let run = push_run(&mut s, i, a, j);
@@ -430,8 +426,6 @@ fn the_opening_clamps_again() {
     wide.shape = circle_of(250);
     let (got, _) = opened(wide, Some(BONUS));
     assert_eq!(got.shape, ZoneShape::Circle { radius: Fx(65_536) });
-    let _ = ORIGIN;
-    let _ = circle_phase;
 }
 
 // ---- Packs and runs on the Sword ----
