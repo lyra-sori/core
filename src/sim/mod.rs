@@ -156,7 +156,9 @@
 //! On-hit runes (`runes`): each cooldown counts down in `runes_tick`; a combo step's
 //! hit in `collide` fires each one held and ready, an attack in its own slot whose hit boxes
 //! stay on the point hit and land from the next tick, and sets its cooldown. Its hits are no
-//! combo step's. A thrown rune's hit boxes (boomerang) fly in `runes_fly`: out to the point hit,
+//! combo step's. A rune fire owed (`PlayerCombat::rune_fire_owed`, set by a consumer) fires
+//! every on-hit rune once more at the step's first landed combo hit, after that hit's normal
+//! fire, with no draw and no cooldown (`runes::fire_all`, `fire_owed`). A thrown rune's hit boxes (boomerang) fly in `runes_fly`: out to the point hit,
 //! then back to the main character. Homing missiles' hit boxes steer in `runes_steer`, after
 //! the push-apart and the pull; one that hits anything in `collide` is gone once the hit boxes
 //! have landed.

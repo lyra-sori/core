@@ -11,6 +11,14 @@
 //! collision step, after that tick's hit boxes have landed, so its first phase counts that tick
 //! and its hit boxes land from the next. Nothing here draws from the generator.
 //!
+//! A forced fire (`fire_all`, the rune-fire primitive): every on-hit rune held fires once, in the
+//! order held, needing no cooldown and restarting none, with no proc draw. A busy slot still
+//! refuses (one attack per rune at a time), so a rune the hit just fired normally is not fired
+//! twice: callers run it after the hit's normal fire. Only a consumer sets
+//! `PlayerCombat::rune_fire_owed`; `fire_owed` spends it at the first landed combo hit of the
+//! step (`collide::damage`), and the step's end or a restart loses it. Forced fires never count
+//! for the gauge's `per_rune`; the counter's payout calls `fire_all` with its own flag.
+//!
 //! Damage-over-time runes (`apply_dots`): a combo step's hit that leaves its target standing
 //! puts each one's status on it, bleed's `bleed`, poison's `poison`, burn's `burn`, or a stack
 //! more of it up to the runes file's
