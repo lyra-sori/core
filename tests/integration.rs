@@ -181,6 +181,7 @@ mod stardust_tiers;
 mod stars;
 mod starting_unlocks;
 mod statuses;
+mod steer_bot;
 mod step_three;
 mod stun;
 mod style_base_fields;
