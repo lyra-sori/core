@@ -15,6 +15,7 @@ use crate::limits::MAX_ADVANCE_DISTANCE;
 use crate::limits::MAX_COUNTER_WINDOW_TICKS;
 use crate::limits::MAX_GAUGE_DAMAGE_PCT;
 use crate::limits::MAX_PCT;
+use crate::limits::MAX_SIZE_STACKS;
 use crate::limits::MAX_SPIRIT_DECAY_TICKS;
 use crate::limits::MAX_SPIRIT_LEVEL;
 use crate::limits::MAX_TEMPO_STACKS;
@@ -118,6 +119,9 @@ pub(crate) struct SpiritGrant {
     pub decay_ticks: u16,
     /// Entry `i` is level `i + 1`'s own effects.
     pub levels: Vec<SpiritFx>,
+    /// Levels one full-gauge smash raises, 1 to `MAX_SPIRIT_LEVEL`: a spirit-wide number, not a
+    /// level's own.
+    pub raise_per_smash: u8,
 }
 
 /// One spirit level's effects, 0 where it has none.
@@ -131,6 +135,16 @@ pub(crate) struct SpiritFx {
     pub bleed_stacks: u32,
     /// The pull a normal step's hit puts on a regular enemy, if this level names one.
     pub normal_pull: Option<crate::sim::state::Pull>,
+    /// Added to the weapon's size-stack cap, held to `MAX_SIZE_STACKS` where it is read.
+    pub size_stack_cap: u32,
+    /// Percent added to the size stacks' length.
+    pub size_stack_ticks_pct: u32,
+    /// Stacks a smash step adds at its first hit, 0 where this level names none (one then).
+    pub size_stacks_per_hit: u32,
+    /// Percent added to Rune Haste where a rune's cooldown is set.
+    pub rune_cooldown_pct: u32,
+    /// Presses added to a smash's counted presses.
+    pub extra_presses: u32,
 }
 
 impl SpiritGrant {
@@ -700,6 +714,7 @@ impl SpiritGrant {
         SpiritGrant {
             decay_ticks: MAX_SPIRIT_DECAY_TICKS,
             levels: Vec::new(),
+            raise_per_smash: 1,
         }
     }
 }
@@ -711,6 +726,9 @@ pub(in crate::sim) fn spirit_fold(g: &mut SpiritGrant, sp: &crate::expertise::Sp
     g.decay_ticks = u16::try_from(sp.decay_ticks)
         .unwrap_or(MAX_SPIRIT_DECAY_TICKS)
         .clamp(1, MAX_SPIRIT_DECAY_TICKS);
+    if let Some(n) = sp.raise_per_smash {
+        g.raise_per_smash = n.clamp(1, MAX_SPIRIT_LEVEL);
+    }
     for (i, effects) in sp
         .levels
         .iter()
@@ -739,14 +757,23 @@ pub(in crate::sim) fn spirit_fold(g: &mut SpiritGrant, sp: &crate::expertise::Sp
                         ticks: (*ticks).clamp(1, crate::validate::limits::MAX_PULL_TICKS),
                     });
                 }
+                SpiritEffect::SizeStackCap { stacks } => {
+                    fx.size_stack_cap = (*stacks).min(u32::from(MAX_SIZE_STACKS));
+                }
+                SpiritEffect::SizeStackTicksPct { pct } => {
+                    fx.size_stack_ticks_pct = (*pct).min(MAX_PCT);
+                }
+                SpiritEffect::SizeStacksPerHit { stacks } => {
+                    fx.size_stacks_per_hit = (*stacks).min(u32::from(MAX_SIZE_STACKS));
+                }
+                SpiritEffect::RuneCooldownPct { pct } => {
+                    fx.rune_cooldown_pct = (*pct).min(crate::rewards::MAX_RUNE_HASTE_PCT);
+                }
+                SpiritEffect::ExtraPresses { presses } => {
+                    fx.extra_presses = (*presses).min(crate::expertise::MAX_COUNTED_PRESSES);
+                }
                 // Typed and viewed only: no rule reads these yet.
-                SpiritEffect::SizeStackCap { .. }
-                | SpiritEffect::SizeStackTicksPct { .. }
-                | SpiritEffect::SizeStacksPerHit { .. }
-                | SpiritEffect::RuneCooldownPct { .. }
-                | SpiritEffect::RuneSurge { .. }
-                | SpiritEffect::ExtraPresses { .. }
-                | SpiritEffect::SmashRepeat { .. } => {}
+                SpiritEffect::RuneSurge { .. } | SpiritEffect::SmashRepeat { .. } => {}
             }
         }
     }

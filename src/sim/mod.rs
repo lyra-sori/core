@@ -250,6 +250,8 @@ mod rune_fire_tests;
 mod size_tests;
 mod slots;
 #[cfg(test)]
+mod spirit_fx_tests;
+#[cfg(test)]
 mod spirit_tests;
 #[cfg(test)]
 mod stacking_tests;

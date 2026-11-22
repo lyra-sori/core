@@ -501,6 +501,7 @@ fn the_pull_numbers_are_the_levels_or_the_lowest_entry() {
     let g = SpiritGrant {
         decay_ticks: 100,
         levels: vec![fx(None), fx(pull(8)), fx(pull(12))],
+        raise_per_smash: 1,
     };
     assert_eq!(g.normal_pull_at(3), pull(12));
     assert_eq!(g.normal_pull_at(2), pull(8));
@@ -509,6 +510,7 @@ fn the_pull_numbers_are_the_levels_or_the_lowest_entry() {
     let none = SpiritGrant {
         decay_ticks: 100,
         levels: vec![fx(None)],
+        raise_per_smash: 1,
     };
     assert_eq!(none.normal_pull_at(1), None);
 }
