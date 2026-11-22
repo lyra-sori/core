@@ -263,8 +263,8 @@ fn the_pack_loads_the_built_and_the_new_counter_effects() {
 }
 
 /// T12: `fill_size_stacks` is accepted with a base `size_stacks` and refused without one at the
-/// effect's entry; the shipped effects that read nothing of the weapon (`fire_runes`, and later
-/// `pull_round` and `clear_bullets`) are accepted on any weapon.
+/// effect's entry; the effects that read nothing of the weapon (`fire_runes`, `pull_round` and
+/// `clear_bullets`) are accepted on any weapon.
 #[test]
 fn fill_size_stacks_needs_a_size_stack_base() {
     let kinds = || vec![counter(json!([{ "type": "fill_size_stacks" }]))];

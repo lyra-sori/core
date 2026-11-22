@@ -604,11 +604,11 @@ fn a_node_on_a_phase_that_keeps_hits_is_accepted() {
     );
 }
 
-/// T14: the node and the rider that opens with a fire of the runes are shipped, in a stage's
+/// T14: the node and the rider that opens with a fire of the runes validate, in a stage's
 /// inline weapon (at `inline.linger`) and in a pack's base tree step; a stage of `sim_version` 1
 /// still refuses both.
 #[test]
-fn the_node_and_the_rune_rider_ship() {
+fn the_node_and_the_rune_rider_validate() {
     // A pack: a step.
     let mut v = pack();
     v["weapons"]["weapons"][0]["trees"][0]["weapon"]["combo"]["main"]["attack"]["inline"][1]["linger"] =

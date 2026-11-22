@@ -248,7 +248,7 @@ fn a_stage_at_version_one_refuses_an_inline_press_factor() {
     );
 }
 
-/// An inline weapon naming a rune-opening linger validates at a stage: the field is shipped.
+/// An inline weapon naming a rune-opening linger validates at a stage.
 #[test]
 fn a_stage_accepts_an_inline_weapon_that_names_the_rune_rider() {
     let mut w = weapon(None);
