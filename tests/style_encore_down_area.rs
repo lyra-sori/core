@@ -658,10 +658,7 @@ fn the_views_carry_the_kinds() {
 /// E1: the pack check refuses each kind, and each named optional, as unshipped.
 #[test]
 fn the_pack_refuses_each_unshipped_kind_and_effect() {
-    for (i, (kind, tag)) in [(down_bonus(50), "down_bonus_pct"), (area(), "area_bonus")]
-        .into_iter()
-        .enumerate()
-    {
+    for (i, (kind, tag)) in [(area(), "area_bonus")].into_iter().enumerate() {
         let v = hammer_pack(vec![kind]);
         assert!(
             pack_has(
@@ -769,4 +766,24 @@ fn the_knockdown_kind_loads() {
     assert!(Pack::from_bytes(Pack::BUNDLED).is_ok());
     let bundled = String::from_utf8_lossy(Pack::BUNDLED);
     assert!(!bundled.contains("knockdown_steps"));
+}
+
+/// P3: the down bonus kind loads with `down_ticks` and is refused without; twice in one style is
+/// refused as before.
+#[test]
+fn the_down_bonus_kind_loads() {
+    let v = hammer_pack(vec![down_bonus(50)]);
+    assert!(Pack::from_bytes(&serde_json::to_vec(&v).unwrap()).is_ok());
+    assert!(pack_issues(&v).is_empty(), "{:?}", pack_issues(&v));
+    let without = without_down_ticks(hammer_pack(vec![down_bonus(50)]));
+    assert!(pack_has(
+        &without,
+        &format!("{K0}[0]"),
+        "the kind down_bonus_pct needs the rules' down_ticks"
+    ));
+    refused_at(
+        &own(vec![down_bonus(50), down_bonus(60)]),
+        &format!("{K0}[1]"),
+        "already sets the down bonus",
+    );
 }

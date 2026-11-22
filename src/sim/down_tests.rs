@@ -202,7 +202,11 @@ impl Setup {
         let mut v: Value = serde_json::from_slice(super::before::pack_bytes()).unwrap();
         strip(&mut v["expertise"]);
         for (k, x) in &self.rules {
-            v["rules"][k] = x.clone();
+            if x.is_null() {
+                v["rules"].as_object_mut().unwrap().remove(k);
+            } else {
+                v["rules"][k] = x.clone();
+            }
         }
         let w = v["weapons"]["weapons"]
             .as_array_mut()
@@ -489,6 +493,7 @@ impl Rig {
         self.dealt += s
             .enemies
             .iter()
+            .filter(|f| self.foes.contains(&f.id))
             .map(|f| u64::from(BIG - f.hp.min(BIG)))
             .sum::<u64>();
         let flags = s.players[slot(self.lead)].combat.step_flags;
@@ -1183,4 +1188,140 @@ fn the_full_gauge_attack_and_a_companion_fill_nothing() {
     st(&mut r.e).runs[0].owner = EntityId(u32::MAX - 1);
     r.idle(40);
     assert_eq!(elite_gauge(&mut r, 0).0, 0, "a companion fills none");
+}
+
+// ---- The down bonus ----
+
+/// The hit points the foe loses to the last press of `presses` when it is (`downed`) down and
+/// (`vulnerable`) carries a `vulnerable` of 20, with player `who` swinging.
+fn hit_damage(setup: &Setup, presses: &str, downed: bool, vulnerable: bool) -> u64 {
+    let mut r = rig(setup, 1);
+    prepare_foe(&mut r, downed, vulnerable);
+    r.walk(presses, 40);
+    r.dealt
+}
+
+fn prepare_foe(r: &mut Rig, downed: bool, vulnerable: bool) {
+    let s = st(&mut r.e);
+    if downed {
+        s.enemies[0].control.knocked_down = 1_000;
+    }
+    if vulnerable {
+        let id = s.players.id(ME);
+        s.add_status(
+            super::entity::Who::Enemy(0),
+            StatusKind::Vulnerable,
+            id,
+            20,
+            1_000,
+            &mut Vec::new(),
+        );
+    }
+}
+
+/// The style names the bonus (or nothing), and the smash has no effect of its own: a bleed would
+/// add damage over time to the comparison.
+fn styled(pct: Option<u32>) -> Setup {
+    down_setup(pct.map(bonus).into_iter().collect()).smash_effect(Value::Null)
+}
+
+/// B1: the style's bonus replaces the rules' for that player's smash hits on a downed enemy.
+#[test]
+fn the_style_bonus_replaces_the_rules() {
+    let style = styled(Some(50));
+    let y0 = hit_damage(&style, "B", false, false);
+    assert!(y0 > 0);
+    // `vulnerable` 20 and the bonus 50 make (100+20)*(100+50)/100 - 100 = 80 percent in all.
+    assert_eq!(hit_damage(&style, "B", true, true), y0 * 180 / 100);
+    // Not +25 (the rules') and not +50 alone.
+    assert_ne!(hit_damage(&style, "B", true, true), y0 * 150 / 100);
+    // The same player's A hit takes neither: only `vulnerable`.
+    let a0 = hit_damage(&style, "A", false, false);
+    assert_eq!(hit_damage(&style, "A", true, true), a0 * 120 / 100);
+    // A standing enemy takes none.
+    assert_eq!(hit_damage(&style, "B", false, true), y0 * 120 / 100);
+}
+
+/// B2: the style's number may be below the rules', and works with the rules' key absent.
+#[test]
+fn the_style_bonus_may_be_lower_or_stand_alone() {
+    let y0 = hit_damage(&styled(None), "B", false, false);
+    assert_eq!(
+        hit_damage(&styled(Some(10)), "B", true, false),
+        y0 * 110 / 100
+    );
+    assert_eq!(hit_damage(&styled(None), "B", true, false), y0 * 125 / 100);
+    let bare = styled(Some(50)).rule("down_bonus_pct", Value::Null);
+    assert_eq!(hit_damage(&bare, "B", true, false), y0 * 150 / 100);
+}
+
+/// B3: per player: only the player whose style names it takes the style's number.
+#[test]
+fn the_bonus_is_the_players_own() {
+    let setup = styled(Some(50));
+    let swing = |who: u8, downed: bool| {
+        let mut r = rig_party(&setup, 1, 3);
+        let (at, facing) = {
+            let s = st(&mut r.e);
+            (s.players[ME].at, s.players[ME].facing)
+        };
+        for (i, style) in [1u8, 0, 1].into_iter().enumerate() {
+            let me = slot(u8::try_from(i).unwrap());
+            let s = st(&mut r.e);
+            s.players[me].at = at;
+            s.players[me].facing = facing;
+            s.players.career_mut(me).expertise.as_mut().unwrap().style = Some(style);
+        }
+        r.lead = who;
+        prepare_foe(&mut r, downed, false);
+        r.walk_for(&[who], "B", 40);
+        r.dealt
+    };
+    for (who, pct) in [(0u8, 25u64), (1, 50)] {
+        let y0 = swing(who, false);
+        assert_eq!(swing(who, true), y0 * (100 + pct) / 100, "player {who}");
+    }
+}
+
+/// B4: an enemy a knockback smash downed takes the style's bonus from the next smash.
+#[test]
+fn a_knockback_downed_enemy_takes_the_style_bonus() {
+    let knockback = json!({ "type": "knockback", "distance": 0, "ticks": 1 });
+    // A long knockdown, so it outlasts the combo's reset.
+    let setup = styled(Some(50))
+        .smash_effect(knockback)
+        .rule("down_ticks", json!(180));
+    let y0 = hit_damage(&setup, "B", false, false);
+    let mut r = rig(&setup, 1);
+    r.walk("B", 0);
+    r.until_down(0, 60).expect("the knockback knocks it down");
+    r.reset_combo();
+    r.dealt = 0;
+    r.walk("B", 0);
+    assert_ne!(r.down_of(0), 0, "still down");
+    r.idle(5);
+    // `vulnerable` 20 from the knockdown and the bonus 50.
+    assert_eq!(r.dealt, y0 * 180 / 100);
+}
+
+/// B5: the kind named at a place only applies once the place is taken.
+#[test]
+fn the_bonus_follows_the_places_taken() {
+    let setup = styled(None).level(0, vec![bonus(50)]);
+    let y0 = hit_damage(&setup, "B", false, false);
+    for (taken, pct) in [(0usize, 25u64), (1, 50)] {
+        let mut r = rig(&setup, 1);
+        places(&mut r, taken);
+        prepare_foe(&mut r, true, false);
+        r.walk("B", 40);
+        assert_eq!(r.dealt, y0 * (100 + pct) / 100, "{taken} places");
+    }
+}
+
+/// B6: a style naming knockdown steps and no bonus keeps the rules' value.
+#[test]
+fn a_style_without_a_bonus_keeps_the_rules() {
+    let setup = listed(&["AAB"]).smash_effect(Value::Null);
+    let y0 = hit_damage(&setup, "B", false, false);
+    assert_eq!(hit_damage(&setup, "B", true, false), y0 * 125 / 100);
 }

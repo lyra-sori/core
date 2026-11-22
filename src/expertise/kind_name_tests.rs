@@ -25,13 +25,13 @@ fn the_list_of_kinds_is_the_schemas() {
 
 /// The test a rule task edits when it flips an arm of `shipped`.
 #[test]
-fn the_unshipped_kinds_are_the_two() {
-    use StyleKindName::{AreaBonus, DownBonusPct};
+fn the_unshipped_kind_is_the_area_bonus() {
+    use StyleKindName::AreaBonus;
     let unshipped: Vec<StyleKindName> = StyleKindName::ALL
         .into_iter()
         .filter(|n| !n.shipped())
         .collect();
-    assert_eq!(unshipped, [DownBonusPct, AreaBonus]);
+    assert_eq!(unshipped, [AreaBonus]);
 }
 
 #[test]
