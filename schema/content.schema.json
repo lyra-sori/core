@@ -1826,11 +1826,18 @@
         },
         {
           "additionalProperties": false,
-          "description": "At the counter's first landed combo hit, the enemies within `radius_px` of the player are\ndrawn in. 1 to `MAX_BURST_RADIUS_PX`. Unshipped: no rule reads it yet.",
+          "description": "At the counter's first landed combo hit, the enemies within `radius_px` of the player are\ndrawn in. 1 to `MAX_BURST_RADIUS_PX`. A regular enemy is drawn in to melee range; an\nelite or the boss resists and takes the pull's stagger fill once.",
           "properties": {
             "radius_px": {
               "format": "uint32",
               "maximum": 240,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "ticks": {
+              "description": "The duration of the pull's move order, in ticks. 1 to `MAX_PULL_TICKS`.",
+              "format": "uint32",
+              "maximum": 60,
               "minimum": 1,
               "type": "integer"
             },
@@ -1841,13 +1848,14 @@
           },
           "required": [
             "type",
-            "radius_px"
+            "radius_px",
+            "ticks"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "At the counter's first landed combo hit, the weapon's size stacks fill. A flag with no\nfield. Unshipped: no rule reads it yet.",
+          "description": "At the counter's first landed combo hit, the weapon's size stacks fill. A flag with no\nfield; it needs a base `size_stacks` on the weapon.",
           "properties": {
             "type": {
               "const": "fill_size_stacks",
@@ -1861,7 +1869,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "At the counter's first landed combo hit, the enemy bullets within `radius_px` of the player\nare cleared. 1 to `MAX_BURST_RADIUS_PX`. Unshipped: no rule reads it yet.",
+          "description": "At the counter's first landed combo hit, the enemy bullets within `radius_px` of the player\nare cleared (zones stay). 1 to `MAX_BURST_RADIUS_PX`.",
           "properties": {
             "radius_px": {
               "format": "uint32",
@@ -1882,7 +1890,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "At the counter's first landed combo hit, the ready on-hit runes fire. A flag with no\nfield. Unshipped: no rule reads it yet.",
+          "description": "At the counter's first landed combo hit, the ready on-hit runes fire. A flag with no\nfield. Every on-hit rune fires once, with no draw and no cooldown.",
           "properties": {
             "type": {
               "const": "fire_runes",
