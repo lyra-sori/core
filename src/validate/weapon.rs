@@ -31,18 +31,12 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// A stage's inline weapon: `weapon`, then each decided optional field it names must have its
-    /// rule in (`ContentFieldName::shipped`) and a `sim_version` that reads it (2: the frozen rules
-    /// ignore it). The pack check does the first for a weapons file; a stage has no pack check.
+    /// A stage's inline weapon: `weapon`, then each decided optional field it names needs a
+    /// `sim_version` that reads it (2: the frozen rules ignore it).
     pub(super) fn stage_weapon(&mut self, w: &Weapon) {
         self.weapon(w);
-        for (name, key) in w.named_fields() {
-            if !name.shipped() {
-                self.key(key, |c| {
-                    c.fail(format!("the field {} is not shipped yet", name.tag()))
-                });
-            }
-            if self.sim_version < 2 {
+        if self.sim_version < 2 {
+            for key in w.named_fields() {
                 self.key(key, |c| c.fail("needs sim_version 2"));
             }
         }

@@ -1,8 +1,7 @@
 //! The Wave 3 content items outside a style that are only typed here (ADR-SIM-9 points 3 and 4,
 //! ADR-SIM-5, ADR-SVC-1): the base tree's `size_stacks` and `press_factor`, the attack phase's
-//! `linger` node and the rules' `sweep_min_enemies`. Each is bounded by its validator and refused
-//! by the pack check as unshipped until its rule lands. Test code only: the numbers are test
-//! values, not content.
+//! `linger` node and the rules' `sweep_min_enemies`. Each is bounded by its validator and the pack
+//! loads it. Test code only: the numbers are test values, not content.
 
 use serde_json::{Value, json};
 use stella_rain_core::attack::AttackPhase;
@@ -11,7 +10,6 @@ use stella_rain_core::registry;
 use stella_rain_core::rules::Rules;
 use stella_rain_core::validate::{Error, Issue, validate_attack};
 use stella_rain_core::version::Versions;
-use stella_rain_core::weapon::ContentFieldName;
 use stella_rain_core::weapons::Weapons;
 
 const TREE: &str = "$.weapons[0].trees[0].weapon";
@@ -490,26 +488,6 @@ fn the_sweep_accessor_reads_the_key() {
     assert_eq!(parse_rules(&v, 2).unwrap().sweep_min_enemies(), Some(5));
 }
 
-/// M: every content field ships, and the tags are unique (the test a rule task edits when it
-/// adds an unshipped arm to `ContentFieldName::shipped`).
-#[test]
-fn every_content_field_ships() {
-    use stella_rain_core::weapon::ContentFieldName::{LingerOpensWithRunes, WeaponSizeStacks};
-    let unshipped: Vec<_> = ContentFieldName::ALL
-        .into_iter()
-        .filter(|n| !n.shipped())
-        .collect();
-    assert!(unshipped.is_empty(), "{unshipped:?}");
-    assert!(LingerOpensWithRunes.shipped());
-    assert!(WeaponSizeStacks.shipped());
-    assert!(ContentFieldName::RulesSweepMinEnemies.shipped());
-    assert!(ContentFieldName::PhaseLinger.shipped());
-    let mut tags: Vec<&str> = ContentFieldName::ALL.iter().map(|n| n.tag()).collect();
-    tags.sort_unstable();
-    tags.dedup();
-    assert_eq!(tags.len(), ContentFieldName::ALL.len());
-}
-
 /// M: a tag of the named-fields helper and of each rules and weapon name is a property of the
 /// schema of its own type.
 #[test]
@@ -626,13 +604,11 @@ fn a_node_on_a_phase_that_keeps_hits_is_accepted() {
     );
 }
 
-/// T14: the node and the rider that opens with a fire of the runes are shipped, in a stage's
+/// T14: the node and the rider that opens with a fire of the runes validate, in a stage's
 /// inline weapon (at `inline.linger`) and in a pack's base tree step; a stage of `sim_version` 1
 /// still refuses both.
 #[test]
-fn the_node_and_the_rune_rider_ship() {
-    use stella_rain_core::weapon::ContentFieldName;
-    assert!(ContentFieldName::PhaseLinger.shipped());
+fn the_node_and_the_rune_rider_validate() {
     // A pack: a step.
     let mut v = pack();
     v["weapons"]["weapons"][0]["trees"][0]["weapon"]["combo"]["main"]["attack"]["inline"][1]["linger"] =

@@ -1,6 +1,6 @@
 //! The counter bonus's four extra effects (ADR-SIM-9 points 3 and 4, ADR-SIM-5, ADR-SVC-1):
 //! `pull_round`, `fill_size_stacks`, `clear_bullets` and `fire_runes` are typed, bounded and
-//! viewed; the pack check refuses each as unshipped until its rule lands. Test code only: the
+//! viewed, and the pack loads them. Test code only: the
 //! numbers are test values, not content.
 
 use serde_json::{Value, json};
@@ -240,18 +240,10 @@ fn pack_issues_with(kinds: Vec<Value>, stacks: bool) -> String {
     }
 }
 
-/// The new effects whose rule has landed: the pack loads them.
-const SHIPPED: [&str; 4] = [
-    "fire_runes",
-    "fill_size_stacks",
-    "clear_bullets",
-    "pull_round",
-];
-
-/// E3: the pack check refuses each new effect as unshipped, at its entry; a counter naming the six
-/// built effects loads.
+/// E3: a counter naming the six built effects loads, and so does each of the four new effects
+/// (`fill_size_stacks` over a weapon that has `size_stacks`).
 #[test]
-fn the_pack_refuses_each_unshipped_counter_effect() {
+fn the_pack_loads_the_built_and_the_new_counter_effects() {
     let built = counter(json!([
         { "type": "damage_pct", "pct": 5 },
         { "type": "stagger_pct", "pct": 110 },
@@ -263,25 +255,16 @@ fn the_pack_refuses_each_unshipped_counter_effect() {
     let ok = pack_issues(vec![built]);
     assert_eq!(ok, "", "{ok}");
     let four = new_four();
-    for (i, effect) in four.as_array().unwrap().iter().enumerate() {
+    for effect in four.as_array().unwrap() {
         let tag = effect["type"].as_str().unwrap();
-        if SHIPPED.contains(&tag) {
-            let issues = pack_issues_with(vec![counter(json!([effect]))], true);
-            assert_eq!(issues, "", "{tag} is shipped: {issues}");
-            continue;
-        }
-        let issues = pack_issues(vec![counter(json!([effect]))]);
-        assert!(
-            issues.contains("$.weapons[0].styles[0].kinds[0].effects[0]")
-                && issues.contains(&format!("the effect {tag} is not shipped yet")),
-            "{i} {tag}: {issues}"
-        );
+        let issues = pack_issues_with(vec![counter(json!([effect]))], true);
+        assert_eq!(issues, "", "{tag} loads: {issues}");
     }
 }
 
 /// T12: `fill_size_stacks` is accepted with a base `size_stacks` and refused without one at the
-/// effect's entry; the shipped effects that read nothing of the weapon (`fire_runes`, and later
-/// `pull_round` and `clear_bullets`) are accepted on any weapon.
+/// effect's entry; the effects that read nothing of the weapon (`fire_runes`, `pull_round` and
+/// `clear_bullets`) are accepted on any weapon.
 #[test]
 fn fill_size_stacks_needs_a_size_stack_base() {
     let kinds = || vec![counter(json!([{ "type": "fill_size_stacks" }]))];
@@ -295,7 +278,7 @@ fn fill_size_stacks_needs_a_size_stack_base() {
     );
     for effect in new_four().as_array().unwrap() {
         let tag = effect["type"].as_str().unwrap();
-        if tag == "fill_size_stacks" || !SHIPPED.contains(&tag) {
+        if tag == "fill_size_stacks" {
             continue;
         }
         let issues = pack_issues_with(vec![counter(json!([effect]))], false);

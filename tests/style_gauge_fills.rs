@@ -197,8 +197,7 @@ fn load(v: &Value) -> Result<Pack, PackError> {
     Pack::from_bytes(&serde_json::to_vec(v).unwrap())
 }
 
-/// E1: the three fills are shipped: a gauge naming all of them loads, and `gauge` is not reported
-/// as an unshipped kind.
+/// E1: a gauge naming all three fills loads.
 #[test]
 fn the_pack_accepts_the_shipped_fills() {
     let ok = load(&hammer_pack(vec![gauge()]));

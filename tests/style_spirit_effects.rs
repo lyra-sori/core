@@ -351,20 +351,19 @@ fn the_view_carries_the_new_effects() {
     );
 }
 
-/// E2: every spirit effect's rule is in, so the pack check refuses none as unshipped.
+/// E2: every spirit effect loads.
 #[test]
-fn no_spirit_effect_is_refused_as_unshipped() {
+fn every_spirit_effect_loads() {
     let plain = one_level(json!([
         { "type": "damage_pct", "pct": 8 },
         { "type": "range_pct", "pct": 10 }
     ]));
     let ok = pack_issues(vec![gauge_kind(), plain], None);
     assert_eq!(ok, "", "{ok}");
-    // Every spirit effect's rule is in: none is refused as unshipped.
     let all = one_level(json!([
         { "type": "rune_surge", "steps": [] },
         { "type": "smash_repeat", "repeats": [{ "after_ticks": 30, "repeat_pct": 50 }] }
     ]));
     let issues = pack_issues(vec![gauge_kind(), all], None);
-    assert!(!issues.contains("is not shipped yet"), "{issues}");
+    assert_eq!(issues, "", "{issues}");
 }
