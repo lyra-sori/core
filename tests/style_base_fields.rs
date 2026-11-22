@@ -1,8 +1,7 @@
 //! The Wave 3 content items outside a style that are only typed here (ADR-SIM-9 points 3 and 4,
 //! ADR-SIM-5, ADR-SVC-1): the base tree's `size_stacks` and `press_factor`, the attack phase's
-//! `linger` node and the rules' `sweep_min_enemies`. Each is bounded by its validator and refused
-//! by the pack check as unshipped until its rule lands. Test code only: the numbers are test
-//! values, not content.
+//! `linger` node and the rules' `sweep_min_enemies`. Each is bounded by its validator and the pack
+//! loads it. Test code only: the numbers are test values, not content.
 
 use serde_json::{Value, json};
 use stella_rain_core::attack::AttackPhase;

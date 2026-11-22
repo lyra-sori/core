@@ -1,7 +1,7 @@
 //! The Wave 3 style kinds that are only typed here (ADR-SIM-9 points 3 and 4, ADR-SIM-5,
 //! ADR-SVC-1): `encore`, `knockdown_steps`, `down_bonus_pct` and `area_bonus` are bounded,
-//! validated against the base tree, viewed, and refused by the pack check as unshipped until their
-//! rules land. Test code only: the numbers are test values, not content.
+//! validated against the base tree, viewed, and loaded by the pack check. Test code only: the numbers are test values, not
+//! content.
 
 use serde_json::{Value, json};
 use stella_rain_core::expertise::{Expertise, StyleKind};
@@ -461,7 +461,7 @@ fn hammer_pack(kinds: Vec<Value>) -> Value {
     v
 }
 
-/// The encore without `wave_presses` (that effect is unshipped until its rule lands).
+/// The encore without `wave_presses` (a plain encore, with no wave of presses).
 fn plain_encore() -> Value {
     let mut e = encore();
     e.as_object_mut().unwrap().remove("wave_presses");
