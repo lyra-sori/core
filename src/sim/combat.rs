@@ -303,29 +303,49 @@ pub(super) fn deal_repeats(stage: &World, s: &mut State, events: &mut Vec<Domain
         return;
     }
     let mut queue = std::mem::take(&mut s.repeats);
-    queue.retain(|e| {
+    // An index loop: an entry that gives its throw's size stack marks the throw's other entries,
+    // those due the same tick included, before they deal. `Repeat` is `Copy`; nothing allocates.
+    let mut i = 0;
+    while i < queue.len() {
+        let e = queue[i];
+        i += 1;
         let owner = PlayerIdx::new(e.owner).filter(|me| s.players.is_present(*me));
         let Some(me) = owner.filter(|me| !s.players[*me].is_out()) else {
-            return false;
+            continue;
         };
         if e.due > s.tick {
-            return true;
+            continue;
         }
-        deal_repeat(stage, s, me, e, events);
-        false
+        if deal_repeat(stage, s, me, &e, events) {
+            for o in queue.iter_mut() {
+                if o.owner == e.owner && o.queued == e.queued {
+                    o.stack_given = 1;
+                }
+            }
+        }
+    }
+    // The dealt entries go, and those whose owner is gone, in queue order.
+    queue.retain(|e| {
+        PlayerIdx::new(e.owner)
+            .filter(|me| s.players.is_present(*me))
+            .is_some_and(|me| !s.players[me].is_out())
+            && e.due > s.tick
     });
     // What the deals queued nothing of is back in place; the vector keeps its memory.
     queue.append(&mut s.repeats);
     s.repeats = queue;
 }
 
+/// Deals one due entry; true when it gave its throw's size stack: the owner's style names
+/// `repeat_size_stack`, the throw has not given one (`stack_given`), and a `place` entry hit a foe
+/// standing in the outer half of its reach (a hit list stores no origin: it never adds one).
 fn deal_repeat(
     stage: &World,
     s: &mut State,
     me: PlayerIdx,
     e: &Repeat,
     events: &mut Vec<DomainEvent>,
-) {
+) -> bool {
     let base = u32::try_from(u64::from(e.damage) * u64::from(e.percent) / 100).unwrap_or(u32::MAX);
     let base = if e.damage > 0 { base.max(1) } else { 0 };
     // The guards in the order of their cost: no orb, no walk; then the flag; then one lookup.
@@ -341,25 +361,36 @@ fn deal_repeat(
                     repeat_hit(stage, s, me, e, base, target, events);
                 }
             }
+            false
         }
         RepeatAnchor::Place { at, facing } => {
             let Some(h) =
                 super::attacks::widened_box(stage, e.attack, usize::from(e.phase), e.width_pct)
             else {
-                return;
+                return false;
             };
             let area = super::hit_boxes::area_of(&h, at, facing);
+            // One flag test, then one lookup, only for an entry whose throw has not given.
+            let want =
+                stage.has_repeat_size_stack && e.stack_given == 0 && stage.repeat_stack_of(s, me);
+            let mut outer = false;
             if s.boss.is_some() {
-                repeat_hit_boss_side(stage, s, me, e, base, &area, events);
+                outer |= repeat_hit_boss_side(stage, s, me, e, base, &area, events, want, (&h, at));
             }
             for i in 0..s.enemies.len() {
                 let en = &s.enemies[i];
-                let (hp, at, hidden, shrine, def) =
+                let (hp, foe_at, hidden, shrine, def) =
                     (en.hp, en.at, en.hidden(), en.shrine.is_some(), en.def);
-                if hp > 0 && !hidden && !shrine && area.covers(at, stage.defs.agent(def).radius.0) {
-                    repeat_hit(stage, s, me, e, base, Who::Enemy(i), events);
+                if hp > 0
+                    && !hidden
+                    && !shrine
+                    && area.covers(foe_at, stage.defs.agent(def).radius.0)
+                    && repeat_hit(stage, s, me, e, base, Who::Enemy(i), events)
+                {
+                    outer |= want && super::hit_boxes::outer_half(&h, at, foe_at);
                 }
             }
+            outer && super::player::size_from_repeat(stage, s, me)
         }
     }
 }
@@ -417,7 +448,9 @@ fn break_orbs_round(
     });
 }
 
-/// The boss, then its parts, when the area covers them and the boss is not invulnerable.
+/// The boss, then its parts, when the area covers them and the boss is not invulnerable. True when
+/// one of them was hit and, with `want`, stands in the outer half of `reach`'s box from its origin.
+#[allow(clippy::too_many_arguments)]
 fn repeat_hit_boss_side(
     stage: &World,
     s: &mut State,
@@ -426,16 +459,19 @@ fn repeat_hit_boss_side(
     base: u32,
     area: &super::hit_boxes::Area,
     events: &mut Vec<DomainEvent>,
-) {
+    want: bool,
+    reach: (&crate::attack::HitBox, Point),
+) -> bool {
     let Some((def, boss)) = s.boss_pair(stage) else {
-        return;
+        return false;
     };
     if boss.invulnerable != 0 {
-        return;
+        return false;
     }
+    let mut outer = false;
     let (hp, at, radius) = (boss.hp, boss.at, def.radius.0);
-    if hp > 0 && area.covers(at, radius) {
-        repeat_hit(stage, s, me, e, base, Who::Boss, events);
+    if hp > 0 && area.covers(at, radius) && repeat_hit(stage, s, me, e, base, Who::Boss, events) {
+        outer |= want && super::hit_boxes::outer_half(reach.0, reach.1, at);
     }
     let parts = s.boss.as_ref().map_or(0, |b| b.parts.len());
     for i in 0..parts {
@@ -443,14 +479,19 @@ fn repeat_hit_boss_side(
             break;
         };
         let (hp, radius) = (part.hp, part.radius);
-        if hp > 0 && area.covers(s.at(Who::BossPart(i)), radius) {
-            repeat_hit(stage, s, me, e, base, Who::BossPart(i), events);
+        let part_at = s.at(Who::BossPart(i));
+        if hp > 0
+            && area.covers(part_at, radius)
+            && repeat_hit(stage, s, me, e, base, Who::BossPart(i), events)
+        {
+            outer |= want && super::hit_boxes::outer_half(reach.0, reach.1, part_at);
         }
     }
+    outer
 }
 
-/// One repeat's hit on `target`: nothing when it is no foe, is down, or is an object; the damage
-/// pipeline of a hit, then the on-hit runes at the entry's factor.
+/// One repeat's hit on `target`: nothing (false) when it is no foe, is down, or is an object; else
+/// the damage pipeline of a hit, then the on-hit runes at the entry's factor (true).
 fn repeat_hit(
     stage: &World,
     s: &mut State,
@@ -459,9 +500,9 @@ fn repeat_hit(
     base: u32,
     target: Who,
     events: &mut Vec<DomainEvent>,
-) {
+) -> bool {
     if State::is_ally(target) || s.hp(target) == 0 || !super::damageable(s, target) {
-        return;
+        return false;
     }
     let damage_type = stage.attacks[usize::from(e.attack.0)]
         .phases
@@ -506,6 +547,7 @@ fn repeat_hit(
     if !s.players[me].runes.is_empty() {
         super::runes::on_hit(stage, s, me, id, at, events, e.proc_pct);
     }
+    true
 }
 
 /// Kill bursts, after the tick's hits and echoes have landed and before the kills are credited.

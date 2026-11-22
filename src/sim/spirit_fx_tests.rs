@@ -1601,9 +1601,11 @@ fn many_foes_in_the_outer_half_still_give_one_stack() {
     // A foe at 0 hp is no hit: its spot is refreshed alive by `put`, so keep it down by hand.
     let mut got = Vec::new();
     while st(&mut r.e).tick < q.entries[0].due + 3 {
-        let f = &mut st(&mut r.e).enemies[0];
-        f.hp = 0;
-        f.at = outer;
+        // The sim sweeps a foe at 0 hp away, so it is put down again each tick while it stands.
+        if let Some(f) = st(&mut r.e).enemies.get_mut(0) {
+            f.hp = 0;
+            f.at = outer;
+        }
         r.e.step(&[Input::default(); 3]);
         got.push(r.stacks().0);
     }

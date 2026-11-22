@@ -548,6 +548,42 @@ pub(super) fn grant_repeat_breaks(
     out
 }
 
+/// Whether each style and number of places of its path taken (the same index as `grant_weapons`)
+/// names `repeat_size_stack`, at the style's own level or a place taken. Empty when no style of the
+/// weapon names it.
+pub(super) fn grant_repeat_size_stacks(
+    main: &WeaponRef<Weapon>,
+    base: Option<&Weapon>,
+    content: &RunContent,
+) -> Vec<bool> {
+    let (WeaponRef::Preset { id, .. }, Some(_)) = (main, base) else {
+        return Vec::new();
+    };
+    let Some(expertise) = content.expertise().weapon(id) else {
+        return Vec::new();
+    };
+    let named = |s: &crate::expertise::Style, taken: usize| {
+        let places = crate::expertise::style_levels(s)
+            .into_iter()
+            .take(taken)
+            .filter_map(|(_, o)| o.map(|o| o.kinds.as_slice()));
+        std::iter::once(s.kinds.as_slice())
+            .chain(places)
+            .flatten()
+            .any(|kind| matches!(kind, StyleKind::RepeatSizeStack {}))
+    };
+    let mut out = Vec::new();
+    for style in &expertise.styles {
+        for taken in 0..PATH_PLACES {
+            out.push(named(style, taken));
+        }
+    }
+    if !out.iter().any(|b| *b) {
+        out.clear();
+    }
+    out
+}
+
 impl BreakerGrant {
     /// A breaker that does nothing: every factor 100, no burst.
     const NONE: BreakerGrant = BreakerGrant {
