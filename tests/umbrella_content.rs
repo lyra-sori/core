@@ -142,6 +142,34 @@ fn no_element(v: &Value) {
     }
 }
 
+/// How many `active` phases a value holds, however deep.
+fn count_actives(v: &Value) -> usize {
+    match v {
+        Value::Object(m) => {
+            usize::from(m.get("kind").is_some_and(|k| k == "active"))
+                + m.values().map(count_actives).sum::<usize>()
+        }
+        Value::Array(a) => a.iter().map(count_actives).sum(),
+        _ => 0,
+    }
+}
+
+#[test]
+fn no_attack_of_any_style_names_an_element() {
+    // The charge levels (and the second level's two phases) of Rune Bloom's AA, and its
+    // `full_smash` spin: the only attacks the styles carry. Counted, so a walk that
+    // reached none of them cannot pass.
+    let mut seen = 0;
+    for id in STYLES {
+        let s = style(id);
+        no_element(&s);
+        seen += count_actives(&s);
+    }
+    // Charge level 1 (1 phase), level 2 (2 phases), the spin (1 phase).
+    assert_eq!(seen, 4, "active phases the styles carry");
+    assert_eq!(count_actives(&style("rune_bloom")), 4);
+}
+
 #[test]
 fn the_weapons_file_lists_the_umbrella_in_registry_order_and_its_base_tree_is_plain() {
     let w = Weapons::parse(
