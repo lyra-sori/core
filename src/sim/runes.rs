@@ -134,6 +134,7 @@ enum Rule {
 /// Returns whether the fire started. The order of the checks is the normal fire's: the cooldown,
 /// the entry and the attack, the proc draw, then the slot.
 #[inline]
+#[allow(clippy::too_many_arguments)]
 fn fire_rune(
     stage: &World,
     s: &mut State,
@@ -200,29 +201,41 @@ fn fire_rune(
     true
 }
 
-/// Stub: the rune-fire primitive's entry point (the next commit builds it).
-#[allow(dead_code)]
+/// The rune-fire primitive (combat.md 6.4, "Rune fire"): every on-hit rune held fires once around
+/// `at`, in the order held, with no proc draw, no cooldown read and no cooldown set. A rune whose
+/// slot is busy still refuses (one attack per rune at a time), so it is "every rune whose slot is
+/// free"; a rune the same hit just fired normally is busy and does not fire twice, which is why
+/// a caller runs it after the hit's normal fire (`on_hit`). Returns how many fired; they are not
+/// the weapon gauge's `per_rune` fires. It clears no flag: `fire_owed` does for the owed fire, the
+/// counter's payout calls this with its own.
 pub(super) fn fire_all(
-    _stage: &World,
-    _s: &mut State,
-    _me: PlayerIdx,
-    _hit: EntityId,
-    _at: Point,
-    _events: &mut Vec<DomainEvent>,
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    hit: EntityId,
+    at: Point,
+    events: &mut Vec<DomainEvent>,
 ) -> u32 {
-    0
+    let mut fired = 0;
+    for i in 0..s.players[me].runes.len() {
+        fired += u32::from(fire_rune(stage, s, me, i, hit, at, events, Rule::Forced));
+    }
+    fired
 }
 
-/// Stub: the owed fire at a combo hit (the next commit builds it).
-#[allow(dead_code)]
+/// A combo hit of a player that owes a rune fire: clears the flag, then fires every rune
+/// (`fire_all`). Cold: `collide::damage` calls it behind one byte test.
+#[inline(never)]
 pub(super) fn fire_owed(
-    _stage: &World,
-    _s: &mut State,
-    _me: PlayerIdx,
-    _hit: EntityId,
-    _at: Point,
-    _events: &mut Vec<DomainEvent>,
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    hit: EntityId,
+    at: Point,
+    events: &mut Vec<DomainEvent>,
 ) {
+    s.players[me].combat.rune_fire_owed = 0;
+    fire_all(stage, s, me, hit, at, events);
 }
 
 /// A combo step hit `target`, which still stands: each damage-over-time rune held puts its

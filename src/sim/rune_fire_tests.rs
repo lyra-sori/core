@@ -418,18 +418,27 @@ fn a_repeat_a_runes_own_hit_and_a_pulse_take_no_owed_fire() {
 /// An enemy, the boss and a boss part each take the owed fire as the step's first combo hit.
 #[test]
 fn an_enemy_the_boss_and_a_part_each_take_it() {
-    let (w, s, ..) = owing(1, &[(Rune::Explosion, COOLING)]);
-    let mut targets = vec![Who::Enemy(0)];
-    if s.boss.is_some() {
-        targets.push(Who::Boss);
+    let e = worst_case::warmed_up();
+    let Run::V2 { world, state, .. } = e.run() else {
+        panic!("the live rules");
+    };
+    let w = World::clone(world);
+    let mut base = state.clone();
+    base.runs.clear();
+    held(&mut base, 0, &[(Rune::Explosion, COOLING)]);
+    base.players[slot(0)].combat.rune_fire_owed = 1;
+    let boss = base
+        .boss
+        .as_mut()
+        .expect("the bundled worst case has a boss");
+    boss.hp = 1_000_000;
+    let mut targets = vec![Who::Enemy(0), Who::Boss];
+    if base.boss.as_ref().is_some_and(|b| !b.parts.is_empty()) {
+        targets.push(Who::BossPart(0));
     }
     for target in targets {
-        let mut s = s.clone();
-        if let Who::Boss = target {
-            if let Some(b) = s.boss.as_mut() {
-                b.hp = 1_000_000;
-            }
-        }
+        let mut s = base.clone();
+        s.enemies[0].hp = 1_000_000;
         land_on(&w, &mut s, 0, true, target);
         assert_eq!(owed(&s, 0), 0, "{target:?}");
         assert_eq!(
@@ -438,7 +447,6 @@ fn an_enemy_the_boss_and_a_part_each_take_it() {
             "{target:?}"
         );
     }
-    assert!(s.boss.is_some(), "the bundled worst case has a boss");
 }
 
 // ---- T8: per_rune ----
@@ -476,10 +484,10 @@ fn only_the_owing_players_runes_fire() {
     }
     s.players[slot(1)].combat.rune_fire_owed = 1;
     land_on(&w, &mut s, 1, true, Who::Enemy(0));
-    assert_eq!(
-        rune_slots(&s, 1),
-        vec![slot_of(Rune::Explosion), slot_of(Rune::Thunder)]
-    );
+    let mut got = rune_slots(&s, 1);
+    got.sort_unstable();
+    // The thunder was ready: it fired normally, the explosion forced.
+    assert_eq!(got, vec![slot_of(Rune::Explosion), slot_of(Rune::Thunder)]);
     for p in [0, 2] {
         assert!(rune_slots(&s, p).is_empty(), "player {p}");
         assert_eq!(owed(&s, p), 0);
