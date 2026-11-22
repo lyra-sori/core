@@ -228,6 +228,8 @@ mod hash_layout_tests;
 mod heal;
 mod hit_boxes;
 mod horde;
+#[cfg(test)]
+mod hud_views_tests;
 mod leash;
 #[cfg(test)]
 mod leash_tests;

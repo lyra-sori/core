@@ -17,6 +17,8 @@ use std::sync::Arc;
 
 const ME: PlayerIdx = PlayerIdx::SOLO;
 const BIG: u32 = 1_000_000_000;
+/// The Hammer's first style in the test content: the style every gauge event names.
+const STYLE: &str = "crush";
 const RULE: PerfectEvade = PerfectEvade {
     window_ticks: 10,
     slow_ticks: 60,
@@ -813,7 +815,7 @@ fn a_landed_counter_refunds_and_fills_once() {
         if i == first {
             assert_eq!(
                 named(events, "GaugeFilled"),
-                vec![json!({ "player": "first", "amount": 25, "value": 25 })]
+                vec![json!({ "player": "first", "amount": 25, "value": 25, "style": STYLE })]
             );
         }
         if i > first {
@@ -860,8 +862,8 @@ fn the_steps_own_fill_follows_the_payout() {
     assert_eq!(
         fills[..2],
         [
-            json!({ "player": "first", "amount": 25, "value": 25 }),
-            json!({ "player": "first", "amount": 3, "value": 28 })
+            json!({ "player": "first", "amount": 25, "value": 25, "style": STYLE }),
+            json!({ "player": "first", "amount": 3, "value": 28, "style": STYLE })
         ]
     );
     assert_eq!(r.evade_gauge(0).3, 28);
@@ -924,7 +926,9 @@ fn the_fill_stops_at_the_bar() {
         if gain > 0 {
             assert_eq!(
                 fills,
-                vec![json!({ "player": "first", "amount": gain, "value": 100, "full": full })]
+                vec![
+                    json!({ "player": "first", "amount": gain, "value": 100, "full": full, "style": STYLE })
+                ]
             );
         } else {
             assert!(fills.is_empty());
@@ -1052,7 +1056,8 @@ fn the_foresight_counter_fills_a_quarter_of_the_bar() {
     for (n, value) in [25, 50, 75, 100].into_iter().enumerate() {
         let (dealt, events) = r.counter(false);
         let fills = named(&events, "GaugeFilled");
-        let mut fill = json!({ "player": "first", "amount": 25, "value": value });
+        let mut fill = json!({ "player": "first", "amount": 25, "value": value,
+            "style": "foresight_counter" });
         if value == 100 {
             fill["full"] = json!(true);
         }
@@ -1106,11 +1111,11 @@ fn a_dash_b_counter_at_a_full_bar_plays_the_slam_with_the_bonus() {
     assert_eq!(count(&events, "CounterBonusTaken"), 1);
     assert_eq!(
         named(&events, "GaugeSpent"),
-        vec![json!({ "player": "first", "amount": 100 })]
+        vec![json!({ "player": "first", "amount": 100, "style": STYLE })]
     );
     assert_eq!(
         named(&events, "GaugeFilled"),
-        vec![json!({ "player": "first", "amount": 25, "value": 25 })],
+        vec![json!({ "player": "first", "amount": 25, "value": 25, "style": STYLE })],
         "the payout, once"
     );
     assert_eq!(r.bar(), 25);
@@ -1159,7 +1164,7 @@ fn the_cycle_is_pinned_with_the_refill_and_without_it_for_a_neutral_b() {
     let events: Vec<Value> = events.into_iter().flatten().collect();
     assert_eq!(
         named(&events, "GaugeSpent"),
-        vec![json!({ "player": "first", "amount": 100 })]
+        vec![json!({ "player": "first", "amount": 100, "style": STYLE })]
     );
     assert_eq!(count(&events, "CounterBonusTaken"), 0);
     assert_eq!(count(&events, "GaugeFilled"), 0);

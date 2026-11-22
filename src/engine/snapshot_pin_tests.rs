@@ -268,11 +268,11 @@ fn the_wave_three_views_are_absent_at_zero_and_built_from_the_state() {
     let p0 = &v["players"][0];
     assert_eq!(
         p0["size"],
-        serde_json::json!({"stacks": 2, "ticks_left": 90})
+        serde_json::json!({"stacks": 2, "ticks_left": 90, "max_stacks": 0, "ticks": 0})
     );
     assert_eq!(
         p0["encore"],
-        serde_json::json!({"ticks_left": 50, "ready": true})
+        serde_json::json!({"ticks_left": 50, "ready": true, "ticks": 0})
     );
     assert!(v["players"][1].get("size").is_none());
     assert!(v["players"][1].get("encore").is_none());
@@ -282,7 +282,7 @@ fn the_wave_three_views_are_absent_at_zero_and_built_from_the_state() {
     let v = serde_json::to_value(e.snapshot()).unwrap();
     assert_eq!(
         v["players"][0]["encore"],
-        serde_json::json!({"ticks_left": 50})
+        serde_json::json!({"ticks_left": 50, "ticks": 0})
     );
 
     let at = Point::default();
