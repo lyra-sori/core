@@ -1031,13 +1031,15 @@ fn boss_gauge(r: &mut Rig) -> u32 {
 }
 
 /// A smash with two boxed active phases, a recovery between them.
-fn two_phases() -> Value {
+fn two_phases(keeps_hits: bool) -> Value {
     let phase = json!({ "kind": "active", "ticks": 2, "type": "slash", "damage": 10,
         "hit_box": { "type": "circle", "radius": 20_000,
                      "offset": { "forward": 0, "right": 0 } } });
+    let mut second = phase.clone();
+    second["keeps_hits"] = json!(keeps_hits);
     json!({ "inline": [
-        { "kind": "wind_up", "ticks": 3 }, phase.clone(),
-        { "kind": "recovery", "ticks": 2 }, phase,
+        { "kind": "wind_up", "ticks": 3 }, phase,
+        { "kind": "recovery", "ticks": 2 }, second,
         { "kind": "recovery", "ticks": 3 }] })
 }
 
@@ -1076,10 +1078,30 @@ fn a_listed_step_fills_the_boss_and_its_parts() {
     r.walk("AAB", 40);
     assert_eq!(boss_gauge(&mut r), 15, "body and two parts");
 
-    // A second phase of the same swing hits each target once.
-    let mut r = boss_rig(&listed(&["AAB"]).attack("AAB", two_phases()), 24, 2, 0, 0);
+    // An active phase starts a new hit list, so a second phase is a second landed hit: each lands
+    // the value once. A phase that keeps its hits lands none again.
+    let mut r = boss_rig(
+        &listed(&["AAB"]).attack("AAB", two_phases(false)),
+        24,
+        2,
+        0,
+        0,
+    );
     r.walk("AAB", 60);
-    assert_eq!(boss_gauge(&mut r), 15, "a second phase adds nothing");
+    assert_eq!(boss_gauge(&mut r), 30, "one value per landed hit");
+    let mut r = boss_rig(
+        &listed(&["AAB"]).attack("AAB", two_phases(true)),
+        24,
+        2,
+        0,
+        0,
+    );
+    r.walk("AAB", 60);
+    assert_eq!(
+        boss_gauge(&mut r),
+        15,
+        "a phase that keeps its hits adds nothing"
+    );
 
     // A staggered boss and an invulnerable one take none.
     let mut r = boss_rig(&listed(&["AAB"]), 24, 2, 600, 0);
@@ -1111,11 +1133,13 @@ fn the_breaker_scales_the_fill() {
     r.walk("AAB", 40);
     assert_eq!(elite_gauge(&mut r, 0), (10, 0), "5 doubled");
     let mut r = elite_rig(&setup, 1, 10);
-    r.walk("AAB", 40);
-    assert!(
-        elite_gauge(&mut r, 0).1 > 0,
-        "a fill that fills the gauge staggers it"
-    );
+    r.walk("AAB", 0);
+    let mut staggered = false;
+    for _ in 0..40 {
+        staggered |= elite_gauge(&mut r, 0).1 > 0;
+        r.tick(Input::default());
+    }
+    assert!(staggered, "a fill that fills the gauge staggers it");
 }
 
 /// S5: no value, no stagger; no gauge named anywhere, no fill and no panic.

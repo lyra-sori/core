@@ -100,6 +100,44 @@ fn down_hit(stage: &World, s: &mut State, w: &Swing, i: usize, events: &mut Vec<
     super::stun::land_knock_down(stage, s, owner, i, 0, events);
 }
 
+/// A player's own combo swing of a knockdown step hit `target`, an elite, the boss or a part,
+/// which resists the knockdown: the rules' knockdown value fills its gauge, once per landed hit
+/// (a knockback smash's own resisted fill already holds it). Cold: the caller has checked
+/// `World::has_stagger` and `has_down_grant`.
+#[inline(never)]
+fn knockdown_fill(
+    stage: &World,
+    s: &mut State,
+    w: &Swing,
+    target: Who,
+    events: &mut Vec<DomainEvent>,
+) {
+    if !w.combo || !stage.has_down || matches!(w.smash, Some(Smash::Knockback(_))) {
+        return;
+    }
+    let Some(owner) = s.players.of_id(w.owner) else {
+        return;
+    };
+    if s.players[owner].combat.step_flags & crate::limits::STEP_FLAG_KNOCKDOWN == 0 {
+        return;
+    }
+    let resists = match target {
+        Who::Enemy(i) => s.enemies[i].elite.is_some() && s.enemies[i].hp > 0,
+        _ => true,
+    };
+    if resists {
+        super::stun::fill(
+            stage,
+            s,
+            target,
+            owner,
+            stage.tuning.stagger_down,
+            w.damage,
+            events,
+        );
+    }
+}
+
 /// The boss, its parts and the enemies, in entity-ID order. An invulnerable boss shields its
 /// parts, as it does from orbs.
 pub(super) fn hit_enemy_side(
@@ -134,6 +172,9 @@ pub(super) fn hit_enemy_side(
                 if stage.has_stagger {
                     stagger_by(stage, s, me, w, Who::Boss, events);
                     resisted_move_fills(stage, s, me, w, Who::Boss, events);
+                    if stage.has_down_grant {
+                        knockdown_fill(stage, s, w, Who::Boss, events);
+                    }
                 }
             }
             let parts = s.boss.as_ref().map_or(0, |b| b.parts.len());
@@ -165,6 +206,9 @@ pub(super) fn hit_enemy_side(
                     if stage.has_stagger {
                         stagger_by(stage, s, me, w, Who::BossPart(i), events);
                         resisted_move_fills(stage, s, me, w, Who::BossPart(i), events);
+                        if stage.has_down_grant {
+                            knockdown_fill(stage, s, w, Who::BossPart(i), events);
+                        }
                     }
                 }
             }
@@ -236,6 +280,9 @@ pub(super) fn hit_enemy_side(
             if stage.has_stagger {
                 stagger_by(stage, s, me, w, Who::Enemy(i), events);
                 resisted_move_fills(stage, s, me, w, Who::Enemy(i), events);
+                if stage.has_down_grant {
+                    knockdown_fill(stage, s, w, Who::Enemy(i), events);
+                }
             }
             // C02: a combo hit that deals the enemy's poise makes it flinch; a smash's own stun
             // (applied inside `damage`) has already won.
