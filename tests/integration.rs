@@ -219,6 +219,7 @@ mod weapons_content;
 mod worst_case;
 mod worst_minute;
 mod x100;
+mod yo_yo_content;
 mod zone_bot;
 mod zones;
 

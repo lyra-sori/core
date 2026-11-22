@@ -90,11 +90,13 @@ fn the_upgrade_list_has_room_for_every_upgrade() {
 }
 
 #[test]
-fn every_registry_id_is_introduced_in_version_1() {
-    // Version 1 is the first version, so every ID is introduced in it.
+fn every_registry_id_is_introduced_in_version_1_but_the_yo_yo() {
+    // Version 1 is the first version, so every ID is introduced in it, except the Yo-Yo, which
+    // `sim_version` 2 brought (a pack of version 1 holds no entry for it).
     assert!(!ENTRIES.is_empty());
     for e in ENTRIES {
-        assert_eq!(e.introduced, 1, "{}", e.id);
+        let want = if e.id == "giant_yo_yo" { 2 } else { 1 };
+        assert_eq!(e.introduced, want, "{}", e.id);
     }
 }
 

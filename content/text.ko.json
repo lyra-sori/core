@@ -19,6 +19,22 @@
     "description": "공격이 10% 빨라져요",
     "title": "공격 속도"
   },
+  "expertise/big_top": {
+    "description": "강타를 모아 치고, 실패를 채워 꽉 찬 소용돌이로 정령 단계를 올려요",
+    "title": "빅탑"
+  },
+  "expertise/big_top_cap": {
+    "description": "정령 3단계에서는 강타가 맞을 때마다 크기 중첩이 2씩 쌓여요",
+    "title": "빅탑 정점"
+  },
+  "expertise/big_top_up_1": {
+    "description": "강타 없이 정령 단계가 유지되는 시간이 20초에서 30초로 늘어요",
+    "title": "빅탑 Ⅰ"
+  },
+  "expertise/big_top_up_2": {
+    "description": "꽉 찬 소용돌이가 3초에서 4초로 늘고 범위가 20% 넓어져요",
+    "title": "빅탑 Ⅱ"
+  },
   "expertise/breaker": {
     "description": "강타를 모아 치고 밀어내며, 강타가 경직과 균형을 더 빨리 무너뜨려요",
     "title": "파괴자"
@@ -35,9 +51,41 @@
     "description": "강타가 보스 부위를 더 빨리 부수고, 경직 시 폭발해 주변 적을 기절시켜요",
     "title": "파괴자 Ⅱ"
   },
+  "expertise/counter_snap": {
+    "description": "완벽한 회피 직후 요요를 휘둘러 반격해요: 큰 피해와 경직, 기절을 주고 주변 적을 끌어당겨요",
+    "title": "반격 스냅"
+  },
+  "expertise/counter_snap_cap": {
+    "description": "반격하면 사용한 회피 횟수를 하나 돌려줘요",
+    "title": "반격 스냅 정점"
+  },
+  "expertise/counter_snap_up_1": {
+    "description": "완벽한 회피 후 반격 가능 시간이 0.5초에서 약 0.57초로 늘어요",
+    "title": "반격 스냅 Ⅰ"
+  },
+  "expertise/counter_snap_up_2": {
+    "description": "반격하면 크기 중첩이 한 번에 가득 차요",
+    "title": "반격 스냅 Ⅱ"
+  },
   "expertise/damage": {
     "description": "피해가 10% 늘어요",
     "title": "피해"
+  },
+  "expertise/echo_string": {
+    "description": "강타가 끌어당기는 대신 출혈을 일으키고, 모든 던지기가 같은 선을 따라 두 번 더 때려요",
+    "title": "메아리 줄"
+  },
+  "expertise/echo_string_cap": {
+    "description": "다섯 번째 던지기가 각각 40% 피해로 두 번 더 때려요",
+    "title": "메아리 줄 정점"
+  },
+  "expertise/echo_string_up_1": {
+    "description": "반복 타격의 범위가 20% 넓어져요",
+    "title": "메아리 줄 Ⅰ"
+  },
+  "expertise/echo_string_up_2": {
+    "description": "던지기의 바깥쪽 절반을 맞힌 반복 타격이 크기 중첩을 하나 더하며, 던지기당 한 번이에요",
+    "title": "메아리 줄 Ⅱ"
   },
   "expertise/foresight_counter": {
     "description": "강타를 모아 치고, 적을 밀어내며 완벽한 회피 직후 반격해요",

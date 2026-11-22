@@ -1,5 +1,5 @@
 {
-  "weapons": [{ "id": "giant_hammer", "price": 12000 }],
+  "weapons": [{ "id": "giant_hammer", "price": 12000 }, { "id": "giant_yo_yo", "price": 12000 }],
   "perk_sets": [
     { "id": "vanguard", "price": 8000 },
     { "id": "scout", "price": 8000 },
@@ -29,6 +29,11 @@
       { "id": "spirit_blade", "price": 25000 },
       { "id": "foresight_counter", "price": 25000 },
       { "id": "judgement_cut", "price": 25000 }
+    ] },
+    { "weapon": "giant_yo_yo", "styles": [
+      { "id": "big_top", "price": 25000 },
+      { "id": "counter_snap", "price": 25000 },
+      { "id": "echo_string", "price": 25000 }
     ] }
   ],
   "expertise_levels": 5,

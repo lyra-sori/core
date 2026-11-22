@@ -36,7 +36,12 @@ fn the_bundled_weapons_file_holds_the_hammer_and_sword_trees_as_before() {
         .remove("hold")
         .expect("a hold");
     let mut now = serde_json::Map::new();
+    // The weapons the old file held: a weapon the old content never had (the Yo-Yo) is read by
+    // `yo_yo_content`, not matched against `BEFORE`.
     for weapon in file["weapons"].as_array().expect("a weapons list") {
+        if before.get(weapon["id"].as_str().unwrap()).is_none() {
+            continue;
+        }
         let mut trees = serde_json::Map::new();
         for tree in weapon["trees"].as_array().expect("a trees list") {
             trees.insert(
@@ -128,7 +133,7 @@ fn the_bundled_file_is_what_the_bundled_pack_holds() {
     let w = Weapons::parse(common::bundled_file("weapons"), Versions::CURRENT).unwrap();
     assert_eq!(&w, Weapons::bundled());
     let ids: Vec<_> = w.ids().map(|i| i.as_str()).collect();
-    assert_eq!(ids, ["giant_hammer", "giant_sword"]);
+    assert_eq!(ids, ["giant_hammer", "giant_sword", "giant_yo_yo"]);
 }
 
 #[test]
