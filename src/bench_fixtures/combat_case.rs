@@ -193,6 +193,18 @@ pub fn prepare(engine: &mut Engine) {
     prepare_party(engine, 1);
 }
 
+/// Marks every present player as owing a rune fire, as a consumer would mid-step: the next
+/// landed combo hit of each fires every rune held (`tests/alloc.rs`; no bench uses it).
+pub fn owe_rune_fire(engine: &mut Engine) {
+    let Run::V2 { state, .. } = engine.bench_run_mut() else {
+        panic!("the live rules");
+    };
+    for p in 0..state.players.len() {
+        let me = PlayerIdx::new(u8::try_from(p).expect("a slot")).expect("a slot");
+        state.players[me].combat.rune_fire_owed = 1;
+    }
+}
+
 /// `prepare` for a party of `party`: the repeats are shared by the slots, `n % party` owning
 /// repeat `n` (22, 21 and 21 of 64 for 3), so every slot's runes fire on the hits.
 pub fn prepare_party(engine: &mut Engine, party: u8) {

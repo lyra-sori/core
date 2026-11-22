@@ -455,6 +455,32 @@ fn the_combat_ticks_after_the_measured_one_allocate_nothing() {
     }
 }
 
+/// The rune fire owed at every tick, with the seven runes held over the crowd at the cap: the
+/// owed fire starts the runes' attacks in their own slots and allocates nothing after load (T1b).
+/// A guard: green from the start, since a forced fire starts a run as the normal fire does.
+#[test]
+fn an_owed_rune_fire_allocates_nothing() {
+    use stella_rain_core::bench_fixtures::combat_case;
+    let run = |owe: bool| {
+        let mut engine = combat_case::warmed_up();
+        let from = combat_case::WARMUP_TICKS + 1;
+        for tick in from..=from + 60 {
+            combat_case::prepare(&mut engine);
+            if owe {
+                combat_case::owe_rune_fire(&mut engine);
+            }
+            let counts = counted3(|| combat_case::play(&mut engine, tick));
+            assert_eq!(
+                counts,
+                pin(0, 0, 0),
+                "tick {tick}: (allocs, reallocs, frees)"
+            );
+        }
+        engine.state_hash()
+    };
+    assert_ne!(run(true), run(false), "the owed fire changed the run");
+}
+
 #[test]
 fn the_hit_tick_allocates_as_pinned() {
     measure_case("hit_tick", bench_fixtures::hit_tick);
