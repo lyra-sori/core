@@ -15,6 +15,10 @@ use serde_json::{Value, json};
 
 const ME: PlayerIdx = PlayerIdx::SOLO;
 
+fn slot(i: u8) -> PlayerIdx {
+    PlayerIdx::new(i).expect("a slot")
+}
+
 const BIG: u32 = 1_000_000_000;
 /// Ahead of the arc's centre (8 px out) and of its widened centre (up to 12 px), so a widened
 /// arc still covers it.
@@ -30,12 +34,18 @@ struct Cfg {
     stacks: Option<(u32, u32, u32)>,
     pull: bool,
     second_pull: bool,
+    /// A `repeat` on the first step (30 ticks later, half the damage, on the hit list).
+    repeat: bool,
+    /// A lingering area on the first step's active phase, wide enough to reach past the step.
+    zone: bool,
 }
 
 const STACKS: Cfg = Cfg {
     stacks: Some((20, 3, 300)),
     pull: false,
     second_pull: false,
+    repeat: false,
+    zone: false,
 };
 
 fn pack(cfg: Cfg) -> Pack {
@@ -50,6 +60,23 @@ fn pack(cfg: Cfg) -> Pack {
             .expect("the Sword");
         w["trees"][0]["weapon"]["size_stacks"] =
             json!({ "pct_per_stack": pct, "max_stacks": max, "ticks": ticks });
+    }
+    if cfg.zone {
+        let w = v["weapons"]["weapons"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|w| w["id"] == "giant_sword")
+            .expect("the Sword");
+        w["trees"][0]["weapon"]["combo"]["main"]["attack"] = json!({ "inline": [
+            { "kind": "wind_up", "ticks": 4 },
+            { "kind": "active", "ticks": 3, "type": "slash",
+              "hit_box": { "type": "arc", "radius": 8192, "half_angle": 15360,
+                           "offset": { "forward": 2048, "right": 0 } },
+              "linger": { "anchor": "place", "ticks": 120, "rate_ticks": 5,
+                          "shape": { "type": "circle", "radius": 38_400 }, "damage_pct": 30 } },
+            { "kind": "recovery", "ticks": 10 }
+        ] });
     }
     if cfg.pull {
         let w = v["expertise"]["weapons"]
@@ -76,6 +103,11 @@ fn pack(cfg: Cfg) -> Pack {
                   { "kind": "recovery", "ticks": 6 }] } } },
             { "type": "spirit", "decay_ticks": 1200, "levels": levels }
         ]);
+        if cfg.repeat {
+            w["styles"][0]["kinds"].as_array_mut().unwrap().push(json!({
+                "type": "repeat", "step": ["main"], "after_ticks": 30, "repeat_pct": 50,
+                "anchor": "hit_list", "proc_pct": 100 }));
+        }
     }
     Pack::from_bytes(&serde_json::to_vec(&v).unwrap()).expect("the test pack")
 }
@@ -110,6 +142,10 @@ struct Rig {
 }
 
 fn rig(cfg: Cfg, foes: u32) -> Rig {
+    rig_n(cfg, foes, 1)
+}
+
+fn rig_n(cfg: Cfg, foes: u32, players: u8) -> Rig {
     let pack = pack(cfg);
     let setup = RunSetup {
         mode: "time_limit".into(),
@@ -117,7 +153,7 @@ fn rig(cfg: Cfg, foes: u32) -> Rig {
         seed: 20_261_122,
         ..RunSetup::default()
     };
-    let mut e = Engine::start_party_with(&setup, pack.content(), 1).expect("a run");
+    let mut e = Engine::start_party_with(&setup, pack.content(), players).expect("a run");
     while !st(&mut e).enemies.iter().any(|x| x.hp > 0 && !x.hidden()) {
         e.step(&[Input::default(); 3]);
     }
@@ -137,12 +173,15 @@ fn rig(cfg: Cfg, foes: u32) -> Rig {
         s.enemies.push(f);
     }
     s.next_id += foes;
-    let p = &mut s.players[ME];
-    p.hp = 1_000;
-    p.max_hp = 1_000;
-    p.invulnerable = 0;
-    if let Some(g) = s.players.career_mut(ME).expertise.as_mut() {
-        g.style = Some(0);
+    for i in 0..players {
+        let me = slot(i);
+        let p = &mut s.players[me];
+        p.hp = 1_000;
+        p.max_hp = 1_000;
+        p.invulnerable = 0;
+        if let Some(g) = s.players.career_mut(me).expertise.as_mut() {
+            g.style = Some(0);
+        }
     }
     Rig { e }
 }
@@ -358,6 +397,8 @@ const PULL: Cfg = Cfg {
     stacks: None,
     pull: true,
     second_pull: false,
+    repeat: false,
+    zone: false,
 };
 
 fn at_level(r: &mut Rig, level: u8) {
@@ -446,4 +487,301 @@ fn the_pull_numbers_are_the_levels_or_the_lowest_entry() {
         levels: vec![fx(None)],
     };
     assert_eq!(none.normal_pull_at(1), None);
+}
+
+// ---- T7 (the rest): who the pull does not reach ----
+
+use super::state::{EliteState, HeldRune, PartState, Stagger};
+use crate::rune::Rune;
+
+fn make_elite(r: &mut Rig, i: usize) {
+    let s = st(&mut r.e);
+    let at = s.enemies[i].at;
+    s.enemies[i].elite = Some(EliteState {
+        home: at,
+        called: false,
+        boss_call: Default::default(),
+        disguised: false,
+        stagger: Stagger::default(),
+    });
+}
+
+fn gap_between(a: Point, b: Point) -> i64 {
+    let (dx, dy) = (i64::from(a.x.0 - b.x.0), i64::from(a.y.0 - b.y.0));
+    (dx * dx + dy * dy).isqrt()
+}
+
+/// A normal step at spirit `level`, the foes laid out at `px` for the first 5 ticks, then free.
+fn pulled_run(cfg: Cfg, level: u8, px: &[i32], prep: impl Fn(&mut Rig)) -> Rig {
+    let mut r = rig(cfg, px.len() as u32);
+    prep(&mut r);
+    at_level(&mut r, level);
+    r.step_placed(false, px, 5, 40);
+    r
+}
+
+/// An elite is hit and is not pulled: it stands where the same hit with no pull leaves it, with
+/// no move order, and its stagger gauge is the same (the pull's own stagger is a smash's).
+#[test]
+fn an_elite_is_not_pulled_and_takes_no_extra_stagger() {
+    let elite = |r: &mut Rig| make_elite(r, 0);
+    let mut pulled = pulled_run(PULL, 2, &[24], elite);
+    let mut plain = pulled_run(PULL, 1, &[24], elite);
+    let (p, q) = (&st(&mut pulled.e).enemies[0], &st(&mut plain.e).enemies[0]);
+    assert!(p.hp < BIG, "the step did hit it");
+    assert!(p.order.is_none());
+    assert_eq!(p.at, q.at, "not drawn in");
+    assert_eq!(
+        p.elite.as_ref().unwrap().stagger.gauge,
+        q.elite.as_ref().unwrap().stagger.gauge
+    );
+}
+
+fn boss_part_rig(level: u8) -> Rig {
+    let mut r = rig(PULL, 0);
+    let mut n = 0;
+    while st(&mut r.e).boss.is_none() && n < 40_000 {
+        r.idle(1);
+        let s = st(&mut r.e);
+        s.enemies.clear();
+        s.players[ME].hp = 1_000;
+        n += 1;
+    }
+    let s = st(&mut r.e);
+    s.players[ME].hp = 1_000;
+    let b = s.boss.as_mut().expect("a boss");
+    b.invulnerable = 0;
+    let kind = b.kind;
+    let id = EntityId(s.next_id);
+    s.next_id += 1;
+    s.boss.as_mut().unwrap().parts = vec![PartState {
+        id,
+        name: crate::id::ContentId::from("horn"),
+        kind,
+        hp: BIG,
+        max_hp: BIG,
+        defence: 0,
+        offset: Point::default(),
+        radius: Fx::px(20).0,
+        statuses: Default::default(),
+    }];
+    at_level(&mut r, level);
+    for tick in 0..40u32 {
+        let s = st(&mut r.e);
+        let (at, facing) = (s.players[ME].at, s.players[ME].facing);
+        let scale = i64::from(crate::trig::SCALE);
+        let along = i64::from(Fx::px(24).0);
+        let b = s.boss.as_mut().unwrap();
+        b.invulnerable = 0;
+        if tick < 5 {
+            b.at = Point {
+                x: Fx(at.x.0 + i32::try_from(i64::from(facing.x) * along / scale).unwrap_or(0)),
+                y: Fx(at.y.0 + i32::try_from(i64::from(facing.y) * along / scale).unwrap_or(0)),
+            };
+            b.parts[0].hp = BIG;
+        }
+        let input = Input {
+            main: tick == 0,
+            ..Input::default()
+        };
+        r.e.step(&[input, Input::default(), Input::default()]);
+    }
+    r
+}
+
+/// The boss and its parts have no pull arm: a pulled step leaves the boss, its hit points and
+/// its part exactly as the same step with no pull does.
+#[test]
+fn the_boss_and_its_parts_are_not_pulled() {
+    let (mut pulled, mut plain) = (boss_part_rig(2), boss_part_rig(1));
+    let (p, q) = (
+        st(&mut pulled.e).boss.as_ref().unwrap().clone(),
+        st(&mut plain.e).boss.as_ref().unwrap().clone(),
+    );
+    assert!(p.parts[0].hp < BIG, "the step did hit the part");
+    assert_eq!((p.at, p.hp, p.parts[0].hp), (q.at, q.hp, q.parts[0].hp));
+}
+
+/// Two players each pull what they hit toward their own player.
+#[test]
+fn two_players_each_pull_toward_their_own() {
+    let run = |level: u8| {
+        let mut r = rig_n(PULL, 2, 2);
+        {
+            let s = st(&mut r.e);
+            let (at, facing) = (s.players[ME].at, s.players[ME].facing);
+            let p1 = &mut s.players[slot(1)];
+            p1.at = Point {
+                x: Fx(at.x.0 + Fx::px(500).0),
+                y: at.y,
+            };
+            p1.facing = facing;
+        }
+        for i in 0..2 {
+            let c = &mut st(&mut r.e).players[slot(i)].combat;
+            c.spirit_level = level;
+            c.spirit_decay = 1200;
+        }
+        for k in 0..40u32 {
+            let s = st(&mut r.e);
+            let facing = s.players[ME].facing;
+            let scale = i64::from(crate::trig::SCALE);
+            for i in 0..2usize {
+                let owner = s.players[slot(i as u8)].at;
+                let along = i64::from(Fx::px(24).0);
+                if k < 5 {
+                    s.enemies[i].hp = BIG;
+                    s.enemies[i].at = Point {
+                        x: Fx(owner.x.0
+                            + i32::try_from(i64::from(facing.x) * along / scale).unwrap_or(0)),
+                        y: Fx(owner.y.0
+                            + i32::try_from(i64::from(facing.y) * along / scale).unwrap_or(0)),
+                    };
+                }
+            }
+            let press = Input {
+                main: k == 0,
+                ..Input::default()
+            };
+            r.e.step(&[press, press, Input::default()]);
+        }
+        let s = st(&mut r.e);
+        [0usize, 1].map(|i| gap_between(s.enemies[i].at, s.players[slot(i as u8)].at))
+    };
+    let (pulled, plain) = (run(2), run(1));
+    for i in 0..2 {
+        assert!(
+            pulled[i] < plain[i],
+            "player {i}'s foe: {pulled:?} vs {plain:?}"
+        );
+    }
+}
+
+/// A down clears the step's bits with the step, and a downed player's step lands no hit.
+#[test]
+fn a_down_clears_the_step_bits_and_lands_nothing() {
+    let mut r = rig_n(PULL, 1, 2);
+    for i in 0..2 {
+        let c = &mut st(&mut r.e).players[slot(i)].combat;
+        c.spirit_level = 2;
+        c.spirit_decay = 1200;
+    }
+    let press = Input {
+        main: true,
+        ..Input::default()
+    };
+    r.e.step(&[Input::default(), press, Input::default()]);
+    let flags = st(&mut r.e).players[slot(1)].combat.step_flags;
+    assert_eq!(
+        flags & STEP_FLAG_NORMAL_PULL,
+        STEP_FLAG_NORMAL_PULL,
+        "stamped"
+    );
+    // The down: a hit taking the last hit point in a party calls `stand_down`.
+    {
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        state.players[slot(1)].hp = 0;
+        super::player::stand_down(world, state, slot(1), &mut Vec::new());
+    }
+    for _ in 0..40 {
+        r.e.step(&[Input::default(); 3]);
+    }
+    let s = st(&mut r.e);
+    assert_eq!(
+        s.players[slot(1)].combat.step_flags,
+        0,
+        "a down clears the bits"
+    );
+    assert!(s.enemies.iter().all(|e| e.order.is_none()));
+}
+
+/// A queued repeat does not pull: once the step's own order has run out (the flinch holds it
+/// for a while), the repeat's deal 30 ticks after the hit leaves no new move order.
+#[test]
+fn a_queued_repeat_does_not_pull() {
+    let mut r = rig(
+        Cfg {
+            repeat: true,
+            ..PULL
+        },
+        1,
+    );
+    at_level(&mut r, 2);
+    let mut hp_before = 0;
+    let mut orders_after = Vec::new();
+    for k in 0..70u32 {
+        if k < 5 {
+            r.place(&[24]);
+        }
+        let press = Input {
+            main: k == 0,
+            ..Input::default()
+        };
+        r.e.step(&[press, Input::default(), Input::default()]);
+        let e = &st(&mut r.e).enemies[0];
+        if k == 26 {
+            hp_before = e.hp;
+        }
+        if k >= 26 {
+            orders_after.push(e.order.is_some());
+        }
+    }
+    let e = &st(&mut r.e).enemies[0];
+    assert!(
+        e.hp < hp_before,
+        "the repeat dealt after the step's own order ended"
+    );
+    assert!(orders_after.iter().all(|o| !o), "no pull from the repeat");
+}
+
+/// A lingering area's hits do not pull: the area reaches an enemy the step never touches, and it
+/// stands where the same step with no pull leaves it.
+#[test]
+fn a_zone_does_not_pull() {
+    let cfg = Cfg { zone: true, ..PULL };
+    let run = |level: u8| {
+        let mut r = rig(cfg, 2);
+        at_level(&mut r, level);
+        r.step_placed(false, &[24, 150], 5, 40);
+        r
+    };
+    let (mut pulled, mut plain) = (run(2), run(1));
+    let (p, q) = (
+        st(&mut pulled.e).enemies[1].clone(),
+        st(&mut plain.e).enemies[1].clone(),
+    );
+    assert!(p.hp < BIG, "the area did hit it");
+    assert_eq!(p.at, q.at);
+}
+
+/// A rune's own run does not pull: the explosion reaches an enemy 72 px out that the step (it
+/// reaches 54 px) never touches, and it stands where the same step with no pull leaves it.
+#[test]
+fn a_rune_run_does_not_pull() {
+    let run = |level: u8| {
+        let mut r = rig(PULL, 2);
+        // The first foe is an elite: hit (the rune fires) but never pulled, so it does not push
+        // the second apart differently in the two runs.
+        make_elite(&mut r, 0);
+        {
+            let rs = &mut st(&mut r.e).players[ME].runes;
+            rs.clear();
+            rs.push(HeldRune {
+                rune: Rune::Explosion,
+                cooldown_left: 0,
+            });
+        }
+        at_level(&mut r, level);
+        r.step_placed(false, &[24, 72], 5, 40);
+        r
+    };
+    let (mut pulled, mut plain) = (run(2), run(1));
+    let (p, q) = (
+        st(&mut pulled.e).enemies[1].clone(),
+        st(&mut plain.e).enemies[1].clone(),
+    );
+    assert!(p.hp < BIG, "the explosion did hit it");
+    assert_eq!(p.at, q.at);
 }
