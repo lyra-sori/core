@@ -143,7 +143,7 @@ fn no_element(v: &Value) {
 }
 
 #[test]
-fn the_weapons_file_ends_with_the_umbrella_and_its_base_tree_is_plain() {
+fn the_weapons_file_lists_the_umbrella_in_registry_order_and_its_base_tree_is_plain() {
     let w = Weapons::parse(
         common::bundled_file("weapons"),
         stella_rain_core::version::Versions::CURRENT,
@@ -155,8 +155,8 @@ fn the_weapons_file_ends_with_the_umbrella_and_its_base_tree_is_plain() {
         [
             "giant_hammer",
             "giant_sword",
-            "giant_yo_yo",
-            "giant_umbrella"
+            "giant_umbrella",
+            "giant_yo_yo"
         ]
     );
 

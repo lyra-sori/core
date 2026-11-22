@@ -138,8 +138,8 @@ fn the_bundled_file_is_what_the_bundled_pack_holds() {
         [
             "giant_hammer",
             "giant_sword",
-            "giant_yo_yo",
-            "giant_umbrella"
+            "giant_umbrella",
+            "giant_yo_yo"
         ]
     );
 }
