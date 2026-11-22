@@ -160,7 +160,7 @@ fn a_later_spirit_past_the_caps_is_clamped() {
     );
     assert_eq!(g.decay_ticks, crate::limits::MAX_SPIRIT_DECAY_TICKS);
     assert_eq!(g.levels.len(), usize::from(crate::limits::MAX_SPIRIT_LEVEL));
-    let fx = g.levels[0];
+    let fx = &g.levels[0];
     assert_eq!(fx.damage_pct, crate::limits::MAX_PCT);
     assert_eq!(fx.range_pct, crate::rewards::MAX_RANGE_PCT);
     assert_eq!(fx.bleed_stacks, crate::expertise::MAX_SPIRIT_BLEED_STACKS);

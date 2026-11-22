@@ -165,6 +165,27 @@ impl StepRef {
         }
     }
 
+    /// Whether the reference names the combo step reached by `path` (one bit a press from bit 0,
+    /// 1 for a smash) at `depth` presses, with no allocation: a path equal to the presses, a group
+    /// holding them. A step of the dash branch (`dash`) is named by nothing, depth 0 neither.
+    #[allow(dead_code)] // read by the surge in a later commit
+    pub(crate) fn names(&self, path: u32, depth: u8, dash: bool) -> bool {
+        if dash || depth == 0 || u32::from(depth) > MAX_COMBO_DEPTH {
+            return false;
+        }
+        let low = path & ((1u32 << depth) - 1);
+        match self {
+            Self::Path(p) => {
+                p.len() == usize::from(depth)
+                    && p.iter()
+                        .enumerate()
+                        .all(|(i, press)| (low >> i & 1 == 1) == matches!(press, Press::Smash))
+            }
+            Self::Group(StepGroup::Normals) => low == 0 && u32::from(depth) < MAX_COMBO_DEPTH,
+            Self::Group(StepGroup::Smashes) => low == 1u32 << (depth - 1),
+        }
+    }
+
     /// The members the combo tree `branches` has, in `members` order.
     pub(crate) fn members_in(&self, branches: &Branches) -> Vec<Vec<Press>> {
         let mut members = self.members();

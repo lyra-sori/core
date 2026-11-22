@@ -40,7 +40,7 @@ fn each_effect_folds_into_its_level() {
         ),
         (2, 30, 3)
     );
-    let l0 = g.levels[0];
+    let l0 = g.levels[0].clone();
     assert_eq!(
         (
             l0.size_stack_ticks_pct,
@@ -51,7 +51,7 @@ fn each_effect_folds_into_its_level() {
         ),
         (0, 0, 0, 0, 0)
     );
-    let l1 = g.levels[1];
+    let l1 = g.levels[1].clone();
     assert_eq!((l1.size_stack_cap, l1.extra_presses), (0, 0));
 }
 
@@ -91,7 +91,7 @@ fn the_folds_are_clamped_again() {
         { "type": "extra_presses", "presses": 99 },
         { "type": "size_stack_ticks_pct", "pct": 4_000_000_000u32 }
     ]] })]);
-    let fx = g.levels[0];
+    let fx = g.levels[0].clone();
     assert_eq!(fx.size_stack_cap, u32::from(MAX_SIZE_STACKS));
     assert_eq!(fx.size_stacks_per_hit, u32::from(MAX_SIZE_STACKS));
     assert_eq!(fx.rune_cooldown_pct, MAX_RUNE_HASTE_PCT);
@@ -112,6 +112,45 @@ fn the_raise_is_spirit_wide() {
     assert_eq!(folded(&[with(Some(9))]).raise_per_smash, MAX_SPIRIT_LEVEL);
     assert_eq!(folded(&[with(Some(2)), with(None)]).raise_per_smash, 2);
     assert_eq!(folded(&[with(Some(2)), with(Some(1))]).raise_per_smash, 1);
+}
+
+/// F5: `rune_surge` and `smash_repeat` fold into their own level's entry; other fields stay and a
+/// later fold replaces the same effect of that level only.
+#[test]
+fn the_surge_and_the_smash_repeat_fold_into_their_level() {
+    use crate::event::Press::{Main as A, Smash as B};
+    let g = folded(&[json!({ "decay_ticks": 100, "levels": [
+        [], [{ "type": "rune_surge", "steps": [[ "main", "main" ]] }],
+        [{ "type": "smash_repeat", "repeats": [{ "after_ticks": 20, "repeat_pct": 60 }] },
+         { "type": "rune_surge", "steps": [] }]
+    ] })]);
+    assert_eq!(g.levels[0].rune_surge, None);
+    assert_eq!(
+        g.levels[1].rune_surge,
+        Some(vec![crate::expertise::StepRef::Path(vec![A, A])])
+    );
+    assert!(g.levels[1].smash_repeat.is_empty());
+    assert_eq!(
+        g.levels[2].rune_surge,
+        Some(Vec::new()),
+        "empty: the level reached only"
+    );
+    assert_eq!(g.levels[2].smash_repeat.len(), 1);
+    assert_eq!(g.levels[2].smash_repeat[0].repeat_pct, 60);
+    let _ = B;
+    let g = folded(&[
+        json!({ "decay_ticks": 100, "levels": [[
+            { "type": "rune_surge", "steps": [[ "main" ]] },
+            { "type": "smash_repeat", "repeats": [{ "after_ticks": 20, "repeat_pct": 60 }] }]] }),
+        json!({ "decay_ticks": 100, "levels": [[
+            { "type": "smash_repeat", "repeats": [{ "after_ticks": 30, "repeat_pct": 10 }] }]] }),
+    ]);
+    assert_eq!(g.levels[0].smash_repeat[0].after_ticks, 30, "replaced");
+    assert_eq!(
+        g.levels[0].rune_surge.as_ref().map(Vec::len),
+        Some(1),
+        "kept"
+    );
 }
 
 // ---- The play: a rig on the Sword ----

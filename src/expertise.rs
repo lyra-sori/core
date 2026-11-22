@@ -117,6 +117,8 @@ pub(crate) use style::{
 #[cfg(test)]
 mod kind_name_tests;
 #[cfg(test)]
+mod step_names_tests;
+#[cfg(test)]
 pub(crate) use style::{sooner_at, step_ref};
 pub use types::{
     AreaBonus, Breaker, BreakerEffect, BurstEffect, ComboTempo, CounterBonus, CounterEffect,

@@ -125,7 +125,7 @@ pub(crate) struct SpiritGrant {
 }
 
 /// One spirit level's effects, 0 where it has none.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SpiritFx {
     /// Added to the attack-up percent of a combo step.
     pub damage_pct: u32,
@@ -145,6 +145,11 @@ pub(crate) struct SpiritFx {
     pub rune_cooldown_pct: u32,
     /// Presses added to a smash's counted presses.
     pub extra_presses: u32,
+    /// The steps that owe a rune fire at their first landed hit, if this level names a surge:
+    /// `Some(vec![])` is "the level reached only".
+    pub rune_surge: Option<Vec<crate::expertise::StepRef>>,
+    /// The repeats a smash step queues at its last active phase's end, none where unnamed.
+    pub smash_repeat: Vec<crate::expertise::SmashRepeat>,
 }
 
 impl SpiritGrant {
@@ -772,8 +777,8 @@ pub(in crate::sim) fn spirit_fold(g: &mut SpiritGrant, sp: &crate::expertise::Sp
                 SpiritEffect::ExtraPresses { presses } => {
                     fx.extra_presses = (*presses).min(crate::expertise::MAX_COUNTED_PRESSES);
                 }
-                // Typed and viewed only: no rule reads these yet.
-                SpiritEffect::RuneSurge { .. } | SpiritEffect::SmashRepeat { .. } => {}
+                SpiritEffect::RuneSurge { steps } => fx.rune_surge = Some(steps.clone()),
+                SpiritEffect::SmashRepeat { repeats } => fx.smash_repeat = repeats.clone(),
             }
         }
     }
