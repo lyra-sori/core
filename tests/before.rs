@@ -30,6 +30,18 @@ fn json_of(bytes: &[u8]) -> Value {
     serde_json::from_slice(bytes).expect("a fixture is JSON")
 }
 
+/// Appends to `old` a clone of its `template` entry under each ID `bundled` holds and `old` lacks.
+fn append_lacking(old: &mut Vec<Value>, bundled: &[Value], template: &str) {}
+
+/// The old expertise file (reader to come).
+fn expertise_file() -> Value {
+    json_of(EXPERTISE)
+}
+
+fn introduced_rows() -> Value {
+    json_of(INTRODUCED_EXPERTISE)
+}
+
 /// The bundled pack as JSON with the old content patched in.
 pub fn pack_value() -> Value {
     let mut v: Value = json_of(Pack::BUNDLED);
@@ -103,4 +115,84 @@ pub fn inline_weapon(id: &str) -> Value {
         .find(|w| w["id"] == id)
         .unwrap_or_else(|| panic!("no weapon {id}"));
     json!({ "inline": weapon["trees"][0]["weapon"] })
+}
+
+#[cfg(test)]
+mod reader_tests {
+    use super::*;
+
+    fn entry(id: &str, marker: &str) -> Value {
+        json!({ "weapon": id, "styles": [marker] })
+    }
+
+    fn row(id: &str, marker: &str) -> Value {
+        json!({ "weapon": id, "ids": [marker] })
+    }
+
+    fn ids(list: &[Value]) -> Vec<String> {
+        list.iter()
+            .map(|e| e["weapon"].as_str().expect("an ID").to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn a_weapon_only_the_bundle_holds_gets_the_sword_s_entry() {
+        let bundled = [
+            entry("giant_hammer", "b"),
+            entry("giant_sword", "b"),
+            entry("giant_tuna", "b"),
+        ];
+        let mut old = vec![entry("giant_hammer", "h"), entry("giant_sword", "s")];
+        append_lacking(&mut old, &bundled, "giant_sword");
+        assert_eq!(ids(&old), ["giant_hammer", "giant_sword", "giant_tuna"]);
+        assert_eq!(old[0], entry("giant_hammer", "h"));
+        assert_eq!(old[1], entry("giant_sword", "s"));
+        assert_eq!(old[2], entry("giant_tuna", "s"));
+
+        let bundled = [row("giant_sword", "b"), row("giant_tuna", "b")];
+        let mut old = vec![row("giant_sword", "s")];
+        append_lacking(&mut old, &bundled, "giant_sword");
+        assert_eq!(old, [row("giant_sword", "s"), row("giant_tuna", "s")]);
+    }
+
+    #[test]
+    fn a_weapon_the_old_content_has_is_never_replaced() {
+        let bundled = [entry("giant_hammer", "bundled"), entry("giant_sword", "b")];
+        let mut old = vec![entry("giant_hammer", "h"), entry("giant_sword", "s")];
+        append_lacking(&mut old, &bundled, "giant_sword");
+        assert_eq!(old, [entry("giant_hammer", "h"), entry("giant_sword", "s")]);
+    }
+
+    #[test]
+    fn a_second_missing_weapon_is_appended_in_the_bundle_s_order() {
+        let bundled = [
+            entry("giant_sword", "b"),
+            entry("giant_tuna", "b"),
+            entry("giant_orca", "b"),
+        ];
+        let mut old = vec![entry("giant_sword", "s")];
+        append_lacking(&mut old, &bundled, "giant_sword");
+        assert_eq!(ids(&old), ["giant_sword", "giant_tuna", "giant_orca"]);
+        assert_eq!(old[1], entry("giant_tuna", "s"));
+        assert_eq!(old[2], entry("giant_orca", "s"));
+    }
+
+    #[test]
+    fn the_reader_lists_the_bundled_weapons_exactly() {
+        let bundled: Value = json_of(Pack::BUNDLED);
+        let sorted = |v: &Value| {
+            let mut ids = ids(v.as_array().expect("a list"));
+            ids.sort();
+            ids
+        };
+        let expertise = expertise_file();
+        let held = sorted(&expertise["weapons"]);
+        assert_eq!(held, sorted(&bundled["expertise"]["weapons"]));
+        assert!(held.windows(2).all(|w| w[0] != w[1]), "no duplicate ID");
+        let rows = introduced_rows();
+        let held = sorted(&rows);
+        assert_eq!(held, sorted(&bundled["introduced"]["expertise"]));
+        assert!(held.windows(2).all(|w| w[0] != w[1]), "no duplicate ID");
+        pack();
+    }
 }
