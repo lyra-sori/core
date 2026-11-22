@@ -17,26 +17,26 @@ use crate::run_setup::RunSetup;
 use crate::rune::Rune;
 use serde_json::{Value, json};
 
-const ME: PlayerIdx = PlayerIdx::SOLO;
+pub(super) const ME: PlayerIdx = PlayerIdx::SOLO;
 const BIG: u32 = 1_000_000_000;
 /// Where a foe that must not be hit stands: far off the side.
-const FAR: i32 = -1;
+pub(super) const FAR: i32 = -1;
 
 /// The test gauge: 100 long. `per_step` 10, `step_cap` 20 unless a case says.
 #[derive(Clone, Copy)]
-struct Cfg {
-    per_step: u32,
-    per_hit: u32,
-    step_cap: u32,
-    per_rune: u32,
-    outer_half_pct: u32,
-    per_smash_hit: u32,
-    smash_cap: u32,
+pub(super) struct Cfg {
+    pub(super) per_step: u32,
+    pub(super) per_hit: u32,
+    pub(super) step_cap: u32,
+    pub(super) per_rune: u32,
+    pub(super) outer_half_pct: u32,
+    pub(super) per_smash_hit: u32,
+    pub(super) smash_cap: u32,
     /// A `proc_factor` on the first step, at this percent.
-    proc_pct: Option<u32>,
+    pub(super) proc_pct: Option<u32>,
 }
 
-const BASE: Cfg = Cfg {
+pub(super) const BASE: Cfg = Cfg {
     per_step: 10,
     per_hit: 0,
     step_cap: 20,
@@ -88,7 +88,7 @@ fn pack(cfg: Cfg, extra: Vec<Value>) -> Pack {
     Pack::from_bytes(&serde_json::to_vec(&v).unwrap()).expect("the test pack")
 }
 
-fn st(e: &mut Engine) -> &mut State {
+pub(super) fn st(e: &mut Engine) -> &mut State {
     match e.run_mut() {
         Run::V2 { state, .. } => state,
         Run::V1 { .. } => panic!("the live rules"),
@@ -117,12 +117,12 @@ impl Trace {
     }
 }
 
-struct Rig {
-    e: Engine,
-    foes: Vec<EntityId>,
+pub(super) struct Rig {
+    pub(super) e: Engine,
+    pub(super) foes: Vec<EntityId>,
 }
 
-fn rig(cfg: Cfg, players: u8, foes: u32) -> Rig {
+pub(super) fn rig(cfg: Cfg, players: u8, foes: u32) -> Rig {
     rig_with(cfg, players, foes, vec![])
 }
 
@@ -170,7 +170,7 @@ fn rig_with(cfg: Cfg, players: u8, foes: u32, extra: Vec<Value>) -> Rig {
 
 impl Rig {
     /// Stands foe `i` `px` pixels ahead of player 0 (`FAR`: out of every reach).
-    fn place(&mut self, layout: &[i32]) {
+    pub(super) fn place(&mut self, layout: &[i32]) {
         let s = st(&mut self.e);
         let (at, facing) = (s.players[ME].at, s.players[ME].facing);
         s.enemies.retain(|x| self.foes.contains(&x.id));
@@ -193,7 +193,7 @@ impl Rig {
         }
     }
 
-    fn runes(&mut self, held: &[(Rune, u32)]) {
+    pub(super) fn runes(&mut self, held: &[(Rune, u32)]) {
         let r = &mut st(&mut self.e).players[ME].runes;
         r.clear();
         for &(rune, cooldown_left) in held {
@@ -204,7 +204,7 @@ impl Rig {
         }
     }
 
-    fn gauge(&mut self) -> (u32, u32) {
+    pub(super) fn gauge(&mut self) -> (u32, u32) {
         let c = &st(&mut self.e).players[ME].combat;
         (c.weapon_gauge, c.gauge_step_fill)
     }
@@ -260,7 +260,7 @@ impl Rig {
     }
 }
 
-const INNER: i32 = 8;
+pub(super) const INNER: i32 = 8;
 const OUTER: i32 = 24;
 
 // ---- T1: per_rune ----

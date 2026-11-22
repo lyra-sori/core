@@ -293,3 +293,7 @@ pub(super) fn update(
         move_player(stage, s, me, x, y);
     }
 }
+
+/// Stub: the end-of-step clear of the owed rune fire (the next commit builds it).
+#[allow(dead_code)]
+pub(super) fn rune_fire_tick(_s: &mut State, _me: PlayerIdx) {}

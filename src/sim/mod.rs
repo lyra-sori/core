@@ -241,6 +241,8 @@ mod rally_tests;
 #[cfg(test)]
 mod repeat_tests;
 #[cfg(test)]
+mod rune_fire_tests;
+#[cfg(test)]
 mod size_tests;
 mod slots;
 #[cfg(test)]

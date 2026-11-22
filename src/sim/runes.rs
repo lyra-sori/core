@@ -170,6 +170,31 @@ pub(super) fn on_hit(
     fired
 }
 
+/// Stub: the rune-fire primitive's entry point (the next commit builds it).
+#[allow(dead_code)]
+pub(super) fn fire_all(
+    _stage: &World,
+    _s: &mut State,
+    _me: PlayerIdx,
+    _hit: EntityId,
+    _at: Point,
+    _events: &mut Vec<DomainEvent>,
+) -> u32 {
+    0
+}
+
+/// Stub: the owed fire at a combo hit (the next commit builds it).
+#[allow(dead_code)]
+pub(super) fn fire_owed(
+    _stage: &World,
+    _s: &mut State,
+    _me: PlayerIdx,
+    _hit: EntityId,
+    _at: Point,
+    _events: &mut Vec<DomainEvent>,
+) {
+}
+
 /// A combo step hit `target`, which still stands: each damage-over-time rune held puts its
 /// status on it, in the order held.
 pub(super) fn apply_dots(s: &mut State, me: PlayerIdx, target: Who, events: &mut Vec<DomainEvent>) {
