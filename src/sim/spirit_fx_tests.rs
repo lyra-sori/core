@@ -1198,7 +1198,7 @@ impl Rig {
             if !s.repeats.is_empty() {
                 return Some(Queued {
                     seen: s.tick,
-                    entries: s.repeats.iter().copied().collect(),
+                    entries: s.repeats.to_vec(),
                     width,
                 });
             }
