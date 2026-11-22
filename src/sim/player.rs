@@ -131,7 +131,7 @@ pub(super) use counter::{
 use counter::{counter_take, counter_tick, counter_window_opened};
 mod size;
 pub(super) use size::size_from_hits;
-use size::size_tick;
+use size::{size_range_pct, size_tick};
 mod rally;
 pub(super) use rally::{rally_clamp, rally_from_hit, rally_win_back};
 use rally::{rally_lapse, rally_tick};

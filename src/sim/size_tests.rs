@@ -16,7 +16,9 @@ use serde_json::{Value, json};
 const ME: PlayerIdx = PlayerIdx::SOLO;
 
 const BIG: u32 = 1_000_000_000;
-const INNER: i32 = 8;
+/// Ahead of the arc's centre (8 px out) and of its widened centre (up to 12 px), so a widened
+/// arc still covers it.
+const INNER: i32 = 20;
 const FAR: i32 = -1;
 
 /// The test pack: the Sword's base tree with `size_stacks` (`pct_per_stack`, `max_stacks`,

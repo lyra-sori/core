@@ -50,3 +50,16 @@ pub(in crate::sim) fn size_tick(s: &mut State, me: PlayerIdx) {
         }
     }
 }
+
+/// The percent the stacks held now widen a combo step that starts: stacks times `pct_per_stack`,
+/// 0 with none held. The sum with the other range terms is held to `MAX_RANGE_PCT` where the box
+/// is built.
+pub(in crate::sim) fn size_range_pct(stage: &World, s: &State, me: PlayerIdx) -> u32 {
+    let stacks = u32::from(s.players[me].combat.size_stacks);
+    if stacks == 0 {
+        return 0;
+    }
+    stage
+        .size_stacks_of(s, me)
+        .map_or(0, |n| stacks.saturating_mul(n.pct_per_stack))
+}

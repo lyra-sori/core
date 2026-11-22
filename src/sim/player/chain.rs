@@ -1,8 +1,9 @@
 //! The combo of the player's tick.
 
 use super::{
-    begin_hold, begins_hold, charging, counter_take, counter_taken, holding, spend_gauge,
-    spirit_restart, tempo_carries, tempo_lose, tempo_on_smash, tempo_range_pct, tempo_speed_pct,
+    begin_hold, begins_hold, charging, counter_take, counter_taken, holding, size_range_pct,
+    spend_gauge, spirit_restart, tempo_carries, tempo_lose, tempo_on_smash, tempo_range_pct,
+    tempo_speed_pct,
 };
 use crate::attack::AttackRef;
 use crate::event::{DomainEvent, Press};
@@ -446,6 +447,8 @@ pub(super) fn strike(
     }
     // Read when the attack starts, as the speed is: full stacks widen this attack.
     range_pct = range_pct.saturating_add(tempo_range_pct(stage, s, me));
+    // The size stacks held widen every box this step builds, read now like the terms above.
+    range_pct = range_pct.saturating_add(size_range_pct(stage, s, me));
     let strike = attacks::Strike {
         bonus_pct,
         speed_pct: if stage.has_tempo {
