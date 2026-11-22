@@ -523,12 +523,9 @@ fn pack_has(v: &Value, path: &str, word: &str) -> bool {
         .any(|(p, m)| p == path && m.contains(word))
 }
 
-fn only_the_unshipped(v: &Value) {
+fn loads_clean(v: &Value) {
     let issues = pack_issues(v);
-    assert!(
-        issues.iter().all(|(_, m)| m.contains("is not shipped yet")),
-        "{issues:?}"
-    );
+    assert!(issues.is_empty(), "{issues:?}");
 }
 
 /// K6: the pack check reads each step against the weapon's base tree.
@@ -544,7 +541,7 @@ fn the_pack_reads_the_steps_against_the_tree() {
     ));
     let ok = encore_with("step", json!(MAIN5));
     let ok = encore_with_skip(ok, 4);
-    only_the_unshipped(&hammer_pack(vec![ok]));
+    loads_clean(&hammer_pack(vec![ok]));
     // A chain that is three deep: skip_presses 3 would need a step four deep.
     let mut shallow = hammer_pack(vec![encore_with_skip(
         encore_with("step", json!(["main"])),
@@ -570,7 +567,7 @@ fn the_pack_reads_the_steps_against_the_tree() {
         &format!("{at}.steps[0]"),
         lacks
     ));
-    only_the_unshipped(&hammer_pack(vec![knockdown_with(json!(["normals"]), None)]));
+    loads_clean(&hammer_pack(vec![knockdown_with(json!(["normals"]), None)]));
 }
 
 fn encore_with_skip(kind: Value, skip: u32) -> Value {
@@ -653,18 +650,12 @@ fn the_views_carry_the_kinds() {
     );
 }
 
-/// E1: no kind and no effect is refused as unshipped now: the area bonus loads over a weapon that
-/// names a lingering area, and is refused, as a rule and not as a marker, over one that names none.
+/// E1: the area bonus loads over a weapon that names a lingering area, and is refused, as a rule,
+/// over one that names none.
 #[test]
-fn the_pack_refuses_no_kind_or_effect_as_unshipped() {
+fn the_area_bonus_needs_a_lingering_area() {
     let no_area = hammer_pack(vec![area()]);
     let issues = pack_issues(&no_area);
-    assert!(
-        issues
-            .iter()
-            .all(|(_, m)| !m.contains("is not shipped yet")),
-        "{issues:?}"
-    );
     assert!(
         pack_has(
             &no_area,
