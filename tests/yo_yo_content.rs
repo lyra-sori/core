@@ -263,7 +263,7 @@ fn every_kind_and_effect_a_yo_yo_option_names_is_shipped_and_the_pack_loads() {
         Pack::bundled()
             .content()
             .expertise()
-            .weapon(&w.weapon.clone())
+            .weapon(&w.weapon)
             .is_some()
     );
 }
@@ -408,8 +408,15 @@ fn echo_string_bleeds_and_repeats_along_the_throw() {
         assert_eq!(r["after_ticks"], after);
         assert_eq!(r["repeat_pct"], 40);
     }
-    assert_eq!(2 + 2, MAX_STEP_REPEATS);
-    Pack::bundled();
+    let folded = s["kinds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain(cap["kinds"].as_array().unwrap())
+        .filter(|k| k["type"] == "repeat")
+        .count();
+    assert_eq!(folded, MAX_STEP_REPEATS);
+    assert!(Pack::bundled().content().expertise().weapons().len() >= 3);
 }
 
 #[test]
