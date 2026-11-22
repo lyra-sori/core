@@ -618,6 +618,7 @@ fn a_run_with_size_stacks_allocates_nothing_after_load() {
     stage.sim_version = 2;
     let mut e = engine(&stage);
     let mut grew = Vec::new();
+    let mut most_stacks = 0;
     for tick in 1..=600u32 {
         let input = Input {
             main: tick % 8 == 0,
@@ -628,8 +629,13 @@ fn a_run_with_size_stacks_allocates_nothing_after_load() {
         if c != pin(0, 0, 0) {
             grew.push((tick, c));
         }
+        // The view reads the stacks (outside the counted step): the smashes reach the cap.
+        if let Some(size) = e.snapshot().players[0].size {
+            most_stacks = most_stacks.max(size.stacks);
+        }
     }
     assert!(grew.is_empty(), "ticks that called the allocator: {grew:?}");
+    assert_eq!(most_stacks, 3, "the stacks reached the weapon's cap");
 }
 
 /// The first flinch of a process allocates nothing: the shared `flinch` ID is built when the

@@ -202,6 +202,8 @@ fn rig_n(cfg: Cfg, foes: u32, players: u8) -> Rig {
         p.invulnerable = 0;
         if let Some(g) = s.players.career_mut(me).expertise.as_mut() {
             g.style = Some(0);
+            // The level the style pick needs, so a savepoint of this state decodes.
+            g.level = 10;
         }
     }
     Rig { e }
@@ -899,4 +901,77 @@ fn the_full_gauge_attack_adds_no_stack() {
         t[landing(&t, 1).expect("an ordinary smash stacks")].0,
         (1, 300)
     );
+}
+
+// ---- T9: a savepoint keeps the stacks, their timer and the step's bits ----
+
+/// The engine of `e`'s state: the same pack and setup started fresh, the saved parts swapped in
+/// (what a savepoint restore does, without the file's checks).
+fn restored(e: &Engine, cfg: Cfg) -> Rig {
+    let pack = pack(cfg);
+    let setup = RunSetup {
+        mode: "time_limit".into(),
+        weapon: "giant_sword".into(),
+        seed: 20_261_122,
+        ..RunSetup::default()
+    };
+    let fresh = Engine::start_party_with(&setup, pack.content(), 1).expect("a run");
+    let bytes = crate::savepoint::encode_state(e);
+    let (state, ledger, counted, stats) =
+        crate::savepoint::decode_state(&bytes, &fresh).expect("the state decodes");
+    Rig {
+        e: fresh.with_saved(state, ledger, counted, stats),
+    }
+}
+
+/// Stacks 2 with 120 ticks left, saved and restored: the timer ends them on the same tick as the
+/// run that was not restored, and the two hash alike every tick.
+#[test]
+fn a_restore_keeps_the_stacks_and_the_timer() {
+    let mut a = rig(STACKS, 0);
+    {
+        let c = &mut st(&mut a.e).players[ME].combat;
+        c.size_stacks = 2;
+        c.size_ticks = 120;
+    }
+    let mut b = restored(&a.e, STACKS);
+    assert_eq!(b.stacks(), (2, 120));
+    for tick in 0..130 {
+        a.idle(1);
+        b.idle(1);
+        assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
+    }
+    assert_eq!((a.stacks(), b.stacks()), ((0, 0), (0, 0)));
+}
+
+/// A savepoint taken after a smash's first hit holds the bit: restored, the step's later hits
+/// add nothing, as in the run that was not restored.
+#[test]
+fn a_restore_after_the_first_hit_keeps_the_bit_and_adds_nothing_more() {
+    let mut a = rig(STACKS, 1);
+    for k in 0..40u32 {
+        a.place(&[INNER]);
+        let press = Input {
+            smash: k == 0,
+            ..Input::default()
+        };
+        a.e.step(&[press, Input::default(), Input::default()]);
+        if st(&mut a.e).players[ME].combat.step_flags & STEP_FLAG_STACK_GIVEN != 0 {
+            break;
+        }
+    }
+    assert_eq!(a.stacks().0, 1);
+    let mut b = restored(&a.e, STACKS);
+    assert_eq!(
+        st(&mut b.e).players[ME].combat.step_flags,
+        STEP_FLAG_STACK_GIVEN
+    );
+    for _ in 0..30 {
+        for r in [&mut a, &mut b] {
+            r.place(&[INNER]);
+            r.e.step(&[Input::default(); 3]);
+        }
+        assert_eq!(a.e.state_hash(), b.e.state_hash());
+    }
+    assert_eq!((a.stacks().0, b.stacks().0), (1, 1));
 }
