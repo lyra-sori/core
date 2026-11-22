@@ -699,11 +699,11 @@ impl StyleEffectName {
             | Self::SpiritExtraPresses
             | Self::SpiritRaisePerSmash
             | Self::SpiritRuneSurge
-            | Self::SpiritSmashRepeat => true,
+            | Self::SpiritSmashRepeat
+            | Self::CounterFireRunes => true,
             Self::CounterPullRound
             | Self::CounterFillSizeStacks
             | Self::CounterClearBullets
-            | Self::CounterFireRunes
             | Self::EncoreWavePresses
             | Self::KnockdownVulnerableAfter
             | Self::KnockdownSecondHitPct

@@ -15,8 +15,8 @@ use crate::run_setup::RunSetup;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-const ME: PlayerIdx = PlayerIdx::SOLO;
-const BIG: u32 = 1_000_000_000;
+pub(super) const ME: PlayerIdx = PlayerIdx::SOLO;
+pub(super) const BIG: u32 = 1_000_000_000;
 /// The Hammer's first style in the test content: the style every gauge event names.
 const STYLE: &str = "crush";
 const RULE: PerfectEvade = PerfectEvade {
@@ -27,11 +27,11 @@ const RULE: PerfectEvade = PerfectEvade {
     slow_every: 2,
 };
 
-fn slot(i: u8) -> PlayerIdx {
+pub(super) fn slot(i: u8) -> PlayerIdx {
     PlayerIdx::new(i).expect("a slot")
 }
 
-fn counter_kind(effects: Value) -> Value {
+pub(super) fn counter_kind(effects: Value) -> Value {
     json!({ "type": "counter_bonus", "window_ticks": 30, "effects": effects })
 }
 
@@ -45,7 +45,7 @@ fn all_effects() -> Value {
 }
 
 /// The bundled pack with `kinds` on the Hammer's first style.
-fn pack(kinds: Vec<Value>) -> Pack {
+pub(super) fn pack(kinds: Vec<Value>) -> Pack {
     let mut v: Value = serde_json::from_slice(super::before::pack_bytes()).unwrap();
     let w = v["expertise"]["weapons"]
         .as_array_mut()
@@ -68,7 +68,7 @@ fn pack(kinds: Vec<Value>) -> Pack {
     Pack::from_bytes(&serde_json::to_vec(&v).unwrap()).expect("the test pack")
 }
 
-fn st(e: &mut Engine) -> &mut State {
+pub(super) fn st(e: &mut Engine) -> &mut State {
     match e.run_mut() {
         Run::V2 { state, .. } => state,
         Run::V1 { .. } => panic!("the live rules"),
@@ -77,12 +77,12 @@ fn st(e: &mut Engine) -> &mut State {
 
 /// One Hammer run of `players` on style 0, a rule for the perfect evade, `foes` enemies of
 /// defence 0 stacked in front of the first player each tick.
-struct Rig {
-    e: Engine,
-    foes: Vec<EntityId>,
+pub(super) struct Rig {
+    pub(super) e: Engine,
+    pub(super) foes: Vec<EntityId>,
 }
 
-fn rig(players: u8, kinds: Vec<Value>, foes: u32) -> Rig {
+pub(super) fn rig(players: u8, kinds: Vec<Value>, foes: u32) -> Rig {
     let pack = pack(kinds);
     let setup = RunSetup {
         mode: "time_limit".into(),
@@ -135,7 +135,7 @@ fn stand(mut e: Engine, players: u8, style: u8, foes: u32) -> Rig {
 }
 
 impl Rig {
-    fn stack(&mut self) {
+    pub(super) fn stack(&mut self) {
         let s = st(&mut self.e);
         let (at, facing) = (s.players[ME].at, s.players[ME].facing);
         s.enemies.retain(|x| self.foes.contains(&x.id));
@@ -151,7 +151,7 @@ impl Rig {
     }
 
     /// One tick; the enemies stand where the step needs them and the hit points they lost.
-    fn step(&mut self, inputs: [Input; 3]) -> (u32, Vec<Value>) {
+    pub(super) fn step(&mut self, inputs: [Input; 3]) -> (u32, Vec<Value>) {
         self.stack();
         self.e.step(&inputs);
         let lost = st(&mut self.e)
@@ -163,14 +163,14 @@ impl Rig {
         (lost, as_json(self.e.events()))
     }
 
-    fn idle(&mut self, ticks: u32) {
+    pub(super) fn idle(&mut self, ticks: u32) {
         for _ in 0..ticks {
             self.step([Input::default(); 3]);
         }
     }
 
     /// Player 0's evade press, which starts the dash-strike.
-    fn evade(&mut self) {
+    pub(super) fn evade(&mut self) {
         let press = Input {
             evade: true,
             ..Input::default()
@@ -179,7 +179,7 @@ impl Rig {
     }
 
     /// Player 0's press of the main button: the dash branch while a dash-strike may start.
-    fn press(&mut self) -> (u32, Vec<Value>) {
+    pub(super) fn press(&mut self) -> (u32, Vec<Value>) {
         let press = Input {
             main: true,
             ..Input::default()
@@ -188,7 +188,7 @@ impl Rig {
     }
 
     /// Runs on until the step ends, summing what it dealt and listing every event.
-    fn finish(&mut self, mut dealt: u32, mut events: Vec<Value>) -> (u32, Vec<Value>) {
+    pub(super) fn finish(&mut self, mut dealt: u32, mut events: Vec<Value>) -> (u32, Vec<Value>) {
         for _ in 0..60 {
             let (lost, ev) = self.step([Input::default(); 3]);
             dealt += lost;
@@ -197,21 +197,21 @@ impl Rig {
         (dealt, events)
     }
 
-    fn combat(&mut self, i: u8) -> (u16, u8) {
+    pub(super) fn combat(&mut self, i: u8) -> (u16, u8) {
         let c = &st(&mut self.e).players[slot(i)].combat;
         (c.counter_window, c.counter_bonus_step)
     }
 
     /// The counter payout flag of player `i`.
-    fn payout(&mut self, i: u8) -> u8 {
+    pub(super) fn payout(&mut self, i: u8) -> u8 {
         st(&mut self.e).players[slot(i)].combat.counter_payout
     }
 
-    fn set_window(&mut self, i: u8, window: u16) {
+    pub(super) fn set_window(&mut self, i: u8, window: u16) {
         st(&mut self.e).players[slot(i)].combat.counter_window = window;
     }
 
-    fn keep_dash_strike(&mut self, i: u8) {
+    pub(super) fn keep_dash_strike(&mut self, i: u8) {
         st(&mut self.e).players[slot(i)].combo.dash_strike_left = 1_000;
     }
 
@@ -221,7 +221,7 @@ impl Rig {
 
     /// A near miss of player `i`, as the hit pass reports it: the evade's own invulnerability
     /// stopped the hit `since` ticks after the press.
-    fn near_miss(&mut self, i: u8, cooldown: u16) -> Vec<Value> {
+    pub(super) fn near_miss(&mut self, i: u8, cooldown: u16) -> Vec<Value> {
         let mut events = Vec::new();
         let Run::V2 { world, state } = self.e.run_mut() else {
             panic!("the live rules");
@@ -235,18 +235,18 @@ impl Rig {
     }
 }
 
-fn as_json(events: &[DomainEvent]) -> Vec<Value> {
+pub(super) fn as_json(events: &[DomainEvent]) -> Vec<Value> {
     events
         .iter()
         .map(|e| serde_json::to_value(e).expect("an event"))
         .collect()
 }
 
-fn count(events: &[Value], ty: &str) -> usize {
+pub(super) fn count(events: &[Value], ty: &str) -> usize {
     events.iter().filter(|e| e["type"] == ty).count()
 }
 
-fn named(events: &[Value], ty: &str) -> Vec<Value> {
+pub(super) fn named(events: &[Value], ty: &str) -> Vec<Value> {
     events
         .iter()
         .filter(|e| e["type"] == ty)
@@ -733,7 +733,7 @@ fn a_second_counter_pays_again() {
     }
 }
 
-fn pair() -> Value {
+pub(super) fn pair() -> Value {
     counter_kind(json!([
         { "type": "refund_evade" },
         { "type": "gauge_fill_pct", "pct": 25 }
@@ -741,7 +741,7 @@ fn pair() -> Value {
 }
 
 /// A gauge kind with no per-step and no per-hit fill, so the payout is the only fill.
-fn gauge_kind(extra: Value) -> Value {
+pub(super) fn gauge_kind(extra: Value) -> Value {
     let mut g = json!({
         "type": "gauge", "max": 100, "step_cap": 1,
         "spend": { "type": "full_smash", "attack": { "inline": [

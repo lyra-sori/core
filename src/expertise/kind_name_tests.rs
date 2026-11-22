@@ -143,7 +143,6 @@ fn the_unshipped_effects_are_the_new_ones() {
             CounterPullRound,
             CounterFillSizeStacks,
             CounterClearBullets,
-            CounterFireRunes,
             EncoreWavePresses,
             KnockdownVulnerableAfter,
             KnockdownSecondHitPct,

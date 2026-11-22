@@ -224,6 +224,9 @@ fn pack_issues(kinds: Vec<Value>) -> String {
     }
 }
 
+/// The new effects whose rule has landed: the pack loads them.
+const SHIPPED: [&str; 1] = ["fire_runes"];
+
 /// E3: the pack check refuses each new effect as unshipped, at its entry; a counter naming the six
 /// built effects loads.
 #[test]
@@ -242,6 +245,10 @@ fn the_pack_refuses_each_unshipped_counter_effect() {
     for (i, effect) in four.as_array().unwrap().iter().enumerate() {
         let tag = effect["type"].as_str().unwrap();
         let issues = pack_issues(vec![counter(json!([effect]))]);
+        if SHIPPED.contains(&tag) {
+            assert_eq!(issues, "", "{tag} is shipped: {issues}");
+            continue;
+        }
         assert!(
             issues.contains("$.weapons[0].styles[0].kinds[0].effects[0]")
                 && issues.contains(&format!("the effect {tag} is not shipped yet")),
