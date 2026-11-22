@@ -263,6 +263,12 @@ fn the_six_smashes_carry_their_damage_and_the_double_thrust_has_two_phases() {
         assert_eq!(total, damage, "{path}");
     }
     assert_eq!(actives(step(&t, "AAAAB")).len(), 2);
+    // Each phase on its own: a sum of 32000 would also hold for 20000 and 12000.
+    let phase_damage: Vec<u64> = actives(step(&t, "AAAAB"))
+        .iter()
+        .map(|a| a["damage"].as_u64().unwrap())
+        .collect();
+    assert_eq!(phase_damage, [16000, 16000], "AAAAB's two phases");
     for path in ["B", "AB", "AAB", "AAAB", "AAAAAB"] {
         assert_eq!(actives(step(&t, path)).len(), 1, "{path}");
     }
