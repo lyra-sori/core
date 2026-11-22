@@ -139,6 +139,54 @@
     "description": "Each stack speeds attacks up 6% instead of 4%, 30% at full stacks",
     "title": "Momentum II"
   },
+  "expertise/parry_plunge": {
+    "description": "Plunge right after a perfect evade to counter: double damage, a big stagger, a stun and the bullets around you cleared; smashes knock enemies back",
+    "title": "Parry Plunge"
+  },
+  "expertise/parry_plunge_cap": {
+    "description": "A counter returns a spent evade",
+    "title": "Parry Plunge Capstone"
+  },
+  "expertise/parry_plunge_up_1": {
+    "description": "The counter window after a perfect evade lasts about 0.57 seconds, up from 0.5",
+    "title": "Parry Plunge I"
+  },
+  "expertise/parry_plunge_up_2": {
+    "description": "A counter fires every on-hit rune once",
+    "title": "Parry Plunge II"
+  },
+  "expertise/rain_dance": {
+    "description": "Every thrust and sweep strikes twice more where it landed, like rain",
+    "title": "Rain Dance"
+  },
+  "expertise/rain_dance_cap": {
+    "description": "The fifth strike repeats two more times, at 30% and 20% damage",
+    "title": "Rain Dance Capstone"
+  },
+  "expertise/rain_dance_up_1": {
+    "description": "The repeats reach 20% wider",
+    "title": "Rain Dance I"
+  },
+  "expertise/rain_dance_up_2": {
+    "description": "The repeats fire on-hit runes 50% of the time, up from 30%",
+    "title": "Rain Dance II"
+  },
+  "expertise/rune_bloom": {
+    "description": "Charge the second strike; a full gauge spins the umbrella open and raises spirit levels, which speed up your on-hit runes",
+    "title": "Rune Bloom"
+  },
+  "expertise/rune_bloom_cap": {
+    "description": "At spirit level 3, the charged bloom's release also fires every on-hit rune once",
+    "title": "Rune Bloom Capstone"
+  },
+  "expertise/rune_bloom_up_1": {
+    "description": "A spirit level lasts 30 seconds without a smash, up from 20",
+    "title": "Rune Bloom I"
+  },
+  "expertise/rune_bloom_up_2": {
+    "description": "The open umbrella's hits fire your on-hit runes 100% of the time, up from 30%",
+    "title": "Rune Bloom II"
+  },
   "expertise/spirit_blade": {
     "description": "Charge the third strike, fill the blade and raise spirit levels with the full-gauge smash",
     "title": "Spirit Blade"
