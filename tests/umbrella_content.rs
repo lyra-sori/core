@@ -5,6 +5,7 @@
 use crate::common;
 use serde_json::{Value, json};
 use stella_rain_core::engine::Engine;
+use stella_rain_core::event::Press;
 use stella_rain_core::expertise::{Expertise, MAX_STEP_REPEATS, StyleKind};
 use stella_rain_core::input::Input;
 use stella_rain_core::pack::{self, Pack};
@@ -142,6 +143,34 @@ fn no_element(v: &Value) {
     }
 }
 
+/// How many `active` phases a value holds, however deep.
+fn count_actives(v: &Value) -> usize {
+    match v {
+        Value::Object(m) => {
+            usize::from(m.get("kind").is_some_and(|k| k == "active"))
+                + m.values().map(count_actives).sum::<usize>()
+        }
+        Value::Array(a) => a.iter().map(count_actives).sum(),
+        _ => 0,
+    }
+}
+
+#[test]
+fn no_attack_of_any_style_names_an_element() {
+    // The charge levels (and the second level's two phases) of Rune Bloom's AA, and its
+    // `full_smash` spin: the only attacks the styles carry. Counted, so a walk that
+    // reached none of them cannot pass.
+    let mut seen = 0;
+    for id in STYLES {
+        let s = style(id);
+        no_element(&s);
+        seen += count_actives(&s);
+    }
+    // Charge level 1 (1 phase), level 2 (2 phases), the spin (1 phase).
+    assert_eq!(seen, 4, "active phases the styles carry");
+    assert_eq!(count_actives(&style("rune_bloom")), 4);
+}
+
 #[test]
 fn the_weapons_file_lists_the_umbrella_in_registry_order_and_its_base_tree_is_plain() {
     let w = Weapons::parse(
@@ -263,6 +292,12 @@ fn the_six_smashes_carry_their_damage_and_the_double_thrust_has_two_phases() {
         assert_eq!(total, damage, "{path}");
     }
     assert_eq!(actives(step(&t, "AAAAB")).len(), 2);
+    // Each phase on its own: a sum of 32000 would also hold for 20000 and 12000.
+    let phase_damage: Vec<u64> = actives(step(&t, "AAAAB"))
+        .iter()
+        .map(|a| a["damage"].as_u64().unwrap())
+        .collect();
+    assert_eq!(phase_damage, [16000, 16000], "AAAAB's two phases");
     for path in ["B", "AB", "AAB", "AAAB", "AAAAAB"] {
         assert_eq!(actives(step(&t, path)).len(), 1, "{path}");
     }
@@ -346,13 +381,36 @@ fn every_kind_and_effect_an_umbrella_option_names_is_shipped_and_the_pack_loads(
     }
     // Rune Bloom 6, Parry Plunge 5, Rain Dance 6.
     assert_eq!(seen, 17, "kinds named");
+}
+
+#[test]
+fn the_loaded_pack_resolves_the_umbrellas_tree_and_its_three_styles() {
+    let content = Pack::bundled().content();
+    let weapons = content.weapons();
+    let trees: Vec<_> = weapons.tree_ids(WEAPON).map(|t| t.as_str()).collect();
+    assert_eq!(trees, ["giant_umbrella_base"], "one tree");
+    assert!(weapons.tree(WEAPON, None).is_some(), "the first tree");
     assert!(
-        Pack::bundled()
-            .content()
-            .expertise()
-            .weapon(&w.weapon)
-            .is_some()
+        weapons.tree(WEAPON, Some("giant_umbrella_base")).is_some(),
+        "the base tree by id"
     );
+    let ex = content
+        .expertise()
+        .weapon(&WEAPON.into())
+        .expect("the Umbrella's expertise in the loaded pack");
+    let ids: Vec<_> = ex.styles.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, STYLES, "three styles, in order");
+    // Kinds at the style level, then one option at each of the three levels above it.
+    let kinds_of = |id: &str| {
+        let s = ex.styles.iter().find(|s| s.id.as_str() == id).unwrap();
+        assert_eq!(
+            (s.upgrade_1.len(), s.upgrade_2.len(), s.capstone.len()),
+            (1, 1, 1),
+            "{id}"
+        );
+        s.kinds.len()
+    };
+    assert_eq!(STYLES.map(kinds_of), [3, 2, 2]);
 }
 
 #[test]
@@ -501,16 +559,56 @@ fn rain_dance_repeats_every_normal_and_the_capstone_adds_two_on_the_fifth() {
         assert_eq!(r["anchor"], "place");
         assert_eq!(r["proc_pct"], 30);
     }
-    // AAAAA folds the two normals repeats and the capstone's two into four, the most a step holds.
-    let folded = s["kinds"]
-        .as_array()
-        .unwrap()
+}
+
+#[test]
+fn rain_dance_folds_aaaaa_to_four_repeats_in_the_loaded_pack() {
+    // The fold, read from the loaded pack: the repeats a style's path puts on one step are those of
+    // its style level and its three upgrade levels whose `step` names that step (a group names each
+    // normal). AAAAA gets the normals' two and the capstone's two: four, the most a step holds.
+    let loaded = Pack::bundled()
+        .content()
+        .expertise()
+        .weapon(&WEAPON.into())
+        .expect("the Umbrella's expertise in the loaded pack")
+        .styles
         .iter()
-        .chain(cap["kinds"].as_array().unwrap())
-        .filter(|k| k["type"] == "repeat")
-        .count();
-    assert_eq!(folded, MAX_STEP_REPEATS);
-    assert!(Pack::bundled().content().expertise().weapons().len() >= 4);
+        .find(|s| s.id.as_str() == "rain_dance")
+        .expect("rain_dance in the loaded pack");
+    // One option per level, so summing every option of a level is the one a player takes.
+    for level in [&loaded.upgrade_1, &loaded.upgrade_2, &loaded.capstone] {
+        assert_eq!(level.len(), 1);
+    }
+    let repeats_on = |presses: &[Press]| {
+        loaded
+            .kinds
+            .iter()
+            .chain(
+                [&loaded.upgrade_1, &loaded.upgrade_2, &loaded.capstone]
+                    .into_iter()
+                    .flat_map(|l| l.iter().flat_map(|o| o.kinds.iter())),
+            )
+            .filter(|k| matches!(k, StyleKind::Repeat { step, .. } if step.members().iter().any(|m| m == presses)))
+            .count()
+    };
+    assert_eq!(
+        repeats_on(&[Press::Main; 5]),
+        4,
+        "AAAAA folds to four repeats"
+    );
+    assert_eq!(repeats_on(&[Press::Main; 5]), MAX_STEP_REPEATS);
+    for n in 1..5 {
+        assert_eq!(
+            repeats_on(&vec![Press::Main; n]),
+            2,
+            "{n} presses: the normals' two"
+        );
+    }
+    assert_eq!(
+        repeats_on(&[Press::Main, Press::Smash]),
+        0,
+        "no smash repeats"
+    );
 }
 
 #[test]
