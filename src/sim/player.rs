@@ -33,7 +33,8 @@
 //! (`stun::counter_bonus_stun`, merged with a counter's) and its advance slides the first phase
 //! in `magnetism`. The take also sets `counter_payout` to 1, the payout the counter owes: the
 //! first landed combo hit of the step clears it (`counter_first_hit`, called from
-//! `stun::counter_bonus_stun`), and the grant's refund and gauge fill pay then. The mark's clears clear it too. A down
+//! `stun::counter_bonus_stun`), and the grant's payout runs then (`counter_pay`, in this order: the evade
+//! refund, the gauge fill, the pull round, the size-stack fill, the bullet clear, the rune fire). The mark's clears clear it too. A down
 //! empties all three fields.
 //!
 //! The combo tempo (when the style names the `combo_tempo_pct` kind): a swing of a combo step that
