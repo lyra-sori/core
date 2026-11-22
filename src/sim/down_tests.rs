@@ -1819,3 +1819,42 @@ fn a_savepoint_keeps_the_second_hit_bit() {
         assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
     }
 }
+
+// ---- Dormancy ----
+
+/// The input script the dormancy runs share: A presses and a smash now and then.
+fn script(tick: u32) -> Input {
+    Input {
+        main: tick % 7 == 0 && tick % 50 > 5,
+        smash: tick % 50 == 3,
+        ..Input::default()
+    }
+}
+
+/// D1: a pack naming none sets no bit of the kinds; a pack naming them on steps never played
+/// hashes alike to the same pack with them removed, on every tick. Expected green at once.
+#[test]
+fn a_run_naming_no_down_kind_sets_none_and_a_never_played_one_moves_nothing() {
+    let mut r = rig(&down_setup(vec![]), 3);
+    for tick in 0..900 {
+        r.tick(script(tick));
+    }
+    assert!(
+        r.flags.iter().all(|f| f & (KNOCKDOWN | SECOND_HIT) == 0),
+        "a pack naming none sets no bit"
+    );
+    // The kinds on steps the script never plays (the deepest smash, with no press for it).
+    let deep = ["AAAAAB"];
+    let named = second(&deep, Some((&deep, 50)));
+    let none = down_setup(vec![]).smash_effect(Value::Null);
+    let (mut a, mut b) = (rig(&named, 3), rig(&none, 3));
+    for tick in 0..300 {
+        let input = Input {
+            move_x: if tick % 40 < 20 { 30 } else { -30 },
+            ..Input::default()
+        };
+        a.tick(input);
+        b.tick(input);
+        assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
+    }
+}
