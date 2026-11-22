@@ -2,15 +2,11 @@
 //! `fire_runes`): the fold into the grant, and their payout at a taken counter's first landed
 //! combo hit. Every number is a test value, not content.
 
-use super::counter_tests::{
-    BIG, ME, Rig, as_json, count, counter_kind, gauge_kind, pack, rig, slot, st,
-};
-use super::entity::Who;
+use super::counter_tests::{ME, Rig, counter_kind, gauge_kind, rig, slot, st};
 use super::runes::FIRST_SLOT;
 use super::state::HeldRune;
 use super::world::{CounterGrant, counter_fold};
 use crate::engine::Run;
-use crate::event::DomainEvent;
 use crate::expertise::{CounterBonus, CounterEffect};
 use crate::fixed::Fx;
 use crate::id::EntityId;
