@@ -5,6 +5,7 @@
 use crate::common;
 use serde_json::{Value, json};
 use stella_rain_core::engine::Engine;
+use stella_rain_core::event::Press;
 use stella_rain_core::expertise::{Expertise, MAX_STEP_REPEATS, StyleKind};
 use stella_rain_core::input::Input;
 use stella_rain_core::pack::{self, Pack};
@@ -535,16 +536,52 @@ fn rain_dance_repeats_every_normal_and_the_capstone_adds_two_on_the_fifth() {
         assert_eq!(r["anchor"], "place");
         assert_eq!(r["proc_pct"], 30);
     }
-    // AAAAA folds the two normals repeats and the capstone's two into four, the most a step holds.
-    let folded = s["kinds"]
-        .as_array()
-        .unwrap()
+}
+
+#[test]
+fn rain_dance_folds_aaaaa_to_four_repeats_in_the_loaded_pack() {
+    // The fold, read from the loaded pack: the repeats a style's path puts on one step are those of
+    // its style level and its three upgrade levels whose `step` names that step (a group names each
+    // normal). AAAAA gets the normals' two and the capstone's two: four, the most a step holds.
+    let loaded = Pack::bundled()
+        .content()
+        .expertise()
+        .weapon(&WEAPON.into())
+        .expect("the Umbrella's expertise in the loaded pack")
+        .styles
         .iter()
-        .chain(cap["kinds"].as_array().unwrap())
-        .filter(|k| k["type"] == "repeat")
-        .count();
-    assert_eq!(folded, MAX_STEP_REPEATS);
-    assert!(Pack::bundled().content().expertise().weapons().len() >= 4);
+        .find(|s| s.id.as_str() == "rain_dance")
+        .expect("rain_dance in the loaded pack");
+    let repeats_on = |presses: &[Press]| {
+        loaded
+            .kinds
+            .iter()
+            .chain(
+                [&loaded.upgrade_1, &loaded.upgrade_2, &loaded.capstone]
+                    .into_iter()
+                    .flat_map(|l| l.iter().flat_map(|o| o.kinds.iter())),
+            )
+            .filter(|k| matches!(k, StyleKind::Repeat { step, .. } if step.members().iter().any(|m| m == presses)))
+            .count()
+    };
+    assert_eq!(
+        repeats_on(&[Press::Main; 5]),
+        4,
+        "AAAAA folds to four repeats"
+    );
+    assert_eq!(repeats_on(&[Press::Main; 5]), MAX_STEP_REPEATS);
+    for n in 1..5 {
+        assert_eq!(
+            repeats_on(&vec![Press::Main; n]),
+            2,
+            "{n} presses: the normals' two"
+        );
+    }
+    assert_eq!(
+        repeats_on(&[Press::Main, Press::Smash]),
+        0,
+        "no smash repeats"
+    );
 }
 
 #[test]
