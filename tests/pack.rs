@@ -970,7 +970,14 @@ fn the_bundled_pack_introduces_every_id_in_version_1() {
         (SCHEMA_VERSION, SIM_VERSION)
     );
     let i = &file.introduced;
-    let expertise: Vec<_> = i.expertise.iter().flat_map(|w| w.ids.clone()).collect();
+    // The Yo-Yo is a weapon of `sim_version` 2: all its IDs, the common options too, are the
+    // pack's own version 2 (checked below); the other weapons' follow the rule of the loop.
+    let expertise: Vec<_> = i
+        .expertise
+        .iter()
+        .filter(|w| w.weapon.as_str() != "giant_yo_yo")
+        .flat_map(|w| w.ids.clone())
+        .collect();
     let constellations = i.constellations.clone().unwrap_or_default();
     for (name, list) in [
         ("run_stats", &i.run_stats),
@@ -1006,6 +1013,15 @@ fn the_bundled_pack_introduces_every_id_in_version_1() {
             }
             assert_eq!(e.sim_version, want, "{name} {}", e.id);
         }
+    }
+    let yo_yo = i
+        .expertise
+        .iter()
+        .find(|w| w.weapon.as_str() == "giant_yo_yo")
+        .expect("the Yo-Yo's IDs");
+    assert!(!yo_yo.ids.is_empty());
+    for e in &yo_yo.ids {
+        assert_eq!(e.sim_version, 2, "giant_yo_yo {}", e.id);
     }
 }
 
