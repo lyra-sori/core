@@ -56,7 +56,7 @@ fn full_attack() -> Value {
     ] })
 }
 
-fn pack(cfg: Cfg) -> Pack {
+fn pack(cfg: Cfg, extra: Vec<Value>) -> Pack {
     let mut v: Value = serde_json::from_slice(super::before::pack_bytes()).unwrap();
     let w = v["expertise"]["weapons"]
         .as_array_mut()
@@ -80,6 +80,7 @@ fn pack(cfg: Cfg) -> Pack {
         }
     }
     let mut kinds = vec![gauge];
+    kinds.extend(extra);
     if let Some(p) = cfg.proc_pct {
         kinds.push(json!({ "type": "proc_factor", "step": ["main"], "proc_pct": p }));
     }
@@ -122,7 +123,11 @@ struct Rig {
 }
 
 fn rig(cfg: Cfg, players: u8, foes: u32) -> Rig {
-    let pack = pack(cfg);
+    rig_with(cfg, players, foes, vec![])
+}
+
+fn rig_with(cfg: Cfg, players: u8, foes: u32, extra: Vec<Value>) -> Rig {
+    let pack = pack(cfg, extra);
     let setup = RunSetup {
         mode: "time_limit".into(),
         weapon: "giant_sword".into(),
@@ -327,16 +332,49 @@ fn a_smash_step_pays_no_rune_and_leaves_no_count() {
     assert_eq!(r.step_at(false, &[INNER, INNER, INNER]).end(), (10, 10));
 }
 
-/// A rune's own run and a queued repeat's on-hit fire fill nothing: after the step's fill, a
-/// rune made ready again while the repeat deals, and the rune's own run hitting, add nothing.
+/// A rune's own run hitting fills nothing: the explosion's run hits the foe after the fire and
+/// the tick's fill is the step's alone.
 #[test]
-fn a_runes_own_hits_and_a_repeats_fire_fill_nothing() {
+fn a_runes_own_hits_fill_nothing() {
     let mut r = rig(runes_cfg(), 1, 1);
     r.runes(&[(Rune::Explosion, 0)]);
     let t = r.step_at(false, &[INNER]);
     assert_eq!(t.end(), (14, 14));
-    // The explosion's own run hit the foe (it ran after the fire) and filled nothing.
     assert_eq!(t.all_filled(), vec![14]);
+}
+
+/// A queued repeat's on-hit fire counts for nothing: the rune is made ready again on every tick
+/// while the repeat deals, fires from it, and the gauge keeps the step's own 14.
+#[test]
+fn a_repeats_rune_fire_fills_nothing() {
+    let repeat = json!({
+        "type": "repeat", "step": ["main"], "after_ticks": 10, "repeat_pct": 50,
+        "anchor": "hit_list", "proc_pct": 100
+    });
+    let cfg = Cfg {
+        step_cap: 100,
+        ..runes_cfg()
+    };
+    let mut r = rig_with(cfg, 1, 1, vec![repeat]);
+    let mut fired_again = false;
+    r.runes(&[(Rune::Explosion, 0)]);
+    let mut end = (0, 0);
+    for k in 0..60 {
+        r.place(&[INNER]);
+        if k > 8 {
+            let rune = &mut st(&mut r.e).players[ME].runes[0];
+            fired_again |= rune.cooldown_left > 0 && k > 12;
+            rune.cooldown_left = 0;
+        }
+        let press = Input {
+            main: k == 0,
+            ..Input::default()
+        };
+        r.e.step(&[press, Input::default(), Input::default()]);
+        end = r.gauge();
+    }
+    assert!(fired_again, "the rune fired again from the repeat");
+    assert_eq!(end, (14, 14));
 }
 
 /// Co-op: each player's gauge takes only that player's fires.

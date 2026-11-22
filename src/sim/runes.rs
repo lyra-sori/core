@@ -7,9 +7,9 @@
 //! start of every tick. The attack runs in the rune's own slot, as the main character's but no
 //! combo step's: its hits give no expertise, fill no gauge and fire no rune, so a rune never feeds
 //! itself or another (point 3). A queued repeat's hit fires runes at its own factor and fills no
-//! gauge; each rune a combo hit fires counts for the gauge's `per_rune`. It starts in the collision step, after that tick's hit boxes have
-//! landed, so its first phase counts that tick and its hit boxes land from the next. Nothing
-//! here draws from the generator.
+//! gauge; each rune a combo hit fires counts for the gauge's `per_rune`. It starts in the
+//! collision step, after that tick's hit boxes have landed, so its first phase counts that tick
+//! and its hit boxes land from the next. Nothing here draws from the generator.
 //!
 //! Damage-over-time runes (`apply_dots`): a combo step's hit that leaves its target standing
 //! puts each one's status on it, bleed's `bleed`, poison's `poison`, burn's `burn`, or a stack
