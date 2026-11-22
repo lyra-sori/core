@@ -54,7 +54,7 @@ fn content(
             json!({ "pct_per_stack": pct, "max_stacks": max, "ticks": ticks });
     }
     let mut expertise = v["expertise"].take();
-    v["expertise"] = serde_json::from_slice(super::before::EXPERTISE).unwrap();
+    v["expertise"] = super::before::expertise_file();
     let pack = Pack::from_bytes(&serde_json::to_vec(&v).unwrap()).expect("the test pack");
     let style = &mut expertise["weapons"]
         .as_array_mut()
