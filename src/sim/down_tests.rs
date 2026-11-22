@@ -55,7 +55,7 @@ fn the_grant_folds_every_field_of_the_kinds() {
     let g = folded(std::slice::from_ref(&own)).expect("a grant");
     assert_eq!(g.steps, refs(json!(["smashes"])));
     assert_eq!(
-        (g.vulnerable_after, g.second_hit_pct, g.down_bonus_pct),
+        (g.vulnerable_after, g.second_pct, g.down_bonus_pct),
         (60, 50, None)
     );
     assert_eq!(g.second_hit_steps, refs(json!(["smashes"])));
@@ -64,20 +64,20 @@ fn the_grant_folds_every_field_of_the_kinds() {
     let add = knock(json!([path("AAAAAB")]), None, None);
     let g = folded(&[own.clone(), add.clone()]).expect("a grant");
     assert_eq!(g.steps, refs(json!(["smashes", path("AAAAAB")])));
-    assert_eq!((g.vulnerable_after, g.second_hit_pct), (60, 50));
+    assert_eq!((g.vulnerable_after, g.second_pct), (60, 50));
     assert_eq!(g.second_hit_steps, refs(json!(["smashes"])));
 
     // A later place naming `vulnerable_after` and no step replaces it, the second hit stays.
     let longer = knock(json!([]), Some(90), None);
     let g = folded(&[own.clone(), add.clone(), longer]).expect("a grant");
     assert_eq!(g.vulnerable_after, 90);
-    assert_eq!((g.second_hit_pct, g.steps.len()), (50, 2));
+    assert_eq!((g.second_pct, g.steps.len()), (50, 2));
 
     // A later place naming `second_hit` replaces steps and pct together.
     let again = knock(json!([]), None, Some((json!([path("AAAAB")]), 80)));
     let g = folded(&[own.clone(), again]).expect("a grant");
     assert_eq!(g.second_hit_steps, refs(json!([path("AAAAB")])));
-    assert_eq!(g.second_hit_pct, 80);
+    assert_eq!(g.second_pct, 80);
     assert_eq!(g.vulnerable_after, 60);
 
     // Each number past its cap clamps.
@@ -87,7 +87,7 @@ fn the_grant_folds_every_field_of_the_kinds() {
         Some((json!(["smashes"]), 5_000)),
     );
     let g = folded(&[big]).expect("a grant");
-    assert_eq!((g.vulnerable_after, g.second_hit_pct), (300, 1_000));
+    assert_eq!((g.vulnerable_after, g.second_pct), (300, 1_000));
     let g = folded(&[bonus(5_000)]).expect("a grant");
     assert_eq!(g.down_bonus_pct, Some(1_000));
 
@@ -155,6 +155,8 @@ struct Setup {
     attacks: Vec<(String, Value)>,
     /// Steps taken out of the base tree: the presses ("AAB").
     removed: Vec<String>,
+    /// The weapon's base smash effect: `None` keeps the tree's, `Some(Null)` removes it.
+    smash: Option<Value>,
 }
 
 impl Setup {
@@ -178,6 +180,11 @@ impl Setup {
 
     fn attack(mut self, presses: &str, attack: Value) -> Setup {
         self.attacks.push((presses.to_owned(), attack));
+        self
+    }
+
+    fn smash_effect(mut self, effect: Value) -> Setup {
+        self.smash = Some(effect);
         self
     }
 
@@ -205,6 +212,16 @@ impl Setup {
             .expect("the Sword");
         if let Some(pct) = self.factor {
             w["trees"][0]["weapon"]["press_factor"] = json!({ "pct_per_press": pct });
+        }
+        match &self.smash {
+            Some(Value::Null) => {
+                w["trees"][0]["weapon"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("smash");
+            }
+            Some(effect) => w["trees"][0]["weapon"]["smash"] = effect.clone(),
+            None => {}
         }
         for (presses, attack) in &self.attacks {
             let mut at = &mut w["trees"][0]["weapon"]["combo"];
@@ -300,6 +317,10 @@ struct Rig {
     steps: Vec<(Press, u8)>,
     /// The hit points the foes lost in all (the rig refills them each tick).
     dealt: u64,
+    /// Every event, with the tick (counted from the rig's start) it was reported in.
+    log: Vec<(u32, DomainEvent)>,
+    /// Ticks the rig has run.
+    ticks: u32,
 }
 
 /// How a test keeps the boss: where it stands, how long it is held staggered each tick, and
@@ -367,6 +388,8 @@ fn rig_party(setup: &Setup, foes: u32, players: u8) -> Rig {
         hurt: 0,
         steps: Vec::new(),
         dealt: 0,
+        log: Vec::new(),
+        ticks: 0,
     }
 }
 
@@ -453,7 +476,9 @@ impl Rig {
             }
         }
         self.e.step(&inputs);
+        self.ticks += 1;
         for ev in self.e.events() {
+            self.log.push((self.ticks, ev.clone()));
             if let DomainEvent::ComboStep { press, depth } = ev {
                 self.steps.push((*press, *depth));
             }
@@ -512,4 +537,385 @@ impl Rig {
     fn walk(&mut self, presses: &str, tail: u32) {
         self.walk_for(&[0], presses, tail);
     }
+}
+
+// ---- Helpers of the play ----
+
+use super::state::StatusKind;
+
+fn smashes() -> Value {
+    json!("smashes")
+}
+
+fn normals() -> Value {
+    json!("normals")
+}
+
+/// The test rules: a knockdown of 30 ticks, a bonus of 25 percent, `vulnerable` of 20 percent on a
+/// knockdown, a resisted knockback adding 10 and its knockdown 5, a stagger of 20 ticks.
+fn down_setup(own: Vec<Value>) -> Setup {
+    Setup::new(own)
+        .rule("down_ticks", json!(30))
+        .rule("down_bonus_pct", json!(25))
+        .rule("vulnerable_pcts", json!({ "knockdown": 20 }))
+        .rule("stagger_values", json!({ "knockback": 10, "knockdown": 5 }))
+        .rule("staggered_ticks", json!(20))
+}
+
+fn listed(paths: &[&str]) -> Setup {
+    down_setup(vec![knock(
+        json!(paths.iter().map(|p| path(p)).collect::<Vec<_>>()),
+        None,
+        None,
+    )])
+}
+
+impl Rig {
+    fn down_of(&mut self, i: usize) -> u16 {
+        st(&mut self.e).enemies[i].control.knocked_down
+    }
+
+    /// Ticks (up to `limit`) until foe `i` is down; the tick, or none.
+    fn until_down(&mut self, i: usize, limit: u32) -> Option<u32> {
+        for _ in 0..limit {
+            if self.down_of(i) > 0 {
+                return Some(self.ticks);
+            }
+            self.tick(Input::default());
+        }
+        (self.down_of(i) > 0).then_some(self.ticks)
+    }
+
+    fn events_where(&self, f: impl Fn(&DomainEvent) -> bool) -> Vec<(u32, DomainEvent)> {
+        self.log.iter().filter(|(_, e)| f(e)).cloned().collect()
+    }
+
+    fn downs(&self) -> Vec<(u32, DomainEvent)> {
+        self.events_where(
+            |e| matches!(e, DomainEvent::StatusApplied { status, .. } if status == &super::snapshot::KNOCKED_DOWN_ID.clone()),
+        )
+    }
+
+    /// The `vulnerable` status of foe `i`: `(percent, remaining)`.
+    fn vulnerable_of(&mut self, i: usize) -> Vec<(u32, u32)> {
+        st(&mut self.e).enemies[i]
+            .statuses
+            .iter()
+            .filter(|x| x.kind == StatusKind::Vulnerable)
+            .map(|x| (u32::from(x.value_pct), x.remaining))
+            .collect()
+    }
+}
+
+/// The bit a listed step stamps (`limits.rs` names it once the rule lands).
+const KNOCKDOWN: u8 = 1 << 4;
+/// The bit a second-hit step stamps.
+const SECOND_HIT: u8 = 1 << 5;
+
+fn ended(r: &Rig) -> Vec<(u32, DomainEvent)> {
+    r.events_where(|e| matches!(e, DomainEvent::KnockdownEnded { .. }))
+}
+
+fn applied_ticks(e: &DomainEvent) -> u32 {
+    match e {
+        DomainEvent::StatusApplied { duration_ticks, .. } => *duration_ticks,
+        other => panic!("not a status: {other:?}"),
+    }
+}
+
+/// Sets the number of path places taken by every player of the rig.
+fn places(r: &mut Rig, taken: usize) {
+    let s = st(&mut r.e);
+    for i in 0..s.players.len() {
+        let me = slot(u8::try_from(i).unwrap());
+        if let Some(g) = s.players.career_mut(me).expertise.as_mut() {
+            g.path = vec![1; taken].into_iter().collect();
+        }
+    }
+}
+
+impl Rig {
+    /// Presses `presses` as `walk` does, then ticks until foe 0 is down.
+    fn walk_stop_at_down(&mut self, presses: &str) {
+        let base = self.depth();
+        for (i, p) in presses.chars().enumerate() {
+            self.tick(Input::default());
+            self.tick(press(p == 'B'));
+            let mut waited = 0;
+            while usize::from(self.depth()) < usize::from(base) + i + 1 {
+                self.tick(Input::default());
+                waited += 1;
+                assert!(waited < 300);
+            }
+        }
+        let mut n = 0;
+        while self.down_of(0) == 0 {
+            self.tick(Input::default());
+            n += 1;
+            assert!(n < 60, "never down");
+        }
+    }
+}
+
+// ---- The knockdown steps ----
+
+/// K1: a listed step's hit knocks a regular enemy down for the rules' length, as a hard control,
+/// with `vulnerable`; an unlisted step's hit does not.
+#[test]
+fn a_listed_step_knocks_down() {
+    let mut r = rig(&listed(&["AAB"]), 1);
+    r.walk("AA", 0);
+    assert_eq!(r.down_of(0), 0, "the unlisted steps before it down none");
+    r.walk_stop_at_down("B");
+    assert_eq!(r.down_of(0), 30, "the rules' length at the hit tick");
+    let downs = r.downs();
+    assert_eq!(downs.len(), 1, "one StatusApplied for the knockdown");
+    assert_eq!(applied_ticks(&downs[0].1), 30);
+    assert_eq!(r.vulnerable_of(0), vec![(20, 30)]);
+    let at = r.ticks;
+    r.idle(40);
+    let end = ended(&r);
+    assert_eq!(end.len(), 1);
+    assert_eq!(end[0].0 - at, 30, "KnockdownEnded 30 ticks later");
+    for presses in ["AAAB", "A", "AB", "AAAAB"] {
+        let mut r = rig(&listed(&["AAB"]), 1);
+        r.walk(presses, 40);
+        assert!(r.downs().is_empty(), "{presses}");
+        assert_eq!(r.down_of(0), 0, "{presses}");
+    }
+}
+
+/// K2: whatever the base smash is, the style's knockdown lands; with a knockback it lands once.
+#[test]
+fn the_base_smash_does_not_matter() {
+    let effects = [
+        Value::Null,
+        json!({ "type": "pull", "distance": 0, "ticks": 1 }),
+        json!({ "type": "stun", "ticks": 5 }),
+        json!({ "type": "bleed" }),
+    ];
+    for effect in effects {
+        let mut r = rig(&listed(&["AAB"]).smash_effect(effect.clone()), 1);
+        r.walk("AAB", 5);
+        assert_eq!(r.downs().len(), 1, "{effect}");
+    }
+    let knockback = json!({ "type": "knockback", "distance": 0, "ticks": 1 });
+    let mut r = rig(&listed(&["AAB"]).smash_effect(knockback), 1);
+    r.walk("AA", 0);
+    r.walk_stop_at_down("B");
+    assert_eq!(r.down_of(0), 30, "knocked down once, 30 and not more");
+    r.idle(5);
+    assert_eq!(r.downs().len(), 1, "exactly one StatusApplied for the hit");
+    assert_eq!(r.vulnerable_of(0).len(), 1, "no second vulnerable status");
+    assert_eq!(r.vulnerable_of(0)[0].0, 20);
+}
+
+/// K3: what names a step.
+#[test]
+fn what_names_a_step() {
+    let downs = |setup: Setup, presses: &str| {
+        let mut r = rig(&setup, 1);
+        r.walk(presses, 40);
+        !r.downs().is_empty()
+    };
+    let smash_group = down_setup(vec![knock(json!([smashes()]), None, None)]);
+    for presses in ["AB", "AAB", "AAAB"] {
+        assert!(downs(smash_group.clone(), presses), "smashes {presses}");
+    }
+    let normal_group = down_setup(vec![knock(json!([normals()]), None, None)]);
+    for presses in ["AA", "AAA"] {
+        assert!(downs(normal_group.clone(), presses), "normals {presses}");
+    }
+    assert!(!downs(normal_group, "AB"), "normals never down on AB");
+    let one = listed(&["AAB"]);
+    assert!(downs(one.clone(), "AAB"));
+    assert!(!downs(one.clone(), "AB"));
+    assert!(!downs(one, "AAAB"));
+    // Levels: a place adds a step, a later effect-only level adds none.
+    let lv = down_setup(vec![knock(json!([path("AAB")]), None, None)])
+        .level(0, vec![knock(json!([path("AAAB")]), None, None)]);
+    for (taken, aaab) in [(0, false), (1, true)] {
+        for (presses, want) in [("AAB", true), ("AAAB", aaab)] {
+            let mut r = rig(&lv, 1);
+            places(&mut r, taken);
+            r.walk(presses, 40);
+            assert_eq!(!r.downs().is_empty(), want, "{taken} places, {presses}");
+        }
+    }
+}
+
+/// K4: who swings. The full-gauge attack, a companion's swing and a downed player down none.
+#[test]
+fn only_the_players_combo_swing_knocks_down() {
+    let gauge = json!({ "type": "gauge", "max": 1000, "per_step": 10, "step_cap": 20,
+        "spend": { "type": "full_smash", "attack": { "inline": [
+            { "kind": "wind_up", "ticks": 1 },
+            { "kind": "active", "ticks": 2, "type": "slash", "damage": 9000,
+              "hit_box": { "type": "circle", "radius": 12000,
+                           "offset": { "forward": 0, "right": 0 } } },
+            { "kind": "recovery", "ticks": 6 }] } } });
+    let gauged = down_setup(vec![gauge, knock(json!([smashes()]), None, None)]);
+    let mut r = rig(&gauged, 5);
+    r.walk("B", 40);
+    assert_eq!(r.downs().len(), 5, "control: a plain B downs the crowd");
+    let mut r = rig(&gauged, 5);
+    st(&mut r.e).players[ME].combat.weapon_gauge = 1000;
+    r.walk("B", 40);
+    assert_eq!(st(&mut r.e).players[ME].combat.weapon_gauge, 0, "spent");
+    assert!(r.downs().is_empty(), "the full-gauge attack downs none");
+
+    for who in ["companion", "downed"] {
+        let mut r = rig(&listed(&["AAB"]), 3);
+        r.walk("AA", 0);
+        r.tick(Input::default());
+        r.tick(press(true));
+        if who == "companion" {
+            st(&mut r.e).runs[0].owner = EntityId(u32::MAX - 1);
+        } else {
+            st(&mut r.e).players[ME].hp = 0;
+        }
+        r.idle(40);
+        assert!(r.downs().is_empty(), "{who} downs none");
+    }
+}
+
+/// K5: the flag follows the step.
+#[test]
+fn the_knockdown_flag_follows_the_step() {
+    let mut r = rig(&listed(&["AAB"]), 0);
+    r.walk("A", 0);
+    assert!(r.flags.iter().all(|f| f & KNOCKDOWN == 0), "not at A");
+    let mut r = rig(&listed(&["AAB"]), 0);
+    r.walk("AB", 0);
+    assert!(r.flags.iter().all(|f| f & KNOCKDOWN == 0), "not at AB");
+    let mut r = rig(&listed(&["AAB"]), 0);
+    r.walk("AAB", 0);
+    assert_ne!(
+        st(&mut r.e).players[ME].combat.step_flags & KNOCKDOWN,
+        0,
+        "set at the start of AAB"
+    );
+    r.idle(2);
+    assert_ne!(
+        st(&mut r.e).players[ME].combat.step_flags & KNOCKDOWN,
+        0,
+        "kept"
+    );
+    r.walk("A", 0);
+    assert_eq!(
+        st(&mut r.e).players[ME].combat.step_flags & KNOCKDOWN,
+        0,
+        "cleared at the next step's start"
+    );
+    // A down clears it.
+    let mut r = rig(&listed(&["AAB"]), 0);
+    st(&mut r.e).players[ME].combat.step_flags = KNOCKDOWN | 1;
+    let Run::V2 { world, state, .. } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    super::player::stand_down(world, state, ME, &mut Vec::new());
+    assert_eq!(state.players[ME].combat.step_flags, 0, "a down clears it");
+    // A step that is not listed leaves it clear.
+    let mut r = rig(&listed(&["AAAB"]), 0);
+    r.walk("AAB", 5);
+    assert!(r.flags.iter().all(|f| f & KNOCKDOWN == 0));
+}
+
+/// K5: a savepoint written mid-step with the bit set restores, and the two hash alike on every
+/// later tick.
+#[test]
+fn a_savepoint_keeps_the_knockdown_bit() {
+    let setup = listed(&["AAB"]);
+    let mut a = rig(&setup, 1);
+    a.walk("AAB", 0);
+    assert_ne!(st(&mut a.e).players[ME].combat.step_flags & KNOCKDOWN, 0);
+    let mut b = restored_rig(&a, &setup);
+    assert_eq!(
+        st(&mut b.e).players[ME].combat.step_flags & KNOCKDOWN,
+        KNOCKDOWN
+    );
+    for tick in 0..120 {
+        a.tick(Input::default());
+        b.tick(Input::default());
+        assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
+    }
+}
+
+fn restored_rig(a: &Rig, setup: &Setup) -> Rig {
+    let pack = setup.pack();
+    let run = RunSetup {
+        mode: "time_limit".into(),
+        weapon: "giant_sword".into(),
+        seed: 20_261_123,
+        ..RunSetup::default()
+    };
+    let fresh = Engine::start_party_with(&run, pack.content(), 1).expect("a run");
+    let bytes = crate::savepoint::encode_state(&a.e);
+    let (state, ledger, counted, stats) =
+        crate::savepoint::decode_state(&bytes, &fresh).expect("the state decodes");
+    Rig {
+        e: fresh.with_saved(state, ledger, counted, stats),
+        at: a.at.clone(),
+        lead: 0,
+        foes: a.foes.clone(),
+        boss: a.boss,
+        flags: Vec::new(),
+        hurt: 0,
+        steps: Vec::new(),
+        dealt: 0,
+        log: Vec::new(),
+        ticks: 0,
+    }
+}
+
+/// K6: the hard-control list counts a listed knockdown with stuns; a stun-immune enemy is not
+/// downed.
+#[test]
+fn a_listed_knockdown_is_a_hard_control() {
+    let two = listed(&["AAB"]).rule("control_repeat_pcts", json!([100, 50]));
+    let mut r = rig(&two, 1);
+    r.walk("AAB", 0);
+    r.until_down(0, 60).expect("the first knockdown");
+    assert_eq!(r.down_of(0), 30);
+    st(&mut r.e).enemies[0].control.knocked_down = 0;
+    st(&mut r.e).enemies[0].stun_immune = 0;
+    r.idle(40);
+    r.walk("AAB", 0);
+    r.until_down(0, 60).expect("the second knockdown");
+    assert_eq!(r.down_of(0), 15, "the second lasts 15 (C42)");
+    st(&mut r.e).enemies[0].control.knocked_down = 0;
+    st(&mut r.e).enemies[0].stun_immune = 0;
+    r.idle(40);
+    let before = r.downs().len();
+    r.walk("AAB", 0);
+    r.idle(20);
+    assert_eq!(r.downs().len(), before, "the third is refused");
+
+    let mut r = rig(&listed(&["AAB"]), 1);
+    st(&mut r.e).enemies[0].stun_immune = 10_000;
+    r.walk("AAB", 40);
+    assert!(r.downs().is_empty());
+    assert_eq!(r.down_of(0), 0);
+}
+
+/// K7: co-op: only the player whose style names it downs.
+#[test]
+fn only_the_player_whose_style_names_it_downs() {
+    let mut r = rig_party(&listed(&["AAB"]), 1, 3);
+    let (at, facing) = {
+        let s = st(&mut r.e);
+        (s.players[ME].at, s.players[ME].facing)
+    };
+    for (i, style) in [1u8, 0, 1].into_iter().enumerate() {
+        let me = slot(u8::try_from(i).unwrap());
+        let s = st(&mut r.e);
+        s.players[me].at = at;
+        s.players[me].facing = facing;
+        s.players.career_mut(me).expertise.as_mut().unwrap().style = Some(style);
+    }
+    r.walk_for(&[0, 2], "AAB", 40);
+    assert!(r.downs().is_empty(), "players 0 and 2 down none");
+    r.lead = 1;
+    r.walk_for(&[1], "AAB", 40);
+    assert_eq!(r.downs().len(), 1, "player 1's AAB downs the enemy");
 }

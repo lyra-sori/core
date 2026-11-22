@@ -101,7 +101,7 @@ pub(crate) struct DownGrant {
     /// The steps whose hits deal a second hit on a downed foe (a subset of `steps`).
     pub second_hit_steps: Vec<crate::expertise::StepRef>,
     /// The percent of the swing's damage the second hit deals, 0 with no second hit.
-    pub second_hit_pct: u32,
+    pub second_pct: u32,
     /// The style's own down bonus, replacing the rules'; `None` keeps the rules'.
     pub down_bonus_pct: Option<u32>,
 }
@@ -742,7 +742,7 @@ pub(in crate::sim) fn down_fold(g: &mut Option<DownGrant>, kind: &StyleKind) {
                     .take(MAX_KNOCKDOWN_STEPS)
                     .cloned()
                     .collect();
-                grant.second_hit_pct = hit.pct.clamp(1, MAX_PCT);
+                grant.second_pct = hit.pct.clamp(1, MAX_PCT);
             }
         }
         StyleKind::DownBonusPct { pct } => {

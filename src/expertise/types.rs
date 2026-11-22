@@ -543,8 +543,9 @@ impl StyleKindName {
             | Self::RepeatRangePct
             | Self::RepeatProcPct
             | Self::RepeatSizeStack
-            | Self::Encore => true,
-            Self::KnockdownSteps | Self::DownBonusPct | Self::AreaBonus => false,
+            | Self::Encore
+            | Self::KnockdownSteps => true,
+            Self::DownBonusPct | Self::AreaBonus => false,
         }
     }
 }

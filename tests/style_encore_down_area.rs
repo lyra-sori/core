@@ -658,13 +658,9 @@ fn the_views_carry_the_kinds() {
 /// E1: the pack check refuses each kind, and each named optional, as unshipped.
 #[test]
 fn the_pack_refuses_each_unshipped_kind_and_effect() {
-    for (i, (kind, tag)) in [
-        (knockdown(json!(["smashes"])), "knockdown_steps"),
-        (down_bonus(50), "down_bonus_pct"),
-        (area(), "area_bonus"),
-    ]
-    .into_iter()
-    .enumerate()
+    for (i, (kind, tag)) in [(down_bonus(50), "down_bonus_pct"), (area(), "area_bonus")]
+        .into_iter()
+        .enumerate()
     {
         let v = hammer_pack(vec![kind]);
         assert!(
@@ -760,4 +756,17 @@ fn the_encore_wave_presses_effect_loads() {
     let v = hammer_pack(vec![encore()]);
     assert!(pack_issues(&v).is_empty(), "{:?}", pack_issues(&v));
     assert!(Pack::from_bytes(&serde_json::to_vec(&v).unwrap()).is_ok());
+}
+
+/// P1: the knockdown steps kind loads (the bundled rules name `down_ticks`); its effects are still
+/// refused until they ship; the bundled pack names none.
+#[test]
+fn the_knockdown_kind_loads() {
+    let plain = knockdown_with(json!(["smashes"]), None);
+    let v = hammer_pack(vec![plain]);
+    assert!(Pack::from_bytes(&serde_json::to_vec(&v).unwrap()).is_ok());
+    assert!(pack_issues(&v).is_empty(), "{:?}", pack_issues(&v));
+    assert!(Pack::from_bytes(Pack::BUNDLED).is_ok());
+    let bundled = String::from_utf8_lossy(Pack::BUNDLED);
+    assert!(!bundled.contains("knockdown_steps"));
 }
