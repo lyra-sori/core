@@ -381,13 +381,36 @@ fn every_kind_and_effect_an_umbrella_option_names_is_shipped_and_the_pack_loads(
     }
     // Rune Bloom 6, Parry Plunge 5, Rain Dance 6.
     assert_eq!(seen, 17, "kinds named");
+}
+
+#[test]
+fn the_loaded_pack_resolves_the_umbrellas_tree_and_its_three_styles() {
+    let content = Pack::bundled().content();
+    let weapons = content.weapons();
+    let trees: Vec<_> = weapons.tree_ids(WEAPON).map(|t| t.as_str()).collect();
+    assert_eq!(trees, ["giant_umbrella_base"], "one tree");
+    assert!(weapons.tree(WEAPON, None).is_some(), "the first tree");
     assert!(
-        Pack::bundled()
-            .content()
-            .expertise()
-            .weapon(&w.weapon)
-            .is_some()
+        weapons.tree(WEAPON, Some("giant_umbrella_base")).is_some(),
+        "the base tree by id"
     );
+    let ex = content
+        .expertise()
+        .weapon(&WEAPON.into())
+        .expect("the Umbrella's expertise in the loaded pack");
+    let ids: Vec<_> = ex.styles.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, STYLES, "three styles, in order");
+    // Kinds at the style level, then one option at each of the three levels above it.
+    let kinds_of = |id: &str| {
+        let s = ex.styles.iter().find(|s| s.id.as_str() == id).unwrap();
+        assert_eq!(
+            (s.upgrade_1.len(), s.upgrade_2.len(), s.capstone.len()),
+            (1, 1, 1),
+            "{id}"
+        );
+        s.kinds.len()
+    };
+    assert_eq!(STYLES.map(kinds_of), [3, 2, 2]);
 }
 
 #[test]
