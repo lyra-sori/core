@@ -139,6 +139,43 @@ fn knockdown_fill(
     }
 }
 
+/// The percent of a swing's damage the second hit deals, when the swing is a player's own combo
+/// swing of a second-hit step (its flag, stamped at the step's start). Cold: the caller has
+/// checked `World::has_down_grant`.
+#[inline(never)]
+fn second_hit_scale(stage: &World, s: &State, w: &Swing) -> Option<u32> {
+    let owner = s.players.of_id(w.owner)?;
+    if s.players[owner].combat.step_flags & crate::limits::STEP_FLAG_SECOND_HIT == 0 {
+        return None;
+    }
+    stage
+        .down_of(s, owner)
+        .map(|g| g.second_pct)
+        .filter(|p| *p > 0)
+}
+
+/// The second hit on regular enemy `i`, already down: `pct` percent of the swing's damage (at
+/// least 1 when the swing deals any), through `damage`, so the down bonus and `vulnerable` apply
+/// as to any smash hit on a downed enemy.
+#[inline(never)]
+fn second_hit(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    w: &Swing,
+    i: usize,
+    pct: u32,
+    events: &mut Vec<DomainEvent>,
+) {
+    if w.damage == 0 {
+        return;
+    }
+    let mut hit = shot(w);
+    let scaled = u64::from(w.damage) * u64::from(pct) / 100;
+    hit.damage = u32::try_from(scaled.max(1)).unwrap_or(u32::MAX);
+    damage(stage, s, me, hit, Who::Enemy(i), events);
+}
+
 /// The boss, its parts and the enemies, in entity-ID order. An invulnerable boss shields its
 /// parts, as it does from orbs.
 pub(super) fn hit_enemy_side(
@@ -220,6 +257,13 @@ pub(super) fn hit_enemy_side(
     // over the ones it has hit with nothing else to find out, so those are told from its hit
     // list, sorted by ID like `found`, with a cursor that only moves forward. A cursor that has
     // gone past a target only sends it down the full path, which decides alone.
+    // A player's own combo swing of a second-hit step: the percent its hits on a downed enemy
+    // deal again, once per landing of the swing's hit list.
+    let second = if stage.has_down_grant && w.combo {
+        second_hit_scale(stage, s, w)
+    } else {
+        None
+    };
     let hit_once = w.rehit_ticks.is_none() && !w.once;
     let mut seen = 0;
     for &i in found.iter() {
@@ -235,6 +279,15 @@ pub(super) fn hit_enemy_side(
             }
         }
         let radius = stage.defs.agent(e.def).radius.0;
+        // The first landing of this swing on the enemy, and whether it is down before the hit's
+        // own knockdown (the state is read before the hit).
+        let (first_landing, was_down) = match second {
+            Some(_) => (
+                !hits_of(s, w).iter().any(|h| h.0 == id),
+                e.control.knocked_down > 0 && e.elite.is_none(),
+            ),
+            None => (false, false),
+        };
         // A shrine is not hurt, nor a mimic in disguise: the hit passes through them.
         if hp > 0
             && e.shrine.is_none()
@@ -244,6 +297,11 @@ pub(super) fn hit_enemy_side(
         {
             let c = counterable(stage, s, me, w, id);
             damage(stage, s, me, shot(w), Who::Enemy(i), events);
+            if let Some(pct) = second {
+                if first_landing && was_down && s.enemies[i].hp > 0 {
+                    second_hit(stage, s, me, w, i, pct, events);
+                }
+            }
             if w.combo
                 && w.smash.is_none()
                 && s.players[me].combat.step_flags & crate::limits::STEP_FLAG_NORMAL_PULL != 0

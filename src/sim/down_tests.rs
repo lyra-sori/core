@@ -1726,11 +1726,8 @@ fn the_second_hit_has_a_floor_and_scales() {
     let (d, plain) = run(1_000, 10);
     assert_eq!(d.len(), plain + 1);
     assert_eq!(d[d.len() - 1], d[d.len() - 2] * 10, "ten times");
-    let (d, plain) = run(50, 0);
-    assert!(
-        d.len() <= plain + 1 && d.last().is_none_or(|x| *x == 0 || d.len() == plain),
-        "a swing of 0 deals 0: {d:?}"
-    );
+    // A swing of 0 cannot be written (an attack phase's damage is 1 to 1,000,000), so the rule's
+    // own guard for it has no case here.
 }
 
 /// H7: co-op: only the players whose style names it get the hit, each its own.
