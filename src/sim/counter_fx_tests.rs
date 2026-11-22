@@ -542,7 +542,7 @@ fn the_fill_reads_the_effective_cap_and_length() {
 fn a_smash_counter_never_goes_past_the_cap() {
     // A non-smash counter step: the fill alone.
     let mut r = sized(1, vec![fill_stacks()], 1, true);
-    let (_, o) = take_with(&mut r, 0, 60, Input::default(), |_| ());
+    let (o, _) = take_with(&mut r, 0, 60, Input::default(), |_| ());
     assert!(o.first().is_some());
     assert_eq!(stacks_of(&mut r, 0).0, 3);
     // The same counter step marked as a smash step: the fill, then `size_from_hits`' stack held
