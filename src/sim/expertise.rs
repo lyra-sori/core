@@ -471,6 +471,10 @@ pub(super) fn tree_pick(
     if kind == ExpertiseOfferKind::Style {
         let was = (g.style, g.level);
         g.style = Some(at);
+        if was.0 != Some(at) {
+            // Whatever the pack names, the old style's step state does not carry over.
+            player.combat.restart_step();
+        }
         if (stage.has_gauge
             || stage.has_spirit
             || stage.has_counter_bonus
@@ -485,7 +489,6 @@ pub(super) fn tree_pick(
             player.combat.counter_bonus_step = 0;
             player.combat.counter_payout = 0;
             player.combat.weapon_gauge = 0;
-            player.combat.restart_gauge_step();
             player.combat.spirit_level = 0;
             player.combat.spirit_decay = 0;
             // And the old style's combo tempo stacks.

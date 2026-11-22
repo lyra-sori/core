@@ -333,10 +333,9 @@ fn take_step(
     if stage.has_counter_bonus {
         counter_take(stage, s, me, first_dash, events);
     }
-    if stage.has_gauge {
-        // A new step starts its fill again (the step cap, ADR-SIM-5).
-        s.players[me].combat.restart_gauge_step();
-    }
+    // A new step starts its fill, its flags and its owed rune fire again (the step cap,
+    // ADR-SIM-5), whatever the pack names.
+    s.players[me].combat.restart_step();
     if smash && stage.has_spirit {
         // Every smash step restarts a raised level's countdown (the raise below sets it too).
         spirit_restart(stage, s, me);

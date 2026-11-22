@@ -793,7 +793,7 @@ fn flags(r: &mut Rig) -> u8 {
 }
 
 /// A new combo step clears the flags with the step's fill; idle ticks and a hit inside the step do
-/// not. A run with no gauge never reaches the reset and leaves a set bit as it was.
+/// not. A run with no gauge resets too: the step reset names no feature (`restart_step`).
 #[test]
 fn a_new_combo_step_clears_the_step_flags() {
     use crate::limits::STEP_FLAG_OUTER_PAID;
@@ -815,7 +815,7 @@ fn a_new_combo_step_clears_the_step_flags() {
     set_flags(&mut none, STEP_FLAG_OUTER_PAID);
     none.press(false, 40);
     none.press(false, 40);
-    assert_eq!(flags(&mut none), STEP_FLAG_OUTER_PAID, "no gauge, no reset");
+    assert_eq!(flags(&mut none), 0, "no gauge, the reset still runs");
 }
 
 /// The full-gauge smash clears the flags with the gauge and the fill. The press also starts a combo
