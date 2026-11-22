@@ -167,14 +167,40 @@ pub struct LingerNode {
 }
 
 impl LingerNode {
-    /// The area's length `pct` percent longer. Not played yet: returns the node's own.
-    pub fn ticks_with(&self, _pct: u32) -> u32 {
-        self.ticks
+    /// The area's length `pct` percent longer: `ticks + ceil(ticks * pct / 100)`, so a bonus never
+    /// rounds away on a short area, held to `MAX_LINGER_TICKS`. The pack check and the run both
+    /// read it, so a refusal and the opening cannot disagree.
+    pub fn ticks_with(&self, pct: u32) -> u32 {
+        let more = (u64::from(self.ticks) * u64::from(pct)).div_ceil(100);
+        let all = u64::from(self.ticks) + more;
+        u32::try_from(all.min(u64::from(crate::limits::MAX_LINGER_TICKS)))
+            .unwrap_or(u32::from(crate::limits::MAX_LINGER_TICKS))
     }
 
-    /// The area's shape `pct` percent wider. Not played yet: returns the node's own.
-    pub fn shape_with(&self, _pct: u32) -> ZoneShape {
-        self.shape.clone()
+    /// The area's shape `pct` percent wider (at most `MAX_RANGE_PCT`): a circle's and an arc's
+    /// radius, a line's length and width, each rounded toward zero as a wider hit box is and held
+    /// to `MAX_RADIUS`; an arc's half angle stays.
+    pub fn shape_with(&self, pct: u32) -> ZoneShape {
+        let per = 100 + i64::from(pct.min(crate::rewards::MAX_RANGE_PCT));
+        let max = crate::validate::limits::MAX_RADIUS;
+        let grow = |v: Fx| {
+            Fx(i32::try_from(i64::from(v.0) * per / 100)
+                .unwrap_or(max)
+                .min(max))
+        };
+        match &self.shape {
+            ZoneShape::Circle { radius } => ZoneShape::Circle {
+                radius: grow(*radius),
+            },
+            ZoneShape::Arc { radius, half_angle } => ZoneShape::Arc {
+                radius: grow(*radius),
+                half_angle: *half_angle,
+            },
+            ZoneShape::Line { length, width } => ZoneShape::Line {
+                length: grow(*length),
+                width: grow(*width),
+            },
+        }
     }
 }
 

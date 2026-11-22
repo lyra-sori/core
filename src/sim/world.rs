@@ -266,6 +266,11 @@ pub(crate) struct World {
     grant_downs: Vec<Option<DownGrant>>,
     /// Some style names knockdown steps or a down bonus: the hit looks for one only then.
     pub has_down_grant: bool,
+    /// The area bonus each of those copies has (the `area_bonus` kinds along the style's own level
+    /// and the path levels taken, folded), at the same index; empty when no style names one.
+    grant_areas: Vec<Option<AreaGrant>>,
+    /// Some style names an area bonus: a lingering area looks for one only then.
+    pub has_area: bool,
     /// The giant trigger each of those copies has (the first `giant_trigger` kind of the style's
     /// own level and the path levels taken), at the same index; empty when no style names one.
     grant_triggers: Vec<Option<TriggerGrant>>,
@@ -449,6 +454,15 @@ impl World {
             return None;
         }
         self.grant_downs.get(self.grant_slot(s, me)?)?.as_ref()
+    }
+
+    /// The area bonus player `me`'s style gives, read from the same slot as `weapon_of`; none
+    /// after one bool test for a run that names no area bonus.
+    pub(crate) fn area_of(&self, s: &super::state::State, me: PlayerIdx) -> Option<&AreaGrant> {
+        if !self.has_area {
+            return None;
+        }
+        self.grant_areas.get(self.grant_slot(s, me)?)?.as_ref()
     }
 
     /// The giant trigger player `me`'s style gives, read from the same slot as `weapon_of`; none
