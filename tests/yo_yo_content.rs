@@ -106,14 +106,23 @@ fn the_registry_introduces_the_yo_yo_at_version_2_and_the_others_stay_at_1() {
 }
 
 #[test]
-fn the_weapons_file_holds_the_hammer_the_sword_and_the_yo_yo_with_a_plain_base_tree() {
+fn the_weapons_file_holds_the_yo_yo_with_a_plain_base_tree() {
     let w = Weapons::parse(
         common::bundled_file("weapons"),
         stella_rain_core::version::Versions::CURRENT,
     )
     .expect("the bundled weapons parse");
     let ids: Vec<_> = w.ids().map(|i| i.as_str()).collect();
-    assert_eq!(ids, ["giant_hammer", "giant_sword", "giant_yo_yo"]);
+    // In registry order (sorted by ID): the Umbrella comes before the Yo-Yo.
+    assert_eq!(
+        ids,
+        [
+            "giant_hammer",
+            "giant_sword",
+            "giant_umbrella",
+            "giant_yo_yo"
+        ]
+    );
 
     let t = yo_yo_tree();
     assert_eq!(

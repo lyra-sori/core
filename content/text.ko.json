@@ -139,6 +139,54 @@
     "description": "각 중첩이 공격 속도를 4%에서 6%로 올려, 가득 차면 30% 빨라져요",
     "title": "기세 Ⅱ"
   },
+  "expertise/parry_plunge": {
+    "description": "완벽한 회피 직후 급강하해 반격해요: 두 배 피해와 큰 경직, 기절을 주고 주변 탄을 지우며, 강타는 적을 밀어내요",
+    "title": "반격 급강하"
+  },
+  "expertise/parry_plunge_cap": {
+    "description": "반격하면 사용한 회피 횟수를 하나 돌려줘요",
+    "title": "반격 급강하 정점"
+  },
+  "expertise/parry_plunge_up_1": {
+    "description": "완벽한 회피 후 반격 가능 시간이 0.5초에서 약 0.57초로 늘어요",
+    "title": "반격 급강하 Ⅰ"
+  },
+  "expertise/parry_plunge_up_2": {
+    "description": "반격하면 적중 룬이 한 번씩 모두 터져요",
+    "title": "반격 급강하 Ⅱ"
+  },
+  "expertise/rain_dance": {
+    "description": "모든 찌르기와 휘두르기가 맞힌 자리에 비처럼 두 번 더 내려요",
+    "title": "빗속의 춤"
+  },
+  "expertise/rain_dance_cap": {
+    "description": "다섯 번째 공격이 30%와 20% 피해로 두 번 더 내려요",
+    "title": "빗속의 춤 정점"
+  },
+  "expertise/rain_dance_up_1": {
+    "description": "반복 타격의 범위가 20% 넓어져요",
+    "title": "빗속의 춤 Ⅰ"
+  },
+  "expertise/rain_dance_up_2": {
+    "description": "반복 타격이 적중 룬을 터뜨릴 확률이 30%에서 50%로 늘어요",
+    "title": "빗속의 춤 Ⅱ"
+  },
+  "expertise/rune_bloom": {
+    "description": "두 번째 공격을 모아 치고, 게이지가 차면 우산을 펼쳐 돌리며 정령 단계를 올려 적중 룬을 더 빨리 터뜨려요",
+    "title": "룬 만개"
+  },
+  "expertise/rune_bloom_cap": {
+    "description": "정령 3단계에서는 모아 친 개화가 터질 때 적중 룬이 한 번씩 모두 터져요",
+    "title": "룬 만개 정점"
+  },
+  "expertise/rune_bloom_up_1": {
+    "description": "강타 없이 정령 단계가 유지되는 시간이 20초에서 30초로 늘어요",
+    "title": "룬 만개 Ⅰ"
+  },
+  "expertise/rune_bloom_up_2": {
+    "description": "펼친 우산의 타격이 적중 룬을 터뜨릴 확률이 30%에서 100%로 늘어요",
+    "title": "룬 만개 Ⅱ"
+  },
   "expertise/spirit_blade": {
     "description": "세 번째 공격을 모아 치고, 검을 채워 꽉 찬 일격으로 정령 단계를 올려요",
     "title": "정령검"

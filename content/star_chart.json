@@ -1,5 +1,9 @@
 {
-  "weapons": [{ "id": "giant_hammer", "price": 12000 }, { "id": "giant_yo_yo", "price": 12000 }],
+  "weapons": [
+    { "id": "giant_hammer", "price": 12000 },
+    { "id": "giant_yo_yo", "price": 12000 },
+    { "id": "giant_umbrella", "price": 12000 }
+  ],
   "perk_sets": [
     { "id": "vanguard", "price": 8000 },
     { "id": "scout", "price": 8000 },
@@ -34,6 +38,11 @@
       { "id": "big_top", "price": 25000 },
       { "id": "counter_snap", "price": 25000 },
       { "id": "echo_string", "price": 25000 }
+    ] },
+    { "weapon": "giant_umbrella", "styles": [
+      { "id": "rune_bloom", "price": 25000 },
+      { "id": "parry_plunge", "price": 25000 },
+      { "id": "rain_dance", "price": 25000 }
     ] }
   ],
   "expertise_levels": 5,

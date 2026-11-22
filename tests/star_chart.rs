@@ -490,7 +490,7 @@ fn the_style_lists_have_count_budgets_before_the_file_is_read() {
 }
 
 #[test]
-fn the_accessor_returns_the_rows_and_the_bundled_chart_has_nine() {
+fn the_accessor_returns_the_rows_and_the_bundled_chart_has_twelve_style_rows() {
     let chart = parse(&with_styles(json!([hammer_row()]))).expect("a Hammer row");
     assert_eq!(chart.styles().len(), 1);
     assert_eq!(chart.styles()[0].weapon.as_str(), "giant_hammer");
@@ -535,6 +535,14 @@ fn the_accessor_returns_the_rows_and_the_bundled_chart_has_nine() {
                     ("big_top", 25_000),
                     ("counter_snap", 25_000),
                     ("echo_string", 25_000)
+                ]
+            ),
+            (
+                "giant_umbrella",
+                vec![
+                    ("rune_bloom", 25_000),
+                    ("parry_plunge", 25_000),
+                    ("rain_dance", 25_000)
                 ]
             ),
         ]

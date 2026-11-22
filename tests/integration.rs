@@ -209,6 +209,7 @@ mod tutorial;
 mod tutorial_script;
 mod type_bonuses;
 mod types;
+mod umbrella_content;
 mod unlocked_styles;
 mod validate;
 mod version_flag;

@@ -239,6 +239,20 @@ fn a_file_over_the_limit_is_not_parsed() {
     );
 }
 
+/// The cap is 256 KiB (a tuning value, ADR-SVC-1): the bundled file, pretty-printed with three
+/// weapons' styles and then more, must fit, and the whole pack is still bounded by its own limit.
+#[test]
+fn the_expertise_cap_is_256_kib_and_the_bundled_file_fits_with_room() {
+    assert_eq!(MAX_EXPERTISE_BYTES, 256 * 1024);
+    let bytes = common::bundled_file("expertise");
+    assert!(
+        bytes.len() * 2 < MAX_EXPERTISE_BYTES,
+        "{} bytes leave no room",
+        bytes.len()
+    );
+    const { assert!(MAX_EXPERTISE_BYTES < stella_rain_core::pack::Pack::MAX_BYTES) };
+}
+
 #[test]
 fn only_the_expertise_format_parses() {
     // An unknown field at the top, in a weapon, a style and an option.
@@ -703,8 +717,8 @@ fn the_bundled_file_names_kinds_and_every_other_level_is_a_stat() {
             }
         }
     }
-    // 9 style levels and the 27 built upgrade and capstone levels.
-    assert_eq!(built, 36);
+    // 12 style levels and the 36 built upgrade and capstone levels.
+    assert_eq!(built, 48);
 }
 
 /// C1: the upgrade levels of the stacking kinds, of the orb break, of the repeat bleed and of the
