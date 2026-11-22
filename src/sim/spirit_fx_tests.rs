@@ -113,3 +113,440 @@ fn the_raise_is_spirit_wide() {
     assert_eq!(folded(&[with(Some(2)), with(None)]).raise_per_smash, 2);
     assert_eq!(folded(&[with(Some(2)), with(Some(1))]).raise_per_smash, 1);
 }
+
+// ---- The play: a rig on the Sword ----
+
+use crate::engine::{Engine, Run};
+use crate::fixed::{Fx, Point};
+use crate::id::EntityId;
+use crate::input::Input;
+use crate::pack::Pack;
+use crate::run_setup::RunSetup;
+use crate::sim::state::{PlayerIdx, State};
+
+const ME: PlayerIdx = PlayerIdx::SOLO;
+const BIG: u32 = 1_000_000_000;
+/// Ahead of the arc's centre and of its widened centre, so a widened arc still covers it.
+const INNER: i32 = 20;
+const FAR: i32 = -1;
+const DECAY: u32 = 1200;
+
+fn st(e: &mut Engine) -> &mut State {
+    match e.run_mut() {
+        Run::V2 { state, .. } => state,
+        Run::V1 { .. } => panic!("the live rules"),
+    }
+}
+
+/// The test pack: the Sword's base tree with `size_stacks { 20 a stack, 3, 300 }` when
+/// `stacks`, a `press_factor { pct_per_press }` when named, and the first style's gauge (a
+/// bar no test fills) and a spirit with `levels`; every other style loses its gauge and spirit.
+fn pack(levels: Value, stacks: bool, press: Option<u32>) -> Pack {
+    let mut v: Value = serde_json::from_slice(super::before::pack_bytes()).unwrap();
+    strip(&mut v["expertise"]);
+    let w = v["weapons"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["id"] == "giant_sword")
+        .expect("the Sword");
+    if stacks {
+        w["trees"][0]["weapon"]["size_stacks"] =
+            json!({ "pct_per_stack": 20, "max_stacks": 3, "ticks": 300 });
+    }
+    if let Some(pct) = press {
+        w["trees"][0]["weapon"]["press_factor"] = json!({ "pct_per_press": pct });
+    }
+    let w = v["expertise"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["weapon"] == "giant_sword")
+        .expect("the Sword's expertise");
+    w["styles"][0]["kinds"] = json!([
+        { "type": "gauge", "max": 1000, "per_step": 10, "step_cap": 20,
+          "spend": { "type": "full_smash", "attack": { "inline": [
+              { "kind": "wind_up", "ticks": 1 },
+              { "kind": "active", "ticks": 2, "type": "slash", "damage": 9000,
+                "hit_box": { "type": "circle", "radius": 12000,
+                             "offset": { "forward": 0, "right": 0 } } },
+              { "kind": "recovery", "ticks": 6 }] } } },
+        { "type": "spirit", "decay_ticks": DECAY, "levels": levels }
+    ]);
+    Pack::from_bytes(&serde_json::to_vec(&v).unwrap()).expect("the test pack")
+}
+
+/// The pack's load error as text, empty when it loads.
+fn pack_error(levels: Value, stacks: bool, press: Option<u32>) -> String {
+    let mut v: Value = serde_json::from_slice(super::before::pack_bytes()).unwrap();
+    strip(&mut v["expertise"]);
+    let w = v["weapons"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["id"] == "giant_sword")
+        .expect("the Sword");
+    if stacks {
+        w["trees"][0]["weapon"]["size_stacks"] =
+            json!({ "pct_per_stack": 20, "max_stacks": 3, "ticks": 300 });
+    }
+    if let Some(pct) = press {
+        w["trees"][0]["weapon"]["press_factor"] = json!({ "pct_per_press": pct });
+    }
+    let w = v["expertise"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["weapon"] == "giant_sword")
+        .expect("the Sword's expertise");
+    w["styles"][0]["kinds"] = json!([
+        { "type": "gauge", "max": 1000, "per_step": 10, "step_cap": 20,
+          "spend": { "type": "full_smash", "attack": { "inline": [
+              { "kind": "wind_up", "ticks": 1 },
+              { "kind": "recovery", "ticks": 6 }] } } },
+        { "type": "spirit", "decay_ticks": DECAY, "levels": levels }
+    ]);
+    match Pack::from_bytes(&serde_json::to_vec(&v).unwrap()) {
+        Ok(_) => String::new(),
+        Err(e) => format!("{e:?}"),
+    }
+}
+
+/// Every `kinds` list in the expertise loses its gauge and spirit entries.
+fn strip(v: &mut Value) {
+    match v {
+        Value::Object(m) => {
+            for (k, x) in m.iter_mut() {
+                if k == "kinds" {
+                    if let Some(a) = x.as_array_mut() {
+                        a.retain(|k| k["type"] != "gauge" && k["type"] != "spirit");
+                    }
+                }
+                strip(x);
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(strip),
+        _ => {}
+    }
+}
+
+struct Rig {
+    e: Engine,
+}
+
+fn rig(pack: Pack, foes: u32) -> Rig {
+    let setup = RunSetup {
+        mode: "time_limit".into(),
+        weapon: "giant_sword".into(),
+        seed: 20_261_123,
+        ..RunSetup::default()
+    };
+    let mut e = Engine::start_party_with(&setup, pack.content(), 1).expect("a run");
+    while !st(&mut e).enemies.iter().any(|x| x.hp > 0 && !x.hidden()) {
+        e.step(&[Input::default(); 3]);
+    }
+    let s = st(&mut e);
+    let model = s
+        .enemies
+        .iter()
+        .find(|x| x.hp > 0 && !x.hidden())
+        .expect("one")
+        .clone();
+    s.enemies.clear();
+    for i in 0..foes {
+        let mut f = model.clone();
+        f.id = EntityId(s.next_id + i);
+        f.hp = BIG;
+        f.max_hp = BIG;
+        s.enemies.push(f);
+    }
+    s.next_id += foes;
+    let p = &mut s.players[ME];
+    p.hp = 1_000;
+    p.max_hp = 1_000;
+    p.invulnerable = 0;
+    if let Some(g) = s.players.career_mut(ME).expertise.as_mut() {
+        g.style = Some(0);
+        g.level = 10;
+    }
+    Rig { e }
+}
+
+impl Rig {
+    /// Player's spirit level and its full countdown.
+    fn level(&mut self, level: u8) {
+        let c = &mut st(&mut self.e).players[ME].combat;
+        c.spirit_level = level;
+        c.spirit_decay = u16::try_from(DECAY).unwrap();
+    }
+
+    fn place(&mut self, layout: &[i32]) {
+        let s = st(&mut self.e);
+        let (at, facing) = (s.players[ME].at, s.players[ME].facing);
+        let scale = i64::from(crate::trig::SCALE);
+        let (fx, fy) = (i64::from(facing.x), i64::from(facing.y));
+        for (f, &px) in s.enemies.iter_mut().zip(layout) {
+            f.hp = BIG;
+            f.at = if px == FAR {
+                Point {
+                    x: Fx(at.x.0 + Fx::px(4000).0),
+                    y: Fx(at.y.0 + Fx::px(4000).0),
+                }
+            } else {
+                let along = i64::from(Fx::px(px).0);
+                Point {
+                    x: Fx(at.x.0 + i32::try_from(fx * along / scale).unwrap_or(0)),
+                    y: Fx(at.y.0 + i32::try_from(fy * along / scale).unwrap_or(0)),
+                }
+            };
+        }
+    }
+
+    /// `(size_stacks, size_ticks)`.
+    fn stacks(&mut self) -> (u8, u16) {
+        let c = &st(&mut self.e).players[ME].combat;
+        (c.size_stacks, c.size_ticks)
+    }
+
+    /// One press (`smash`: B, else A), then `ticks` ticks in all with every foe at `px`; the
+    /// stacks after each tick.
+    fn step(&mut self, smash: bool, px: &[i32], ticks: u32) -> Vec<(u8, u16)> {
+        let mut out = Vec::new();
+        for k in 0..ticks {
+            self.place(px);
+            let i = Input {
+                main: k == 0 && !smash,
+                smash: k == 0 && smash,
+                ..Input::default()
+            };
+            self.e.step(&[i, Input::default(), Input::default()]);
+            out.push(self.stacks());
+        }
+        out
+    }
+
+    fn idle(&mut self, ticks: u32) {
+        for _ in 0..ticks {
+            self.e.step(&[Input::default(); 3]);
+        }
+    }
+
+    /// The size numbers player `ME` plays with now: `(pct_per_stack, max_stacks, ticks, per_hit)`.
+    fn numbers(&mut self) -> Option<(u32, u32, u32, u32)> {
+        let Run::V2 { world, state } = self.e.run_mut() else {
+            panic!("the live rules");
+        };
+        world
+            .size_stacks_of(state, ME)
+            .map(|n| (n.pct_per_stack, n.max_stacks, n.ticks, n.per_hit))
+    }
+}
+
+/// The first tick of `t` that holds `n` stacks.
+fn landing(t: &[(u8, u16)], n: u8) -> Option<usize> {
+    t.iter().position(|x| x.0 == n)
+}
+
+// ---- T1: the cap ----
+
+/// The cap adds to the base, at the level held, up to `MAX_SIZE_STACKS`.
+#[test]
+fn the_cap_effect_adds_to_the_base_cap_at_the_level_held() {
+    let levels = json!([[{ "type": "size_stack_cap", "stacks": 2 }], [], []]);
+    let mut r = rig(pack(levels, true, None), 1);
+    assert_eq!(r.numbers().map(|n| n.1), Some(3), "level 0");
+    r.level(1);
+    assert_eq!(r.numbers().map(|n| n.1), Some(5));
+    let big = json!([[{ "type": "size_stack_cap", "stacks": 8 }], [], []]);
+    let mut r = rig(pack(big, true, None), 1);
+    r.level(1);
+    assert_eq!(r.numbers().map(|n| n.1), Some(8), "held to MAX_SIZE_STACKS");
+}
+
+/// Five smashes at level 1 reach five stacks, the sixth holds them and restarts the timer.
+#[test]
+fn smashes_stack_to_the_raised_cap() {
+    let levels = json!([[{ "type": "size_stack_cap", "stacks": 2 }], [], []]);
+    let mut r = rig(pack(levels, true, None), 1);
+    r.level(1);
+    for n in 1..=5u8 {
+        let t = r.step(true, &[INNER], 40);
+        assert_eq!(t[landing(&t, n).expect("a stack")], (n, 300), "stack {n}");
+        r.step(false, &[FAR], 40);
+        r.level(1);
+    }
+    let t = r.step(true, &[INNER], 40);
+    assert_eq!(t.iter().map(|x| x.0).max(), Some(5), "held at 5");
+    assert!(t.contains(&(5, 300)), "the timer back at 300");
+}
+
+/// A spirit naming a size effect on a weapon with no size stacks is refused at load.
+#[test]
+fn a_size_effect_without_base_size_stacks_is_refused() {
+    let levels = json!([[{ "type": "size_stack_cap", "stacks": 2 }], [], []]);
+    let e = pack_error(levels, false, None);
+    assert!(e.contains("size_stack_cap"), "{e}");
+    let ok = pack_error(
+        json!([[{ "type": "size_stack_cap", "stacks": 2 }], [], []]),
+        true,
+        None,
+    );
+    assert_eq!(ok, "", "{ok}");
+}
+
+// ---- T2: the length ----
+
+/// A percent more ticks, floored, held to `MAX_SIZE_TICKS`; a smash's timer starts at it.
+#[test]
+fn the_length_effect_adds_a_percent_of_the_base_ticks() {
+    let levels = json!([[], [{ "type": "size_stack_ticks_pct", "pct": 50 }], []]);
+    let mut r = rig(pack(levels, true, None), 1);
+    assert_eq!(r.numbers().map(|n| n.2), Some(300));
+    r.level(2);
+    assert_eq!(r.numbers().map(|n| n.2), Some(450));
+    let t = r.step(true, &[INNER], 40);
+    assert_eq!(t[landing(&t, 1).expect("a stack")], (1, 450));
+    let left = r.stacks().1;
+    r.idle(u32::from(left) - 1);
+    assert_eq!(r.stacks(), (1, 1));
+    r.idle(1);
+    assert_eq!(r.stacks(), (0, 0), "gone 450 ticks after the landing");
+}
+
+#[test]
+fn the_length_is_floored_and_held_to_the_cap() {
+    let levels = json!([[{ "type": "size_stack_ticks_pct", "pct": 33 }], [], []]);
+    let mut r = rig(pack(levels, true, None), 1);
+    r.level(1);
+    assert_eq!(r.numbers().map(|n| n.2), Some(399), "33% of 300, floored");
+    let levels = json!([[{ "type": "size_stack_ticks_pct", "pct": 1000 }], [], []]);
+    let mut r = rig(pack(levels, true, None), 1);
+    r.level(1);
+    assert_eq!(
+        r.numbers().map(|n| n.2),
+        Some(1800),
+        "held to MAX_SIZE_TICKS"
+    );
+}
+
+// ---- T3: per hit ----
+
+/// A smash step adds the level's stacks once, up to the cap; a normal step adds none.
+#[test]
+fn the_per_hit_effect_adds_that_many_stacks_once_per_step() {
+    let levels = json!([[], [], [{ "type": "size_stacks_per_hit", "stacks": 2 }]]);
+    let mut r = rig(pack(levels, true, None), 5);
+    r.level(3);
+    let t = r.step(true, &[INNER; 5], 40);
+    assert_eq!(t[landing(&t, 2).expect("two stacks")], (2, 300));
+    assert!(t.iter().all(|x| x.0 <= 2), "once, not per enemy");
+    r.step(false, &[FAR; 5], 40);
+    r.level(3);
+    let t = r.step(true, &[INNER; 5], 40);
+    assert_eq!(
+        t.iter().map(|x| x.0).max(),
+        Some(3),
+        "held to the cap, not 4"
+    );
+    let mut n = rig(
+        pack(
+            json!([[], [], [{ "type": "size_stacks_per_hit", "stacks": 2 }]]),
+            true,
+            None,
+        ),
+        5,
+    );
+    n.level(3);
+    let t = n.step(false, &[INNER; 5], 40);
+    assert!(t.iter().all(|x| x.0 == 0), "a normal step adds none");
+}
+
+// ---- T4: the one function ----
+
+/// The widening, the add and the timer all read `size_stacks_of`.
+#[test]
+fn the_widening_reads_the_folded_numbers() {
+    let levels = json!([[{ "type": "size_stack_cap", "stacks": 2 }], [], []]);
+    let mut r = rig(pack(levels, true, None), 1);
+    r.level(1);
+    for _ in 0..2 {
+        r.step(true, &[INNER], 40);
+        r.step(false, &[FAR], 40);
+        r.level(1);
+    }
+    let held = u32::from(r.stacks().0);
+    assert_eq!(held, 2);
+    let (pct, ..) = r.numbers().expect("numbers");
+    r.step(false, &[FAR], 1);
+    let s = st(&mut r.e);
+    let me = s.players.id(ME);
+    let width = s
+        .runs
+        .iter()
+        .find(|x| x.slot == 0 && x.owner == me)
+        .map(|x| x.width_pct);
+    assert_eq!(width, Some(held * pct));
+}
+
+// ---- T5: the clamp ----
+
+/// Held stacks and timer are held to the numbers of the level the player has now, each tick.
+#[test]
+fn a_level_that_falls_clamps_the_held_stacks_and_timer() {
+    let levels = json!([[
+        { "type": "size_stack_cap", "stacks": 2 },
+        { "type": "size_stack_ticks_pct", "pct": 50 }
+    ], [], []]);
+    let mut r = rig(pack(levels, true, None), 1);
+    r.level(1);
+    {
+        let c = &mut st(&mut r.e).players[ME].combat;
+        c.size_stacks = 5;
+        c.size_ticks = 400;
+        c.spirit_decay = 1;
+    }
+    r.idle(1);
+    assert_eq!(
+        r.stacks(),
+        (5, 399),
+        "the level still stands: nothing moves"
+    );
+    r.idle(1);
+    assert_eq!(
+        r.stacks(),
+        (3, 299),
+        "level 0: the cap 3 and the length 300"
+    );
+}
+
+#[test]
+fn nothing_moves_while_the_level_holds_and_no_stacks_clamp_nothing() {
+    let levels = json!([[{ "type": "size_stack_cap", "stacks": 2 }], [], []]);
+    let mut r = rig(pack(levels, true, None), 1);
+    r.level(1);
+    {
+        let c = &mut st(&mut r.e).players[ME].combat;
+        c.size_stacks = 5;
+        c.size_ticks = 400;
+    }
+    r.idle(10);
+    assert_eq!(r.stacks(), (5, 390));
+    let mut none = rig(pack(json!([[], [], []]), true, None), 1);
+    none.idle(10);
+    assert_eq!(none.stacks(), (0, 0));
+}
+
+#[test]
+fn a_downed_players_stacks_clamp_the_same() {
+    let levels = json!([[{ "type": "size_stack_cap", "stacks": 2 }], [], []]);
+    let mut r = rig(pack(levels, true, None), 1);
+    {
+        // Level 0 but holding more than the cap: the next tick clamps it, down or up.
+        let p = &mut st(&mut r.e).players[ME];
+        p.combat.size_stacks = 5;
+        p.combat.size_ticks = 100;
+        p.hp = 0;
+    }
+    r.idle(1);
+    assert_eq!(r.stacks().0, 3);
+}

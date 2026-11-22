@@ -673,11 +673,11 @@ impl StyleEffectName {
             | Self::GaugePerRune
             | Self::GaugeOuterHalfPct
             | Self::GaugePerSmashHit
-            | Self::SpiritNormalPull => true,
-            Self::SpiritRaisePerSmash
+            | Self::SpiritNormalPull
             | Self::SpiritSizeStackCap
             | Self::SpiritSizeStackTicksPct
-            | Self::SpiritSizeStacksPerHit
+            | Self::SpiritSizeStacksPerHit => true,
+            Self::SpiritRaisePerSmash
             | Self::SpiritRuneCooldownPct
             | Self::SpiritRuneSurge
             | Self::SpiritExtraPresses
