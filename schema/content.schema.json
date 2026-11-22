@@ -3933,6 +3933,116 @@
         },
         {
           "additionalProperties": false,
+          "description": "A taken counter's payout gave `player` a spent evade charge back. `ready` is the charges\nready after (at most `MAX_EVADE_CHARGES`). Never pushed when no charge was recovering.",
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "player": {
+                  "$ref": "#/$defs/PlayerIdx"
+                },
+                "ready": {
+                  "format": "uint8",
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "player",
+                "ready"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "EvadeRefunded",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "`player`'s size stacks were set by a gain from `source`: `stacks` held after (at most\n`MAX_SIZE_STACKS`) and `ticks` on the timer after (60 Hz ticks, at most `MAX_SIZE_TICKS`).\nPushed at the cap too, where the timer restarts.",
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "player": {
+                  "$ref": "#/$defs/PlayerIdx"
+                },
+                "source": {
+                  "$ref": "#/$defs/SizeStackSource"
+                },
+                "stacks": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "ticks": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "player",
+                "source",
+                "stacks",
+                "ticks"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "SizeStacksGained",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "`player`'s owed rune fire was spent at its step's first landed combo hit; `fired` is the\nnumber of runes it started (0 when none is held or every slot is busy).",
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "fired": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "player": {
+                  "$ref": "#/$defs/PlayerIdx"
+                }
+              },
+              "required": [
+                "player",
+                "fired"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "RuneFireSpent",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "A swing of `player`'s combo that hit raised its combo tempo to `stacks` stacks (ADR-SIM-9).",
           "properties": {
             "data": {
@@ -9820,6 +9930,15 @@
         "bottom",
         "left",
         "right"
+      ],
+      "type": "string"
+    },
+    "SizeStackSource": {
+      "description": "What gave a size-stack gain (`DomainEvent::SizeStacksGained`): a smash step's first landed hit,\nan outer-half repeat, or a taken counter's payout.",
+      "enum": [
+        "hit",
+        "repeat",
+        "counter"
       ],
       "type": "string"
     },
