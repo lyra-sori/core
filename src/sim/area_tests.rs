@@ -951,3 +951,37 @@ fn the_two_designs_load_and_play() {
     let after = r.open().proc_pct;
     assert_eq!((before, after), (Some(30), Some(100)));
 }
+
+/// F1 (world): each style and number of places taken has its own fold; a path taken in fewer
+/// places does not see a later level's number, and a style naming none has none.
+#[test]
+fn the_world_reads_the_grant_of_the_places_taken() {
+    let setup = big_top(vec![area(Some(33), Some(20), Some(100))])
+        .level(0, vec![area(None, Some(50), None)])
+        .level(1, vec![area(Some(10), None, None)]);
+    let mut r = rig(&setup, 1);
+    for (path, want) in [
+        (vec![], grant(33, 20, Some(100))),
+        (vec![0], grant(33, 50, Some(100))),
+        (vec![0, 0], grant(10, 50, Some(100))),
+    ] {
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        state
+            .players
+            .career_mut(ME)
+            .expertise
+            .as_mut()
+            .expect("a gauge")
+            .path = path.clone();
+        assert!(world.has_area);
+        assert_eq!(world.area_of(state, ME).copied(), want, "path {path:?}");
+    }
+    let mut r = rig(&big_top(vec![other()]), 1);
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    assert!(!world.has_area);
+    assert!(world.area_of(state, ME).is_none());
+}
