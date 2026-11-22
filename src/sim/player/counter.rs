@@ -30,6 +30,10 @@ pub(in crate::sim) fn counter_pay(
     if g.fill_size_stacks {
         super::fill_size_stacks(stage, s, me);
     }
+    if g.clear_bullets > 0 {
+        let radius = i64::from(g.clear_bullets);
+        super::super::hit_boxes::break_orbs_within(s, me, radius, events);
+    }
     if g.fire_runes {
         // Last, so the runes start on the hit's enemy after the rest has landed. The hit's own
         // normal fire came first, so a rune it fired is busy and does not fire twice.
