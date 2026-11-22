@@ -134,10 +134,7 @@ fn the_unshipped_effects_are_the_remaining() {
         .into_iter()
         .filter(|n| !n.shipped())
         .collect();
-    assert_eq!(
-        unshipped,
-        [KnockdownSecondHit, AreaTicksPct, AreaRangePct, AreaProcPct,]
-    );
+    assert_eq!(unshipped, [AreaTicksPct, AreaRangePct, AreaProcPct]);
 }
 
 #[test]

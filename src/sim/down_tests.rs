@@ -325,6 +325,8 @@ struct Rig {
     log: Vec<(u32, DomainEvent)>,
     /// Ticks the rig has run.
     ticks: u32,
+    /// The hit points the foes are set to each tick (`BIG` when none).
+    hp_cap: Option<u32>,
 }
 
 /// How a test keeps the boss: where it stands, how long it is held staggered each tick, and
@@ -396,6 +398,7 @@ fn rig_party(setup: &Setup, foes: u32, players: u8) -> Rig {
         dealt: 0,
         log: Vec::new(),
         ticks: 0,
+        hp_cap: None,
     }
 }
 
@@ -424,7 +427,7 @@ impl Rig {
         let scale = i64::from(crate::trig::SCALE);
         let (fx, fy) = (i64::from(facing.x), i64::from(facing.y));
         for (f, &px) in s.enemies.iter_mut().zip(&self.at) {
-            f.hp = BIG;
+            f.hp = self.hp_cap.unwrap_or(BIG);
             f.at = if px == FAR {
                 Point {
                     x: Fx(at.x.0 + Fx::px(4000).0),
@@ -882,6 +885,7 @@ fn restored_rig(a: &Rig, setup: &Setup) -> Rig {
         dealt: 0,
         log: Vec::new(),
         ticks: 0,
+        hp_cap: None,
     }
 }
 
@@ -1444,4 +1448,377 @@ fn an_elite_gets_no_vulnerable_status() {
     r.walk("AAB", 40);
     assert!(r.vulnerable_of(0).is_empty());
     assert_eq!(r.down_of(0), 0);
+}
+
+// ---- The second hit ----
+
+fn second(knock_paths: &[&str], hit: Option<(&[&str], u32)>) -> Setup {
+    let paths = |p: &[&str]| json!(p.iter().map(|x| path(x)).collect::<Vec<_>>());
+    down_setup(vec![knock(
+        paths(knock_paths),
+        None,
+        hit.map(|(steps, pct)| (paths(steps), pct)),
+    )])
+    .smash_effect(Value::Null)
+}
+
+const KD: [&str; 3] = ["AAAB", "AAAAB", "AAAAAB"];
+
+fn prepare_foes(r: &mut Rig, downed: &[bool]) {
+    for (i, &down) in downed.iter().enumerate() {
+        let s = st(&mut r.e);
+        if down {
+            s.enemies[i].control.knocked_down = 1_000;
+            let id = s.players.id(ME);
+            s.add_status(
+                super::entity::Who::Enemy(i),
+                StatusKind::Vulnerable,
+                id,
+                20,
+                1_000,
+                &mut Vec::new(),
+            );
+        }
+    }
+}
+
+impl Rig {
+    /// The damage of every hit foe `i` took, in order.
+    fn damages_of(&mut self, i: usize) -> Vec<u32> {
+        let id = self.foes[i];
+        self.log
+            .iter()
+            .filter_map(|(_, e)| match e {
+                DomainEvent::Hit { target, damage, .. } if *target == id => Some(*damage),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// The damage of each hit each of `downed.len()` foes took over `presses`, the foes pre-set down
+/// or standing.
+fn damages(setup: &Setup, presses: &str, downed: &[bool]) -> Vec<Vec<u32>> {
+    let mut r = rig(setup, u32::try_from(downed.len()).unwrap());
+    prepare_foes(&mut r, downed);
+    r.walk(presses, 40);
+    (0..downed.len()).map(|i| r.damages_of(i)).collect()
+}
+
+fn with_hit(pct: u32) -> Setup {
+    second(&KD, Some((&["AAAAAB"], pct)))
+}
+
+/// H1: a downed enemy takes the swing's damage and the percent of it; a standing one takes one
+/// hit and is downed by it, with no second.
+#[test]
+fn a_downed_enemy_is_hit_a_second_time() {
+    let plain = damages(&second(&KD, None), "AAAAAB", &[true]);
+    let with = damages(&with_hit(50), "AAAAAB", &[true]);
+    assert_eq!(with[0].len(), plain[0].len() + 1, "one more hit");
+    let n = with[0].len();
+    let (first, again) = (with[0][n - 2], with[0][n - 1]);
+    assert_eq!(first, plain[0][n - 2], "the swing's own hit is unchanged");
+    // Half of it, each with the down bonus and `vulnerable` applied (a rounding of 1 at most).
+    assert!(
+        again.abs_diff(first / 2) <= 1 && again >= 1,
+        "{first} {again}"
+    );
+    assert!(first > again);
+
+    let standing = damages(&with_hit(50), "AAAAAB", &[false]);
+    let control = damages(&second(&KD, None), "AAAAAB", &[false]);
+    assert_eq!(
+        standing[0].len(),
+        control[0].len(),
+        "one hit on a standing foe"
+    );
+    let mut r = rig(&with_hit(50), 1);
+    r.walk("AAAAAB", 40);
+    assert_eq!(r.downs().len(), 1, "and it is downed by it");
+}
+
+/// H2: the scope: a knockdown step that is no second-hit step hits once; the flag is the second-
+/// hit step's own.
+#[test]
+fn only_a_second_hit_step_hits_twice() {
+    for presses in ["AAAAB", "AAAB"] {
+        let plain = damages(&second(&KD, None), presses, &[true]);
+        let with = damages(&with_hit(50), presses, &[true]);
+        assert_eq!(with[0].len(), plain[0].len(), "{presses}: one hit");
+    }
+    let mut r = rig(&with_hit(50), 0);
+    r.walk("AAAAB", 0);
+    assert!(r.flags.iter().all(|f| f & SECOND_HIT == 0), "not at AAAAB");
+    let mut r = rig(&with_hit(50), 0);
+    r.walk("AAAAAB", 0);
+    assert_ne!(
+        st(&mut r.e).players[ME].combat.step_flags & SECOND_HIT,
+        0,
+        "set at the start of AAAAAB"
+    );
+    r.reset_combo();
+    r.walk("A", 0);
+    assert_eq!(
+        st(&mut r.e).players[ME].combat.step_flags & SECOND_HIT,
+        0,
+        "cleared at the next step's start"
+    );
+    let mut r = rig(&with_hit(50), 0);
+    st(&mut r.e).players[ME].combat.step_flags = SECOND_HIT | KNOCKDOWN;
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    super::player::stand_down(world, state, ME, &mut Vec::new());
+    assert_eq!(state.players[ME].combat.step_flags, 0, "a down clears it");
+}
+
+fn rehit_attack() -> Value {
+    json!({ "inline": [
+        { "kind": "wind_up", "ticks": 2 },
+        { "kind": "active", "ticks": 10, "type": "slash", "damage": 10, "rehit_ticks": 3,
+          "hit_box": { "type": "circle", "radius": 20_000,
+                       "offset": { "forward": 0, "right": 0 } } },
+        { "kind": "recovery", "ticks": 4 }] })
+}
+
+/// H3: once per swing: a run that lands on the downed enemy again pays it on the first landing
+/// only; of two crowd enemies, one down and one standing, one gets it.
+#[test]
+fn the_second_hit_is_paid_once_per_swing() {
+    let with = with_hit(50).attack("AAAAAB", rehit_attack());
+    let plain = second(&KD, None).attack("AAAAAB", rehit_attack());
+    let a = damages(&with, "AAAAAB", &[true]);
+    let b = damages(&plain, "AAAAAB", &[true]);
+    assert!(
+        b[0].len() >= 3 + 5,
+        "the swing lands more than twice: {:?}",
+        b[0]
+    );
+    assert_eq!(
+        a[0].len(),
+        b[0].len() + 1,
+        "one second hit, however many landings"
+    );
+    let a = damages(&with, "AAAAAB", &[true, false]);
+    let b = damages(&plain, "AAAAAB", &[true, false]);
+    assert_eq!(a[0].len(), b[0].len() + 1, "the downed one pays it");
+    assert_eq!(a[1].len(), b[1].len(), "the standing one does not");
+}
+
+/// H4: who: an elite, the boss and a part never get one; neither do the full-gauge attack, a
+/// companion's swing, a downed player's.
+#[test]
+fn the_second_hit_is_a_regular_enemys_and_a_players_combo_swing() {
+    // An elite held down by hand.
+    let count = |setup: &Setup| {
+        let mut r = elite_rig(setup, 1, 1_000_000);
+        st(&mut r.e).enemies[0].control.knocked_down = 1_000;
+        r.walk("AAAAAB", 40);
+        r.damages_of(0).len()
+    };
+    assert_eq!(count(&with_hit(50)), count(&second(&KD, None)), "an elite");
+    // The boss and a part.
+    let boss = |setup: &Setup| {
+        let mut r = boss_rig(setup, 24, 1, 0, 0);
+        r.walk("AAAAAB", 40);
+        let id = st(&mut r.e).boss.as_ref().unwrap().id;
+        r.log
+            .iter()
+            .filter(|(_, e)| matches!(e, DomainEvent::Hit { target, .. } if *target == id))
+            .count()
+    };
+    assert_eq!(boss(&with_hit(50)), boss(&second(&KD, None)), "the boss");
+    // A companion's swing and a downed player's.
+    for who in ["companion", "downed"] {
+        let run = |setup: &Setup| {
+            let mut r = rig(setup, 1);
+            prepare_foes(&mut r, &[true]);
+            r.walk("AAAAAB", 0);
+            if who == "companion" {
+                st(&mut r.e).runs[0].owner = EntityId(u32::MAX - 1);
+            } else {
+                st(&mut r.e).players[ME].hp = 0;
+            }
+            r.idle(40);
+            r.damages_of(0).len()
+        };
+        assert_eq!(run(&with_hit(50)), run(&second(&KD, None)), "{who}");
+    }
+    // The full-gauge attack.
+    let gauge = json!({ "type": "gauge", "max": 1000, "per_step": 10, "step_cap": 20,
+        "spend": { "type": "full_smash", "attack": { "inline": [
+            { "kind": "wind_up", "ticks": 1 },
+            { "kind": "active", "ticks": 2, "type": "slash", "damage": 9000,
+              "hit_box": { "type": "circle", "radius": 12000,
+                           "offset": { "forward": 0, "right": 0 } } },
+            { "kind": "recovery", "ticks": 6 }] } } });
+    let all = |hit: bool| {
+        let k = knock(
+            json!([smashes()]),
+            None,
+            hit.then(|| (json!([smashes()]), 50)),
+        );
+        let setup = down_setup(vec![gauge.clone(), k]).smash_effect(Value::Null);
+        let mut r = rig(&setup, 1);
+        prepare_foes(&mut r, &[true]);
+        st(&mut r.e).players[ME].combat.weapon_gauge = 1000;
+        r.walk("B", 40);
+        r.damages_of(0).len()
+    };
+    assert_eq!(all(true), all(false), "the full-gauge attack");
+}
+
+/// H5: a second hit that kills reports one death, credited to the player, and no knockdown end.
+#[test]
+fn a_second_hit_can_kill() {
+    let setup = with_hit(50);
+    // The smash's own damage on a downed enemy, from a run with no second hit.
+    let first = *damages(&second(&KD, None), "AAAAAB", &[true])[0]
+        .last()
+        .expect("a hit");
+    let mut r = rig(&setup, 1);
+    prepare_foes(&mut r, &[true]);
+    st(&mut r.e).players[ME].crit_chance_pct = 0;
+    r.walk("AAAAA", 0);
+    // The first hit leaves a quarter of itself, the second (half of it) finishes the enemy.
+    r.hp_cap = Some(first + first / 4);
+    r.tick(Input::default());
+    r.tick(press(true));
+    r.idle(40);
+    let id = r.foes[0];
+    let deaths: Vec<_> =
+        r.events_where(|e| matches!(e, DomainEvent::Died { entity, .. } if *entity == id));
+    assert_eq!(deaths.len(), 1, "one death");
+    let me = st(&mut r.e).players.id(ME);
+    match &deaths[0].1 {
+        DomainEvent::Died { killer, .. } => assert_eq!(*killer, Some(me), "credit"),
+        _ => unreachable!(),
+    }
+    assert!(ended(&r).is_empty(), "no KnockdownEnded for the dead");
+}
+
+/// H6: the numbers: at least 1 when the swing deals damage, none when it deals none, and ten
+/// times at 1,000 percent.
+#[test]
+fn the_second_hit_has_a_floor_and_scales() {
+    let attack = |dmg: u32| {
+        json!({ "inline": [
+            { "kind": "wind_up", "ticks": 2 },
+            { "kind": "active", "ticks": 2, "type": "slash", "damage": dmg,
+              "hit_box": { "type": "circle", "radius": 20_000,
+                           "offset": { "forward": 0, "right": 0 } } },
+            { "kind": "recovery", "ticks": 4 }] })
+    };
+    let run = |pct: u32, dmg: u32| {
+        let setup = with_hit(pct).attack("AAAAAB", attack(dmg));
+        let d = damages(&setup, "AAAAAB", &[true]);
+        let plain = damages(
+            &second(&KD, None).attack("AAAAAB", attack(dmg)),
+            "AAAAAB",
+            &[true],
+        );
+        (d[0].clone(), plain[0].len())
+    };
+    let (d, plain) = run(1, 10);
+    assert_eq!(d.len(), plain + 1);
+    assert_eq!(d[d.len() - 1], 1, "the floor");
+    let (d, plain) = run(1_000, 10);
+    assert_eq!(d.len(), plain + 1);
+    assert_eq!(d[d.len() - 1], d[d.len() - 2] * 10, "ten times");
+    let (d, plain) = run(50, 0);
+    assert!(
+        d.len() <= plain + 1 && d.last().is_none_or(|x| *x == 0 || d.len() == plain),
+        "a swing of 0 deals 0: {d:?}"
+    );
+}
+
+/// H7: co-op: only the players whose style names it get the hit, each its own.
+#[test]
+fn each_player_pays_their_own_second_hit() {
+    let run = |styles: [u8; 3], who: &[u8], setup: &Setup| {
+        let mut r = rig_party(setup, 1, 3);
+        let (at, facing) = {
+            let s = st(&mut r.e);
+            (s.players[ME].at, s.players[ME].facing)
+        };
+        for (i, style) in styles.into_iter().enumerate() {
+            let me = slot(u8::try_from(i).unwrap());
+            let s = st(&mut r.e);
+            s.players[me].at = at;
+            s.players[me].facing = facing;
+            s.players.career_mut(me).expertise.as_mut().unwrap().style = Some(style);
+        }
+        prepare_foes(&mut r, &[true]);
+        r.walk_for(who, "AAAAAB", 40);
+        r.damages_of(0).len()
+    };
+    let (w, p) = (with_hit(50), second(&KD, None));
+    // Players 0 and 1 swing; only player 1 names it.
+    assert_eq!(run([1, 0, 1], &[0, 1], &w), run([1, 0, 1], &[0, 1], &p) + 1);
+    // Both name it.
+    assert_eq!(run([0, 0, 1], &[0, 1], &w), run([0, 0, 1], &[0, 1], &p) + 2);
+}
+
+/// H8: a later level's second hit replaces the earlier scope.
+#[test]
+fn a_later_level_replaces_the_second_hit_scope() {
+    let own = knock(
+        json!([path("AAAAB"), path("AAAAAB")]),
+        None,
+        Some((json!([path("AAAAAB")]), 50)),
+    );
+    let place = knock(json!([]), None, Some((json!([path("AAAAB")]), 80)));
+    let keep = knock(json!([]), Some(30), None);
+    let setup = down_setup(vec![own.clone()])
+        .smash_effect(Value::Null)
+        .level(0, vec![place])
+        .level(1, vec![keep]);
+    let plain = down_setup(vec![knock(
+        json!([path("AAAAB"), path("AAAAAB")]),
+        None,
+        None,
+    )])
+    .smash_effect(Value::Null);
+    let extra = |taken: usize, presses: &str| {
+        let count = |setup: &Setup| {
+            let mut r = rig(setup, 1);
+            places(&mut r, taken);
+            prepare_foes(&mut r, &[true]);
+            r.walk(presses, 40);
+            r.damages_of(0)
+        };
+        let (a, b) = (count(&setup), count(&plain));
+        a.len() - b.len()
+    };
+    assert_eq!(
+        (extra(0, "AAAAAB"), extra(0, "AAAAB")),
+        (1, 0),
+        "before the place"
+    );
+    assert_eq!((extra(1, "AAAAAB"), extra(1, "AAAAB")), (0, 1), "with it");
+    assert_eq!(
+        (extra(2, "AAAAAB"), extra(2, "AAAAB")),
+        (0, 1),
+        "a place naming none keeps it"
+    );
+}
+
+/// H9: a savepoint written mid-step with bit 5 set restores, and the two hash alike.
+#[test]
+fn a_savepoint_keeps_the_second_hit_bit() {
+    let setup = with_hit(50);
+    let mut a = rig(&setup, 1);
+    a.walk("AAAAAB", 0);
+    assert_ne!(st(&mut a.e).players[ME].combat.step_flags & SECOND_HIT, 0);
+    let mut b = restored_rig(&a, &setup);
+    assert_eq!(
+        st(&mut b.e).players[ME].combat.step_flags & SECOND_HIT,
+        SECOND_HIT
+    );
+    for tick in 0..120 {
+        a.tick(Input::default());
+        b.tick(Input::default());
+        assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
+    }
 }

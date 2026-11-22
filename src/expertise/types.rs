@@ -724,11 +724,9 @@ impl StyleEffectName {
             | Self::CounterClearBullets
             | Self::CounterPullRound
             | Self::EncoreWavePresses
-            | Self::KnockdownVulnerableAfter => true,
-            Self::KnockdownSecondHit
-            | Self::AreaTicksPct
-            | Self::AreaRangePct
-            | Self::AreaProcPct => false,
+            | Self::KnockdownVulnerableAfter
+            | Self::KnockdownSecondHit => true,
+            Self::AreaTicksPct | Self::AreaRangePct | Self::AreaProcPct => false,
         }
     }
 }

@@ -671,7 +671,6 @@ fn the_pack_refuses_each_unshipped_kind_and_effect() {
         );
     }
     for (kind, key) in [
-        (knockdown(json!(["smashes"])), "second_hit"),
         (area(), "ticks_pct"),
         (area(), "range_pct"),
         (area(), "proc_pct"),
@@ -822,15 +821,12 @@ fn vulnerable_after_needs_the_rules_vulnerable_pct() {
     assert!(pack_issues(&plain).is_empty(), "{:?}", pack_issues(&plain));
 }
 
-/// P5: `vulnerable_after` loads; the second hit is still refused until it ships.
+/// P5: `vulnerable_after` and `second_hit` load; the other effects are still refused (E1).
 #[test]
-fn the_vulnerable_after_effect_loads() {
+fn the_knockdown_effects_load() {
     let v = hammer_pack(vec![after(json!(["smashes"]))]);
     assert!(Pack::from_bytes(&serde_json::to_vec(&v).unwrap()).is_ok());
-    let still = hammer_pack(vec![knockdown(json!(["smashes"]))]);
-    assert!(pack_has(
-        &still,
-        &format!("{K0}[0].second_hit"),
-        "the effect second_hit is not shipped yet"
-    ));
+    let both = hammer_pack(vec![knockdown(json!(["smashes"]))]);
+    assert!(pack_issues(&both).is_empty(), "{:?}", pack_issues(&both));
+    assert!(Pack::from_bytes(&serde_json::to_vec(&both).unwrap()).is_ok());
 }
