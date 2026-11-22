@@ -193,6 +193,11 @@ pub(crate) struct Numbers {
     pub rate_ticks: u32,
 }
 
+/// A pack number that is a `u32`.
+fn num(v: &Value) -> u32 {
+    u32::try_from(v.as_u64().expect("a number")).expect("a u32")
+}
+
 /// Reads `Numbers` from the bundled expertise file.
 pub(crate) fn bundled_numbers() -> Numbers {
     let file: Value = serde_json::from_slice(common::bundled_file("expertise")).unwrap();
@@ -218,19 +223,19 @@ pub(crate) fn bundled_numbers() -> Numbers {
     let wind_up = phases
         .iter()
         .filter(|p| p["kind"] == "wind_up")
-        .map(|p| p["ticks"].as_u64().unwrap() as u32)
+        .map(|p| num(&p["ticks"]))
         .sum();
     let linger = phases
         .iter()
         .find_map(|p| p.get("linger"))
         .expect("the spin opens an area");
     Numbers {
-        per_step: gauge["per_step"].as_u64().unwrap() as u32,
-        per_rune: gauge["per_rune"].as_u64().unwrap() as u32,
+        per_step: num(&gauge["per_step"]),
+        per_rune: num(&gauge["per_rune"]),
         wind_up,
-        ticks: linger["ticks"].as_u64().unwrap() as u32,
-        radius: linger["shape"]["radius"].as_i64().unwrap() as i32,
-        rate_ticks: linger["rate_ticks"].as_u64().unwrap() as u32,
+        ticks: num(&linger["ticks"]),
+        radius: i32::try_from(linger["shape"]["radius"].as_i64().unwrap()).unwrap(),
+        rate_ticks: num(&linger["rate_ticks"]),
     }
 }
 

@@ -1387,7 +1387,8 @@ pub(crate) fn definitions() -> Vec<Definition> {
 /// easy and rainy difficulties, the two short modes that end by the boss's kill and by the
 /// overtime, the elites run, the Hammer's three styles (`hammer_titan`, `hammer_momentum`,
 /// `hammer_breaker`) and the Yo-Yo's three (`yo_yo_big_top`, `yo_yo_counter_snap`,
-/// `yo_yo_echo_string`).
+/// `yo_yo_echo_string`) and the Umbrella's three (`umbrella_rune_bloom`, `umbrella_parry_plunge`,
+/// `umbrella_rain_dance`).
 /// A run case: its name, setup, the derived pack it plays on (the bundled pack for `None`) and its commands.
 pub(crate) type RunDefinition = (&'static str, RunSetup, Option<Vec<u8>>, Vec<Command>);
 
@@ -1401,7 +1402,9 @@ fn run_definitions() -> Vec<RunDefinition> {
         HAMMER_MOMENTUM_BOT_SEED, HAMMER_MOMENTUM_SEED, HAMMER_TITAN_BOT_SEED, HAMMER_TITAN_SEED,
         KEPT_BOT_SEED, KILL_BOT_SEED, KILL_SEED, STAGE_SKILL_BOT_SEED, STAGE_SKILL_SEED,
         TIME_LIMIT_BOT_SEED, TIME_LIMIT_SEED, TRIAL_BOT_SEED, TRIAL_KINDS_BOT_SEED,
-        TRIAL_KINDS_SEED, TRIAL_SEED, YO_YO_BIG_TOP_BOT_SEED, YO_YO_BIG_TOP_SEED,
+        TRIAL_KINDS_SEED, TRIAL_SEED, UMBRELLA_PARRY_PLUNGE_BOT_SEED, UMBRELLA_PARRY_PLUNGE_SEED,
+        UMBRELLA_RAIN_DANCE_BOT_SEED, UMBRELLA_RAIN_DANCE_SEED, UMBRELLA_RUNE_BLOOM_BOT_SEED,
+        UMBRELLA_RUNE_BLOOM_SEED, YO_YO_BIG_TOP_BOT_SEED, YO_YO_BIG_TOP_SEED,
         YO_YO_COUNTER_SNAP_BOT_SEED, YO_YO_COUNTER_SNAP_SEED, YO_YO_ECHO_STRING_BOT_SEED,
         YO_YO_ECHO_STRING_SEED, trial_setup,
     };
@@ -1463,6 +1466,25 @@ fn run_definitions() -> Vec<RunDefinition> {
             YO_YO_ECHO_STRING_SEED,
             YO_YO_ECHO_STRING_BOT_SEED,
         ),
+        // The Umbrella with one style locked, played 4 minutes: Rune Bloom's spin that opens with a
+        // rune fire and its rune fills, with the explosion rune held from tick 0; Parry Plunge's
+        // counter taken after a perfect evade; Rain Dance's repeats, steered to the capstone's
+        // fifth step.
+        equipment_run_definition(
+            "umbrella_rune_bloom",
+            UMBRELLA_RUNE_BLOOM_SEED,
+            UMBRELLA_RUNE_BLOOM_BOT_SEED,
+        ),
+        equipment_run_definition(
+            "umbrella_parry_plunge",
+            UMBRELLA_PARRY_PLUNGE_SEED,
+            UMBRELLA_PARRY_PLUNGE_BOT_SEED,
+        ),
+        equipment_run_definition(
+            "umbrella_rain_dance",
+            UMBRELLA_RAIN_DANCE_SEED,
+            UMBRELLA_RAIN_DANCE_BOT_SEED,
+        ),
     ]
 }
 
@@ -1484,7 +1506,9 @@ pub(crate) fn equipment_run_definition(name: &str, seed: u64, bot_seed: u64) -> 
         play_equipment_run_from, play_equipment_run_in, play_equipment_run_with,
     };
     use common::equip_run::equipment_setup;
-    use common::run::{HAMMER_TICKS, TRIAL_LENGTH, YOYO_TICKS, time_limit_setup, trial_setup};
+    use common::run::{
+        HAMMER_TICKS, TRIAL_LENGTH, UMBRELLA_TICKS, YOYO_TICKS, time_limit_setup, trial_setup,
+    };
     let bot = PartyBot::building(bot_seed);
     let bundled = RunContent::bundled();
     let base = RunSetup {
@@ -1603,6 +1627,33 @@ pub(crate) fn equipment_run_definition(name: &str, seed: u64, bot_seed: u64) -> 
                     play_equipment_run_with(&setup, bundled, YOYO_TICKS, input, &bot)
                 }
                 _ => play_equipment_run_from(&setup, YOYO_TICKS, &bot),
+            };
+            (case, setup, None, commands)
+        }
+        "umbrella_rune_bloom" | "umbrella_parry_plunge" | "umbrella_rain_dance" => {
+            // The Umbrella with one style unlocked: the bot's one-option `Style` offer takes it,
+            // whatever the seeds. Rune Bloom holds the explosion rune from tick 0 (its spin's
+            // opening fire needs a rune to fire).
+            let (case, style) = match name {
+                "umbrella_rune_bloom" => ("umbrella_rune_bloom", "rune_bloom"),
+                "umbrella_parry_plunge" => ("umbrella_parry_plunge", "parry_plunge"),
+                _ => ("umbrella_rain_dance", "rain_dance"),
+            };
+            let setup = equipment_setup(RunSetup {
+                weapon: "giant_umbrella".into(),
+                unlocked_styles: Some(vec![style.into()]),
+                starting_rune: (style == "rune_bloom").then(|| "explosion".into()),
+                ..limited
+            });
+            // Rain Dance is steered: the shared bot never reaches the fifth step of a combo
+            // (`tests/steer_bot.rs`). The shared bot's evades before tick 2,400 take Parry
+            // Plunge's counter, and the spin is the gauge's full press the bot makes.
+            let commands = match style {
+                "rain_dance" => {
+                    let input = crate::steer_bot::combo_input;
+                    play_equipment_run_with(&setup, bundled, UMBRELLA_TICKS, input, &bot)
+                }
+                _ => play_equipment_run_from(&setup, UMBRELLA_TICKS, &bot),
             };
             (case, setup, None, commands)
         }
