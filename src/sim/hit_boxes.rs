@@ -33,6 +33,8 @@ mod swings;
 pub(super) use area::{Area, centre, zone_area};
 #[cfg(test)]
 pub(super) use land::apply_ends;
+#[cfg_attr(not(test), allow(unused_imports))]
+pub(super) use land::break_orbs_within;
 pub(super) use land::is_full_gauge_run;
 pub(super) use land::resolve;
 pub(super) use swings::{Swing, area_of, origin_of, outer_half};

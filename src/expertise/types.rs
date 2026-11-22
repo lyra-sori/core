@@ -701,9 +701,9 @@ impl StyleEffectName {
             | Self::SpiritRuneSurge
             | Self::SpiritSmashRepeat
             | Self::CounterFireRunes
-            | Self::CounterFillSizeStacks => true,
+            | Self::CounterFillSizeStacks
+            | Self::CounterClearBullets => true,
             Self::CounterPullRound
-            | Self::CounterClearBullets
             | Self::EncoreWavePresses
             | Self::KnockdownVulnerableAfter
             | Self::KnockdownSecondHitPct

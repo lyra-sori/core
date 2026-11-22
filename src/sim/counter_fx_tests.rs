@@ -2,14 +2,17 @@
 //! `fire_runes`): the fold into the grant, and their payout at a taken counter's first landed
 //! combo hit. Every number is a test value, not content.
 
-use super::counter_tests::{ME, Rig, counter_kind, gauge_kind, pack_patched, rig, slot, st, stand};
+use super::counter_tests::{
+    ME, Rig, as_json, count, counter_kind, gauge_kind, named, pack_patched, rig, slot, st, stand,
+};
 use super::entity::Who;
 use super::runes::FIRST_SLOT;
-use super::state::HeldRune;
+use super::state::{Dir, HeldRune, OrbState, ZoneState};
 use super::world::{CounterGrant, counter_fold};
+use crate::attack::ZoneShape;
 use crate::engine::{Engine, Run};
 use crate::expertise::{CounterBonus, CounterEffect};
-use crate::fixed::Fx;
+use crate::fixed::{Fx, Point};
 use crate::id::EntityId;
 use crate::input::Input;
 use crate::rewards::MAX_BURST_RADIUS_PX;
@@ -629,4 +632,279 @@ fn the_fill_is_paid_once_a_counter_too() {
     r.idle(60);
     let (now, _) = at_first_hit(&mut r, (0, 0));
     assert_eq!(now, (3, 300), "the next taken counter fills again");
+}
+
+// ---- clear_bullets: T13 to T17 ----
+
+fn clear_bullets(px: u32) -> Value {
+    counter_kind(json!([{ "type": "clear_bullets", "radius_px": px }]))
+}
+
+fn orb(at: Point, breakable: bool) -> OrbState {
+    OrbState {
+        at,
+        vx: Fx(0),
+        vy: Fx(0),
+        dir: Dir::DOWN,
+        style: 0,
+        owner: EntityId(5000),
+        damage: 0,
+        damage_type: None,
+        breaks_charge: false,
+        smash: None,
+        combo: false,
+        hook: None,
+        breakable,
+        life: 6_000,
+        stop: Some(0),
+        link: None,
+        program: super::ProgramIndex(0),
+    }
+}
+
+/// A point `px` pixels behind player `me` (the player faces down, the swings go forward), `plus`
+/// raw units further.
+fn behind(r: &mut Rig, me: u8, px: i32, plus: i32) -> Point {
+    let at = st(&mut r.e).players[slot(me)].at;
+    Point {
+        x: at.x,
+        y: Fx(at.y.0 - Fx::px(px).0 - plus),
+    }
+}
+
+/// Every player faces down and no orb of the run is left.
+fn face_down(r: &mut Rig) {
+    let s = st(&mut r.e);
+    s.orbs.clear();
+    for i in s.players.indices() {
+        s.players[i].facing = Dir::DOWN;
+    }
+}
+
+/// The orbs left as `(x, y, breakable)`.
+fn orbs_left(r: &mut Rig) -> Vec<(i32, i32, bool)> {
+    st(&mut r.e)
+        .orbs
+        .iter()
+        .map(|o| (o.at.x.0, o.at.y.0, o.breakable))
+        .collect()
+}
+
+/// T13 (clears orbs in the radius): `clear_bullets 96` removes breakable orbs at 50 px and at
+/// exactly 96 px (edge included), leaves one at 97 px and an unbreakable one at 50 px, with one
+/// `OrbBroken` for each removed orb carrying its `at` and `owner` and the taker, and no damage:
+/// the foes lose what a twin counter's hit costs them.
+#[test]
+fn clear_bullets_removes_the_breakable_orbs_in_the_radius() {
+    let run = |kinds: Vec<Value>| {
+        let mut r = rig(1, kinds, 1);
+        face_down(&mut r);
+        let orbs = [
+            (behind(&mut r, 0, 50, 0), true),
+            (behind(&mut r, 0, 96, 0), true),
+            (behind(&mut r, 0, 97, 0), true),
+            (behind(&mut r, 0, 50, 256), false),
+        ];
+        st(&mut r.e)
+            .orbs
+            .extend(orbs.iter().map(|&(at, b)| orb(at, b)));
+        let o = take(&mut r, 0, 40);
+        (o, orbs, orbs_left(&mut r))
+    };
+    let (twin, _, twin_left) = run(vec![plain()]);
+    let (o, orbs, left) = run(vec![clear_bullets(96)]);
+    assert_eq!(
+        twin_left.len(),
+        4,
+        "a twin counter clears nothing: {twin_left:?}"
+    );
+    assert_eq!(
+        left,
+        vec![
+            (orbs[2].0.x.0, orbs[2].0.y.0, true),
+            (orbs[3].0.x.0, orbs[3].0.y.0, false)
+        ]
+    );
+    let broken: Vec<Value> = o
+        .events
+        .iter()
+        .flat_map(|e| named(e, "OrbBroken"))
+        .collect();
+    assert_eq!(broken.len(), 2);
+    for (d, orb) in broken.iter().zip(&orbs[..2]) {
+        assert_eq!(d["owner"], serde_json::to_value(EntityId(5000)).unwrap());
+        assert_eq!(d["at"], serde_json::to_value(orb.0).unwrap());
+        assert_eq!(d["player"], json!(ME));
+    }
+    assert_eq!(o.lost, twin.lost, "no damage of its own");
+}
+
+/// T14 (zones stay): an enemy zone inside the radius is not touched.
+#[test]
+fn clear_bullets_leaves_the_zones() {
+    let mut r = rig(1, vec![clear_bullets(96)], 1);
+    face_down(&mut r);
+    let at = behind(&mut r, 0, 20, 0);
+    st(&mut r.e).zones.push(ZoneState {
+        at,
+        dir: Dir::UP,
+        shape: ZoneShape::Circle { radius: Fx::px(10) },
+        wind_left: 0,
+        active_left: 1_000,
+        wind_ticks: 0,
+        active_ticks: 1_000,
+        warn_only: true,
+        friendly: false,
+        owner: EntityId(5000),
+        damage: 0,
+        damage_type: None,
+        breaks_charge: false,
+        hits: Vec::new(),
+        program: super::ProgramIndex(0),
+    });
+    let o = take(&mut r, 0, 40);
+    assert!(o.first().is_some());
+    let zones = &st(&mut r.e).zones;
+    assert_eq!(zones.len(), 1);
+    assert_eq!((zones[0].at, zones[0].owner), (at, EntityId(5000)));
+}
+
+/// T15 (once, at the first hit): the clear runs at the first landed combo hit and not at the
+/// take; an orb that enters the radius after it is not cleared by the same step; a whiffed
+/// counter clears nothing; a second taken counter clears again.
+#[test]
+fn clear_bullets_runs_once_at_the_first_hit() {
+    let mut r = rig(1, vec![clear_bullets(96)], 2);
+    face_down(&mut r);
+    let near = behind(&mut r, 0, 50, 0);
+    st(&mut r.e).orbs.push(orb(near, true));
+    {
+        let p = &mut st(&mut r.e).players[ME];
+        p.combat.counter_window = 30;
+        p.combo.dash_strike_left = 1_000;
+    }
+    let mut late = false;
+    let mut cleared_at = None;
+    for k in 0..60 {
+        let input = Input {
+            main: k == 0,
+            ..Input::default()
+        };
+        let (lost, ev) = r.step([input, Input::default(), Input::default()]);
+        let broken = count(&ev, "OrbBroken");
+        if broken > 0 {
+            assert!(cleared_at.is_none(), "cleared once");
+            cleared_at = Some(k);
+            assert!(lost > 0, "at the tick of the first hit, not at the take");
+            assert!(k > 0, "not at the take");
+            // An orb that enters the radius after the first hit stays for the rest of the step.
+            st(&mut r.e).orbs.push(orb(near, true));
+            late = true;
+        }
+    }
+    assert!(late && cleared_at.is_some());
+    assert_eq!(orbs_left(&mut r).len(), 1, "the late orb was not cleared");
+    // A second taken counter clears again.
+    r.idle(60);
+    let o = take(&mut r, 0, 60);
+    assert_eq!(
+        o.events
+            .iter()
+            .map(|e| count(e, "OrbBroken"))
+            .sum::<usize>(),
+        1
+    );
+    assert!(orbs_left(&mut r).is_empty());
+    // A whiff clears nothing.
+    let mut w = rig(1, vec![clear_bullets(96)], 0);
+    face_down(&mut w);
+    let near = behind(&mut w, 0, 50, 0);
+    st(&mut w.e).orbs.push(orb(near, true));
+    let o = take(&mut w, 0, 60);
+    assert!(o.first().is_none());
+    assert_eq!(orbs_left(&mut w).len(), 1);
+}
+
+/// T16 (the party): player 1's counter clears the orbs within the radius of player 1's centre,
+/// whoever fired them or stands near; orbs near player 0, beyond the radius, stay.
+#[test]
+fn a_counter_clears_around_its_own_player() {
+    let mut r = rig(3, vec![clear_bullets(96)], 1);
+    face_down(&mut r);
+    // Player 0 stands 400 px away from player 1; the foe is stacked in front of player 1.
+    {
+        let s = st(&mut r.e);
+        let one = s.players[slot(1)].at;
+        s.players[ME].at = Point {
+            x: Fx(one.x.0 + Fx::px(400).0),
+            y: one.y,
+        };
+    }
+    let near_one = behind(&mut r, 1, 50, 0);
+    let near_zero = behind(&mut r, 0, 50, 0);
+    st(&mut r.e).orbs.push(orb(near_one, true));
+    st(&mut r.e).orbs.push(orb(near_zero, true));
+    {
+        let p = &mut st(&mut r.e).players[slot(1)];
+        p.combat.counter_window = 30;
+        p.combo.dash_strike_left = 1_000;
+    }
+    let mut broken = Vec::new();
+    for k in 0..40 {
+        // The foe stays in front of player 1 (the rig stacks it at player 0).
+        let s = st(&mut r.e);
+        let one = s.players[slot(1)].at;
+        for e in &mut s.enemies {
+            e.at = Point {
+                x: one.x,
+                y: Fx(one.y.0 + Fx::px(24).0),
+            };
+            e.hp = 1_000_000_000;
+        }
+        let mut inputs = [Input::default(); 3];
+        inputs[1].main = k == 0;
+        r.e.step(&inputs);
+        broken.extend(named(&as_json(r.e.events()), "OrbBroken"));
+    }
+    assert_eq!(broken.len(), 1);
+    assert_eq!(broken[0]["player"], json!(slot(1)));
+    assert_eq!(broken[0]["at"], serde_json::to_value(near_one).unwrap());
+    assert_eq!(orbs_left(&mut r).len(), 1);
+    assert_eq!(st(&mut r.e).orbs[0].at, near_zero);
+}
+
+/// T17 (the same helper): the counter's clear and `break_orbs_within` called with the same
+/// radius remove the same orbs and report the same events (the full-gauge attack's clear is the
+/// same call with the rules' `orb_clear_radius`; its own tests are unedited).
+#[test]
+fn the_counter_and_the_helper_clear_the_same_orbs() {
+    let place = |r: &mut Rig| {
+        face_down(r);
+        let mut orbs: Vec<OrbState> = Vec::new();
+        for d in [30, 60, 95, 96, 97, 150] {
+            let at = behind(r, 0, d, 0);
+            orbs.push(orb(at, true));
+        }
+        let at = behind(r, 0, 40, 256);
+        orbs.push(orb(at, false));
+        st(&mut r.e).orbs.extend(orbs);
+    };
+    let mut c = rig(1, vec![clear_bullets(96)], 1);
+    place(&mut c);
+    let o = take(&mut c, 0, 40);
+    let by_counter: Vec<(i32, i32, bool)> = orbs_left(&mut c);
+    let events: Vec<Value> = o
+        .events
+        .iter()
+        .flat_map(|e| named(e, "OrbBroken"))
+        .collect();
+    let mut h = rig(1, vec![plain()], 1);
+    place(&mut h);
+    let mut ev = Vec::new();
+    {
+        let s = st(&mut h.e);
+        super::hit_boxes::break_orbs_within(s, ME, i64::from(Fx::px(96).0), &mut ev);
+    }
+    assert_eq!(orbs_left(&mut h), by_counter);
+    assert_eq!(named(&as_json(&ev), "OrbBroken"), events);
 }
