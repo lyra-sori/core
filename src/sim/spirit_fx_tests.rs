@@ -552,3 +552,137 @@ fn a_downed_players_stacks_clamp_the_same() {
     r.idle(1);
     assert_eq!(r.stacks().0, 3);
 }
+
+// ---- T6, T7: the rune cooldown ----
+
+use super::state::HeldRune;
+use crate::rewards::rune_haste_ticks;
+use crate::rune::Rune;
+
+impl Rig {
+    /// Holds `rune` (ready) with Rune Haste `haste` under the run's cap `cap`, hits one foe with
+    /// a normal step, and returns the cooldown the rune was given, with the cooldown the rune's
+    /// own entry names. The first tick it shows is the one it was set on or the next: `offset`
+    /// reads that from a level-0 twin, so both are compared on the same footing.
+    fn rune_cooldown(&mut self, rune: Rune, haste: u32, cap: u32) -> (u32, u32) {
+        let s = st(&mut self.e);
+        s.players[ME].runes.clear();
+        s.players[ME].runes.push(HeldRune {
+            rune,
+            cooldown_left: 0,
+        });
+        s.players[ME].rune_haste_pct = haste;
+        s.max_rune_haste_pct = cap;
+        let entry = s.runes.on_hit(rune).expect("an on-hit rune").cooldown_ticks;
+        for k in 0..40 {
+            self.place(&[INNER]);
+            let i = Input {
+                main: k == 0,
+                ..Input::default()
+            };
+            self.e.step(&[i, Input::default(), Input::default()]);
+            let left = st(&mut self.e).players[ME].runes[0].cooldown_left;
+            if left > 0 {
+                return (left, entry);
+            }
+        }
+        panic!("the rune never fired");
+    }
+}
+
+fn cooldown_levels(pct: u32) -> Value {
+    json!([[{ "type": "rune_cooldown_pct", "pct": pct }], [], []])
+}
+
+/// The effect adds to Rune Haste where the cooldown is set, under the run's cap.
+#[test]
+fn the_cooldown_effect_adds_to_rune_haste_when_it_is_set() {
+    let mut twin = rig(pack(cooldown_levels(30), true, None), 1);
+    let (seen0, entry) = twin.rune_cooldown(Rune::Explosion, 20, 100);
+    assert!(entry > 1, "a cooldown to shorten");
+    let offset = rune_haste_ticks(entry, 20) - seen0;
+    assert!(offset <= 1, "set on this tick or the one before");
+    for (level, haste, cap, plays) in [
+        (1u8, 20u32, 100u32, 50u32),
+        (1, 20, 40, 40),
+        (0, 20, 100, 20),
+    ] {
+        let mut r = rig(pack(cooldown_levels(30), true, None), 1);
+        r.level(level);
+        let (seen, _) = r.rune_cooldown(Rune::Explosion, haste, cap);
+        assert_eq!(
+            seen,
+            rune_haste_ticks(entry, plays) - offset,
+            "level {level}, haste {haste}, cap {cap}"
+        );
+    }
+}
+
+/// Every rune that fires takes the same Rune Haste: the missile and the boomerang too.
+#[test]
+fn every_fire_takes_the_spirits_cooldown() {
+    for rune in [Rune::HomingMissiles, Rune::Boomerang] {
+        let mut flat = rig(pack(cooldown_levels(30), true, None), 1);
+        let (seen0, entry) = flat.rune_cooldown(rune, 20, 100);
+        let offset = rune_haste_ticks(entry, 20) - seen0;
+        let mut r = rig(pack(cooldown_levels(30), true, None), 1);
+        r.level(1);
+        let (seen, _) = r.rune_cooldown(rune, 20, 100);
+        assert_eq!(seen, rune_haste_ticks(entry, 50) - offset, "{rune:?}");
+    }
+}
+
+// ---- T8, T9: the extra presses ----
+
+impl Rig {
+    /// The atk-up percent of the combo run the last tick started (a smash's own bonus plus the
+    /// press factor's); the same in a level-0 twin but for the effect.
+    fn smash_atk_up(&mut self, a_presses: u32) -> u32 {
+        for _ in 0..a_presses {
+            self.step(false, &[FAR], 40);
+        }
+        self.step(true, &[FAR], 1);
+        let s = st(&mut self.e);
+        let me = s.players.id(ME);
+        s.runs
+            .iter()
+            .find(|r| r.slot == 0 && r.owner == me)
+            .map(|r| r.atk_up_pct)
+            .expect("the smash's run")
+    }
+}
+
+fn presses_levels(presses: u32) -> Value {
+    json!([[{ "type": "extra_presses", "presses": presses }], [], []])
+}
+
+/// The level's presses add to the counted presses of a smash, whatever the path held.
+#[test]
+fn extra_presses_add_to_the_counted_presses() {
+    for a in [0u32, 5] {
+        let mut twin = rig(pack(presses_levels(2), true, Some(10)), 1);
+        let base = twin.smash_atk_up(a);
+        let mut r = rig(pack(presses_levels(2), true, Some(10)), 1);
+        r.level(1);
+        assert_eq!(
+            r.smash_atk_up(a),
+            base + 20,
+            "{a} A presses, 2 extra at 10 each"
+        );
+    }
+    // Held to the cap: 5 + 16 counts 16.
+    let mut twin = rig(pack(presses_levels(16), true, Some(10)), 1);
+    let base = twin.smash_atk_up(5);
+    let mut r = rig(pack(presses_levels(16), true, Some(10)), 1);
+    r.level(1);
+    assert_eq!(r.smash_atk_up(5), base + 110, "16 counted, not 21");
+}
+
+/// A weapon with no press factor is refused at load; the effect is read only where a smash counts presses.
+#[test]
+fn extra_presses_need_a_press_factor() {
+    let e = pack_error(presses_levels(2), true, None);
+    assert!(e.contains("no press factor"), "{e}");
+    assert!(e.contains("levels[0][0]"), "{e}");
+    assert_eq!(pack_error(presses_levels(2), true, Some(10)), "");
+}

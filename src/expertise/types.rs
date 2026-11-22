@@ -676,11 +676,11 @@ impl StyleEffectName {
             | Self::SpiritNormalPull
             | Self::SpiritSizeStackCap
             | Self::SpiritSizeStackTicksPct
-            | Self::SpiritSizeStacksPerHit => true,
-            Self::SpiritRaisePerSmash
+            | Self::SpiritSizeStacksPerHit
             | Self::SpiritRuneCooldownPct
+            | Self::SpiritExtraPresses => true,
+            Self::SpiritRaisePerSmash
             | Self::SpiritRuneSurge
-            | Self::SpiritExtraPresses
             | Self::SpiritSmashRepeat
             | Self::CounterPullRound
             | Self::CounterFillSizeStacks

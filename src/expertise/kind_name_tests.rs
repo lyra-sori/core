@@ -147,9 +147,7 @@ fn the_unshipped_effects_are_the_new_ones() {
         unshipped,
         [
             SpiritRaisePerSmash,
-            SpiritRuneCooldownPct,
             SpiritRuneSurge,
-            SpiritExtraPresses,
             SpiritSmashRepeat,
             CounterPullRound,
             CounterFillSizeStacks,

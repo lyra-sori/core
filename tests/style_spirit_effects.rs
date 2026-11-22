@@ -370,9 +370,7 @@ fn the_pack_refuses_each_unshipped_spirit_effect() {
         "{issues}"
     );
     let effects = [
-        json!({ "type": "rune_cooldown_pct", "pct": 10 }),
         json!({ "type": "rune_surge", "steps": [] }),
-        json!({ "type": "extra_presses", "presses": 1 }),
         json!({ "type": "smash_repeat", "repeats": [{ "after_ticks": 30, "repeat_pct": 50 }] }),
     ];
     for effect in effects {
