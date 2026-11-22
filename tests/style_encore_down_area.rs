@@ -507,7 +507,6 @@ fn the_pack_refuses_each_unshipped_kind_and_effect() {
         );
     }
     for (kind, key) in [
-        (encore(), "wave_presses"),
         (knockdown(json!(["smashes"])), "vulnerable_after"),
         (knockdown(json!(["smashes"])), "second_hit_pct"),
         (area(), "ticks_pct"),
@@ -582,4 +581,12 @@ fn an_encore_may_be_restated_at_a_place_but_not_twice_in_a_level() {
         &format!("{K0}[1]"),
         "already names an encore"
     ));
+}
+
+/// E1, the effect: `wave_presses` is shipped with the encore, so the pack that names it loads.
+#[test]
+fn the_encore_wave_presses_effect_loads() {
+    let v = hammer_pack(vec![encore()]);
+    assert!(pack_issues(&v).is_empty(), "{:?}", pack_issues(&v));
+    assert!(Pack::from_bytes(&serde_json::to_vec(&v).unwrap()).is_ok());
 }

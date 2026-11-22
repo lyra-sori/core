@@ -1659,3 +1659,131 @@ fn every_kind_of_step_takes_the_encore_speed() {
     assert_eq!(combo_of(&mut r, 0).1, 2);
     assert_eq!(run_speed(&mut r), Some(25), "the held step's start");
 }
+
+// ---- Waves ----
+
+/// The bonus percent the smash run the player has now was started with: the per-press factor
+/// times the counted presses, and no other term in these styles.
+fn smash_bonus(r: &mut Rig) -> u32 {
+    let s = st(&mut r.e);
+    let me = s.players.id(ME);
+    s.runs
+        .iter()
+        .find(|x| x.slot == super::player::COMBO_SLOT && x.owner == me)
+        .map(|x| x.atk_up_pct)
+        .expect("the smash's run")
+}
+
+fn wave_style(waves: Option<u32>) -> Setup {
+    Setup::new(vec![kind(aaaaab(), 2, 1_000, waves)])
+        .key(3)
+        .factor(25)
+}
+
+/// The smash after `before` ("AAA"), pressed with a window of `window` ticks open (none: no
+/// window), and the bonus it started with.
+fn smash_after(setup: &Setup, before: &str, window: Option<u16>) -> u32 {
+    let mut r = rig(setup, 0);
+    r.walk(before, 40);
+    if let Some(ticks) = window {
+        open_window(&mut r, 0, ticks, 0);
+    }
+    r.tick(idle_input());
+    r.tick(press(true));
+    smash_bonus(&mut r)
+}
+
+/// T28: `wave_presses` adds to the smash's counted presses while the window runs: AAAB counts 4
+/// (+100%), outside the window or with none named 3 (+75%), and with a spirit's `extra_presses`
+/// the sum is 5.
+#[test]
+fn a_smash_in_the_window_counts_the_wave_presses() {
+    let waves = wave_style(Some(1));
+    assert_eq!(
+        smash_after(&waves, "AAA", Some(600)),
+        100,
+        "4 counted at 25"
+    );
+    assert_eq!(
+        smash_after(&waves, "AAA", None),
+        75,
+        "outside the window: 3"
+    );
+    assert_eq!(
+        smash_after(&wave_style(None), "AAA", Some(600)),
+        75,
+        "none named: 3"
+    );
+    // After the window: one that ended before the smash.
+    let mut r = rig(&waves, 0);
+    r.walk("AAA", 40);
+    open_window(&mut r, 0, 1, 0);
+    r.idle(3);
+    r.tick(press(true));
+    assert_eq!(smash_bonus(&mut r), 75, "a smash started after the window");
+
+    // With the spirit's extra press: 3 + 1 + 1.
+    let gauge = json!({ "type": "gauge", "max": 1000, "per_step": 10, "step_cap": 20,
+        "spend": { "type": "full_smash", "attack": { "inline": [
+            { "kind": "wind_up", "ticks": 1 },
+            { "kind": "recovery", "ticks": 6 }] } } });
+    let spirit = json!({ "type": "spirit", "decay_ticks": 1200,
+        "levels": [[{ "type": "extra_presses", "presses": 1 }]] });
+    let both = Setup::new(vec![gauge, spirit, kind(aaaaab(), 2, 1_000, Some(1))])
+        .key(3)
+        .factor(25);
+    let mut r = rig(&both, 0);
+    r.walk("AAA", 40);
+    {
+        let c = &mut st(&mut r.e).players[ME].combat;
+        c.spirit_level = 1;
+        c.spirit_decay = 1_200;
+    }
+    open_window(&mut r, 0, 600, 0);
+    r.tick(idle_input());
+    r.tick(press(true));
+    assert_eq!(
+        smash_bonus(&mut r),
+        125,
+        "3 + 1 spirit + 1 wave = 5 counted"
+    );
+}
+
+/// T29: the sum is held to the cap: 5 A presses and 16 wave presses count 16.
+#[test]
+fn the_wave_presses_are_held_to_the_cap() {
+    let big = Setup::new(vec![kind(aaaaab(), 2, 1_000, Some(16))])
+        .key(3)
+        .factor(10);
+    assert_eq!(
+        smash_after(&big, "AAAAA", Some(600)),
+        160,
+        "16 counted, not 21"
+    );
+    assert_eq!(
+        smash_after(&big, "AAAAA", None),
+        50,
+        "five without the window"
+    );
+}
+
+/// T30: a weapon with no `press_factor` takes no bonus from `wave_presses`, and the pack check
+/// does not refuse it.
+#[test]
+fn no_press_factor_no_effect() {
+    let none = Setup::new(vec![kind(aaaaab(), 2, 1_000, Some(1))]).key(3);
+    // `pack()` loads: the pack check accepts it.
+    let _ = none.pack();
+    assert_eq!(smash_after(&none, "AAA", Some(600)), 0, "nothing reads it");
+}
+
+/// T31: the effect ships; the other unshipped effects are still refused.
+#[test]
+fn the_wave_presses_effect_is_shipped() {
+    use crate::expertise::StyleEffectName;
+    assert!(StyleEffectName::EncoreWavePresses.shipped());
+    assert!(!StyleEffectName::KnockdownVulnerableAfter.shipped());
+    assert!(!StyleEffectName::AreaProcPct.shipped());
+    let waves = Setup::new(vec![kind(aaaaab(), 2, 180, Some(3))]).key(3);
+    let _ = waves.pack();
+}
