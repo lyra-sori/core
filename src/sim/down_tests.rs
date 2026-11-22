@@ -330,6 +330,8 @@ struct BossMode {
     px: i32,
     stagger: u16,
     part: bool,
+    /// Ticks of invulnerability held on the boss each tick.
+    shield: u32,
 }
 
 fn rig(setup: &Setup, foes: u32) -> Rig {
@@ -442,7 +444,7 @@ impl Rig {
             x: Fx(at.x.0 + i32::try_from(fx * i64::from(Fx::px(px).0) / scale).unwrap_or(0)),
             y: Fx(at.y.0 + i32::try_from(fy * i64::from(Fx::px(px).0) / scale).unwrap_or(0)),
         };
-        b.invulnerable = 0;
+        b.invulnerable = mode.shield;
         b.hp = BIG;
         b.stagger.staggered = b.stagger.staggered.max(mode.stagger);
         if mode.part {
@@ -928,4 +930,233 @@ fn only_the_player_whose_style_names_it_downs() {
     r.lead = 1;
     r.walk_for(&[1], "AAB", 40);
     assert_eq!(r.downs().len(), 1, "player 1's AAB downs the enemy");
+}
+
+// ---- The resisting target ----
+
+use super::state::{EliteState, PartState, Stagger};
+use std::sync::Arc;
+
+/// The gauge a resisting target of the rig names, and the rules for it: every enemy def and every
+/// boss names a `stagger_max` of `max`, a smash itself fills nothing.
+fn arm_stagger(e: &mut Engine, max: u32) {
+    let Run::V2 { world, state } = e.run_mut() else {
+        panic!("the live rules");
+    };
+    let defs: Vec<_> = state.enemies.iter().map(|x| x.def).collect();
+    let w = Arc::make_mut(world);
+    w.tuning.stagger_smash = 0;
+    w.tuning.stagger_refill_len = 0;
+    w.has_stagger = true;
+    for def in defs {
+        w.defs.agent_mut(def).stagger_max = Some(max);
+    }
+    for b in &mut w.bosses {
+        b.boss.stagger_max = Some(max);
+    }
+}
+
+fn make_elite(r: &mut Rig, i: usize) {
+    let s = st(&mut r.e);
+    let at = s.enemies[i].at;
+    s.enemies[i].elite = Some(EliteState {
+        home: at,
+        called: false,
+        boss_call: Default::default(),
+        disguised: false,
+        stagger: Stagger::default(),
+    });
+}
+
+/// A rig of `n` elites with a gauge of `max`.
+fn elite_rig(setup: &Setup, n: u32, max: u32) -> Rig {
+    let mut r = rig(setup, n);
+    for i in 0..n as usize {
+        make_elite(&mut r, i);
+    }
+    arm_stagger(&mut r.e, max);
+    r
+}
+
+fn elite_gauge(r: &mut Rig, i: usize) -> (u32, u16) {
+    let g = st(&mut r.e).enemies[i]
+        .elite
+        .as_ref()
+        .expect("an elite")
+        .stagger;
+    (g.gauge, g.staggered)
+}
+
+/// A rig with a boss held `px` ahead of the lead, `parts` parts in the swing and a gauge of 100.
+fn boss_rig(setup: &Setup, px: i32, parts: usize, stagger: u16, shield: u32) -> Rig {
+    let mut r = rig(setup, 0);
+    let mut n = 0;
+    while st(&mut r.e).boss.is_none() && n < 40_000 {
+        r.tick(Input::default());
+        n += 1;
+    }
+    arm_stagger(&mut r.e, 100);
+    let s = st(&mut r.e);
+    let ids: Vec<EntityId> = (0..parts).map(|k| EntityId(s.next_id + k as u32)).collect();
+    s.next_id += parts as u32;
+    let b = s.boss.as_mut().expect("a boss");
+    b.invulnerable = 0;
+    b.stagger.staggered = 0;
+    let kind = b.kind;
+    b.parts = ids
+        .into_iter()
+        .map(|id| PartState {
+            id,
+            name: crate::id::ContentId::from("horn"),
+            kind,
+            hp: BIG,
+            max_hp: BIG,
+            defence: 0,
+            offset: Point::default(),
+            radius: Fx::px(20).0,
+            statuses: Default::default(),
+        })
+        .collect();
+    r.boss = Some(BossMode {
+        px,
+        stagger,
+        part: false,
+        shield,
+    });
+    r
+}
+
+fn boss_gauge(r: &mut Rig) -> u32 {
+    st(&mut r.e).boss.as_ref().expect("a boss").stagger.gauge
+}
+
+/// A smash with two boxed active phases, a recovery between them.
+fn two_phases() -> Value {
+    let phase = json!({ "kind": "active", "ticks": 2, "type": "slash", "damage": 10,
+        "hit_box": { "type": "circle", "radius": 20_000,
+                     "offset": { "forward": 0, "right": 0 } } });
+    json!({ "inline": [
+        { "kind": "wind_up", "ticks": 3 }, phase.clone(),
+        { "kind": "recovery", "ticks": 2 }, phase,
+        { "kind": "recovery", "ticks": 3 }] })
+}
+
+/// S1: a listed step's hit on an elite adds the knockdown's value once and does not down it; an
+/// unlisted step adds none.
+#[test]
+fn a_listed_step_fills_an_elite() {
+    let mut r = elite_rig(&listed(&["AAB"]), 1, 100);
+    r.walk("AAB", 40);
+    assert_eq!(elite_gauge(&mut r, 0), (5, 0));
+    assert_eq!(r.down_of(0), 0, "an elite is not downed");
+    assert!(r.downs().is_empty());
+    let mut r = elite_rig(&listed(&["AAAB"]), 1, 100);
+    r.walk("AAB", 40);
+    assert_eq!(elite_gauge(&mut r, 0), (0, 0), "an unlisted step adds 0");
+}
+
+/// S2: the boss's body and its parts each take the value once per landed hit, into one gauge.
+#[test]
+fn a_listed_step_fills_the_boss_and_its_parts() {
+    let mut r = boss_rig(&listed(&["AAB"]), 24, 0, 0, 0);
+    r.walk("AAB", 40);
+    assert_eq!(boss_gauge(&mut r), 5, "the body");
+
+    // A part's hit fills its boss's gauge (C12): the body is out of reach.
+    let mut r = boss_rig(&listed(&["AAB"]), 24, 1, 0, 0);
+    r.boss = Some(BossMode {
+        part: true,
+        ..r.boss.unwrap()
+    });
+    r.walk("AAB", 40);
+    assert_eq!(boss_gauge(&mut r), 5, "a part");
+
+    // The body and two parts in one swing: 15.
+    let mut r = boss_rig(&listed(&["AAB"]), 24, 2, 0, 0);
+    r.walk("AAB", 40);
+    assert_eq!(boss_gauge(&mut r), 15, "body and two parts");
+
+    // A second phase of the same swing hits each target once.
+    let mut r = boss_rig(&listed(&["AAB"]).attack("AAB", two_phases()), 24, 2, 0, 0);
+    r.walk("AAB", 60);
+    assert_eq!(boss_gauge(&mut r), 15, "a second phase adds nothing");
+
+    // A staggered boss and an invulnerable one take none.
+    let mut r = boss_rig(&listed(&["AAB"]), 24, 2, 600, 0);
+    r.walk("AAB", 40);
+    assert_eq!(boss_gauge(&mut r), 0, "staggered");
+    let mut r = boss_rig(&listed(&["AAB"]), 24, 2, 0, 600);
+    r.walk("AAB", 40);
+    assert_eq!(boss_gauge(&mut r), 0, "invulnerable");
+}
+
+/// S3: with a knockback smash the listed step adds the knockdown's value once: 10 + 5.
+#[test]
+fn a_knockback_smash_fills_once() {
+    let knockback = json!({ "type": "knockback", "distance": 0, "ticks": 1 });
+    let mut r = elite_rig(&listed(&["AAB"]).smash_effect(knockback.clone()), 1, 100);
+    r.walk("AAB", 40);
+    assert_eq!(elite_gauge(&mut r, 0).0, 15, "10 + 5, not 20");
+    let mut r = elite_rig(&listed(&["AAAB"]).smash_effect(knockback), 1, 100);
+    r.walk("AAB", 40);
+    assert_eq!(elite_gauge(&mut r, 0).0, 15, "an unlisted step: as at Base");
+}
+
+/// S4: the Breaker scales the fill like any other.
+#[test]
+fn the_breaker_scales_the_fill() {
+    let breaker = json!({ "type": "breaker", "effects": [{ "type": "stagger_pct", "pct": 200 }] });
+    let setup = down_setup(vec![knock(json!([path("AAB")]), None, None), breaker]);
+    let mut r = elite_rig(&setup, 1, 100);
+    r.walk("AAB", 40);
+    assert_eq!(elite_gauge(&mut r, 0), (10, 0), "5 doubled");
+    let mut r = elite_rig(&setup, 1, 10);
+    r.walk("AAB", 40);
+    assert!(
+        elite_gauge(&mut r, 0).1 > 0,
+        "a fill that fills the gauge staggers it"
+    );
+}
+
+/// S5: no value, no stagger; no gauge named anywhere, no fill and no panic.
+#[test]
+fn no_value_no_fill() {
+    let none = listed(&["AAB"]).rule("stagger_values", json!({ "knockback": 10 }));
+    let mut r = elite_rig(&none, 1, 100);
+    r.walk("AAB", 40);
+    assert_eq!(elite_gauge(&mut r, 0), (0, 0));
+    // No gauge is named by any elite or boss: the rules' `has_stagger` stays off.
+    let mut r = rig(&listed(&["AAB"]), 1);
+    make_elite(&mut r, 0);
+    r.walk("AAB", 40);
+    assert_eq!(elite_gauge(&mut r, 0), (0, 0));
+}
+
+/// S6: the full-gauge attack and a companion fill nothing.
+#[test]
+fn the_full_gauge_attack_and_a_companion_fill_nothing() {
+    let gauge = json!({ "type": "gauge", "max": 1000, "per_step": 10, "step_cap": 20,
+        "spend": { "type": "full_smash", "attack": { "inline": [
+            { "kind": "wind_up", "ticks": 1 },
+            { "kind": "active", "ticks": 2, "type": "slash", "damage": 9000,
+              "hit_box": { "type": "circle", "radius": 12000,
+                           "offset": { "forward": 0, "right": 0 } } },
+            { "kind": "recovery", "ticks": 6 }] } } });
+    let setup = down_setup(vec![gauge, knock(json!([smashes()]), None, None)]);
+    let mut r = elite_rig(&setup, 1, 100);
+    r.walk("B", 40);
+    assert_eq!(elite_gauge(&mut r, 0).0, 5, "control: a plain B fills");
+    let mut r = elite_rig(&setup, 1, 100);
+    st(&mut r.e).players[ME].combat.weapon_gauge = 1000;
+    r.walk("B", 40);
+    assert_eq!(
+        elite_gauge(&mut r, 0).0,
+        0,
+        "the full-gauge attack fills none"
+    );
+    let mut r = elite_rig(&listed(&["AAB"]), 1, 100);
+    r.walk("AAB", 0);
+    st(&mut r.e).runs[0].owner = EntityId(u32::MAX - 1);
+    r.idle(40);
+    assert_eq!(elite_gauge(&mut r, 0).0, 0, "a companion fills none");
 }
