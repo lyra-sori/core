@@ -22,7 +22,7 @@ fn aaa(pct: u32) -> Value {
 
 /// The styles from before the weapons' content moved (`crate::before`): the tests patch style 0.
 fn file() -> Value {
-    serde_json::from_slice(crate::before::EXPERTISE).unwrap()
+    crate::before::expertise_file()
 }
 
 /// Style 0 with `kinds` on the style pick itself (`level` empty) or on its `level`'s first option.
