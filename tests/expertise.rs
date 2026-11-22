@@ -250,7 +250,7 @@ fn the_expertise_cap_is_256_kib_and_the_bundled_file_fits_with_room() {
         "{} bytes leave no room",
         bytes.len()
     );
-    assert!(MAX_EXPERTISE_BYTES < stella_rain_core::pack::Pack::MAX_BYTES);
+    const { assert!(MAX_EXPERTISE_BYTES < stella_rain_core::pack::Pack::MAX_BYTES) };
 }
 
 #[test]
