@@ -316,13 +316,27 @@ pub(super) fn raised(stage: &World, s: &State, target: Who, vulnerable: u32) -> 
 
 /// The percent `vulnerable` and the down bonus make together, in place of `vulnerable` alone, for
 /// a smash step's hit on a downed enemy: kinds multiply, `(100 + v) * (100 + d) / 100 - 100` (C09).
-/// Any other target, or an enemy standing, keeps `vulnerable`. `pct` is the bonus the hitting
-/// player's hit takes: the rules' or the style's own.
-pub(super) fn down_raised(s: &State, target: Who, vulnerable: u32, pct: u32) -> u32 {
+/// Any other target, or an enemy standing, keeps `vulnerable`. The bonus is the hitting player's
+/// style's own `down_bonus_pct` when it names one (up or down), else the rules'; it is read only
+/// once the target is found down.
+pub(super) fn down_raised(
+    stage: &World,
+    s: &State,
+    me: PlayerIdx,
+    target: Who,
+    vulnerable: u32,
+) -> u32 {
     let Who::Enemy(i) = target else {
         return vulnerable;
     };
-    if s.enemies[i].control.knocked_down == 0 || pct == 0 {
+    if s.enemies[i].control.knocked_down == 0 {
+        return vulnerable;
+    }
+    let pct = stage
+        .down_of(s, me)
+        .and_then(|g| g.down_bonus_pct)
+        .unwrap_or(stage.tuning.down_bonus_pct);
+    if pct == 0 {
         return vulnerable;
     }
     let both = (100 + u64::from(vulnerable)) * (100 + u64::from(pct)) / 100 - 100;
