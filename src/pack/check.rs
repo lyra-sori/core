@@ -25,7 +25,7 @@ use crate::run_setup::{DEFAULT_DIFFICULTY, DEFAULT_PERK_SET};
 use crate::star_chart;
 use crate::time_limit::TimeLimit;
 use crate::validate::{self, Error, Issue};
-use crate::weapon::{ContentFieldName, RepeatAnchorKind, Weapon};
+use crate::weapon::{RepeatAnchorKind, Weapon};
 use crate::weapons::Weapons;
 
 /// The counts of a file's lists, read leniently: a file of the wrong shape is left to its own
@@ -239,45 +239,6 @@ pub(super) fn check_holds(weapons: &Weapons, presets: &AttackPresets) -> Result<
     }
 }
 
-/// The attacks a style kind carries: a full-gauge attack, a granted charge's levels and a granted
-/// hold's loop and release.
-fn kind_attacks(kind: &StyleKind) -> Vec<&crate::attack::AttackRef> {
-    match kind {
-        StyleKind::Gauge(g) => {
-            let GaugeSpend::FullSmash { attack } = &g.spend;
-            vec![attack]
-        }
-        StyleKind::ReplaceStep { grant, .. } => match grant {
-            crate::expertise::StepGrant::Charge(c) => c
-                .levels
-                .iter()
-                .flat_map(|l| std::iter::once(&l.attack).chain(l.perfect_attack.as_ref()))
-                .collect(),
-            crate::expertise::StepGrant::Hold(h) => vec![&h.loop_attack, &h.release],
-        },
-        StyleKind::SmashEffect { .. }
-        | StyleKind::Repeat { .. }
-        | StyleKind::RepeatBreaksOrbs { .. }
-        | StyleKind::RepeatBleed { .. }
-        | StyleKind::ProcFactor { .. }
-        | StyleKind::ChargeSooner { .. }
-        | StyleKind::Spirit(_)
-        | StyleKind::CounterBonus(_)
-        | StyleKind::ComboTempoPct(_)
-        | StyleKind::GiantTrigger(_)
-        | StyleKind::Breaker(_)
-        | StyleKind::RepeatRangePct { .. }
-        | StyleKind::RepeatProcPct { .. }
-        | StyleKind::RepeatSizeStack {}
-        // The kinds below change no step of the tree (the area bonus is read against the lingering
-        // areas of the finished tree: `check_area_bonuses`).
-        | StyleKind::Encore(_)
-        | StyleKind::KnockdownSteps(_)
-        | StyleKind::DownBonusPct { .. }
-        | StyleKind::AreaBonus(_) => Vec::new(),
-    }
-}
-
 /// The area bonuses of one style's path against the lingering areas its finished tree and its
 /// full-smash attacks name: the weapon must name one, and each folded number (the last level that
 /// names the field) must keep every one of them inside `MAX_LINGER_TICKS` and `MAX_RADIUS`
@@ -341,81 +302,6 @@ fn check_area_bonuses(
             }
         }
     }
-}
-
-/// A field outside a style whose rule has not landed is refused where it stands
-/// (`ContentFieldName::shipped`): a base tree's field at the tree, and the rules' `sweep_min_enemies`
-/// and a node's `opens_with_runes` (both shipped now: the check stays for the next field). It runs
-/// after the rules parse.
-pub(super) fn check_unshipped_fields(
-    weapons: &Weapons,
-    expertise: &Expertise,
-    rules: &Rules,
-) -> Result<(), PackError> {
-    let refusal = |name: ContentFieldName| format!("the field {} is not shipped yet", name.tag());
-    let mut issues = Vec::new();
-    for (w, entry) in weapons.list().iter().enumerate() {
-        for (t, tree) in entry.trees.iter().enumerate() {
-            let at = format!("$.weapons[{w}].trees[{t}].weapon");
-            for (name, key) in tree.weapon.named_fields() {
-                if !name.shipped() {
-                    issues.push(validate::Issue {
-                        path: format!("{at}.{key}"),
-                        message: refusal(name),
-                    });
-                }
-            }
-        }
-    }
-    if !issues.is_empty() {
-        return Err(PackError::File {
-            file: "weapons",
-            error: validate::Error::Invalid(issues),
-        });
-    }
-    let mut issues = Vec::new();
-    if !ContentFieldName::LingerOpensWithRunes.shipped() {
-        for (w, we) in expertise.weapons().iter().enumerate() {
-            for (s, style) in we.styles.iter().enumerate() {
-                let at = format!("$.weapons[{w}].styles[{s}]");
-                let mut levels = vec![(format!("{at}.kinds"), style.kinds.as_slice())];
-                for (field, option) in style_levels(style) {
-                    if let Some(o) = option {
-                        levels.push((format!("{at}.{field}[0].kinds"), o.kinds.as_slice()));
-                    }
-                }
-                for (path, kinds) in levels {
-                    for (k, kind) in kinds.iter().enumerate() {
-                        if kind_attacks(kind)
-                            .into_iter()
-                            .any(crate::attack::attack_names_rune_opening)
-                        {
-                            issues.push(validate::Issue {
-                                path: format!("{path}[{k}]"),
-                                message: refusal(ContentFieldName::LingerOpensWithRunes),
-                            });
-                        }
-                    }
-                }
-            }
-        }
-    }
-    if !issues.is_empty() {
-        return Err(PackError::File {
-            file: "expertise",
-            error: validate::Error::Invalid(issues),
-        });
-    }
-    if rules.sweep_min_enemies().is_some() && !ContentFieldName::RulesSweepMinEnemies.shipped() {
-        return Err(PackError::File {
-            file: "rules",
-            error: validate::Error::Invalid(vec![validate::Issue {
-                path: "$.sweep_min_enemies".into(),
-                message: refusal(ContentFieldName::RulesSweepMinEnemies),
-            }]),
-        });
-    }
-    Ok(())
 }
 
 /// The kinds `needs` picks out, each an issue at its path saying it needs the rules' `key`: the

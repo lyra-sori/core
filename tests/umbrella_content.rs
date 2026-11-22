@@ -11,7 +11,6 @@ use stella_rain_core::input::Input;
 use stella_rain_core::pack::{self, Pack};
 use stella_rain_core::registry::{ENTRIES, Kind, find};
 use stella_rain_core::run_setup::RunSetup;
-use stella_rain_core::weapon::ContentFieldName;
 use stella_rain_core::weapons::Weapons;
 
 const WEAPON: &str = "giant_umbrella";
@@ -356,7 +355,6 @@ fn the_expertise_holds_three_styles_with_one_choice_per_level() {
 
 #[test]
 fn every_kind_and_effect_an_umbrella_option_names_is_shipped_and_the_pack_loads() {
-    assert!(ContentFieldName::LingerOpensWithRunes.shipped());
     let ex = Expertise::bundled();
     let w = ex
         .weapons()
