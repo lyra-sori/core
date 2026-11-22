@@ -205,10 +205,26 @@ fn fire_rune(
         // there. Rune Haste shortens it as it is set.
         s.players[me].runes[i].cooldown_left = rune_haste_ticks(
             cooldown_ticks.min(MAX_RUNE_COOLDOWN_TICKS),
-            s.players[me].rune_haste_pct.min(s.max_rune_haste_pct),
+            spirit_haste(stage, s, me).min(s.max_rune_haste_pct),
         );
     }
     true
+}
+
+/// Player `me`'s Rune Haste where a cooldown is set: what the run holds plus the percent the
+/// spirit level it has now adds (`rune_cooldown_pct`). Cold: one `has_spirit` test without a spirit.
+/// The damage-over-time interval never reads it, and the forced fire sets no cooldown.
+#[inline(never)]
+fn spirit_haste(stage: &World, s: &State, me: PlayerIdx) -> u32 {
+    let held = s.players[me].rune_haste_pct;
+    if !stage.has_spirit {
+        return held;
+    }
+    let level = s.players[me].combat.spirit_level;
+    stage
+        .spirit_of(s, me)
+        .and_then(|g| g.fx(level))
+        .map_or(held, |fx| held.saturating_add(fx.rune_cooldown_pct))
 }
 
 /// The rune-fire primitive (combat.md 6.4, "Rune fire"): every on-hit rune held fires once around

@@ -83,6 +83,19 @@ pub(in crate::sim) fn counted_presses(c: &ComboState, extra: u32) -> u32 {
         .min(crate::expertise::MAX_COUNTED_PRESSES)
 }
 
+/// The presses the spirit level `me` has now adds to a smash's counted presses (`extra_presses`),
+/// 0 without a spirit. Read when the attack starts; the sum is held by `counted_presses`.
+pub(in crate::sim) fn extra_counted_presses(stage: &World, s: &State, me: PlayerIdx) -> u32 {
+    if !stage.has_spirit {
+        return 0;
+    }
+    let level = s.players[me].combat.spirit_level;
+    stage
+        .spirit_of(s, me)
+        .and_then(|g| g.fx(level))
+        .map_or(0, |fx| fx.extra_presses)
+}
+
 /// Back to the root, reported if the combo was anywhere else. A combo with a press by hand
 /// becomes the auto combo, unless it began in the dash branch.
 fn reset(c: &mut ComboState, events: &mut Vec<DomainEvent>) {
@@ -421,7 +434,8 @@ pub(super) fn strike(
         // Additive, as every smash bonus is; the term is held to `MAX_PCT` (ADR-SVC-1).
         let factor = stage.weapon_of(s, me).and_then(|w| w.press_factor);
         if let Some(f) = factor {
-            let counted = counted_presses(&s.players[me].combo, 0);
+            let counted =
+                counted_presses(&s.players[me].combo, extra_counted_presses(stage, s, me));
             let added = f
                 .pct_per_press
                 .saturating_mul(counted)
