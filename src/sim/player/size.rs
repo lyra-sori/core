@@ -59,6 +59,25 @@ pub(in crate::sim) fn size_from_repeat(stage: &World, s: &mut State, me: PlayerI
     true
 }
 
+/// A taken counter's payout fills player `me`'s size stacks: the stacks go to the effective cap
+/// and the timer to the effective length (`size_stacks_of`, so a spirit level's fold applies),
+/// restarting a running timer, at the cap too. It adds no fold of its own and does not set the
+/// step's stack-given flag: a counter's fill is not a smash hit. A downed or out player, or a
+/// weapon with no size stacks, fills nothing. Cold: once a taken counter.
+#[inline(never)]
+pub(in crate::sim) fn fill_size_stacks(stage: &World, s: &mut State, me: PlayerIdx) {
+    if !s.players[me].is_up() {
+        return;
+    }
+    let Some(numbers) = stage.size_stacks_of(s, me) else {
+        return;
+    };
+    let cap = u8::try_from(numbers.max_stacks.min(u32::from(MAX_SIZE_STACKS))).unwrap_or(u8::MAX);
+    let c = &mut s.players[me].combat;
+    c.size_stacks = cap;
+    c.size_ticks = u16::try_from(numbers.ticks.min(u32::from(MAX_SIZE_TICKS))).unwrap_or(u16::MAX);
+}
+
 /// One tick of the stacks' timer, run for a downed or out player too: held stacks and timer are
 /// first held to the numbers of the spirit level the player has now (a level that fell, or a
 /// style change, never leaves more than the cap or a longer timer), then when the timer reaches

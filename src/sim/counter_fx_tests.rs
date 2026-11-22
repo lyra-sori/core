@@ -441,6 +441,26 @@ fn sized(players: u8, kinds: Vec<Value>, foes: u32, stacks: bool) -> Rig {
     stand(e, players, 0, foes)
 }
 
+/// As `sized` with no base `size_stacks` but a style that names `fill_size_stacks`, which the
+/// pack check refuses: the weapons come from a pack without the field, the expertise from one
+/// with it.
+fn sized_unchecked(foes: u32) -> Rig {
+    let named = pack_patched(vec![fill_stacks()], with_stacks);
+    let bare = pack_patched(vec![plain()], |_| {});
+    let content = bare
+        .content()
+        .clone()
+        .with_expertise(named.content().expertise().clone());
+    let setup = RunSetup {
+        mode: "time_limit".into(),
+        weapon: "giant_hammer".into(),
+        seed: 20_261_114,
+        ..RunSetup::default()
+    };
+    let e = Engine::start_party_with(&setup, &content, 1).expect("a run");
+    stand(e, 1, 0, foes)
+}
+
 fn fill_stacks() -> Value {
     counter_kind(json!([{ "type": "fill_size_stacks" }]))
 }
@@ -553,7 +573,7 @@ fn a_smash_counter_never_goes_past_the_cap() {
 /// player's counter and a whiffed counter fill nothing.
 #[test]
 fn nothing_is_filled_where_there_is_nothing_to_fill() {
-    let mut r = sized(1, vec![fill_stacks()], 1, false);
+    let mut r = sized_unchecked(1);
     held_stacks(&mut r, 0, 0, 0);
     let o = take(&mut r, 0, 40);
     assert!(o.first().is_some());

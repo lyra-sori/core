@@ -27,6 +27,9 @@ pub(in crate::sim) fn counter_pay(
         s.players[me].evade_recovering.pop();
     }
     pay_gauge(stage, s, me, g, events);
+    if g.fill_size_stacks {
+        super::fill_size_stacks(stage, s, me);
+    }
     if g.fire_runes {
         // Last, so the runes start on the hit's enemy after the rest has landed. The hit's own
         // normal fire came first, so a rune it fired is busy and does not fire twice.
