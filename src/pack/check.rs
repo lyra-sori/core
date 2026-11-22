@@ -350,13 +350,14 @@ pub(super) fn check_unshipped_fields(
     Ok(())
 }
 
-/// The kinds that name `knockdown_steps` or `down_bonus_pct` where the rules name no `down_ticks`:
-/// each is an issue at its path (ADR-SIM-9 points 3 and 4).
-fn down_ticks_issues(expertise: &Expertise, rules: &Rules) -> Vec<validate::Issue> {
+/// The kinds `needs` picks out, each an issue at its path saying it needs the rules' `key`: the
+/// style's own kinds and each level's (ADR-SIM-9 points 3 and 4).
+fn needs_rule_issues(
+    expertise: &Expertise,
+    needs: fn(&StyleKind) -> bool,
+    key: &str,
+) -> Vec<validate::Issue> {
     let mut issues = Vec::new();
-    if rules.down_ticks() != 0 {
-        return issues;
-    }
     for (w, we) in expertise.weapons().iter().enumerate() {
         for (s, style) in we.styles.iter().enumerate() {
             let at = format!("$.weapons[{w}].styles[{s}]");
@@ -368,14 +369,11 @@ fn down_ticks_issues(expertise: &Expertise, rules: &Rules) -> Vec<validate::Issu
             }
             for (path, kinds) in levels {
                 for (k, kind) in kinds.iter().enumerate() {
-                    if matches!(
-                        kind,
-                        StyleKind::KnockdownSteps(_) | StyleKind::DownBonusPct { .. }
-                    ) {
+                    if needs(kind) {
                         issues.push(validate::Issue {
                             path: format!("{path}[{k}]"),
                             message: format!(
-                                "the kind {} needs the rules' down_ticks",
+                                "the kind {} needs the rules' {key}",
                                 kind.name().tag()
                             ),
                         });
@@ -385,6 +383,24 @@ fn down_ticks_issues(expertise: &Expertise, rules: &Rules) -> Vec<validate::Issu
         }
     }
     issues
+}
+
+/// The kinds that name `knockdown_steps` or `down_bonus_pct` where the rules name no `down_ticks`:
+/// each is an issue at its path (ADR-SIM-9 points 3 and 4).
+fn down_ticks_issues(expertise: &Expertise, rules: &Rules) -> Vec<validate::Issue> {
+    if rules.down_ticks() != 0 {
+        return Vec::new();
+    }
+    needs_rule_issues(
+        expertise,
+        |k| {
+            matches!(
+                k,
+                StyleKind::KnockdownSteps(_) | StyleKind::DownBonusPct { .. }
+            )
+        },
+        "down_ticks",
+    )
 }
 
 /// A style naming `knockdown_steps` or `down_bonus_pct` needs the rules' `down_ticks`. It runs

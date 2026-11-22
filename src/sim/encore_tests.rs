@@ -339,7 +339,7 @@ impl Rig {
         let s = st(&mut self.e);
         for i in 0..3 {
             if let Some(me) = PlayerIdx::new(i) {
-                if i < s.players.len() as u8 && s.players[me].hp > 0 {
+                if usize::from(i) < s.players.len() && s.players[me].hp > 0 {
                     s.players[me].hp = 1_000_000;
                 }
             }
