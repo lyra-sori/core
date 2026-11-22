@@ -575,6 +575,10 @@ fn rain_dance_folds_aaaaa_to_four_repeats_in_the_loaded_pack() {
         .iter()
         .find(|s| s.id.as_str() == "rain_dance")
         .expect("rain_dance in the loaded pack");
+    // One option per level, so summing every option of a level is the one a player takes.
+    for level in [&loaded.upgrade_1, &loaded.upgrade_2, &loaded.capstone] {
+        assert_eq!(level.len(), 1);
+    }
     let repeats_on = |presses: &[Press]| {
         loaded
             .kinds
