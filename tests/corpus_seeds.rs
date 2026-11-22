@@ -45,6 +45,9 @@ fn promise(name: &str, case: &Path) {
         "hammer_titan" => crate::corpus_hammer::assert_hammer_titan(case),
         "hammer_momentum" => crate::corpus_hammer::assert_hammer_momentum(case),
         "hammer_breaker" => crate::corpus_hammer::assert_hammer_breaker(case),
+        "yo_yo_big_top" => crate::corpus_yoyo::assert_yoyo_big_top(case),
+        "yo_yo_counter_snap" => crate::corpus_yoyo::assert_yoyo_counter_snap(case),
+        "yo_yo_echo_string" => crate::corpus_yoyo::assert_yoyo_echo_string(case),
         // `easy` and `rainy` name no outcome: the run only has to verify.
         _ => {
             let bytes = fs::read(case.join("run.replay")).unwrap();
@@ -149,6 +152,9 @@ fn search_corpus_run_seeds() {
         "hammer_titan",
         "hammer_momentum",
         "hammer_breaker",
+        "yo_yo_big_top",
+        "yo_yo_counter_snap",
+        "yo_yo_echo_string",
     ] {
         if search(&tree, name).is_none() {
             missing.push(name);
