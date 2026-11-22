@@ -146,7 +146,6 @@ fn the_unshipped_effects_are_the_new_ones() {
     assert_eq!(
         unshipped,
         [
-            SpiritRaisePerSmash,
             SpiritRuneSurge,
             SpiritSmashRepeat,
             CounterPullRound,

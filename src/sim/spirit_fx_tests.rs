@@ -142,6 +142,20 @@ fn st(e: &mut Engine) -> &mut State {
 /// `stacks`, a `press_factor { pct_per_press }` when named, and the first style's gauge (a
 /// bar no test fills) and a spirit with `levels`; every other style loses its gauge and spirit.
 fn pack(levels: Value, stacks: bool, press: Option<u32>) -> Pack {
+    pack_raise(levels, stacks, press, None)
+}
+
+/// The spirit kind: `levels`, the test countdown and, when named, `raise_per_smash`.
+fn spirit_kind(levels: Value, raise: Option<u32>) -> Value {
+    let mut k = json!({ "type": "spirit", "decay_ticks": DECAY, "levels": levels });
+    if let Some(n) = raise {
+        k["raise_per_smash"] = json!(n);
+    }
+    k
+}
+
+/// As `pack`, the spirit also naming `raise_per_smash`.
+fn pack_raise(levels: Value, stacks: bool, press: Option<u32>, raise: Option<u32>) -> Pack {
     let mut v: Value = serde_json::from_slice(super::before::pack_bytes()).unwrap();
     strip(&mut v["expertise"]);
     let w = v["weapons"]["weapons"]
@@ -171,13 +185,17 @@ fn pack(levels: Value, stacks: bool, press: Option<u32>) -> Pack {
                 "hit_box": { "type": "circle", "radius": 12000,
                              "offset": { "forward": 0, "right": 0 } } },
               { "kind": "recovery", "ticks": 6 }] } } },
-        { "type": "spirit", "decay_ticks": DECAY, "levels": levels }
+        spirit_kind(levels, raise)
     ]);
     Pack::from_bytes(&serde_json::to_vec(&v).unwrap()).expect("the test pack")
 }
 
 /// The pack's load error as text, empty when it loads.
 fn pack_error(levels: Value, stacks: bool, press: Option<u32>) -> String {
+    pack_error_raise(levels, stacks, press, None)
+}
+
+fn pack_error_raise(levels: Value, stacks: bool, press: Option<u32>, raise: Option<u32>) -> String {
     let mut v: Value = serde_json::from_slice(super::before::pack_bytes()).unwrap();
     strip(&mut v["expertise"]);
     let w = v["weapons"]["weapons"]
@@ -204,7 +222,7 @@ fn pack_error(levels: Value, stacks: bool, press: Option<u32>) -> String {
           "spend": { "type": "full_smash", "attack": { "inline": [
               { "kind": "wind_up", "ticks": 1 },
               { "kind": "recovery", "ticks": 6 }] } } },
-        { "type": "spirit", "decay_ticks": DECAY, "levels": levels }
+        spirit_kind(levels, raise)
     ]);
     match Pack::from_bytes(&serde_json::to_vec(&v).unwrap()) {
         Ok(_) => String::new(),
@@ -685,4 +703,117 @@ fn extra_presses_need_a_press_factor() {
     assert!(e.contains("no press factor"), "{e}");
     assert!(e.contains("levels[0][0]"), "{e}");
     assert_eq!(pack_error(presses_levels(2), true, Some(10)), "");
+}
+
+// ---- R1 to R5: raise_per_smash ----
+
+use crate::event::DomainEvent;
+
+impl Rig {
+    /// A full gauge and a B press: the levels the press raised to (one `SpiritRaised` each), then
+    /// the level and countdown the press tick ends with.
+    fn full_smash(&mut self) -> (Vec<u8>, (u8, u16)) {
+        st(&mut self.e).players[ME].combat.weapon_gauge = 1000;
+        self.place(&[FAR]);
+        let press = Input {
+            smash: true,
+            ..Input::default()
+        };
+        self.e.step(&[press, Input::default(), Input::default()]);
+        let raised = self
+            .e
+            .events()
+            .iter()
+            .filter_map(|e| match e {
+                DomainEvent::SpiritRaised { level, .. } => Some(*level),
+                _ => None,
+            })
+            .collect();
+        let c = &st(&mut self.e).players[ME].combat;
+        (raised, (c.spirit_level, c.spirit_decay))
+    }
+}
+
+fn plain_levels() -> Value {
+    json!([[], [], []])
+}
+
+/// R1: a raise of 2 takes level 0 to 2 in one press (one event, no level-1 event), then 3 (held to
+/// the top), then the press at the top says nothing and restarts the countdown.
+#[test]
+fn a_raise_of_two_jumps_two_levels_and_stops_at_the_top() {
+    let mut r = rig(pack_raise(plain_levels(), true, None, Some(2)), 1);
+    assert_eq!(r.full_smash(), (vec![2], (2, 1200)));
+    r.idle(30);
+    assert_eq!(r.full_smash(), (vec![3], (3, 1200)));
+    r.idle(30);
+    st(&mut r.e).players[ME].combat.spirit_decay = 500;
+    assert_eq!(
+        r.full_smash(),
+        (vec![], (3, 1200)),
+        "the top: nothing, restarted"
+    );
+}
+
+/// R2: no raise names one level a smash; a raise of 1 equals the default; 3 goes 0 to 3 at once.
+#[test]
+fn the_default_raise_is_one_level() {
+    for raise in [None, Some(1)] {
+        let mut r = rig(pack_raise(plain_levels(), true, None, raise), 1);
+        assert_eq!(r.full_smash(), (vec![1], (1, 1200)), "{raise:?}");
+        r.idle(30);
+        assert_eq!(r.full_smash(), (vec![2], (2, 1200)), "{raise:?}");
+    }
+    let mut r = rig(pack_raise(plain_levels(), true, None, Some(3)), 1);
+    assert_eq!(r.full_smash(), (vec![3], (3, 1200)));
+}
+
+/// R3: the smash's own hits carry the level reached: its range and counted presses.
+#[test]
+fn the_smash_carries_the_level_it_raised_to() {
+    let levels = json!([[], [
+        { "type": "range_pct", "pct": 20 },
+        { "type": "extra_presses", "presses": 2 }
+    ], []]);
+    let run_of = |r: &mut Rig| {
+        let s = st(&mut r.e);
+        let me = s.players.id(ME);
+        s.runs
+            .iter()
+            .find(|x| x.slot == 0 && x.owner == me)
+            .map(|x| (x.width_pct, x.atk_up_pct))
+            .expect("the smash's run")
+    };
+    let mut twin = rig(pack(levels.clone(), true, Some(25)), 1);
+    twin.full_smash();
+    let (width, atk) = run_of(&mut twin);
+    let mut r = rig(pack_raise(levels, true, Some(25), Some(2)), 1);
+    assert_eq!(r.full_smash().1.0, 2);
+    let (width2, atk2) = run_of(&mut r);
+    assert_eq!(width2, width + 20, "level 2's range, not level 1's (none)");
+    assert_eq!(atk2, atk + 50, "two more counted presses at 25 each");
+}
+
+/// R4: the countdown drops one level at a time from the top, as it does.
+#[test]
+fn the_level_falls_one_at_a_time() {
+    let mut r = rig(pack_raise(plain_levels(), true, None, Some(3)), 1);
+    r.full_smash();
+    st(&mut r.e).players[ME].combat.spirit_decay = 2;
+    r.idle(2);
+    assert_eq!(st(&mut r.e).players[ME].combat.spirit_level, 2);
+}
+
+/// R5: 1 to 3 loads, 0 and 4 are refused at the field.
+#[test]
+fn the_raise_is_checked_one_to_the_top() {
+    for ok in 1..=3 {
+        let e = pack_error_raise(plain_levels(), true, None, Some(ok));
+        assert_eq!(e, "", "{ok}: {e}");
+    }
+    for bad in [0, 4] {
+        let e = pack_error_raise(plain_levels(), true, None, Some(bad));
+        assert!(e.contains(".raise_per_smash"), "{bad}: {e}");
+        assert!(!e.contains("not shipped"), "{bad}: {e}");
+    }
 }
