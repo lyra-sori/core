@@ -106,7 +106,7 @@ pub struct AttackPhase {
     /// An active phase of the main character's or an ally's attack: a lingering area the phase
     /// leaves behind, pulsing on its own (ADR-SIM-9 points 3 and 4). `sim_version` 2 only. Absent:
     /// none. An area opens at each active phase that names it, whether or not the phase
-    /// `keeps_hits`; one that names `opens_with_runes` is refused until the area's opening sets the rune fire.
+    /// `keeps_hits`; one that names `opens_with_runes` owes the owner's step one rune fire, spent at the step's first landed combo hit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linger: Option<LingerNode>,
 }
