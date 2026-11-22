@@ -1514,8 +1514,8 @@ fn spirit_effects_run() -> (Vec<Allocs>, usize) {
 /// A run goes first: the first one builds shared IDs.
 #[test]
 fn the_surge_repeats_and_size_stack_add_no_allocation_after_load() {
-    drop(surge_repeats_run(1));
-    let (ticks, raised, hits) = surge_repeats_run(1);
+    drop(surge_repeats_run(1, true));
+    let (ticks, raised, hits) = surge_repeats_run(1, true);
     let grew: Vec<_> = ticks
         .iter()
         .enumerate()
@@ -1531,29 +1531,41 @@ fn the_surge_repeats_and_size_stack_add_no_allocation_after_load() {
     assert!(hits >= 50, "only {hits} hits landed");
 }
 
-/// D2 for a party of three. A party's tick calls the allocator once as it is (a control run with
-/// none of these effects does, one allocation and one free, pre-existing: the party benches pin
-/// it), so the guard is that no tick passes that one pair, which a queue, a hit list or a state
-/// vector growing from these effects would.
+/// D2 for a party of three. A party's tick calls the allocator once as it is (one allocation and
+/// one free a tick in a control run too: the party benches pin it), so the guard is a zero delta:
+/// the same run with none of the three effects, under the counting allocator, makes exactly the
+/// same calls on every counted tick, (the totals over the window are asserted first, so a failure says which kind it is).
 #[test]
-fn a_party_with_the_surge_repeats_and_size_stack_adds_no_allocation_beyond_the_partys_own() {
-    drop(surge_repeats_run(3));
-    let (ticks, raised, hits) = surge_repeats_run(3);
-    let over: Vec<_> = ticks
-        .iter()
-        .enumerate()
-        .filter(|(_, c)| c.allocs > 1 || c.frees > 1)
-        .map(|(i, c)| (i + 1, *c))
-        .collect();
-    assert_eq!(over, vec![], "ticks past the party's own, (tick, counts)");
+fn a_party_with_the_surge_repeats_and_size_stack_allocates_as_its_control_does() {
+    drop(surge_repeats_run(3, true));
+    let (ticks, raised, hits) = surge_repeats_run(3, true);
+    let (control, _, _) = surge_repeats_run(3, false);
     assert!(raised >= 2, "only {raised} ticks raised a level");
     assert!(hits >= 50, "only {hits} hits landed");
+    let sum = |t: &[Allocs]| {
+        t.iter().fold((0, 0, 0), |a, c| {
+            (a.0 + c.allocs, a.1 + c.reallocs, a.2 + c.frees)
+        })
+    };
+    assert_eq!(sum(&ticks), sum(&control), "totals over the window");
+    let apart: Vec<_> = ticks
+        .iter()
+        .zip(&control)
+        .enumerate()
+        .filter(|(_, (a, b))| a != b)
+        .map(|(i, (a, b))| (i + 1, *a, *b))
+        .collect();
+    assert_eq!(
+        apart,
+        vec![],
+        "ticks that differ from the control's, (tick, run, control)"
+    );
 }
 
 /// 1800 ticks of the run above, the last 600 counted (the run ledger's list of star picks grows
 /// by doubling, at tick 1967 for this seed, which is not these effects): each counted tick's allocator counts, the
 /// ticks that raised a level and the hits that landed in them.
-fn surge_repeats_run(party: u8) -> (Vec<Allocs>, usize, usize) {
+fn surge_repeats_run(party: u8, effects: bool) -> (Vec<Allocs>, usize, usize) {
     use serde_json::{Value, json};
     use stella_rain_core::id::PlayerIdx;
     use stella_rain_core::input::EquipAction;
@@ -1592,10 +1604,23 @@ fn surge_repeats_run(party: u8) -> (Vec<Allocs>, usize, usize) {
     let repeats: Vec<Value> = (1..=4)
         .map(|i| json!({ "after_ticks": 10 * i, "repeat_pct": 20 }))
         .collect();
-    let level = json!([
-        { "type": "rune_surge", "steps": [["main"], ["main", "main"]] },
-        { "type": "smash_repeat", "repeats": repeats }
-    ]);
+    let level = if effects {
+        json!([
+            { "type": "rune_surge", "steps": [["main"], ["main", "main"]] },
+            { "type": "smash_repeat", "repeats": repeats }
+        ])
+    } else {
+        json!([])
+    };
+    let own: Vec<Value> = if effects {
+        vec![
+            json!({ "type": "repeat", "step": "smashes", "anchor": "place",
+                    "after_ticks": 10, "repeat_pct": 50 }),
+            json!({ "type": "repeat_size_stack" }),
+        ]
+    } else {
+        vec![]
+    };
     let w = v["expertise"]["weapons"]
         .as_array_mut()
         .unwrap()
@@ -1616,11 +1641,9 @@ fn surge_repeats_run(party: u8) -> (Vec<Allocs>, usize, usize) {
                                         "offset": { "forward": 0, "right": 0 } } },
                          { "kind": "recovery", "ticks": 6 }] } } },
         { "type": "spirit", "decay_ticks": 120, "raise_per_smash": 1,
-          "levels": [level.clone(), level.clone(), level] },
-        { "type": "repeat", "step": "smashes", "anchor": "place",
-          "after_ticks": 10, "repeat_pct": 50 },
-        { "type": "repeat_size_stack" }
+          "levels": [level.clone(), level.clone(), level] }
     ]);
+    w["styles"][0]["kinds"].as_array_mut().unwrap().extend(own);
     let pack = Pack::from_bytes(&serde_json::to_vec(&v).unwrap()).expect("the pack loads");
     let setup = RunSetup {
         mode: "time_limit".into(),

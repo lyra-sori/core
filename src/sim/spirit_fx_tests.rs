@@ -1755,3 +1755,69 @@ fn a_restored_throw_gives_no_second_stack() {
     assert_eq!(run(false), 1);
     assert_eq!(run(true), 1, "the restored throw gives no second stack");
 }
+
+// ---- the downed owner (T19, T25) ----
+
+/// T19: a downed owner queues none: in a party of two, player 0 goes down mid-step and its smash
+/// queues no spirit repeat, where the same smash with the owner up queues one.
+#[test]
+fn a_downed_owner_queues_no_smash_repeat() {
+    let queued = |down: bool| {
+        let mut r = rig_party(pack(one_repeat(), true, None), 1, 2);
+        r.level(3);
+        let mut any = false;
+        for k in 0..60 {
+            r.place(&[FAR]);
+            if down && k == 2 {
+                st(&mut r.e).players[ME].hp = 0;
+            }
+            let i = Input {
+                smash: k == 0,
+                ..Input::default()
+            };
+            r.e.step(&[i, Input::default(), Input::default()]);
+            any |= !st(&mut r.e).repeats.is_empty();
+        }
+        any
+    };
+    assert!(queued(false), "the owner up queues one");
+    assert!(!queued(true), "the owner downed queues none");
+}
+
+/// T25: a downed owner's queued repeat still deals and adds no stack: the owner is up when it
+/// queues and is downed (0 hp, not out) before it is due; the foe in the outer half is hit, and
+/// the stacks stay 0.
+#[test]
+fn a_downed_owners_repeat_deals_and_adds_no_stack() {
+    let mut r = rig_party(
+        pack_full(
+            json!([[], [], []]),
+            true,
+            None,
+            None,
+            &[place_own(10), rider()],
+        ),
+        1,
+        2,
+    );
+    r.level(3);
+    let q = r.throw();
+    let (_, outer) = r.spots(&q.entries[0]);
+    st(&mut r.e).players[ME].hp = 0;
+    let mut hit = false;
+    let mut most = 0;
+    while st(&mut r.e).tick < q.entries[0].due + 3 {
+        let f = &mut st(&mut r.e).enemies[0];
+        f.hp = BIG;
+        f.at = outer;
+        r.e.step(&[Input::default(); 3]);
+        hit |= st(&mut r.e).enemies[0].hp < BIG;
+        most = most.max(r.stacks().0);
+        assert!(
+            st(&mut r.e).players[ME].is_downed(),
+            "still downed, not out"
+        );
+    }
+    assert!(hit, "the repeat dealt");
+    assert_eq!(most, 0, "and added no stack");
+}
