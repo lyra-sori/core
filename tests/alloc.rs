@@ -1311,7 +1311,7 @@ fn gauge_fill_run(fills: bool) -> (Vec<Allocs>, usize) {
     use stella_rain_core::input::EquipAction;
     use stella_rain_core::rune::Rune;
 
-    let mut file: Value = serde_json::from_slice(crate::before::EXPERTISE).unwrap();
+    let mut file: Value = crate::before::expertise_file();
     file["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
     for w in file["weapons"].as_array_mut().unwrap() {
         if w["weapon"] != "giant_hammer" {
@@ -1427,7 +1427,7 @@ fn spirit_effects_run() -> (Vec<Allocs>, usize) {
     use stella_rain_core::input::EquipAction;
     use stella_rain_core::rune::Rune;
 
-    let mut file: Value = serde_json::from_slice(crate::before::EXPERTISE).unwrap();
+    let mut file: Value = crate::before::expertise_file();
     file["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
     let level = json!([
         { "type": "size_stack_cap", "stacks": 2 },
