@@ -307,13 +307,17 @@ struct Rig {
 }
 
 fn rig(pack: Pack, foes: u32) -> Rig {
+    rig_party(pack, foes, 1)
+}
+
+fn rig_party(pack: Pack, foes: u32, players: u8) -> Rig {
     let setup = RunSetup {
         mode: "time_limit".into(),
         weapon: "giant_sword".into(),
         seed: 20_261_123,
         ..RunSetup::default()
     };
-    let mut e = Engine::start_party_with(&setup, pack.content(), 1).expect("a run");
+    let mut e = Engine::start_party_with(&setup, pack.content(), players).expect("a run");
     while !st(&mut e).enemies.iter().any(|x| x.hp > 0 && !x.hidden()) {
         e.step(&[Input::default(); 3]);
     }
@@ -333,13 +337,16 @@ fn rig(pack: Pack, foes: u32) -> Rig {
         s.enemies.push(f);
     }
     s.next_id += foes;
-    let p = &mut s.players[ME];
-    p.hp = 1_000;
-    p.max_hp = 1_000;
-    p.invulnerable = 0;
-    if let Some(g) = s.players.career_mut(ME).expertise.as_mut() {
-        g.style = Some(0);
-        g.level = 10;
+    for i in 0..players {
+        let me = PlayerIdx::new(i).expect("a slot");
+        let p = &mut s.players[me];
+        p.hp = 1_000;
+        p.max_hp = 1_000;
+        p.invulnerable = 0;
+        if let Some(g) = s.players.career_mut(me).expertise.as_mut() {
+            g.style = Some(0);
+            g.level = 10;
+        }
     }
     Rig { e }
 }
@@ -1655,4 +1662,96 @@ fn the_rider_is_deterministic() {
         hashes
     };
     assert_eq!(run(), run());
+}
+
+// ---- T15 (party) and T27 (savepoint) ----
+
+fn slot_idx(i: u8) -> PlayerIdx {
+    PlayerIdx::new(i).expect("a slot")
+}
+
+/// T15: three players: player 1's surge fires player 1's runes only; the other two, at level 0,
+/// owe nothing and their runes stay unfired.
+#[test]
+fn a_surge_fires_its_own_players_runes_only() {
+    let levels = json!([[], [], [surge(json!([["main"]]))]]);
+    let mut r = rig_party(pack(levels, true, None), 1, 3);
+    for i in 0..3 {
+        r.hold(i, &[(Rune::Explosion, COOLING)]);
+    }
+    let one = slot_idx(1);
+    {
+        let c = &mut st(&mut r.e).players[one].combat;
+        c.spirit_level = 3;
+        c.spirit_decay = u16::try_from(DECAY).unwrap();
+    }
+    let mut started = [0u32; 3];
+    let mut before = [0usize; 3];
+    for k in 0..40 {
+        let s = st(&mut r.e);
+        let (at, facing) = (s.players[one].at, s.players[one].facing);
+        let scale = i64::from(crate::trig::SCALE);
+        let along = i64::from(Fx::px(INNER).0);
+        let f = &mut s.enemies[0];
+        f.hp = BIG;
+        f.at = Point {
+            x: Fx(at.x.0 + i32::try_from(i64::from(facing.x) * along / scale).unwrap()),
+            y: Fx(at.y.0 + i32::try_from(i64::from(facing.y) * along / scale).unwrap()),
+        };
+        let press = Input {
+            main: k == 0,
+            ..Input::default()
+        };
+        r.e.step(&[press, press, press]);
+        let s = st(&mut r.e);
+        for i in 0..3u8 {
+            let id = s.players.id(slot_idx(i));
+            let now = s
+                .runs
+                .iter()
+                .filter(|x| x.owner == id && x.slot >= FIRST_SLOT)
+                .count();
+            started[usize::from(i)] +=
+                u32::try_from(now.saturating_sub(before[usize::from(i)])).unwrap();
+            before[usize::from(i)] = now;
+        }
+    }
+    assert_eq!(started, [0, 1, 0], "only player 1's runes fired");
+}
+
+/// T27: a savepoint taken mid-throw after one stack, restored over a fresh state, gives no second
+/// stack for the same throw (`stack_given` round trips through the codec).
+#[test]
+fn a_restored_throw_gives_no_second_stack() {
+    use crate::savepoint::Reader;
+    use crate::savepoint::testing::to_bytes;
+    let run = |restore: bool| {
+        let mut r = rider_rig(spirit_after(25), 1);
+        let q = r.throw();
+        assert_eq!(q.entries.len(), 2);
+        let (_, outer) = r.spots(&q.entries[0]);
+        // Until the first entry (10 ticks) has given its stack and the later one still waits.
+        while st(&mut r.e).tick < q.entries[0].due + 2 {
+            r.put(0, outer);
+            r.e.step(&[Input::default(); 3]);
+        }
+        assert_eq!(r.stacks().0, 1);
+        let waiting: Vec<u8> = st(&mut r.e).repeats.iter().map(|e| e.stack_given).collect();
+        assert_eq!(waiting, vec![1], "the later entry is marked");
+        if restore {
+            let s = st(&mut r.e);
+            let bytes = to_bytes(s);
+            let fresh = s.clone();
+            let mut rd = Reader::new(&bytes);
+            let back = State::decode_over(&mut rd, &fresh).expect("decodes");
+            rd.finish().expect("all read");
+            *s = back;
+            let waiting: Vec<u8> = st(&mut r.e).repeats.iter().map(|e| e.stack_given).collect();
+            assert_eq!(waiting, vec![1], "stack_given round trips");
+        }
+        let t = r.run_to_due(q.entries[1].due, 4, &[outer]);
+        t.iter().map(|x| x.0).max().unwrap_or(0)
+    };
+    assert_eq!(run(false), 1);
+    assert_eq!(run(true), 1, "the restored throw gives no second stack");
 }
