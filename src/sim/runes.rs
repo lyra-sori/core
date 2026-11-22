@@ -5,8 +5,9 @@
 //! on-hit rune held whose cooldown is 0 fires its attack around the point hit, in the order
 //! held, and its cooldown is set to the runes file's; each cooldown counts down by 1 at the
 //! start of every tick. The attack runs in the rune's own slot, as the main character's but no
-//! combo step's: its hits give no expertise and fire no rune, so a rune never feeds itself or
-//! another (point 3). It starts in the collision step, after that tick's hit boxes have
+//! combo step's: its hits give no expertise, fill no gauge and fire no rune, so a rune never feeds
+//! itself or another (point 3). A queued repeat's hit fires runes at its own factor and fills no
+//! gauge; each rune a combo hit fires counts for the gauge's `per_rune`. It starts in the collision step, after that tick's hit boxes have
 //! landed, so its first phase counts that tick and its hit boxes land from the next. Nothing
 //! here draws from the generator.
 //!

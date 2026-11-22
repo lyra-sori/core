@@ -22,9 +22,10 @@ pub(in crate::sim) struct Hits {
     pub full_attack: bool,
 }
 
-/// A friendly swing of player `owner`'s combo hit enemies this tick: a normal (A) step fills the
-/// weapon gauge its style grants (`normal_fill`), a smash step by `smash_fill`. A downed player
-/// and a style without a gauge fill nothing.
+/// A friendly combo swing of player `owner`'s hit enemies this tick: a normal (A) step fills the
+/// weapon gauge its style grants (`normal_fill`: `per_step`, the outer-half bonus, `per_hit`,
+/// `per_rune`), a smash step by `smash_fill` (`per_smash_hit` to `smash_cap`). A downed player,
+/// the full-gauge attack and a style without a gauge fill nothing.
 pub(in crate::sim) fn gauge_from_hits(
     stage: &World,
     s: &mut State,
