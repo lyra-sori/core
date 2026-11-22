@@ -300,8 +300,10 @@ pub(in crate::sim) fn stand_down(
     s.players[me].combat.counter_window = 0;
     s.players[me].combat.counter_bonus_step = 0;
     s.players[me].combat.counter_payout = 0;
-    // Nor the swing's record of enemies hit.
+    // Nor the swing's record of enemies hit, nor the step's flags and fill: a downed player's
+    // step lands no more hits, and the revive starts a new step.
     s.players[me].sweep_hits.clear();
+    s.players[me].combat.restart_step();
     // A downed player holds no stacks, and a revive does not resume them.
     tempo_lose(stage, s, me, events);
     // Nor a giant trigger, nor a rally.

@@ -71,7 +71,7 @@ pub(super) fn land(
             cage_beams(stage, s, me, events);
         }
     }
-    let (gauge, tempo) = (stage.has_gauge, stage.has_tempo);
+    let (gauge, tempo, size) = (stage.has_gauge, stage.has_tempo, stage.has_size_stacks);
     for w in swings {
         if w.friendly {
             let grid = grid.get_or_insert_with(|| enemy_grid(stage, s));
@@ -80,9 +80,9 @@ pub(super) fn land(
                 "a swing starts with no rune counted"
             );
             hit_enemy_side(stage, s, grid, w, (bits, found), events);
-            if (gauge || tempo) && w.combo {
-                // The enemies this swing hit now, each counted once: the weapon gauge's fill and
-                // the combo tempo's stack.
+            if (gauge || tempo || size) && w.combo {
+                // The enemies this swing hit now, each counted once: the weapon gauge's fill,
+                // the combo tempo's stack and a smash's size stack.
                 let tick = s.tick;
                 let n = u32::try_from(hits_of(s, w).iter().filter(|h| h.1 == tick).count())
                     .unwrap_or(u32::MAX);
@@ -98,6 +98,9 @@ pub(super) fn land(
                 if tempo {
                     super::player::tempo_from_hits(stage, s, w.owner, n, events);
                 }
+                if size {
+                    size_stack_hit(stage, s, w, n);
+                }
             }
             if stage.tuning.sweep_min_enemies > 0 && w.combo {
                 sweep_from_hits(stage, s, w, events);
@@ -108,6 +111,21 @@ pub(super) fn land(
         }
     }
     apply_ends(stage, s);
+}
+
+/// The combo swing `w` hit `n` targets this tick: a smash step's size stack. The full-gauge
+/// attack is the vortex's opening, not a smash hit, and adds none (it is told apart here, where
+/// the run is at hand). Cold: only for a run whose weapon names size stacks.
+#[inline(never)]
+fn size_stack_hit(stage: &World, s: &mut State, w: &super::swings::Swing, n: u32) {
+    let Some(me) = s.players.of_id(w.owner) else {
+        return;
+    };
+    let Source::Run(i) = w.source else {
+        return;
+    };
+    let full = is_full_gauge_run(stage, s, me, &s.runs[i]);
+    super::player::size_from_hits(stage, s, me, n, full);
 }
 
 /// Whether the combo swing `w` hit, this tick, an enemy beyond half of its step's reach, while

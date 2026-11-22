@@ -67,7 +67,7 @@ use super::{decode_state, encode_state};
 /// `size_ticks`, `rune_fire_owed`, `encore_ticks` and `encore_ready`, the run's `lingers`, and
 /// `Repeat.stack_given` with `Repeat.queued`; format 15 adds `PlayerState.sweep_hits`, the IDs the
 /// running swing has hit, in place of `PlayerCombat.sweep_count`, and `Linger.damage_type`; format 16
-/// adds `PlayerCombat::step_flags`, the step's flags, a bitset held to `MAX_STEP_FLAGS`; formats
+/// adds `PlayerCombat::step_flags`, the step's flags, a bitset held to `MAX_STEP_FLAGS` (bits 0 to 2: the outer-half bonus paid, the size stack given, the normal pull stamped; a bit is no layout or format step); formats
 /// 1 to 15 are refused.
 pub const SAVEPOINT_FORMAT: u32 = 16;
 /// The length of the header, in bytes.

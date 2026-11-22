@@ -122,9 +122,21 @@ pub(crate) struct SpiritFx {
     pub range_pct: u32,
     /// Bleed stacks a smash hit adds on top of its own.
     pub bleed_stacks: u32,
+    /// The pull a normal step's hit puts on a regular enemy, if this level names one.
+    pub normal_pull: Option<crate::sim::state::Pull>,
 }
 
 impl SpiritGrant {
+    /// The pull a normal step's hit puts on an enemy: the one `level` names, else the lowest
+    /// level's that names one. The step was stamped at a level that named one, so a level that
+    /// decayed in the middle of it pulls with the weakest numbers that could have granted the
+    /// stamp, never harder than the player earned.
+    pub(in crate::sim) fn normal_pull_at(&self, level: u8) -> Option<crate::sim::state::Pull> {
+        self.fx(level)
+            .and_then(|fx| fx.normal_pull)
+            .or_else(|| self.levels.iter().find_map(|fx| fx.normal_pull))
+    }
+
     /// The effects of `level` (1 to the top), none for level 0.
     pub fn fx(&self, level: u8) -> Option<&SpiritFx> {
         self.levels.get(usize::from(level.checked_sub(1)?))
@@ -674,11 +686,19 @@ pub(in crate::sim) fn spirit_fold(g: &mut SpiritGrant, sp: &crate::expertise::Sp
                 SpiritEffect::SmashBleedStacks { stacks } => {
                     fx.bleed_stacks = (*stacks).min(MAX_SPIRIT_BLEED_STACKS);
                 }
+                SpiritEffect::NormalPull { distance, ticks } => {
+                    // Clamped again, and the same effect of an earlier fold is replaced.
+                    fx.normal_pull = Some(crate::sim::state::Pull {
+                        distance: distance
+                            .0
+                            .clamp(1, crate::validate::limits::MAX_PULL_DISTANCE),
+                        ticks: (*ticks).clamp(1, crate::validate::limits::MAX_PULL_TICKS),
+                    });
+                }
                 // Typed and viewed only: no rule reads these yet.
                 SpiritEffect::SizeStackCap { .. }
                 | SpiritEffect::SizeStackTicksPct { .. }
                 | SpiritEffect::SizeStacksPerHit { .. }
-                | SpiritEffect::NormalPull { .. }
                 | SpiritEffect::RuneCooldownPct { .. }
                 | SpiritEffect::RuneSurge { .. }
                 | SpiritEffect::ExtraPresses { .. }

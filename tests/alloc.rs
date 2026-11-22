@@ -584,6 +584,60 @@ fn a_run_climbing_to_the_cap_allocates_nothing_after_load() {
     assert_eq!(most, e.caps().enemies, "the crowd climbed to the cap");
 }
 
+/// A weapon that names size stacks, smashing and tapping over a crowd that climbs to the cap,
+/// allocates nothing after load: the add, the timer and the widening read and write state only.
+#[test]
+fn a_run_with_size_stacks_allocates_nothing_after_load() {
+    use crate::common::*;
+    use serde_json::json;
+    let attack = json!({ "inline": [
+        { "kind": "active", "ticks": 2, "damage": 100,
+          "hit_box": { "type": "circle", "offset": { "forward": 0, "right": 0 },
+                       "radius": 30_000 } },
+        { "kind": "recovery", "ticks": 2 }
+    ] });
+    let weapon = json!({ "inline": {
+        "combo": { "main": { "attack": attack.clone(), "next": {
+            "smash": { "attack": attack.clone() } } },
+            "smash": { "attack": attack } },
+        "window_ticks": 30, "assist_range": 0, "dash_strike_ticks": 30,
+        "size_stacks": { "pct_per_stack": 20, "max_stacks": 3, "ticks": 300 } } });
+    let waves: Vec<_> = (0..3)
+        .map(|_| {
+            wave(
+                1,
+                100,
+                1,
+                enemy(5_000, hold(START_X, START_Y - 40_000), json!([])),
+                START_X,
+                START_Y - 40_000,
+            )
+        })
+        .collect();
+    let mut stage = armed(stage_full(18_000, Some(far_boss()), waves, vec![]), weapon);
+    stage.sim_version = 2;
+    let mut e = engine(&stage);
+    let mut grew = Vec::new();
+    let mut most_stacks = 0;
+    for tick in 1..=600u32 {
+        let input = Input {
+            main: tick % 8 == 0,
+            smash: tick % 8 == 4,
+            ..Input::default()
+        };
+        let c = counted3(|| e.step(&[input, Default::default(), Default::default()]));
+        if c != pin(0, 0, 0) {
+            grew.push((tick, c));
+        }
+        // The view reads the stacks (outside the counted step): the smashes reach the cap.
+        if let Some(size) = e.snapshot().players[0].size {
+            most_stacks = most_stacks.max(size.stacks);
+        }
+    }
+    assert!(grew.is_empty(), "ticks that called the allocator: {grew:?}");
+    assert_eq!(most_stacks, 3, "the stacks reached the weapon's cap");
+}
+
 /// The first flinch of a process allocates nothing: the shared `flinch` ID is built when the
 /// engine is (not on the first flinch, in the middle of a steady tick). The `time_limit` bench
 /// case's first flinch is on tick 54. Run it alone (`-- --exact`) to see it: another test that

@@ -386,7 +386,7 @@ pub(super) fn spend_gauge(
     let c = &mut s.players[me];
     let spent = c.combat.weapon_gauge;
     c.combat.weapon_gauge = 0;
-    c.combat.restart_gauge_step();
+    c.combat.restart_step();
     gauge_spent(events, me, spent);
     // No hold begins after it (`begins_hold`).
     c.combo.released = true;

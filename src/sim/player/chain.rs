@@ -1,8 +1,9 @@
 //! The combo of the player's tick.
 
 use super::{
-    begin_hold, begins_hold, charging, counter_take, counter_taken, holding, spend_gauge,
-    spirit_restart, tempo_carries, tempo_lose, tempo_on_smash, tempo_range_pct, tempo_speed_pct,
+    begin_hold, begins_hold, charging, counter_take, counter_taken, holding, size_range_pct,
+    spend_gauge, spirit_restart, tempo_carries, tempo_lose, tempo_on_smash, tempo_range_pct,
+    tempo_speed_pct,
 };
 use crate::attack::AttackRef;
 use crate::event::{DomainEvent, Press};
@@ -333,9 +334,11 @@ fn take_step(
     if stage.has_counter_bonus {
         counter_take(stage, s, me, first_dash, events);
     }
-    if stage.has_gauge {
-        // A new step starts its fill again (the step cap, ADR-SIM-5).
-        s.players[me].combat.restart_gauge_step();
+    // A new step starts its fill, its flags and its owed rune fire again (the step cap,
+    // ADR-SIM-5), whatever the pack names.
+    s.players[me].combat.restart_step();
+    if !smash && stage.has_spirit {
+        stamp_normal_pull(stage, s, me);
     }
     if smash && stage.has_spirit {
         // Every smash step restarts a raised level's countdown (the raise below sets it too).
@@ -447,6 +450,8 @@ pub(super) fn strike(
     }
     // Read when the attack starts, as the speed is: full stacks widen this attack.
     range_pct = range_pct.saturating_add(tempo_range_pct(stage, s, me));
+    // The size stacks held widen every box this step builds, read now like the terms above.
+    range_pct = range_pct.saturating_add(size_range_pct(stage, s, me));
     let strike = attacks::Strike {
         bonus_pct,
         speed_pct: if stage.has_tempo {
@@ -499,6 +504,20 @@ pub(crate) fn combo_view(
         c.window_left,
         presses_of(c.auto_path, c.auto_depth),
     )
+}
+
+/// A normal step of a player whose spirit level names `normal_pull` starts with the step's pull
+/// bit set: the step's hits pull, whatever the level does before the step ends. The next step
+/// reads the level again (`restart_step` cleared the bit).
+fn stamp_normal_pull(stage: &World, s: &mut State, me: PlayerIdx) {
+    let level = s.players[me].combat.spirit_level;
+    if stage
+        .spirit_of(s, me)
+        .and_then(|g| g.fx(level))
+        .is_some_and(|fx| fx.normal_pull.is_some())
+    {
+        s.players[me].combat.step_flags |= crate::limits::STEP_FLAG_NORMAL_PULL;
+    }
 }
 
 #[cfg(test)]

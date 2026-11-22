@@ -56,7 +56,10 @@ pub struct Weapon {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smash: Option<SmashEffect>,
     /// The base tree's size stacks: how much each stack widens, how many there are and how long
-    /// they last. Never a `SmashEffect`. Typed only: no rule reads it yet.
+    /// they last. A landed smash step adds one stack at its first hit (never past `max_stacks`,
+    /// the timer restarting), the stacks end together after `ticks`, and while they stand every
+    /// hit box a combo step builds is `stacks * pct_per_stack` percent wider through the range
+    /// term. Never a `SmashEffect`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size_stacks: Option<SizeStacks>,
     /// The base tree's per-press factor: a smash step's hits deal `pct_per_press` percent more
@@ -173,8 +176,11 @@ impl ContentFieldName {
     /// here and the expected list of its test.
     pub const fn shipped(self) -> bool {
         match self {
-            Self::WeaponPressFactor | Self::PhaseLinger | Self::RulesSweepMinEnemies => true,
-            Self::WeaponSizeStacks | Self::LingerOpensWithRunes => false,
+            Self::WeaponPressFactor
+            | Self::WeaponSizeStacks
+            | Self::PhaseLinger
+            | Self::RulesSweepMinEnemies => true,
+            Self::LingerOpensWithRunes => false,
         }
     }
 }

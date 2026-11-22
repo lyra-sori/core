@@ -432,13 +432,13 @@ fn the_sweep_key_is_bounded() {
     );
 }
 
-/// E2: the pack check refuses the base fields and the key as unshipped.
+/// E2: the pack check lets the shipped base fields and the key load.
 #[test]
-fn the_pack_refuses_the_fields_and_the_key() {
+fn the_pack_loads_the_shipped_fields_and_the_key() {
+    // `size_stacks` and `press_factor` are shipped: a pack names them and loads.
     let mut v = pack();
     tree(&mut v["weapons"])["size_stacks"] = stacks(20, 3, 300);
-    gated(&v, "weapons", &format!("{TREE}.size_stacks"), "size_stacks");
-    // `press_factor` is shipped: a pack names it and loads.
+    assert!(pack_issues(&v, "weapons").is_empty());
     let mut v = pack();
     tree(&mut v["weapons"])["press_factor"] = json!({ "pct_per_press": 25 });
     assert!(pack_issues(&v, "weapons").is_empty());
@@ -506,16 +506,17 @@ fn the_sweep_accessor_reads_the_key() {
     assert_eq!(parse_rules(&v, 2).unwrap().sweep_min_enemies(), Some(5));
 }
 
-/// M: the unshipped fields are exactly the two, and the tags are unique (the test a rule task
+/// M: the one unshipped field is the rune rider, and the tags are unique (the test a rule task
 /// edits when it flips an arm of `ContentFieldName::shipped`).
 #[test]
-fn the_unshipped_fields_are_the_two() {
+fn the_unshipped_field_is_the_rune_rider() {
     use stella_rain_core::weapon::ContentFieldName::{LingerOpensWithRunes, WeaponSizeStacks};
     let unshipped: Vec<_> = ContentFieldName::ALL
         .into_iter()
         .filter(|n| !n.shipped())
         .collect();
-    assert_eq!(unshipped, [WeaponSizeStacks, LingerOpensWithRunes]);
+    assert_eq!(unshipped, [LingerOpensWithRunes]);
+    assert!(WeaponSizeStacks.shipped());
     assert!(ContentFieldName::RulesSweepMinEnemies.shipped());
     assert!(ContentFieldName::PhaseLinger.shipped());
     let mut tags: Vec<&str> = ContentFieldName::ALL.iter().map(|n| n.tag()).collect();

@@ -129,6 +129,9 @@ pub(super) use counter::{
     counter_pay, counter_taken, stagger_burst,
 };
 use counter::{counter_take, counter_tick, counter_window_opened};
+mod size;
+pub(super) use size::size_from_hits;
+use size::{size_range_pct, size_tick};
 mod rally;
 pub(super) use rally::{rally_clamp, rally_from_hit, rally_win_back};
 use rally::{rally_lapse, rally_tick};
@@ -212,6 +215,8 @@ pub(super) fn update(
     p.evade_recovering.retain(|&t| t > 0);
     p.combo.dash_strike_left = p.combo.dash_strike_left.saturating_sub(1);
     skill::tick(s, me);
+    // The size stacks' timer too (one compare when none are held).
+    size_tick(s, me);
     // The spirit's countdown runs for a downed player too, and is read before this tick's press.
     if stage.has_spirit {
         spirit_tick(stage, s, me, events);
