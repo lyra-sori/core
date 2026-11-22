@@ -405,10 +405,22 @@ pub struct KnockdownSteps {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = MAX_VULNERABLE_AFTER_TICKS))]
     pub vulnerable_after: Option<u32>,
-    /// The percent of damage a second hit on the downed foe deals: 1 to `MAX_PCT`.
+    /// A second hit on a foe already down, for the hits of the steps it names only. A later
+    /// level's replaces the earlier one whole.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_hit: Option<SecondHit>,
+}
+
+/// The second hit's numbers, every one bounded by the validator (ADR-SVC-1).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SecondHit {
+    /// The steps whose hits deal a second hit: 1 to `MAX_KNOCKDOWN_STEPS` entries, no member
+    /// listed twice, each a member of the knockdown steps the style lists along its path so far.
+    pub steps: Vec<StepRef>,
+    /// The percent of the swing's damage the second hit deals: 1 to `MAX_PCT`.
     #[schemars(range(min = 1, max = MAX_PCT))]
-    pub second_hit_pct: Option<u32>,
+    pub pct: u32,
 }
 
 /// The area bonus's numbers, every one bounded by the validator (ADR-SVC-1); at least one is
@@ -601,7 +613,7 @@ pub enum StyleEffectName {
     CounterFireRunes,
     EncoreWavePresses,
     KnockdownVulnerableAfter,
-    KnockdownSecondHitPct,
+    KnockdownSecondHit,
     AreaTicksPct,
     AreaRangePct,
     AreaProcPct,
@@ -638,7 +650,7 @@ impl StyleEffectName {
         Self::CounterFireRunes,
         Self::EncoreWavePresses,
         Self::KnockdownVulnerableAfter,
-        Self::KnockdownSecondHitPct,
+        Self::KnockdownSecondHit,
         Self::AreaTicksPct,
         Self::AreaRangePct,
         Self::AreaProcPct,
@@ -673,7 +685,7 @@ impl StyleEffectName {
             Self::CounterFireRunes => "fire_runes",
             Self::EncoreWavePresses => "wave_presses",
             Self::KnockdownVulnerableAfter => "vulnerable_after",
-            Self::KnockdownSecondHitPct => "second_hit_pct",
+            Self::KnockdownSecondHit => "second_hit",
             Self::AreaTicksPct => "ticks_pct",
             Self::AreaRangePct => "range_pct",
             Self::AreaProcPct => "proc_pct",
@@ -711,7 +723,7 @@ impl StyleEffectName {
             | Self::CounterPullRound
             | Self::EncoreWavePresses => true,
             Self::KnockdownVulnerableAfter
-            | Self::KnockdownSecondHitPct
+            | Self::KnockdownSecondHit
             | Self::AreaTicksPct
             | Self::AreaRangePct
             | Self::AreaProcPct => false,
@@ -833,7 +845,7 @@ impl StyleKind {
             Self::KnockdownSteps(KnockdownSteps {
                 steps: _,
                 vulnerable_after,
-                second_hit_pct,
+                second_hit,
             }) => named(&[
                 (
                     vulnerable_after.is_some(),
@@ -841,9 +853,9 @@ impl StyleKind {
                     ".vulnerable_after",
                 ),
                 (
-                    second_hit_pct.is_some(),
-                    StyleEffectName::KnockdownSecondHitPct,
-                    ".second_hit_pct",
+                    second_hit.is_some(),
+                    StyleEffectName::KnockdownSecondHit,
+                    ".second_hit",
                 ),
             ]),
             Self::AreaBonus(AreaBonus {

@@ -275,10 +275,12 @@ fn the_second_hit_is_bounded() {
     refused_at(&with(second_hit(json!([]), 50)), &format!("{at}.steps"), "");
     let seven = json!(vec!["smashes"; 7]);
     refused_at(&with(second_hit(seven, 50)), &format!("{at}.steps"), "");
-    let long = json!([
-        "main", "main", "main", "main", "main", "main", "main", "smash"
-    ]);
-    refused_at(&with(second_hit(long, 50)), &format!("{at}.steps[0]"), "");
+    let long = json!(["main", "main", "main", "main", "main", "main", "smash"]);
+    refused_at(
+        &with(second_hit(json!([long]), 50)),
+        &format!("{at}.steps[0]"),
+        "",
+    );
     refused_at(
         &with(second_hit(json!(["smashes", AAB()]), 50)),
         &format!("{at}.steps[1]"),
@@ -563,13 +565,14 @@ fn the_pack_reads_the_steps_against_the_tree() {
         "no step 4 presses deep"
     ));
     // A knockdown entry naming a missing step, and a group with a member the tree has.
-    let k = knockdown(json!([["smash", "main"]]));
+    let gone = json!([["smash", "main"]]);
+    let k = knockdown_with(gone.clone(), Some(second_hit(gone, 50)));
     assert!(pack_has(
         &hammer_pack(vec![k]),
         &format!("{at}.steps[0]"),
         lacks
     ));
-    only_the_unshipped(&hammer_pack(vec![knockdown(json!(["normals"]))]));
+    only_the_unshipped(&hammer_pack(vec![knockdown_with(json!(["normals"]), None)]));
 }
 
 fn encore_with_skip(kind: Value, skip: u32) -> Value {

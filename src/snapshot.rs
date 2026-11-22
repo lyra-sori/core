@@ -379,7 +379,7 @@ pub enum StyleKindView {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         vulnerable_after: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        second_hit_pct: Option<u32>,
+        second_hit: Option<crate::expertise::SecondHit>,
     },
     /// The percent more damage to a foe that is down.
     DownBonusPct { pct: u32 },
