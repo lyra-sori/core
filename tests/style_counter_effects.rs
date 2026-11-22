@@ -19,7 +19,7 @@ fn counter(effects: Value) -> Value {
 
 fn new_four() -> Value {
     json!([
-        { "type": "pull_round", "radius_px": 96 },
+        { "type": "pull_round", "radius_px": 96, "ticks": 12 },
         { "type": "fill_size_stacks" },
         { "type": "clear_bullets", "radius_px": 96 },
         { "type": "fire_runes" }
@@ -85,7 +85,13 @@ fn the_new_effects_round_trip() {
 #[test]
 fn the_new_effects_are_bounded() {
     for tag in ["pull_round", "clear_bullets"] {
-        let with = |r: u32| json!([counter(json!([{ "type": tag, "radius_px": r }]))]);
+        let with = |r: u32| {
+            let mut e = json!({ "type": tag, "radius_px": r });
+            if tag == "pull_round" {
+                e["ticks"] = json!(12);
+            }
+            json!([counter(json!([e]))])
+        };
         valid(with(1));
         valid(with(240));
         let at = format!("{PATH}.effects[0].radius_px");
@@ -115,6 +121,28 @@ fn the_new_effects_are_bounded() {
         ]))]),
         &format!("{PATH}.effects[1]"),
     );
+}
+
+/// C2b: the pull's `ticks` is required and runs 1 to `MAX_PULL_TICKS`; the round trip keeps it.
+#[test]
+fn the_pull_round_needs_its_ticks() {
+    use stella_rain_core::validate::limits::MAX_PULL_TICKS;
+    let with = |ticks: u32| {
+        json!([counter(json!([
+            { "type": "pull_round", "radius_px": 96, "ticks": ticks }
+        ]))])
+    };
+    valid(with(1));
+    valid(with(MAX_PULL_TICKS));
+    let at = format!("{PATH}.effects[0].ticks");
+    refused_at(with(0), &at);
+    refused_at(with(MAX_PULL_TICKS + 1), &at);
+    parse_error(json!([counter(json!([
+        { "type": "pull_round", "radius_px": 96 }
+    ]))]));
+    let kind = counter(json!([{ "type": "pull_round", "radius_px": 96, "ticks": 7 }]));
+    let parsed: StyleKind = serde_json::from_value(kind.clone()).expect("the kind parses");
+    assert_eq!(serde_json::to_value(&parsed).unwrap(), kind);
 }
 
 /// C3: a later level may name the counter with one new effect; every kind needs sim_version 2.
@@ -165,9 +193,12 @@ fn the_view_carries_the_new_effects() {
         let ready = serde_json::to_value(snap.players[0].tree_ready.as_ref().unwrap()).unwrap();
         ready["kinds"][0][0].clone()
     };
+    // The view keeps the radius alone: the pull's `ticks` is not drawn.
+    let mut shown = new_four();
+    shown[0] = json!({ "type": "pull_round", "radius_px": 96 });
     assert_eq!(
         view(counter(new_four())),
-        json!({ "type": "counter_bonus", "window_ticks": 30, "effects": new_four() })
+        json!({ "type": "counter_bonus", "window_ticks": 30, "effects": shown })
     );
     let old = view(counter(json!([{ "type": "damage_pct", "pct": 5 }])));
     assert_eq!(old, json!({ "type": "counter_bonus", "window_ticks": 30 }));
