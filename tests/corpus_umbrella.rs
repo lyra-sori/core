@@ -117,6 +117,10 @@ pub(crate) fn umbrella_reach_at(case: &Path) -> UmbrellaReach {
         let s = engine.snapshot();
         let me = &s.players[0];
         let spirit = me.spirit.as_ref().map_or(0, |sp| sp.level);
+        if let Some(sp) = &me.spirit {
+            r.spirit_max.get_or_insert(sp.max_level);
+        }
+        let mut depth = r.steps.last().map_or(0, |&(_, d)| d);
         if let Some(c) = me.counter {
             window_ticks = c.window_ticks;
         }
@@ -181,7 +185,14 @@ pub(crate) fn umbrella_reach_at(case: &Path) -> UmbrellaReach {
                         list.push(tick);
                     }
                 }
-                DomainEvent::ComboStep { depth, .. } => r.steps.push((tick, *depth)),
+                DomainEvent::ComboStep { depth: d, .. } => {
+                    r.steps.push((tick, *d));
+                    depth = *d;
+                }
+                DomainEvent::EvadeRefunded { .. } => r.refunds.push(tick),
+                DomainEvent::RuneFireSpent { fired, .. } => {
+                    r.fire_spends.push((tick, *fired, depth, spirit));
+                }
                 _ => {}
             }
         }
@@ -431,6 +442,42 @@ fn rune_bloom_miss(r: &UmbrellaReach, n: &Numbers) -> Option<String> {
         .or_else(|| fill_miss(r, n, t_style))
         .or_else(|| spin_miss(r, n, t_up2).map(|m| format!("after up_2: {m}")))
         .or_else(|| fill_miss(r, n, t_up2).map(|m| format!("after up_2: {m}")))
+        .or_else(|| capstone_fire_miss(r))
+}
+
+/// The capstone's owed fire (the level 3 surge's entry `["main", "main"]`): a `RuneFireSpent` at
+/// or after the capstone at that step's depth with the spirit at its top level that fired a rune,
+/// and none like it before the capstone (the surge lists only `AAAAAB` until then). The charge
+/// level is not read: the shared bot taps the AA step and the rule fires at the step whatever the
+/// charge.
+fn capstone_fire_miss(r: &UmbrellaReach) -> Option<String> {
+    let t_cap = pick_ticks(r)[3];
+    let Some(top) = r.spirit_max else {
+        return Some("the style shows no spirit".to_string());
+    };
+    let at_step: Vec<_> = r
+        .fire_spends
+        .iter()
+        .filter(|&&(_, _, depth, level)| depth == CAPSTONE_DEPTH && level == top)
+        .collect();
+    if let Some(&&(t, ..)) = at_step.iter().find(|s| s.0 < t_cap) {
+        return Some(format!(
+            "an owed fire at depth {CAPSTONE_DEPTH} at the top level was spent at tick {t}, before the capstone (tick {t_cap}): fire before the capstone"
+        ));
+    }
+    let after: Vec<_> = at_step.iter().filter(|s| s.0 >= t_cap).collect();
+    if after.is_empty() {
+        return Some(format!(
+            "no owed fire spent at the capstone (tick {t_cap}) at depth {CAPSTONE_DEPTH} with the spirit at level {top}: {:?}",
+            r.fire_spends
+        ));
+    }
+    if after.iter().all(|s| s.1 == 0) {
+        return Some(format!(
+            "no rune fired by the capstone's owed fire after tick {t_cap}: {after:?}"
+        ));
+    }
+    None
 }
 
 /// The four segments between the picks and the run's end.
@@ -469,7 +516,44 @@ fn parry_plunge_miss(r: &UmbrellaReach) -> Option<String> {
             ));
         }
     }
-    None
+    refund_miss(r)
+}
+
+/// The capstone's refund (`refund_evade`): none before the capstone, each belonging to a take, and
+/// every counter taken at or after the capstone paid within `PAY_WITHIN` ticks. The blessed
+/// replay takes no counter after its capstone, so the last predicate is vacuous on it; a steering
+/// follow-up will make it bite.
+fn refund_miss(r: &UmbrellaReach) -> Option<String> {
+    let t_cap = pick_ticks(r)[3];
+    if let Some(t) = r.refunds.iter().find(|&&t| t < t_cap) {
+        return Some(format!(
+            "an evade refund at tick {t} falls before the capstone (tick {t_cap}): refund before the capstone"
+        ));
+    }
+    if let Some(t) = r.refunds.iter().find(|&&t| {
+        !r.taken
+            .iter()
+            .any(|&(take, _)| take <= t && t - take <= PAY_WITHIN)
+    }) {
+        return Some(format!(
+            "refund with no counter take in the {PAY_WITHIN} ticks before tick {t}: {:?}",
+            r.taken
+        ));
+    }
+    r.taken
+        .iter()
+        .filter(|&&(take, _)| take >= t_cap)
+        .find(|&&(take, _)| {
+            !r.refunds
+                .iter()
+                .any(|&t| t >= take && t - take <= PAY_WITHIN)
+        })
+        .map(|&(take, _)| {
+            format!(
+                "the counter taken at tick {take}, after the capstone, has no evade refund in the {PAY_WITHIN} ticks after it: {:?}",
+                r.refunds
+            )
+        })
 }
 
 /// Rain Dance: a repeat hit in each of the four segments, none before the style's first combo
@@ -721,6 +805,9 @@ fn the_rune_bloom_promise_names_each_missed_predicate() {
         rune_bloom_miss(&r, &n),
         "no owed fire spent at the capstone",
     );
+    let mut r = rune_bloom_kept();
+    r.spirit_max = None;
+    miss_of(rune_bloom_miss(&r, &n), "shows no spirit");
     let mut r = rune_bloom_kept();
     r.fire_spends = vec![(450, 0, 2, 3)];
     miss_of(rune_bloom_miss(&r, &n), "no rune fired");
