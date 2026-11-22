@@ -128,6 +128,16 @@ pub const ENTRIES: &[Entry] = &[
     entry("vulnerable", Kind::Status, 0),
     entry("giant_hammer", Kind::Weapon, 0),
     entry("giant_sword", Kind::Weapon, 0),
+    // The first ID `sim_version` 2 introduced: a pack of version 1 holds no expertise for it
+    // (`entry` would say 1).
+    Entry {
+        id: "giant_yo_yo",
+        kind: Kind::Weapon,
+        introduced: 2,
+        availability: Availability::Active,
+        args: 0,
+        arg_bounds: &[],
+    },
     entry("time_limit", Kind::Mode, 0),
     entry("trial", Kind::Mode, 0),
     entry("tutorial", Kind::Mode, 0),
