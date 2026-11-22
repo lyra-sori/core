@@ -1697,3 +1697,155 @@ fn surge_repeats_run(party: u8, effects: bool) -> (Vec<Allocs>, usize, usize) {
     }
     (ticks, raised, hits)
 }
+
+/// D2: T1b for the counter's four extra effects: a run whose first Hammer style names a counter
+/// bonus with `pull_round`, `fill_size_stacks`, `clear_bullets` and `fire_runes`, a rune held, size
+/// stacks on the base tree, breakable orbs about and a crowd at the mode's cap, evading into the
+/// crowd and pressing the dash branch again and again, calls the allocator never after warm-up. A
+/// guard, not a driver: the payout touches state only. A run goes first: the first one builds
+/// shared IDs.
+#[test]
+fn the_counter_effects_add_no_allocation_after_load() {
+    drop(counter_effects_run(1, true));
+    let (ticks, taken) = counter_effects_run(1, true);
+    let grew: Vec<_> = ticks
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| **c != pin(0, 0, 0))
+        .map(|(i, c)| (i + 1, *c))
+        .collect();
+    assert_eq!(
+        grew,
+        vec![],
+        "ticks that called the allocator, (tick, counts)"
+    );
+    assert!(taken >= 2, "only {taken} counters were taken");
+}
+
+/// D2 for a party of three: a party's tick calls the allocator once as it is (the party benches
+/// pin it), so the guard compares tick for tick with the control party that names a counter with
+/// none of the four effects.
+#[test]
+fn a_party_with_the_counter_effects_allocates_as_its_control_does() {
+    drop(counter_effects_run(3, true));
+    let (ticks, taken) = counter_effects_run(3, true);
+    let (control, _) = counter_effects_run(3, false);
+    assert!(taken >= 2, "only {taken} counters were taken");
+    let sum = |t: &[Allocs]| {
+        t.iter().fold((0, 0, 0), |a, c| {
+            (a.0 + c.allocs, a.1 + c.reallocs, a.2 + c.frees)
+        })
+    };
+    assert_eq!(sum(&ticks), sum(&control), "totals over the window");
+    let apart: Vec<_> = ticks
+        .iter()
+        .zip(&control)
+        .enumerate()
+        .filter(|(_, (a, b))| a != b)
+        .map(|(i, (a, b))| (i + 1, *a, *b))
+        .collect();
+    assert_eq!(
+        apart,
+        vec![],
+        "ticks that differ from the control's, (tick, run, control)"
+    );
+}
+
+/// 1800 ticks of the run above, the last 600 counted: each counted tick's allocator counts and the
+/// counters taken in the whole run. A buffer of 208 bytes grows once to 416 at tick 1174 in this
+/// scenario when `fire_runes` runs beside another effect (no effect alone, nor the control, grows
+/// it; the payout itself touches state only), so the window starts after it. The ledger of star
+/// picks grows by doubling later, at tick 1967 for this seed.
+fn counter_effects_run(party: u8, effects: bool) -> (Vec<Allocs>, usize) {
+    use serde_json::{Value, json};
+    use stella_rain_core::id::PlayerIdx;
+    use stella_rain_core::input::EquipAction;
+    use stella_rain_core::pack::Pack;
+    use stella_rain_core::run_setup::RunSetup;
+    use stella_rain_core::rune::Rune;
+
+    let mut v: Value = serde_json::from_slice(crate::before::pack_bytes()).unwrap();
+    v["expertise"]["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+    let w = v["weapons"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["id"] == "giant_hammer")
+        .expect("the Hammer");
+    w["trees"][0]["weapon"]["size_stacks"] =
+        json!({ "pct_per_stack": 20, "max_stacks": 3, "ticks": 300 });
+    let list = if effects {
+        json!([
+            { "type": "refund_evade" },
+            { "type": "pull_round", "radius_px": 96, "ticks": 12 },
+            { "type": "fill_size_stacks" },
+            { "type": "clear_bullets", "radius_px": 96 },
+            { "type": "fire_runes" }
+        ])
+    } else {
+        json!([{ "type": "refund_evade" }])
+    };
+    let w = v["expertise"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["weapon"] == "giant_hammer")
+        .expect("the Hammer's expertise");
+    w["base"] = json!([]);
+    for s in w["styles"].as_array_mut().unwrap() {
+        s["stats"] = json!([]);
+    }
+    w["styles"][0]["kinds"] = json!([
+        { "type": "counter_bonus", "window_ticks": 60, "effects": list }
+    ]);
+    let pack = Pack::from_bytes(&serde_json::to_vec(&v).unwrap()).expect("the pack loads");
+    let setup = RunSetup {
+        mode: "time_limit".into(),
+        weapon: "giant_hammer".into(),
+        seed: 20_261_125,
+        ..RunSetup::default()
+    };
+    let mut e = Engine::start_party_with(&setup, pack.content(), party).expect("a run");
+    let slot = crate::common::equip::rune_slot(&json!({}), 0);
+    for i in 0..party {
+        let me = PlayerIdx::new(i).expect("a slot");
+        e.script_runes(me, &[Rune::Explosion]).expect("a rune");
+        e.script_expertise(me, 550).expect("points");
+    }
+    e.step(&[Input::default(); 3]);
+    for i in 0..party {
+        let me = PlayerIdx::new(i).expect("a slot");
+        e.act(
+            me,
+            EquipAction::Equip {
+                item: 0,
+                slot: u32::try_from(slot).unwrap(),
+            },
+        )
+        .expect("the rune equips");
+        e.act(me, EquipAction::TreePick { option: 0 })
+            .expect("the style pick");
+    }
+    let mut taken = 0;
+    let mut ticks = Vec::new();
+    for tick in 1..=1800u32 {
+        // An evade, then the dash branch's press a few ticks on, again and again.
+        let phase = tick % 30;
+        let input = Input {
+            evade: phase == 1,
+            main: (6..9).contains(&phase),
+            move_x: if phase < 20 { 60 } else { -60 },
+            ..Input::default()
+        };
+        let c = counted3(|| e.step(&[input, input, input]));
+        if tick > 1200 {
+            ticks.push(c);
+        }
+        taken += e
+            .events()
+            .iter()
+            .filter(|ev| matches!(ev, DomainEvent::CounterBonusTaken { .. }))
+            .count();
+    }
+    (ticks, taken)
+}
