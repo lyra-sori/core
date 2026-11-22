@@ -1849,3 +1849,187 @@ fn counter_effects_run(party: u8, effects: bool) -> (Vec<Allocs>, usize) {
     }
     (ticks, taken)
 }
+
+/// What `encore_run` names on the Sword's first style.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Encore {
+    /// An encore on the smashes (a window of 70 ticks, skip 2, 25% faster, one wave press) with a
+    /// `sweep_min_enemies` of 1: any swing that hits qualifies, so windows open, restart and run out.
+    Plays,
+    /// The same kind with a `sweep_min_enemies` no swing reaches (500): it never qualifies.
+    Never,
+    /// No encore, the key of `Plays` (the control of a run that plays).
+    ControlOfPlays,
+    /// No encore, the key of `Never` (the control of a run that never qualifies).
+    ControlOfNever,
+}
+
+/// D3 and D4: 1800 ticks of a run on the Sword (a press factor on the base tree, the first style
+/// naming `mode`), the last 600 counted: each counted tick's allocator counts, the ticks a window
+/// opened in (its view reads one tick less than its whole length) and the ticks a combo started
+/// deeper than the root's step in (a press from the root that reports a depth over 1 and is not a
+/// normal combo's: the smash from the root reports depth 3).
+fn encore_run(party: u8, mode: Encore) -> (Vec<Allocs>, usize, usize) {
+    use serde_json::{Value, json};
+    use stella_rain_core::id::PlayerIdx;
+    use stella_rain_core::input::EquipAction;
+    use stella_rain_core::pack::Pack;
+    use stella_rain_core::run_setup::RunSetup;
+
+    let mut v: Value = serde_json::from_slice(crate::before::pack_bytes()).unwrap();
+    v["expertise"]["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+    fn strip(v: &mut Value) {
+        match v {
+            Value::Object(m) => {
+                for (k, x) in m.iter_mut() {
+                    if k == "kinds" {
+                        if let Some(a) = x.as_array_mut() {
+                            a.retain(|k| k["type"] != "gauge" && k["type"] != "spirit");
+                        }
+                    }
+                    strip(x);
+                }
+            }
+            Value::Array(a) => a.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    strip(&mut v["expertise"]);
+    let key = if matches!(mode, Encore::Plays | Encore::ControlOfPlays) {
+        1
+    } else {
+        500
+    };
+    v["rules"]["sweep_min_enemies"] = json!(key);
+    let w = v["weapons"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["id"] == "giant_sword")
+        .expect("the Sword");
+    w["trees"][0]["weapon"]["press_factor"] = json!({ "pct_per_press": 25 });
+    let kinds = if matches!(mode, Encore::Plays | Encore::Never) {
+        vec![
+            json!({ "type": "encore", "step": "smashes", "skip_presses": 2, "ticks": 70,
+            "speed_pct": 25, "wave_presses": 1 }),
+        ]
+    } else {
+        vec![]
+    };
+    let w = v["expertise"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["weapon"] == "giant_sword")
+        .expect("the Sword's expertise");
+    w["base"] = json!([]);
+    for s in w["styles"].as_array_mut().unwrap() {
+        s["stats"] = json!([]);
+    }
+    w["styles"][0]["kinds"] = json!(kinds);
+    let pack = Pack::from_bytes(&serde_json::to_vec(&v).unwrap()).expect("the pack loads");
+    let setup = RunSetup {
+        mode: "time_limit".into(),
+        weapon: "giant_sword".into(),
+        seed: 20_261_123,
+        ..RunSetup::default()
+    };
+    let mut e = Engine::start_party_with(&setup, pack.content(), party).expect("a run");
+    for i in 0..party {
+        let me = PlayerIdx::new(i).expect("a slot");
+        e.script_expertise(me, 550).expect("points");
+    }
+    e.step(&[Input::default(); 3]);
+    for i in 0..party {
+        let me = PlayerIdx::new(i).expect("a slot");
+        e.act(me, EquipAction::TreePick { option: 0 })
+            .expect("the style pick");
+    }
+    let (mut opened, mut deep) = (0, 0);
+    let mut ticks = Vec::new();
+    for tick in 1..=1800u32 {
+        let input = Input {
+            main: tick % 7 == 0 && tick % 50 > 5,
+            smash: tick % 50 == 3,
+            ..Input::default()
+        };
+        let c = counted3(|| e.step(&[input, input, input]));
+        if tick > 1200 {
+            ticks.push(c);
+        }
+        let snap = e.snapshot();
+        opened += usize::from(snap.players.iter().any(|p| {
+            p.encore
+                .is_some_and(|w| w.ticks == 70 && w.ticks_left == 69)
+        }));
+        deep += e
+            .events()
+            .iter()
+            .filter(|ev| matches!(ev, DomainEvent::ComboStep { depth: 3.., .. }))
+            .count();
+    }
+    (ticks, opened, deep)
+}
+
+/// D3: a solo run in which the window opens, restarts and runs out, the combo starts deeper and a
+/// smash counts the wave presses, calls the allocator never after warm-up. A guard, not a driver:
+/// the rule touches state only. A run goes first: the first one builds shared IDs.
+#[test]
+fn the_encore_adds_no_allocation_after_load() {
+    drop(encore_run(1, Encore::Plays));
+    let (ticks, opened, deep) = encore_run(1, Encore::Plays);
+    let grew: Vec<_> = ticks
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| **c != pin(0, 0, 0))
+        .map(|(i, c)| (i + 1, *c))
+        .collect();
+    assert_eq!(
+        grew,
+        vec![],
+        "ticks that called the allocator, (tick, counts)"
+    );
+    assert!(opened >= 2, "only {opened} windows opened");
+    assert!(deep >= 1, "no combo started deep");
+}
+
+/// D2: a party of three whose styles name an encore and never qualify ticks like a control party
+/// that names none, tick for tick: a party tick already allocates once in `tick_down_and_revive`,
+/// so the guard is a zero delta against a control run, not zero. Expected green at once.
+#[test]
+fn a_party_with_an_encore_that_never_qualifies_allocates_as_its_control_does() {
+    drop(encore_run(3, Encore::Never));
+    let (ticks, opened, _) = encore_run(3, Encore::Never);
+    let (control, _, _) = encore_run(3, Encore::ControlOfNever);
+    assert_eq!(opened, 0, "it never qualifies");
+    assert_eq!(ticks, control, "tick for tick");
+}
+
+/// D4: the run of D3 for a party of three equals its control's counts on every counted tick (the
+/// party's one tick-slot allocation is the control's too), and windows opened in it.
+#[test]
+fn a_party_with_the_encore_playing_allocates_as_its_control_does() {
+    drop(encore_run(3, Encore::Plays));
+    let (ticks, opened, deep) = encore_run(3, Encore::Plays);
+    let (control, _, _) = encore_run(3, Encore::ControlOfPlays);
+    assert!(opened >= 2, "only {opened} windows opened");
+    assert!(deep >= 1, "no combo started deep");
+    let sum = |t: &[Allocs]| {
+        t.iter().fold((0, 0, 0), |a, c| {
+            (a.0 + c.allocs, a.1 + c.reallocs, a.2 + c.frees)
+        })
+    };
+    assert_eq!(sum(&ticks), sum(&control), "totals over the window");
+    let apart: Vec<_> = ticks
+        .iter()
+        .zip(&control)
+        .enumerate()
+        .filter(|(_, (a, b))| a != b)
+        .map(|(i, (a, b))| (i + 1, *a, *b))
+        .collect();
+    assert_eq!(
+        apart,
+        vec![],
+        "ticks that differ from the control's, (tick, run, control)"
+    );
+}

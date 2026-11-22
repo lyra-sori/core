@@ -1787,3 +1787,58 @@ fn the_wave_presses_effect_is_shipped() {
     let waves = Setup::new(vec![kind(aaaaab(), 2, 180, Some(3))]).key(3);
     let _ = waves.pack();
 }
+
+// ---- Dormancy ----
+
+/// The input script the dormancy runs share: A presses and a smash now and then.
+fn script(tick: u32) -> Input {
+    Input {
+        main: tick % 7 == 0 && tick % 50 > 5,
+        smash: tick % 50 == 3,
+        ..Input::default()
+    }
+}
+
+/// D1: the bundled pack names no encore: no tick of a run sets a window, ready or the boss bit.
+/// (The corpus and the observables, green and unedited, are the proof the hashes did not move; this
+/// shows the three fields the encore writes stay zero.) Guard, expected green at once.
+#[test]
+fn the_bundled_pack_never_sets_the_encore_fields() {
+    let pack = Pack::from_bytes(Pack::BUNDLED).expect("the bundled pack");
+    let run = RunSetup {
+        mode: "time_limit".into(),
+        weapon: "giant_sword".into(),
+        seed: 20_261_123,
+        ..RunSetup::default()
+    };
+    let mut e = Engine::start_party_with(&run, pack.content(), 1).expect("a run");
+    for tick in 0..1_500 {
+        e.step(&[script(tick), Input::default(), Input::default()]);
+        let c = st(&mut e).players[ME].combat;
+        assert_eq!(
+            (
+                c.encore_ticks,
+                c.encore_ready,
+                c.step_flags & BOSS_STAGGERED
+            ),
+            (0, 0, 0),
+            "tick {tick}"
+        );
+    }
+}
+
+/// D1: a pack whose style names an encore the player never qualifies for hashes, on every tick,
+/// as the same pack with the kind removed. Guard, expected green at once.
+#[test]
+fn an_encore_that_never_qualifies_hashes_as_the_pack_without_it() {
+    // A key no crowd reaches: the sweep clause never opens it, and no boss is about.
+    let with = Setup::new(vec![kind(aaaaab(), 2, 180, Some(1))]).key(500);
+    let without = Setup::new(vec![]).key(500);
+    let (mut a, mut b) = (rig(&with, 3), rig(&without, 3));
+    for tick in 0..900 {
+        a.tick(script(tick));
+        b.tick(script(tick));
+        assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
+    }
+    assert_eq!(a.window(), (0, 0));
+}
