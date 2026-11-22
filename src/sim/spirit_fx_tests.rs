@@ -1568,6 +1568,53 @@ fn a_repeat_in_the_outer_half_adds_one_stack() {
     assert!(t.iter().all(|x| x.0 == 0), "inner half: {t:?}");
 }
 
+/// The rider's gain is pushed as a repeat's, one stack higher, held at the cap, and an inner-half
+/// repeat pushes none.
+#[test]
+fn an_outer_repeat_names_a_repeat_as_its_source() {
+    use crate::event::SizeStackSource;
+    let gains = |r: &mut Rig, due: u32, spot: Point| {
+        let mut out = Vec::new();
+        while st(&mut r.e).tick < due + 3 {
+            r.put(0, spot);
+            st(&mut r.e).players[ME].hp = 1_000;
+            r.e.step(&[Input::default(); 3]);
+            out.extend(
+                r.e.events()
+                    .iter()
+                    .filter(|e| matches!(e, DomainEvent::SizeStacksGained { .. }))
+                    .cloned(),
+            );
+        }
+        out
+    };
+    let want = |stacks| DomainEvent::SizeStacksGained {
+        player: ME,
+        source: SizeStackSource::Repeat,
+        stacks,
+        ticks: 300,
+    };
+    let mut r = rider_rig(json!([[], [], []]), 1);
+    let q = r.throw();
+    let (inner, outer) = r.spots(&q.entries[0]);
+    assert_eq!(gains(&mut r, q.entries[0].due, outer), vec![want(1)]);
+    let mut r = rider_rig(json!([[], [], []]), 1);
+    let q = r.throw();
+    assert!(
+        gains(&mut r, q.entries[0].due, inner).is_empty(),
+        "inner half"
+    );
+    // Held at the cap: 3 of 3 pushes one more, with the cap.
+    let mut r = rider_rig(json!([[], [], []]), 1);
+    let q = r.throw();
+    {
+        let c = &mut st(&mut r.e).players[ME].combat;
+        c.size_stacks = 3;
+        c.size_ticks = 50;
+    }
+    assert_eq!(gains(&mut r, q.entries[0].due, outer), vec![want(3)]);
+}
+
 /// T23: once a throw: two entries of one throw (one due the same tick, one later) add one stack;
 /// a second throw after the first finished adds its own.
 #[test]

@@ -47,6 +47,16 @@ pub struct HitSource {
     pub attack: Option<Arc<str>>,
 }
 
+/// What gave a size-stack gain (`DomainEvent::SizeStacksGained`): a smash step's first landed hit,
+/// an outer-half repeat, or a taken counter's payout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SizeStackSource {
+    Hit,
+    Repeat,
+    Counter,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", content = "data", deny_unknown_fields)]
 pub enum DomainEvent {
@@ -363,6 +373,27 @@ pub enum DomainEvent {
     /// The dash-branch step `player` started took the counter bonus (ADR-SIM-9).
     CounterBonusTaken {
         player: PlayerIdx,
+    },
+    /// A taken counter's payout gave `player` a spent evade charge back. `ready` is the charges
+    /// ready after (at most `MAX_EVADE_CHARGES`). Never pushed when no charge was recovering.
+    EvadeRefunded {
+        player: PlayerIdx,
+        ready: u8,
+    },
+    /// `player`'s size stacks were set by a gain from `source`: `stacks` held after (at most
+    /// `MAX_SIZE_STACKS`) and `ticks` on the timer after (60 Hz ticks, at most `MAX_SIZE_TICKS`).
+    /// Pushed at the cap too, where the timer restarts.
+    SizeStacksGained {
+        player: PlayerIdx,
+        source: SizeStackSource,
+        stacks: u32,
+        ticks: u32,
+    },
+    /// `player`'s owed rune fire was spent at its step's first landed combo hit; `fired` is the
+    /// number of runes it started (0 when none is held or every slot is busy).
+    RuneFireSpent {
+        player: PlayerIdx,
+        fired: u32,
     },
     /// A swing of `player`'s combo that hit raised its combo tempo to `stacks` stacks (ADR-SIM-9).
     TempoRaised {

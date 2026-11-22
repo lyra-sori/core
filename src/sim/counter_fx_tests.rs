@@ -1503,3 +1503,103 @@ fn the_four_effects_are_deterministic_and_survive_a_savepoint() {
     assert_eq!((cleared_a, cleared_b), (1, 1), "the payout plays once");
     assert_eq!(b.payout(0), 0);
 }
+
+// ---- the observable events of the payout ----
+
+/// Every event of `kind` the play pushed, as `(tick, data)`.
+fn events_of(o: &Obs, kind: &str) -> Vec<(usize, Value)> {
+    let mut out = Vec::new();
+    for (k, tick) in o.events.iter().enumerate() {
+        for e in tick {
+            if e["type"] == kind {
+                out.push((k, e["data"].clone()));
+            }
+        }
+    }
+    out
+}
+
+fn held_evade(r: &mut Rig, me: u8, charges: u8, recovering: &[u32]) {
+    let p = &mut st(&mut r.e).players[slot(me)];
+    p.evade_charges = charges;
+    p.evade_recovering = recovering.to_vec();
+}
+
+#[test]
+fn a_taken_counter_with_refund_evade_emits_the_refund_once() {
+    let mut r = rig(1, vec![plain()], 2);
+    held_evade(&mut r, 0, 3, &[40]);
+    let o = take(&mut r, 0, 60);
+    let hit = o.first().expect("the counter lands");
+    let refunds = events_of(&o, "EvadeRefunded");
+    assert_eq!(refunds.len(), 1, "paid once, at the first landed hit");
+    assert_eq!(refunds[0].0, hit);
+    assert_eq!(refunds[0].1, json!({ "player": "first", "ready": 3 }));
+    assert!(st(&mut r.e).players[ME].evade_recovering.is_empty());
+}
+
+#[test]
+fn a_refund_with_no_charge_recovering_emits_nothing() {
+    let mut r = rig(1, vec![plain()], 1);
+    held_evade(&mut r, 0, 3, &[]);
+    let o = take(&mut r, 0, 60);
+    assert!(o.first().is_some());
+    assert!(events_of(&o, "EvadeRefunded").is_empty());
+    assert_eq!(st(&mut r.e).players[ME].evade_ready(), 3);
+}
+
+#[test]
+fn two_recovering_charges_give_back_the_last_spent() {
+    let mut r = rig(1, vec![plain()], 1);
+    held_evade(&mut r, 0, 3, &[40, 10]);
+    let o = take(&mut r, 0, 60);
+    let refunds = events_of(&o, "EvadeRefunded");
+    assert_eq!(refunds.len(), 1);
+    assert_eq!(refunds[0].1, json!({ "player": "first", "ready": 2 }));
+    assert_eq!(st(&mut r.e).players[ME].evade_recovering, vec![40]);
+}
+
+#[test]
+fn a_counter_without_refund_evade_emits_no_refund() {
+    let mut r = rig(1, vec![fire_runes()], 1);
+    held_evade(&mut r, 0, 3, &[40]);
+    let o = take(&mut r, 0, 60);
+    assert!(o.first().is_some());
+    assert!(events_of(&o, "EvadeRefunded").is_empty());
+}
+
+#[test]
+fn a_taken_counter_fill_names_the_counter_as_its_source() {
+    for then in [(0, 0), (3, 10)] {
+        let mut r = sized(1, vec![fill_stacks()], 1, true);
+        held_stacks(&mut r, 0, then.0, then.1);
+        let o = take(&mut r, 0, 60);
+        let hit = o.first().expect("the counter lands");
+        let gains = events_of(&o, "SizeStacksGained");
+        assert_eq!(gains.len(), 1, "one gain, even at the cap, from {then:?}");
+        assert_eq!(gains[0].0, hit);
+        assert_eq!(
+            gains[0].1,
+            json!({ "player": "first", "source": "counter", "stacks": 3, "ticks": 300 })
+        );
+    }
+    // A pack with no size stacks pushes none.
+    let mut r = sized_unchecked(1);
+    let o = take(&mut r, 0, 60);
+    assert!(o.first().is_some());
+    assert!(events_of(&o, "SizeStacksGained").is_empty());
+}
+
+/// The counter's own `fire_runes` payout is not an owed fire: it pushes no `RuneFireSpent`.
+#[test]
+fn a_counters_fire_runes_payout_emits_no_spend() {
+    let mut r = rig(1, vec![fire_runes()], 1);
+    held(
+        &mut r,
+        0,
+        &[(Rune::Explosion, COOLING), (Rune::Thunder, COOLING)],
+    );
+    let o = take(&mut r, 0, 40);
+    assert_eq!(o.all_starts().len(), 2, "the runes did fire");
+    assert!(events_of(&o, "RuneFireSpent").is_empty());
+}
