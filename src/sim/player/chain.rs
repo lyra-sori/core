@@ -83,9 +83,15 @@ pub(in crate::sim) fn counted_presses(c: &ComboState, extra: u32) -> u32 {
         .min(crate::expertise::MAX_COUNTED_PRESSES)
 }
 
-/// The presses the spirit level `me` has now adds to a smash's counted presses (`extra_presses`),
-/// 0 without a spirit. Read when the attack starts; the sum is held by `counted_presses`.
+/// The presses a smash's counted presses gain beyond the path's, read when the attack starts: the
+/// spirit level's `extra_presses`. The sum is held by `counted_presses`.
 pub(in crate::sim) fn extra_counted_presses(stage: &World, s: &State, me: PlayerIdx) -> u32 {
+    spirit_presses(stage, s, me)
+}
+
+/// The presses the spirit level `me` has now adds to a smash's counted presses (`extra_presses`),
+/// 0 without a spirit.
+fn spirit_presses(stage: &World, s: &State, me: PlayerIdx) -> u32 {
     if !stage.has_spirit {
         return 0;
     }
@@ -476,15 +482,7 @@ pub(super) fn strike(
     range_pct = range_pct.saturating_add(size_range_pct(stage, s, me));
     let strike = attacks::Strike {
         bonus_pct,
-        speed_pct: if stage.has_tempo {
-            // The stacks held when the attack starts, under the run's cap (ADR-SIM-9).
-            crate::run_stats::capped_attack_speed_pct(
-                levels::attack_speed(s, me).saturating_add(tempo_speed_pct(stage, s, me)),
-                s.max_attack_speed_pct,
-            )
-        } else {
-            levels::attack_speed(s, me)
-        },
+        speed_pct: style_speed_pct(stage, s, me),
         range_pct,
         smash,
     };
@@ -493,6 +491,20 @@ pub(super) fn strike(
     s.players[me].combo.running = attacks::start_player(
         stage, s, me, COMBO_SLOT, facing, attack, damage, strike, events,
     );
+}
+
+/// The attack speed percent a step starts with: the levels' own, plus the style's terms under the
+/// run's cap (the tempo's stacks held when the attack starts, ADR-SIM-9); the levels' alone when no
+/// style names one.
+fn style_speed_pct(stage: &World, s: &State, me: PlayerIdx) -> u32 {
+    if stage.has_tempo {
+        crate::run_stats::capped_attack_speed_pct(
+            levels::attack_speed(s, me).saturating_add(tempo_speed_pct(stage, s, me)),
+            s.max_attack_speed_pct,
+        )
+    } else {
+        levels::attack_speed(s, me)
+    }
 }
 
 /// The direction from the main character to the entity `target`, if it is there and not on
