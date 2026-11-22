@@ -257,7 +257,8 @@ fn every_kind_and_effect_a_yo_yo_option_names_is_shipped_and_the_pack_loads() {
             }
         }
     }
-    assert!(seen >= 18, "{seen} kinds");
+    // Big Top 6, Counter Snap 4, Echo String 7.
+    assert_eq!(seen, 17, "kinds named");
     assert!(
         Pack::bundled()
             .content()
