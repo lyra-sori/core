@@ -3,7 +3,8 @@
 //!
 //! When a combo step's hit lands (by hit box or orb, as the expertise gauge counts it), each
 //! on-hit rune held whose cooldown is 0 fires its attack around the point hit, in the order
-//! held, and its cooldown is set to the runes file's; each cooldown counts down by 1 at the
+//! held, and its cooldown is set to the runes file's, shortened by Rune Haste and the percent the
+//! player's spirit level adds (`rune_cooldown_pct`); each cooldown counts down by 1 at the
 //! start of every tick. The attack runs in the rune's own slot, as the main character's but no
 //! combo step's: its hits give no expertise, fill no gauge and fire no rune, so a rune never feeds
 //! itself or another (point 3). A queued repeat's hit fires runes at its own factor and fills no

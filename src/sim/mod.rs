@@ -81,9 +81,12 @@
 //!
 //! The spirit level a style grants (`World::spirit_of`, the `spirit` style kind) is off the same
 //! way (the bundled pack names it): it reads and writes only `PlayerCombat::spirit_level` and `spirit_decay`, is raised by the
-//! full-gauge smash (`player::spend_gauge`), counted down in `player::update`, emptied by a pick
+//! full-gauge smash by its `raise_per_smash` (`player::spend_gauge`), counted down in `player::update`, emptied by a pick
 //! that changes the style (`expertise::tree_pick`), and adds its level's damage, range and bleed
-//! stacks to a combo step (`player::strike`, `collide::damage`). `PlayerView.spirit` and the events
+//! stacks to a combo step (`player::strike`, `collide::damage`). Its size effects fold inside
+//! `World::size_stacks_of` and `size_tick` holds the stacks to them each tick, `rune_cooldown_pct`
+//! adds to Rune Haste where a rune's cooldown is set, and `extra_presses` to a smash's counted
+//! presses. `PlayerView.spirit` and the events
 //! `SpiritRaised` and `SpiritFell` show it; none of them is state. A run whose pack names no
 //! spirit keeps both fields at zero, one bool test each.
 //!

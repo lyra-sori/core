@@ -1177,8 +1177,9 @@ pub struct Spirit {
     /// the earlier level's same entry, and a longer table extends it.
     pub levels: Vec<Vec<SpiritEffect>>,
     /// How many levels a full-gauge smash raises the spirit by; absent: one. 1 to
-    /// `MAX_SPIRIT_LEVEL`. The rule that lands with it folds a path so that a later level
-    /// restating the spirit without it keeps the earlier value; nothing folds or reads it yet.
+    /// `MAX_SPIRIT_LEVEL`. A spirit-wide number, not a level's: along a path a later level
+    /// restating the spirit without it keeps the earlier value. The `SpiritRaised` event carries
+    /// the level reached.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = MAX_SPIRIT_LEVEL))]
     pub raise_per_smash: Option<u8>,
@@ -1207,19 +1208,21 @@ pub enum SpiritEffect {
         stacks: u32,
     },
     /// Added to the base weapon's size-stack cap. 1 to `MAX_SIZE_STACKS`; the sum is held to
-    /// `MAX_SIZE_STACKS` by the rule. Unshipped: no rule reads it yet.
+    /// `MAX_SIZE_STACKS` by the rule, at the level the player has now. Needs the weapon's
+    /// `size_stacks`.
     SizeStackCap {
         #[schemars(range(min = 1, max = crate::limits::MAX_SIZE_STACKS))]
         stacks: u32,
     },
     /// The size stacks last this percent longer; the result is held to `MAX_SIZE_TICKS` by the
-    /// rule. 1 to `MAX_PCT`. Unshipped: no rule reads it yet.
+    /// rule (floored), at the level the player has now. 1 to `MAX_PCT`. Needs the weapon's
+    /// `size_stacks`.
     SizeStackTicksPct {
         #[schemars(range(min = 1, max = MAX_PCT))]
         pct: u32,
     },
-    /// Each hit adds this many size stacks. 1 to `MAX_SIZE_STACKS`. Unshipped: no rule reads it
-    /// yet.
+    /// A smash step adds this many size stacks at its first hit, held to the cap (one when the
+    /// level names none). 1 to `MAX_SIZE_STACKS`. Needs the weapon's `size_stacks`.
     SizeStacksPerHit {
         #[schemars(range(min = 1, max = crate::limits::MAX_SIZE_STACKS))]
         stacks: u32,
@@ -1235,7 +1238,8 @@ pub enum SpiritEffect {
         ticks: u32,
     },
     /// The on-hit runes recover this percent faster; the rule holds the sum to the run's
-    /// `max_rune_haste_pct`. 1 to `MAX_RUNE_HASTE_PCT`. Unshipped: no rule reads it yet.
+    /// `max_rune_haste_pct`. It shortens the cooldown a rune is given when it fires, never the
+    /// damage-over-time interval. 1 to `MAX_RUNE_HASTE_PCT`.
     RuneCooldownPct {
         #[schemars(range(min = 1, max = crate::rewards::MAX_RUNE_HASTE_PCT))]
         pct: u32,
@@ -1247,8 +1251,8 @@ pub enum SpiritEffect {
         #[schemars(length(max = MAX_RUNE_SURGE_STEPS))]
         steps: Vec<StepRef>,
     },
-    /// The combo counts this many more presses. 1 to `MAX_COUNTED_PRESSES`. Unshipped: no rule
-    /// reads it yet.
+    /// A smash's press factor counts this many more presses, the sum held to
+    /// `MAX_COUNTED_PRESSES`. 1 to `MAX_COUNTED_PRESSES`. Needs the weapon's `press_factor`.
     ExtraPresses {
         #[schemars(range(min = 1, max = MAX_COUNTED_PRESSES))]
         presses: u32,
