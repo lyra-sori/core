@@ -426,8 +426,9 @@ fn segments(r: &UmbrellaReach) -> [(u32, u32); 4] {
     [(a, b), (b, c), (c, d), (d, u32::MAX)]
 }
 
-/// Parry Plunge: a counter taken at or after the style's pick, each with a window at most
-/// `window_ticks` before it and a perfect evade before the window.
+/// Parry Plunge: a counter taken at or after the style's pick, and every counter the run takes
+/// (before the pick too) has a window at most `window_ticks` before it and a perfect evade before
+/// the window.
 fn parry_plunge_miss(r: &UmbrellaReach) -> Option<String> {
     let t_style = pick_ticks(r)[0];
     if !r.taken.iter().any(|&(t, _)| t >= t_style) {
@@ -467,7 +468,7 @@ fn rain_dance_miss(r: &UmbrellaReach) -> Option<String> {
         if !r.repeats.iter().any(|t| (lo..hi).contains(t)) {
             return Some(format!(
                 "no repeat hit in segment {i} ({lo}..{hi}): {:?}",
-                r.repeats.len()
+                r.repeats
             ));
         }
     }
