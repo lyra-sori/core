@@ -1390,3 +1390,119 @@ fn gauge_fill_run(fills: bool) -> (Vec<Allocs>, usize) {
     }
     (ticks, hits)
 }
+
+/// T1b for the spirit's five effects and its raise per smash: a run whose style names a gauge a
+/// normal step fills, a spirit with the cooldown, press and size effects at every level and
+/// `raise_per_smash` 2, a rune held, tapping and smashing over a crowd, calls the allocator never
+/// after load. A guard, not a driver: the folds and reads touch state only, so it is green at once.
+#[test]
+fn the_spirit_effects_add_no_allocation_after_load() {
+    // The first run of a process builds a shared status ID on its first stun: a run goes first.
+    drop(spirit_effects_run());
+    let (ticks, raised) = spirit_effects_run();
+    let grew: Vec<_> = ticks
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| **c != pin(0, 0, 0))
+        .map(|(i, c)| (i + 1, *c))
+        .collect();
+    assert_eq!(
+        grew,
+        vec![],
+        "ticks that called the allocator, (tick, counts)"
+    );
+    assert!(
+        raised >= 2,
+        "only {raised} full-gauge smashes raised the level"
+    );
+}
+
+/// 600 ticks of the run above: each tick's allocator counts and how many ticks raised the level.
+fn spirit_effects_run() -> (Vec<Allocs>, usize) {
+    use crate::common::equip::{Parts, equipped_in, rune_slot};
+    use crate::common::*;
+    use serde_json::{Value, json};
+    use stella_rain_core::expertise::Expertise;
+    use stella_rain_core::id::PlayerIdx;
+    use stella_rain_core::input::EquipAction;
+    use stella_rain_core::rune::Rune;
+
+    let mut file: Value = serde_json::from_slice(crate::before::EXPERTISE).unwrap();
+    file["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+    let level = json!([
+        { "type": "size_stack_cap", "stacks": 2 },
+        { "type": "size_stack_ticks_pct", "pct": 50 },
+        { "type": "size_stacks_per_hit", "stacks": 2 },
+        { "type": "rune_cooldown_pct", "pct": 30 },
+        { "type": "extra_presses", "presses": 2 }
+    ]);
+    for w in file["weapons"].as_array_mut().unwrap() {
+        if w["weapon"] != "giant_hammer" {
+            continue;
+        }
+        w["base"] = json!([]);
+        for s in w["styles"].as_array_mut().unwrap() {
+            s["stats"] = json!([]);
+        }
+        w["styles"][0]["kinds"] = json!([
+            { "type": "gauge", "max": 100, "per_step": 100, "step_cap": 100,
+              "spend": { "type": "full_smash",
+                         "attack": { "preset": { "id": "slash", "args": [] } } } },
+            { "type": "spirit", "decay_ticks": 120, "raise_per_smash": 2,
+              "levels": [level.clone(), level.clone(), level] }
+        ]);
+    }
+    let expertise =
+        Expertise::parse(file.to_string().as_bytes(), Versions::CURRENT).expect("the expertise");
+    let far = START_Y - 40_000;
+    let mut waves: Vec<_> = (0..3)
+        .map(|_| {
+            wave(
+                1,
+                100,
+                1,
+                enemy(1_000_000, hold(START_X, far), json!([])),
+                START_X,
+                far,
+            )
+        })
+        .collect();
+    waves[0]["expertise"] = json!({ "hit": 0, "kill": 10 });
+    let mut stage = armed(
+        stage_full(18_000, Some(far_boss()), waves, vec![]),
+        json!({ "preset": { "id": "giant_hammer" } }),
+    );
+    stage.sim_version = 2;
+    let rewards = json!({ "rarities": rarities(), "rewards": [
+        { "id": "reach", "rarity": "common", "effect": "range_pct", "amount": 30, "limit": 2 }
+    ] });
+    let slot = rune_slot(&rewards, 0);
+    let parts = Parts {
+        expertise: Some(expertise),
+        expertise_points: 550,
+        equip_runes: vec![(Rune::Explosion, slot)],
+        ..Parts::default()
+    };
+    let mut e = equipped_in(&stage, rewards, parts, &[], 1);
+    e.step(&[Input::default(), Default::default(), Default::default()]);
+    e.act(PlayerIdx::SOLO, EquipAction::TreePick { option: 0 })
+        .expect("the style pick");
+    let mut raised = 0;
+    let mut ticks = Vec::new();
+    for tick in 1..=600u32 {
+        let input = Input {
+            main: tick % 7 == 0 && tick % 50 > 5,
+            smash: tick % 50 == 3,
+            ..Input::default()
+        };
+        ticks.push(counted3(|| {
+            e.step(&[input, Default::default(), Default::default()])
+        }));
+        raised += usize::from(
+            e.events()
+                .iter()
+                .any(|ev| matches!(ev, DomainEvent::SpiritRaised { .. })),
+        );
+    }
+    (ticks, raised)
+}
