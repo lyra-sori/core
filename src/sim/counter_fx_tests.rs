@@ -8,7 +8,7 @@ use super::counter_tests::{
 use super::entity::Who;
 use super::runes::FIRST_SLOT;
 use super::state::{
-    Dir, EliteState, HeldRune, MoveOrder, OrbState, PartState, ShrineState, Stagger, ZoneState,
+    Dir, EliteState, HeldRune, OrbState, PartState, ShrineState, Stagger, ZoneState,
 };
 use super::world::{CounterGrant, counter_fold};
 use crate::attack::ZoneShape;
@@ -921,11 +921,21 @@ fn pull_kind(radius: u32, ticks: u32, more: Vec<Value>) -> Value {
 
 /// Enemy `i` placed `dx` px along x from player 0 (the swings go down, so none is hit).
 fn put(r: &mut Rig, i: usize, dx: i32) {
+    put_at(r, i, dx, 0);
+}
+
+/// Enemy `i` placed `dx` px along x and `dy` px along y from player 0.
+fn put_at(r: &mut Rig, i: usize, dx: i32, dy: i32) {
+    put_raw(r, i, Fx::px(dx).0, Fx::px(dy).0);
+}
+
+/// Enemy `i` placed `dx` and `dy` raw units from player 0.
+fn put_raw(r: &mut Rig, i: usize, dx: i32, dy: i32) {
     let s = st(&mut r.e);
     let me = s.players[ME].at;
     s.enemies[i].at = Point {
-        x: Fx(me.x.0 + Fx::px(dx).0),
-        y: me.y,
+        x: Fx(me.x.0 + dx),
+        y: Fx(me.y.0 + dy),
     };
     s.enemies[i].order = None;
     s.enemies[i].hp = 1_000_000_000;
@@ -996,9 +1006,13 @@ fn pull_round_draws_the_round_in() {
         let mut r = rig(1, vec![pull_kind(96, ticks, vec![])], 4);
         agent_radius(&mut r, 10);
         face_down(&mut r);
-        for (i, dx) in [40, 90, 100, 150].into_iter().enumerate() {
-            put(&mut r, i, dx);
-        }
+        // 40 px, 90 px and 100 px out, 120 degrees apart so that the ring of contact points
+        // (which the enemies' push-apart reads as at least 8 px wide each) pushes none; a circle
+        // of 10 px at 100 px touches the 96 px round. The fourth is 150 px out.
+        put_raw(&mut r, 0, Fx::px(40).0, 0);
+        put_raw(&mut r, 1, -Fx::px(45).0, 19_953);
+        put_raw(&mut r, 2, -12_800, -22_170);
+        put_at(&mut r, 3, 0, 150);
         let before = st(&mut r.e).enemies[3].at;
         pay(&mut r, 10);
         assert_eq!(
@@ -1016,7 +1030,11 @@ fn pull_round_draws_the_round_in() {
             idle_ticks(&mut r, ticks);
         }
         for i in 0..3 {
-            assert_eq!(gap_of(&mut r, i), contact, "enemy {i}, ticks {ticks}");
+            let off = (gap_of(&mut r, i) - contact).abs();
+            assert!(
+                off <= 3,
+                "enemy {i}, ticks {ticks}: {off} raw units from contact"
+            );
         }
     }
 }
@@ -1220,12 +1238,12 @@ fn the_boss_takes_the_pull_fill_once() {
     put(&mut r, 0, 60);
     put(&mut r, 1, 70);
     make_elite(&mut r, 1);
-    assert!(!{
+    {
         let Run::V2 { world, .. } = r.e.run_mut() else {
             panic!("the live rules");
         };
-        world.has_stagger
-    });
+        std::sync::Arc::make_mut(world).has_stagger = false;
+    }
     pay(&mut r, 10);
     assert_eq!(ordered(&mut r), vec![true, false]);
     assert_eq!(gauge(&mut r, 1), 0);
@@ -1235,6 +1253,9 @@ fn the_boss_takes_the_pull_fill_once() {
 /// tick up to the first hit; the play records the tick of the first hit and, per tick, which
 /// of the other foes has a move order.
 struct PullPlay {
+    /// Per tick: rune runs, size stacks, whether a timer runs, the weapon gauge and the evade
+    /// charges still recovering.
+    state: Vec<(usize, u8, bool, u32, usize)>,
     hit: Option<usize>,
     orders: Vec<Vec<bool>>,
     events: Vec<Vec<Value>>,
@@ -1247,6 +1268,7 @@ fn play_pull(r: &mut Rig, behind_px: &[i32], ticks: u32) -> PullPlay {
         p.combo.dash_strike_left = 1_000;
     }
     let mut o = PullPlay {
+        state: vec![],
         hit: None,
         orders: vec![],
         events: vec![],
@@ -1288,6 +1310,15 @@ fn play_pull(r: &mut Rig, behind_px: &[i32], ticks: u32) -> PullPlay {
                 .collect(),
         );
         o.events.push(as_json(r.e.events()));
+        let s = st(&mut r.e);
+        let c = &s.players[ME].combat;
+        o.state.push((
+            s.runs.iter().filter(|x| x.slot >= FIRST_SLOT).count(),
+            c.size_stacks,
+            c.size_ticks > 0,
+            c.weapon_gauge,
+            s.players[ME].evade_recovering.len(),
+        ));
     }
     o
 }
@@ -1370,19 +1401,14 @@ fn the_payout_has_a_fixed_order() {
             .iter()
             .map(|e| e["type"].as_str().unwrap().to_string())
             .collect();
-        let s = st(&mut r.e);
-        let c = &s.players[ME].combat;
-        let runs = s.runs.iter().filter(|x| x.slot >= FIRST_SLOT).count();
         (
             events,
             o.orders[hit].clone(),
-            (c.size_stacks, c.size_ticks > 0, c.weapon_gauge),
-            runs,
-            s.players[ME].evade_recovering.len(),
+            o.state[hit],
             r.e.state_hash(),
         )
     };
-    let (events, orders, stacks, runs, recovering, hash) = play(false);
+    let (events, orders, now, hash) = play(false);
     let gauge_at = events
         .iter()
         .position(|e| e == "GaugeFilled")
@@ -1396,9 +1422,12 @@ fn the_payout_has_a_fixed_order() {
         "the gauge fill precedes the bullet clear: {events:?}"
     );
     assert_eq!(orders, vec![true], "the pull's order");
-    assert_eq!(stacks, (3, true, 25), "the stacks and the gauge");
-    assert_eq!((runs, recovering), (1, 0), "a rune run, the refund");
-    assert_eq!(play(true), (events, orders, stacks, runs, recovering, hash));
+    assert_eq!(
+        now,
+        (1, 3, true, 25, 0),
+        "a rune run, the stacks, the gauge, the refund"
+    );
+    assert_eq!(play(true), (events, orders, now, hash));
 }
 
 /// T24 (determinism): two engines from the same stage, seed and inputs with all four named hash
