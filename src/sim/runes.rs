@@ -114,60 +114,90 @@ pub(super) fn on_hit(
 ) -> u32 {
     let mut fired = 0;
     for i in 0..s.players[me].runes.len() {
-        let HeldRune {
-            rune,
-            cooldown_left,
-        } = s.players[me].runes[i];
-        if cooldown_left > 0 {
-            continue;
-        }
-        let Some(entry) = s.runes.on_hit(rune) else {
-            continue;
-        };
-        // The validator holds the cooldown to the cap; the clamp keeps an unvalidated file
-        // there. Rune Haste shortens it as it is set.
-        let cooldown = rune_haste_ticks(
-            entry.cooldown_ticks.min(MAX_RUNE_COOLDOWN_TICKS),
-            s.players[me].rune_haste_pct.min(s.max_rune_haste_pct),
-        );
-        let damage = entry.damage;
-        let Some(attack) = stage.rune_attacks[usize::from(rune.index())] else {
-            continue;
-        };
-        if let Some(p) = proc {
-            if s.rng.attack.below(100) >= u32::from(p) {
-                continue;
-            }
-        }
-        let slot = FIRST_SLOT.saturating_add(rune.index());
-        let facing = s.players[me].facing;
-        if rune == Rune::HomingMissiles {
-            let (missiles, range) = (entry.missiles.unwrap_or(1), entry.range.unwrap_or(Fx(0)));
-            if launch(
-                stage, s, me, hit, at, missiles, range, attack, damage, events,
-            ) {
-                s.players[me].runes[i].cooldown_left = cooldown;
-                fired += 1;
-            }
-            continue;
-        }
-        let thrown = rune == Rune::Boomerang;
-        let from = if thrown { s.players[me].at } else { at };
-        if attacks::start_rune(stage, s, me, slot, from, facing, attack, damage, events) {
-            if thrown {
-                // It was pushed last; its first step counts the tick it is thrown on.
-                if let Some(r) = s.runs.last_mut() {
-                    r.throw = Some(at);
-                }
-                if let Some(r) = s.runs.len().checked_sub(1) {
-                    fly_one(stage, s, me, r);
-                }
-            }
-            s.players[me].runes[i].cooldown_left = cooldown;
-            fired += 1;
-        }
+        let rule = Rule::Ready { proc };
+        fired += u32::from(fire_rune(stage, s, me, i, hit, at, events, rule));
     }
     fired
+}
+
+/// What decides whether held rune `i` fires, and what the fire does to its cooldown.
+#[derive(Clone, Copy)]
+enum Rule {
+    /// The normal fire: only a rune at cooldown 0, after the proc draw when there is a `proc`
+    /// factor; the cooldown is set where the fire started.
+    Ready { proc: Option<u16> },
+    /// The forced fire (`fire_all`): no cooldown read, no draw and no cooldown set.
+    Forced,
+}
+
+/// Held rune `i` fires its on-hit attack around `at`, if `rule` lets it and its slot is free.
+/// Returns whether the fire started. The order of the checks is the normal fire's: the cooldown,
+/// the entry and the attack, the proc draw, then the slot.
+#[inline]
+fn fire_rune(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    i: usize,
+    hit: EntityId,
+    at: Point,
+    events: &mut Vec<DomainEvent>,
+    rule: Rule,
+) -> bool {
+    let HeldRune {
+        rune,
+        cooldown_left,
+    } = s.players[me].runes[i];
+    if matches!(rule, Rule::Ready { .. }) && cooldown_left > 0 {
+        return false;
+    }
+    let Some(entry) = s.runes.on_hit(rune) else {
+        return false;
+    };
+    // The validator holds the cooldown to the cap; the clamp keeps an unvalidated file
+    // there. Rune Haste shortens it as it is set.
+    let cooldown = rune_haste_ticks(
+        entry.cooldown_ticks.min(MAX_RUNE_COOLDOWN_TICKS),
+        s.players[me].rune_haste_pct.min(s.max_rune_haste_pct),
+    );
+    let damage = entry.damage;
+    let Some(attack) = stage.rune_attacks[usize::from(rune.index())] else {
+        return false;
+    };
+    if let Rule::Ready { proc: Some(p) } = rule {
+        if s.rng.attack.below(100) >= u32::from(p) {
+            return false;
+        }
+    }
+    let slot = FIRST_SLOT.saturating_add(rune.index());
+    let facing = s.players[me].facing;
+    if rune == Rune::HomingMissiles {
+        let (missiles, range) = (entry.missiles.unwrap_or(1), entry.range.unwrap_or(Fx(0)));
+        if !launch(
+            stage, s, me, hit, at, missiles, range, attack, damage, events,
+        ) {
+            return false;
+        }
+    } else {
+        let thrown = rune == Rune::Boomerang;
+        let from = if thrown { s.players[me].at } else { at };
+        if !attacks::start_rune(stage, s, me, slot, from, facing, attack, damage, events) {
+            return false;
+        }
+        if thrown {
+            // It was pushed last; its first step counts the tick it is thrown on.
+            if let Some(r) = s.runs.last_mut() {
+                r.throw = Some(at);
+            }
+            if let Some(r) = s.runs.len().checked_sub(1) {
+                fly_one(stage, s, me, r);
+            }
+        }
+    }
+    if matches!(rule, Rule::Ready { .. }) {
+        s.players[me].runes[i].cooldown_left = cooldown;
+    }
+    true
 }
 
 /// Stub: the rune-fire primitive's entry point (the next commit builds it).
