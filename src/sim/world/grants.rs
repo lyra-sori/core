@@ -106,6 +106,16 @@ pub(crate) struct DownGrant {
     pub down_bonus_pct: Option<u32>,
 }
 
+/// A style's area bonus resolved once: the percent more ticks and more reach for the lingering
+/// areas the style's player opens (0: none) and the chance those areas fire a ready on-hit rune
+/// (`None` keeps each area's own), every number inside its cap (ADR-SVC-1).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct AreaGrant {
+    pub ticks_pct: u32,
+    pub range_pct: u32,
+    pub proc_pct: Option<u32>,
+}
+
 /// A style's combo tempo resolved once: the most stacks, each stack's attack speed and whether a
 /// full-stack smash keeps them, every number inside its cap (ADR-SVC-1, ADR-SIM-5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -979,4 +989,53 @@ fn clamped(g: &Gauge) -> Gauge {
         per_smash_hit: g.per_smash_hit.min(max),
         smash_cap: g.smash_cap.min(max),
     }
+}
+
+/// `a` laid over the area grant `g`, every number inside its cap (ADR-SVC-1): each field `a`
+/// names replaces the earlier one, a field it does not name stays.
+pub(in crate::sim) fn area_fold(g: &mut AreaGrant, a: &crate::expertise::AreaBonus) {
+    if let Some(p) = a.ticks_pct {
+        g.ticks_pct = p.min(MAX_PCT);
+    }
+    if let Some(p) = a.range_pct {
+        g.range_pct = p.min(crate::rewards::MAX_RANGE_PCT);
+    }
+    if let Some(p) = a.proc_pct {
+        g.proc_pct = Some(p.min(crate::expertise::MAX_PROC_PCT));
+    }
+}
+
+/// The area bonus of each style and number of places of its path taken (the same index as
+/// `grant_weapons`): the `area_bonus` kinds of the style's own level, then of each place taken,
+/// in path order, folded by `area_fold` (ADR-SVC-1). Empty when no style of the weapon names one.
+pub(super) fn grant_areas(
+    main: &WeaponRef<Weapon>,
+    base: Option<&Weapon>,
+    content: &RunContent,
+) -> Vec<Option<AreaGrant>> {
+    let (WeaponRef::Preset { id, .. }, Some(_)) = (main, base) else {
+        return Vec::new();
+    };
+    let Some(expertise) = content.expertise().weapon(id) else {
+        return Vec::new();
+    };
+    let area_of = |s: &crate::expertise::Style, taken: usize| {
+        let mut grant: Option<AreaGrant> = None;
+        for k in path_kinds(s, taken) {
+            if let StyleKind::AreaBonus(a) = k {
+                area_fold(grant.get_or_insert_with(AreaGrant::default), a);
+            }
+        }
+        grant
+    };
+    let mut out = Vec::new();
+    for style in &expertise.styles {
+        for taken in 0..PATH_PLACES {
+            out.push(area_of(style, taken));
+        }
+    }
+    if out.iter().all(Option::is_none) {
+        out.clear();
+    }
+    out
 }

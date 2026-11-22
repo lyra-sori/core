@@ -37,12 +37,12 @@ pub(crate) use defs::{AgentDef, AgentDefs, BossDef, HordeDefs, HordeSpec};
 #[cfg(test)]
 use defs::{leash_eligible, roams};
 pub(crate) use grants::{
-    BreakerGrant, BurstGrant, CounterGrant, DownGrant, EncoreGrant, OrbBreakGrant, SpiritGrant,
-    TempoGrant, TriggerGrant,
+    AreaGrant, BreakerGrant, BurstGrant, CounterGrant, DownGrant, EncoreGrant, OrbBreakGrant,
+    SpiritGrant, TempoGrant, TriggerGrant,
 };
 #[cfg(test)]
 pub(super) use grants::{
-    counter_fold, down_fold, encore_fold, spirit_fold, tempo_fold, trigger_fold,
+    area_fold, counter_fold, down_fold, encore_fold, spirit_fold, tempo_fold, trigger_fold,
 };
 pub(crate) use tuning::Tuning;
 
@@ -266,6 +266,11 @@ pub(crate) struct World {
     grant_downs: Vec<Option<DownGrant>>,
     /// Some style names knockdown steps or a down bonus: the hit looks for one only then.
     pub has_down_grant: bool,
+    /// The area bonus each of those copies has (the `area_bonus` kinds along the style's own level
+    /// and the path levels taken, folded), at the same index; empty when no style names one.
+    grant_areas: Vec<Option<AreaGrant>>,
+    /// Some style names an area bonus: a lingering area looks for one only then.
+    pub has_area: bool,
     /// The giant trigger each of those copies has (the first `giant_trigger` kind of the style's
     /// own level and the path levels taken), at the same index; empty when no style names one.
     grant_triggers: Vec<Option<TriggerGrant>>,
@@ -293,7 +298,7 @@ pub(crate) struct World {
 }
 
 /// The places of a style's path (0 to 3 taken): the copies of one style.
-const PATH_PLACES: usize = 4;
+pub(super) const PATH_PLACES: usize = 4;
 
 /// A player's size stacks as they play now: the weapon's numbers with the spirit's effects
 /// folded in, and the stacks one hit adds.
@@ -449,6 +454,15 @@ impl World {
             return None;
         }
         self.grant_downs.get(self.grant_slot(s, me)?)?.as_ref()
+    }
+
+    /// The area bonus player `me`'s style gives, read from the same slot as `weapon_of`; none
+    /// after one bool test for a run that names no area bonus.
+    pub(crate) fn area_of(&self, s: &super::state::State, me: PlayerIdx) -> Option<&AreaGrant> {
+        if !self.has_area {
+            return None;
+        }
+        self.grant_areas.get(self.grant_slot(s, me)?)?.as_ref()
     }
 
     /// The giant trigger player `me`'s style gives, read from the same slot as `weapon_of`; none
@@ -624,6 +638,12 @@ impl World {
 
 #[cfg(test)]
 impl World {
+    /// Gives the styles these area grants, one per style and path place, for a unit test.
+    pub(crate) fn set_area_grants(&mut self, grants: Vec<Option<AreaGrant>>) {
+        self.has_area = grants.iter().any(Option::is_some);
+        self.grant_areas = grants;
+    }
+
     /// A run of `stage` for a unit test.
     pub fn for_test(stage: Stage) -> World {
         let kinds = KindTable::of_stage(&stage).unwrap();

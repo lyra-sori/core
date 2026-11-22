@@ -99,6 +99,12 @@
 //! `PlayerView.counter` and the two counter events are not state. A run whose styles name no
 //! counter bonus keeps both fields at zero, one bool test each.
 //!
+//! The area bonus a style grants (`World::area_of`, the `area_bonus` style kind) is off the same way
+//! (the bundled pack names none) and is not state either: `zones::open_linger` reads it once, when
+//! a lingering area of that player opens, and bakes it into the entry (`Linger::ticks` and
+//! `ticks_left` percent longer, `shape` percent wider, `proc_pct` the style's), so a later pick
+//! changes nothing inside an open area. A run whose styles name none reads one bool test per area.
+//!
 //! The combo tempo a style grants (`World::tempo_of`, the `combo_tempo_pct` style kind) is
 //! off the same way (the bundled pack names it): it reads and writes only `PlayerCombat::combo_tempo`. A swing of a combo
 //! step that hits adds one stack (`player::tempo_from_hits`, from the swing pass of
@@ -205,6 +211,8 @@ pub(crate) use attacks::phase;
 pub(crate) use world::{
     AttackIndex, BossIndex, DefIndex, HordeSpec, ProgramIndex, RangedPool, World,
 };
+#[cfg(test)]
+mod area_tests;
 #[cfg(test)]
 pub(crate) mod before;
 #[cfg(test)]

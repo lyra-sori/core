@@ -13,12 +13,12 @@ use crate::engine::{Engine, Run};
 use crate::fixed::{Fx, Point};
 use crate::limits::{MAX_LINGERS_ALIVE, MAX_LINGERS_PER_OWNER, MAX_ZONES_ALIVE};
 
-fn slot(i: u8) -> PlayerIdx {
+pub(super) fn slot(i: u8) -> PlayerIdx {
     PlayerIdx::new(i).expect("a slot")
 }
 
 /// A party's world and state with the tick's other work taken away and the foes parked far away.
-fn bare(n: u8) -> (World, State) {
+pub(super) fn bare(n: u8) -> (World, State) {
     let e: Engine = worst_case::warmed_up().into_party(n);
     let (w, s) = match e.run() {
         Run::V2 { world, state, .. } => (world, state),
@@ -44,7 +44,7 @@ fn bare(n: u8) -> (World, State) {
 }
 
 /// An attack of the run's table with an active circle phase: its index, the phase and the box.
-fn circle_phase(w: &World) -> (AttackIndex, u8) {
+pub(super) fn circle_phase(w: &World) -> (AttackIndex, u8) {
     for (i, a) in w.attacks.iter().enumerate() {
         for (j, p) in a.phases.iter().enumerate() {
             if let (PhaseKind::Active, Some(HitBox::Circle { .. })) = (p.kind, &p.hit_box) {
@@ -58,7 +58,7 @@ fn circle_phase(w: &World) -> (AttackIndex, u8) {
     panic!("an attack with an active circle");
 }
 
-fn node(anchor: LingerAt, ticks: u32, rate_ticks: u32) -> LingerNode {
+pub(super) fn node(anchor: LingerAt, ticks: u32, rate_ticks: u32) -> LingerNode {
     LingerNode {
         anchor,
         ticks,
@@ -73,7 +73,7 @@ fn node(anchor: LingerAt, ticks: u32, rate_ticks: u32) -> LingerNode {
 }
 
 /// Names `n` on the circle phase and gives it `ty`; returns where.
-fn name(w: &mut World, n: LingerNode, ty: Option<DamageType>) -> (AttackIndex, u8) {
+pub(super) fn name(w: &mut World, n: LingerNode, ty: Option<DamageType>) -> (AttackIndex, u8) {
     let (a, j) = circle_phase(w);
     let p = &mut w.attacks[usize::from(a.0)].phases[usize::from(j)];
     p.linger = Some(n);
@@ -81,13 +81,13 @@ fn name(w: &mut World, n: LingerNode, ty: Option<DamageType>) -> (AttackIndex, u
     (a, j)
 }
 
-const ORIGIN: Point = Point {
+pub(super) const ORIGIN: Point = Point {
     x: Fx::px(100),
     y: Fx::px(50),
 };
 
 /// Pushes a run of player `owner` standing at `ORIGIN` in the named phase; its index.
-fn push_run(s: &mut State, owner: u8, attack: AttackIndex, phase: u8) -> usize {
+pub(super) fn push_run(s: &mut State, owner: u8, attack: AttackIndex, phase: u8) -> usize {
     s.runs.push(AttackRun {
         owner: s.players.id(slot(owner)),
         slot: 0,
@@ -115,11 +115,11 @@ fn push_run(s: &mut State, owner: u8, attack: AttackIndex, phase: u8) -> usize {
     s.runs.len() - 1
 }
 
-fn open(w: &World, s: &mut State, run: usize) {
+pub(super) fn open(w: &World, s: &mut State, run: usize) {
     zones::open_linger(w, s, run);
 }
 
-fn zone(s: &State) -> ZoneState {
+pub(super) fn zone(s: &State) -> ZoneState {
     let _ = s;
     ZoneState {
         at: Point::default(),

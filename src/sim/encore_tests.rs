@@ -1777,13 +1777,13 @@ fn no_press_factor_no_effect() {
     assert_eq!(smash_after(&none, "AAA", Some(600)), 0, "nothing reads it");
 }
 
-/// T31: the effect ships; the other unshipped effects are still refused.
+/// T31: the effect ships.
 #[test]
 fn the_wave_presses_effect_is_shipped() {
     use crate::expertise::StyleEffectName;
     assert!(StyleEffectName::EncoreWavePresses.shipped());
-    assert!(!StyleEffectName::AreaTicksPct.shipped());
-    assert!(!StyleEffectName::AreaProcPct.shipped());
+    assert!(StyleEffectName::AreaTicksPct.shipped());
+    assert!(StyleEffectName::AreaProcPct.shipped());
     let waves = Setup::new(vec![kind(aaaaab(), 2, 180, Some(3))]).key(3);
     let _ = waves.pack();
 }

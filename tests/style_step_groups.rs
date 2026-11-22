@@ -441,14 +441,14 @@ fn the_pack_refuses_an_unshipped_kind() {
     hammer["trees"][0]["weapon"]["size_stacks"] =
         json!({ "pct_per_stack": 20, "max_stacks": 3, "ticks": 300 });
     loads(&v);
-    // A kind whose rule is not in is refused at the kind.
+    // The area bonus ships: over a weapon with no lingering area it is refused as a rule.
     pack_refused_at(
         &hammer_pack(
             vec![json!({ "type": "area_bonus", "range_pct": 10 })],
             [None, None, None],
         ),
         &format!("{K0}[0]"),
-        "the kind area_bonus is not shipped yet",
+        "the weapon names no lingering area",
     );
     for rider in [range_pct(20), proc_pct(50)] {
         let first = if rider["type"] == "repeat_range_pct" {
@@ -469,7 +469,7 @@ fn the_pack_refuses_an_unshipped_kind() {
         vec![repeat(json!(A)), factor(json!(AA))],
         [None, None, None],
     ));
-    // Every weapon of the expertise file is gated, not only the Hammer. (A weapon with no tree is
+    // Every weapon of the expertise file is checked, not only the Hammer. (A weapon with no tree is
     // unreachable here: the weapons file's own checks refuse it first, so the gate that runs
     // before the tree lookup is code, not a case.)
     let mut v = hammer_pack(vec![repeat(json!(A))], [None, None, None]);
@@ -481,7 +481,7 @@ fn the_pack_refuses_an_unshipped_kind() {
         .expect("the Sword's expertise");
     sword["styles"][0]["kinds"] = json!([json!({ "type": "area_bonus", "range_pct": 10 })]);
     assert!(
-        is_refused(&v, "is not shipped yet"),
+        is_refused(&v, "the weapon names no lingering area"),
         "{:?}",
         pack_issues(&v)
     );

@@ -269,11 +269,77 @@ fn kind_attacks(kind: &StyleKind) -> Vec<&crate::attack::AttackRef> {
         | StyleKind::RepeatRangePct { .. }
         | StyleKind::RepeatProcPct { .. }
         | StyleKind::RepeatSizeStack {}
-        // The kinds below change no step of the tree.
+        // The kinds below change no step of the tree (the area bonus is read against the lingering
+        // areas of the finished tree: `check_area_bonuses`).
         | StyleKind::Encore(_)
         | StyleKind::KnockdownSteps(_)
         | StyleKind::DownBonusPct { .. }
         | StyleKind::AreaBonus(_) => Vec::new(),
+    }
+}
+
+/// The area bonuses of one style's path against the lingering areas its finished tree and its
+/// full-smash attacks name: the weapon must name one, and each folded number (the last level that
+/// names the field) must keep every one of them inside `MAX_LINGER_TICKS` and `MAX_RADIUS`
+/// (ADR-SVC-1: the check refuses, the run clamps again). A preset attack names none.
+fn check_area_bonuses(
+    areas: &[(String, &crate::expertise::AreaBonus)],
+    tree: &Weapon,
+    gauges: &[(String, &crate::attack::AttackRef)],
+    issues: &mut Vec<validate::Issue>,
+) {
+    let Some((first, _)) = areas.first() else {
+        return;
+    };
+    let mut nodes: Vec<&crate::attack::LingerNode> = Vec::new();
+    for attack in weapon_attacks(tree)
+        .into_iter()
+        .chain(gauges.iter().map(|(_, a)| *a))
+    {
+        if let crate::attack::AttackRef::Inline(phases) = attack {
+            nodes.extend(phases.iter().filter_map(|p| p.linger.as_ref()));
+        }
+    }
+    if nodes.is_empty() {
+        issues.push(validate::Issue {
+            path: first.clone(),
+            message: "the weapon names no lingering area".into(),
+        });
+        return;
+    }
+    let mut ticks = None;
+    let mut range = None;
+    for (at, a) in areas {
+        ticks = a.ticks_pct.map(|p| (at, p)).or(ticks);
+        range = a.range_pct.map(|p| (at, p)).or(range);
+    }
+    let max_ticks = u64::from(crate::limits::MAX_LINGER_TICKS);
+    if let Some((at, pct)) = ticks {
+        if let Some(most) = nodes.iter().map(|n| n.ticks_after(pct)).max() {
+            if most > max_ticks {
+                issues.push(validate::Issue {
+                    path: format!("{at}.ticks_pct"),
+                    message: format!(
+                        "the area would last {most} ticks, past {}",
+                        crate::limits::MAX_LINGER_TICKS
+                    ),
+                });
+            }
+        }
+    }
+    let max_radius = i64::from(validate::limits::MAX_RADIUS);
+    if let Some((at, pct)) = range {
+        if let Some(most) = nodes.iter().map(|n| n.reach_after(pct)).max() {
+            if most > max_radius {
+                issues.push(validate::Issue {
+                    path: format!("{at}.range_pct"),
+                    message: format!(
+                        "the area would reach past the widest shape ({most} units, past \
+                         {max_radius})"
+                    ),
+                });
+            }
+        }
     }
 }
 
@@ -529,6 +595,7 @@ pub(super) fn check_style_grants(
             let mut spirits: Vec<(String, &Spirit)> = Vec::new();
             let mut counters: Vec<(String, &crate::expertise::CounterBonus)> = Vec::new();
             let mut triggers: Vec<String> = Vec::new();
+            let mut areas: Vec<(String, &crate::expertise::AreaBonus)> = Vec::new();
             // Whether the path so far, this level included, names a `repeat`.
             let mut repeat_seen = false;
             // Whether it names a `repeat` that lands on a `place`.
@@ -732,8 +799,14 @@ pub(super) fn check_style_grants(
                             }
                             continue;
                         }
-                        // The down bonus and the area bonus change no step.
-                        StyleKind::DownBonusPct { .. } | StyleKind::AreaBonus(_) => continue,
+                        // The down bonus changes no step.
+                        StyleKind::DownBonusPct { .. } => continue,
+                        // The area bonus changes no step either: the lingering areas the whole
+                        // path made are read once it is known.
+                        StyleKind::AreaBonus(a) => {
+                            areas.push((at.clone(), a));
+                            continue;
+                        }
                     };
                     let found = validate::validate_weapon_preset(&tree, crate::registry::ENTRIES)
                         .err()
@@ -777,6 +850,7 @@ pub(super) fn check_style_grants(
                 }
             }
             let most_charge = u32::try_from(most_charge).unwrap_or(u32::MAX);
+            check_area_bonuses(&areas, &tree, &gauges, &mut issues);
             // `fill_size_stacks` fills the base tree's size stacks: it needs the field.
             for (at, counter) in counters {
                 for (e, effect) in counter.effects.iter().enumerate() {
