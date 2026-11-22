@@ -620,10 +620,28 @@ pub(super) fn check_knockdown(
             (1, MAX_VULNERABLE_AFTER_TICKS),
         );
     }
-    if let Some(p) = k.second_hit_pct {
-        check_range(issue, at, "second_hit_pct", p, (1, MAX_PCT));
+    if let Some(hit) = &k.second_hit {
+        let hit_at = format!("{at}.second_hit");
+        check_range(issue, &hit_at, "pct", hit.pct, (1, MAX_PCT));
+        if hit.steps.is_empty() || hit.steps.len() > MAX_KNOCKDOWN_STEPS {
+            issue(
+                format!("{hit_at}.steps"),
+                format!(
+                    "1 to {MAX_KNOCKDOWN_STEPS} steps (found {})",
+                    hit.steps.len()
+                ),
+            );
+        }
+        let mut named: Vec<Vec<Press>> = Vec::new();
+        for (i, step) in hit.steps.iter().enumerate().take(MAX_KNOCKDOWN_STEPS) {
+            let entry = format!("{hit_at}.steps[{i}]");
+            check_step_len_at(issue, &entry, step);
+            if claims(&mut named, step) {
+                issue(entry, "the step is already listed".into());
+            }
+        }
     }
-    if later && k.steps.is_empty() && k.vulnerable_after.is_none() && k.second_hit_pct.is_none() {
+    if later && k.steps.is_empty() && k.vulnerable_after.is_none() && k.second_hit.is_none() {
         issue(at.to_string(), "the kind names nothing".into());
     }
 }
@@ -881,6 +899,18 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                         for member in members {
                             if !knocked.contains(&member) {
                                 knocked.push(member);
+                            }
+                        }
+                    }
+                    // A second-hit step always knocks down: each member is one the style lists
+                    // along its path so far, this level's own steps included.
+                    if let Some(hit) = &n.second_hit {
+                        for (i, step) in hit.steps.iter().enumerate().take(MAX_KNOCKDOWN_STEPS) {
+                            if step.members().iter().any(|m| !knocked.contains(m)) {
+                                issue(
+                                    format!("{path}[{k}].second_hit.steps[{i}]"),
+                                    "the step is not a knockdown step of the style".into(),
+                                );
                             }
                         }
                     }

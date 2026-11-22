@@ -9710,6 +9710,31 @@
       ],
       "type": "object"
     },
+    "SecondHit": {
+      "additionalProperties": false,
+      "description": "The second hit's numbers, every one bounded by the validator (ADR-SVC-1).",
+      "properties": {
+        "pct": {
+          "description": "The percent of the swing's damage the second hit deals: 1 to `MAX_PCT`.",
+          "format": "uint32",
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "steps": {
+          "description": "The steps whose hits deal a second hit: 1 to `MAX_KNOCKDOWN_STEPS` entries, no member\nlisted twice, each a member of the knockdown steps the style lists along its path so far.",
+          "items": {
+            "$ref": "#/$defs/StepRef"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "steps",
+        "pct"
+      ],
+      "type": "object"
+    },
     "Selector": {
       "description": "Who a rule, condition or skill acts on. Ties break by squared fixed-point distance, then\nentity ID (ADR-SIM-4).",
       "oneOf": [
@@ -12766,17 +12791,18 @@
         },
         {
           "additionalProperties": false,
-          "description": "The style's knockdown steps: the steps listed knock a foe down. One per level; a path may\nname it at several levels, a later level's list adding steps. The pack check refuses it\nwhere the rules name no `down_ticks`. Typed and viewed only: no rule reads it yet.",
+          "description": "The style's knockdown steps: the hits of a listed step knock a regular enemy down for the\nrules' `down_ticks`, as a hard control, whatever the base smash is; an elite, the boss or a\npart that resists takes the rules' knockdown stagger value once per landed hit instead. One\nper level; a path may name it at several levels, a later level's list adding steps. The\npack check refuses it where the rules name no `down_ticks`.",
           "properties": {
-            "second_hit_pct": {
-              "description": "The percent of damage a second hit on the downed foe deals: 1 to `MAX_PCT`.",
-              "format": "uint32",
-              "maximum": 1000,
-              "minimum": 1,
-              "type": [
-                "integer",
-                "null"
-              ]
+            "second_hit": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SecondHit"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A second hit on a foe already down (read before the hit's own knockdown), for the hits of\nthe steps it names only, once per landing of the swing. A later level's replaces the\nearlier one whole."
             },
             "steps": {
               "description": "The steps that knock down: 1 to `MAX_KNOCKDOWN_STEPS` entries at the first naming, 0 to\n`MAX_KNOCKDOWN_STEPS` at a later level of the path; an entry names each member the tree\nhas, and no member is listed twice along the path.",
@@ -12790,7 +12816,7 @@
               "type": "string"
             },
             "vulnerable_after": {
-              "description": "Ticks after the knockdown the foe turns vulnerable: 1 to `MAX_VULNERABLE_AFTER_TICKS`.",
+              "description": "How many ticks the `vulnerable` status of a listed step's knockdown outlasts the foe\nstanding: 1 to `MAX_VULNERABLE_AFTER_TICKS`. A later level's replaces the earlier one. The\npack check refuses it where the rules name no `vulnerable_pcts.knockdown`.",
               "format": "uint32",
               "maximum": 300,
               "minimum": 1,
@@ -12808,7 +12834,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The style's down bonus: `pct` percent more damage to a foe that is down (1 to `MAX_PCT`).\nOne per style path; the pack check refuses it where the rules name no `down_ticks`. Typed\nand viewed only: no rule reads it yet.",
+          "description": "The style's down bonus: `pct` percent more damage to a foe that is down (1 to `MAX_PCT`).\nIt replaces the rules' `down_bonus_pct` (up or down) for that player's smash hits on a\ndowned enemy. One per style path; the pack check refuses it where the rules name no\n`down_ticks`.",
           "properties": {
             "pct": {
               "format": "uint32",
@@ -13124,12 +13150,14 @@
           "additionalProperties": false,
           "description": "The steps that knock a foe down.",
           "properties": {
-            "second_hit_pct": {
-              "format": "uint32",
-              "minimum": 0,
-              "type": [
-                "integer",
-                "null"
+            "second_hit": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SecondHit"
+                },
+                {
+                  "type": "null"
+                }
               ]
             },
             "steps": {

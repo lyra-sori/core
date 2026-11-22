@@ -85,6 +85,97 @@ fn encore_boss_stamp(s: &mut State, w: &Swing) {
     s.players[me].combat.step_flags |= crate::limits::STEP_FLAG_BOSS_STAGGERED;
 }
 
+/// A player's own combo swing of a knockdown step (its flag, stamped at the step's start) hit
+/// regular enemy `i`: the knockdown lands, a fresh one carrying the rules' length. A companion's
+/// swing has no player owner and a downed player's is refused inside. Cold: the caller has checked
+/// `World::has_down_grant` and `has_down`.
+#[inline(never)]
+fn down_hit(stage: &World, s: &mut State, w: &Swing, i: usize, events: &mut Vec<DomainEvent>) {
+    let Some(owner) = s.players.of_id(w.owner) else {
+        return;
+    };
+    if s.players[owner].combat.step_flags & crate::limits::STEP_FLAG_KNOCKDOWN == 0 {
+        return;
+    }
+    let after = stage.down_of(s, owner).map_or(0, |g| g.vulnerable_after);
+    super::stun::land_knock_down(stage, s, owner, i, after, events);
+}
+
+/// A player's own combo swing of a knockdown step hit `target`, an elite, the boss or a part,
+/// which resists the knockdown: the rules' knockdown value fills its gauge, once per landed hit
+/// (a knockback smash's own resisted fill already holds it). Cold: the caller has checked
+/// `World::has_stagger` and `has_down_grant`.
+#[inline(never)]
+fn knockdown_fill(
+    stage: &World,
+    s: &mut State,
+    w: &Swing,
+    target: Who,
+    events: &mut Vec<DomainEvent>,
+) {
+    if !w.combo || !stage.has_down || matches!(w.smash, Some(Smash::Knockback(_))) {
+        return;
+    }
+    let Some(owner) = s.players.of_id(w.owner) else {
+        return;
+    };
+    if s.players[owner].combat.step_flags & crate::limits::STEP_FLAG_KNOCKDOWN == 0 {
+        return;
+    }
+    let resists = match target {
+        Who::Enemy(i) => s.enemies[i].elite.is_some() && s.enemies[i].hp > 0,
+        _ => true,
+    };
+    if resists {
+        super::stun::fill(
+            stage,
+            s,
+            target,
+            owner,
+            stage.tuning.stagger_down,
+            w.damage,
+            events,
+        );
+    }
+}
+
+/// The percent of a swing's damage the second hit deals, when the swing is a player's own combo
+/// swing of a second-hit step (its flag, stamped at the step's start). Cold: the caller has
+/// checked `World::has_down_grant`.
+#[inline(never)]
+fn second_hit_scale(stage: &World, s: &State, w: &Swing) -> Option<u32> {
+    let owner = s.players.of_id(w.owner)?;
+    if s.players[owner].combat.step_flags & crate::limits::STEP_FLAG_SECOND_HIT == 0 {
+        return None;
+    }
+    stage
+        .down_of(s, owner)
+        .map(|g| g.second_pct)
+        .filter(|p| *p > 0)
+}
+
+/// The second hit on regular enemy `i`, already down: `pct` percent of the swing's damage (at
+/// least 1 when the swing deals any), through `damage`, so the down bonus and `vulnerable` apply
+/// as to any smash hit on a downed enemy.
+#[inline(never)]
+fn second_hit(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    w: &Swing,
+    i: usize,
+    pct: u32,
+    events: &mut Vec<DomainEvent>,
+) {
+    if w.damage == 0 {
+        return;
+    }
+    let mut hit = shot(w);
+    let scaled = u64::from(w.damage) * u64::from(pct) / 100;
+    hit.damage = u32::try_from(scaled.max(1)).unwrap_or(u32::MAX);
+    damage(stage, s, me, hit, Who::Enemy(i), events);
+}
+
 /// The boss, its parts and the enemies, in entity-ID order. An invulnerable boss shields its
 /// parts, as it does from orbs.
 pub(super) fn hit_enemy_side(
@@ -119,6 +210,9 @@ pub(super) fn hit_enemy_side(
                 if stage.has_stagger {
                     stagger_by(stage, s, me, w, Who::Boss, events);
                     resisted_move_fills(stage, s, me, w, Who::Boss, events);
+                    if stage.has_down_grant {
+                        knockdown_fill(stage, s, w, Who::Boss, events);
+                    }
                 }
             }
             let parts = s.boss.as_ref().map_or(0, |b| b.parts.len());
@@ -150,6 +244,9 @@ pub(super) fn hit_enemy_side(
                     if stage.has_stagger {
                         stagger_by(stage, s, me, w, Who::BossPart(i), events);
                         resisted_move_fills(stage, s, me, w, Who::BossPart(i), events);
+                        if stage.has_down_grant {
+                            knockdown_fill(stage, s, w, Who::BossPart(i), events);
+                        }
                     }
                 }
             }
@@ -160,6 +257,13 @@ pub(super) fn hit_enemy_side(
     // over the ones it has hit with nothing else to find out, so those are told from its hit
     // list, sorted by ID like `found`, with a cursor that only moves forward. A cursor that has
     // gone past a target only sends it down the full path, which decides alone.
+    // A player's own combo swing of a second-hit step: the percent its hits on a downed enemy
+    // deal again, once per landing of the swing's hit list.
+    let second = if stage.has_down_grant && w.combo {
+        second_hit_scale(stage, s, w)
+    } else {
+        None
+    };
     let hit_once = w.rehit_ticks.is_none() && !w.once;
     let mut seen = 0;
     for &i in found.iter() {
@@ -175,6 +279,15 @@ pub(super) fn hit_enemy_side(
             }
         }
         let radius = stage.defs.agent(e.def).radius.0;
+        // The first landing of this swing on the enemy, and whether it is down before the hit's
+        // own knockdown (the state is read before the hit).
+        let (first_landing, was_down) = match second {
+            Some(_) => (
+                !hits_of(s, w).iter().any(|h| h.0 == id),
+                e.control.knocked_down > 0 && e.elite.is_none(),
+            ),
+            None => (false, false),
+        };
         // A shrine is not hurt, nor a mimic in disguise: the hit passes through them.
         if hp > 0
             && e.shrine.is_none()
@@ -184,11 +297,20 @@ pub(super) fn hit_enemy_side(
         {
             let c = counterable(stage, s, me, w, id);
             damage(stage, s, me, shot(w), Who::Enemy(i), events);
+            if let Some(pct) = second {
+                if first_landing && was_down && s.enemies[i].hp > 0 {
+                    second_hit(stage, s, me, w, i, pct, events);
+                }
+            }
             if w.combo
                 && w.smash.is_none()
                 && s.players[me].combat.step_flags & crate::limits::STEP_FLAG_NORMAL_PULL != 0
             {
                 normal_pull_hit(stage, s, me, i);
+            }
+            // The style's knockdown runs before the base smash's, whatever that is.
+            if w.combo && stage.has_down_grant && stage.has_down {
+                down_hit(stage, s, w, i, events);
             }
             match w.smash {
                 Some(Smash::Pull(pull)) => super::pull_enemy(stage, s, me, i, pull),
@@ -217,6 +339,9 @@ pub(super) fn hit_enemy_side(
             if stage.has_stagger {
                 stagger_by(stage, s, me, w, Who::Enemy(i), events);
                 resisted_move_fills(stage, s, me, w, Who::Enemy(i), events);
+                if stage.has_down_grant {
+                    knockdown_fill(stage, s, w, Who::Enemy(i), events);
+                }
             }
             // C02: a combo hit that deals the enemy's poise makes it flinch; a smash's own stun
             // (applied inside `damage`) has already won.

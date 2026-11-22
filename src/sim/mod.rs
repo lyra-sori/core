@@ -275,6 +275,8 @@ pub(crate) use starlight::StarlightError;
 #[cfg(test)]
 mod damage_tests;
 #[cfg(test)]
+mod down_tests;
+#[cfg(test)]
 mod drops_tests;
 #[cfg(test)]
 mod encore_tests;

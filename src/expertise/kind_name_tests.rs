@@ -25,13 +25,13 @@ fn the_list_of_kinds_is_the_schemas() {
 
 /// The test a rule task edits when it flips an arm of `shipped`.
 #[test]
-fn the_unshipped_kinds_are_the_three() {
-    use StyleKindName::{AreaBonus, DownBonusPct, KnockdownSteps};
+fn the_unshipped_kind_is_the_area_bonus() {
+    use StyleKindName::AreaBonus;
     let unshipped: Vec<StyleKindName> = StyleKindName::ALL
         .into_iter()
         .filter(|n| !n.shipped())
         .collect();
-    assert_eq!(unshipped, [KnockdownSteps, DownBonusPct, AreaBonus]);
+    assert_eq!(unshipped, [AreaBonus]);
 }
 
 #[test]
@@ -116,7 +116,7 @@ fn the_list_of_effects_is_the_schemas() {
     ]));
     want.extend(in_order(
         new_fields::<super::KnockdownSteps>(&["steps"]),
-        &["vulnerable_after", "second_hit_pct"],
+        &["vulnerable_after", "second_hit"],
     ));
     want.extend(in_order(
         new_fields::<super::AreaBonus>(&[]),
@@ -134,16 +134,7 @@ fn the_unshipped_effects_are_the_remaining() {
         .into_iter()
         .filter(|n| !n.shipped())
         .collect();
-    assert_eq!(
-        unshipped,
-        [
-            KnockdownVulnerableAfter,
-            KnockdownSecondHitPct,
-            AreaTicksPct,
-            AreaRangePct,
-            AreaProcPct,
-        ]
-    );
+    assert_eq!(unshipped, [AreaTicksPct, AreaRangePct, AreaProcPct]);
 }
 
 #[test]

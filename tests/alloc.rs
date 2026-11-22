@@ -2033,3 +2033,229 @@ fn a_party_with_the_encore_playing_allocates_as_its_control_does() {
         "ticks that differ from the control's, (tick, run, control)"
     );
 }
+
+/// What `down_run` names on the Sword's styles.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Down {
+    /// The picked style names the knockdown steps on the smashes (the status outlasting by 60, a
+    /// second hit at 50 percent on the smashes) and a down bonus of 50.
+    Plays,
+    /// The kinds sit on the Sword's second style while the first is picked: it never qualifies.
+    Never,
+    /// No style names any.
+    Control,
+}
+
+/// D3 and D4: 1800 ticks of a run on the Sword, the last 600 counted: each counted tick's
+/// allocator counts, the knockdowns reported, and the ticks a target took two hits in one tick
+/// (a second hit lands the tick the swing's first does).
+fn down_run(party: u8, mode: Down) -> (Vec<Allocs>, usize, usize) {
+    use serde_json::{Value, json};
+    use stella_rain_core::id::PlayerIdx;
+    use stella_rain_core::input::EquipAction;
+    use stella_rain_core::pack::Pack;
+    use stella_rain_core::run_setup::RunSetup;
+
+    let mut v: Value = serde_json::from_slice(crate::before::pack_bytes()).unwrap();
+    v["expertise"]["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+    fn strip(v: &mut Value) {
+        match v {
+            Value::Object(m) => {
+                for (k, x) in m.iter_mut() {
+                    if k == "kinds" {
+                        if let Some(a) = x.as_array_mut() {
+                            a.retain(|k| k["type"] != "gauge" && k["type"] != "spirit");
+                        }
+                    }
+                    strip(x);
+                }
+            }
+            Value::Array(a) => a.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    strip(&mut v["expertise"]);
+    let kinds = vec![
+        json!({ "type": "knockdown_steps", "steps": ["smashes"], "vulnerable_after": 60,
+            "second_hit": { "steps": ["smashes"], "pct": 50 } }),
+        json!({ "type": "down_bonus_pct", "pct": 50 }),
+    ];
+    let w = v["expertise"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["weapon"] == "giant_sword")
+        .expect("the Sword's expertise");
+    w["base"] = json!([]);
+    for s in w["styles"].as_array_mut().unwrap() {
+        s["stats"] = json!([]);
+    }
+    // Every step of the Sword's tree hits for 10 (the stats scale it), so a smash does not kill
+    // what it hits: a knockdown needs a living enemy.
+    fn weaken(node: &mut Value) {
+        for key in ["main", "smash"] {
+            if let Some(step) = node.get_mut(key) {
+                step["attack"] = json!({ "inline": [
+                    { "kind": "wind_up", "ticks": 4 },
+                    { "kind": "active", "ticks": 3, "type": "slash", "damage": 10,
+                      "hit_box": { "type": "circle", "radius": 20_000,
+                                   "offset": { "forward": 0, "right": 0 } } },
+                    { "kind": "recovery", "ticks": 8 }] });
+                if let Some(next) = step.get_mut("next") {
+                    weaken(next);
+                }
+            }
+        }
+    }
+    let sword = v["weapons"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["id"] == "giant_sword")
+        .expect("the Sword");
+    weaken(&mut sword["trees"][0]["weapon"]["combo"]);
+    let w = v["expertise"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["weapon"] == "giant_sword")
+        .expect("the Sword's expertise");
+    match mode {
+        Down::Plays => w["styles"][0]["kinds"] = json!(kinds),
+        Down::Never => w["styles"][1]["kinds"] = json!(kinds),
+        Down::Control => {}
+    }
+    let pack = Pack::from_bytes(&serde_json::to_vec(&v).unwrap()).expect("the pack loads");
+    let setup = RunSetup {
+        mode: "time_limit".into(),
+        weapon: "giant_sword".into(),
+        seed: 20_261_123,
+        ..RunSetup::default()
+    };
+    let mut e = Engine::start_party_with(&setup, pack.content(), party).expect("a run");
+    for i in 0..party {
+        let me = PlayerIdx::new(i).expect("a slot");
+        e.script_expertise(me, 550).expect("points");
+    }
+    e.step(&[Input::default(); 3]);
+    for i in 0..party {
+        let me = PlayerIdx::new(i).expect("a slot");
+        e.act(me, EquipAction::TreePick { option: 0 })
+            .expect("the style pick");
+    }
+    let (mut downed, mut doubled) = (0, 0);
+    let mut ticks = Vec::new();
+    for tick in 1..=1800u32 {
+        // Walk toward the nearest enemy, so the swings reach the crowd.
+        let (move_x, move_y) = {
+            let snap = e.snapshot();
+            let me = snap.players[0].at;
+            snap.entities
+                .iter()
+                .filter(|x| x.kind == stella_rain_core::snapshot::EntityKind::Enemy)
+                .min_by_key(|x| {
+                    let (dx, dy) = (i64::from(x.at.x.0 - me.x.0), i64::from(x.at.y.0 - me.y.0));
+                    dx * dx + dy * dy
+                })
+                .map_or((0, 0), |x| {
+                    (
+                        (x.at.x.0 - me.x.0).signum() as i8 * 60,
+                        (x.at.y.0 - me.y.0).signum() as i8 * 60,
+                    )
+                })
+        };
+        let input = Input {
+            main: tick % 7 == 0 && tick % 50 > 5,
+            smash: tick % 50 == 3,
+            move_x,
+            move_y,
+            ..Input::default()
+        };
+        let c = counted3(|| e.step(&[input, input, input]));
+        if tick > 1200 {
+            ticks.push(c);
+        }
+        downed += e
+            .events()
+            .iter()
+            .filter(|ev| {
+                matches!(ev, DomainEvent::StatusApplied { status, .. }
+                    if status.as_str() == "knocked_down")
+            })
+            .count();
+        let mut targets: Vec<_> = e
+            .events()
+            .iter()
+            .filter_map(|ev| match ev {
+                DomainEvent::Hit { target, .. } => Some(target.0),
+                _ => None,
+            })
+            .collect();
+        targets.sort_unstable();
+        doubled += usize::from(targets.windows(2).any(|p| p[0] == p[1]));
+    }
+    (ticks, downed, doubled)
+}
+
+/// D3: a solo run in which a listed step knocks crowds down, the bonus applies, `vulnerable_after`
+/// extends a status and a second hit lands, calls the allocator never after warm-up. A guard, not
+/// a driver: the rules touch state only. A run goes first: the first one builds shared IDs.
+#[test]
+fn the_down_kinds_add_no_allocation_after_load() {
+    drop(down_run(1, Down::Plays));
+    let (ticks, downed, doubled) = down_run(1, Down::Plays);
+    let grew: Vec<_> = ticks
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| **c != pin(0, 0, 0))
+        .map(|(i, c)| (i + 1, *c))
+        .collect();
+    assert_eq!(
+        grew,
+        vec![],
+        "ticks that called the allocator, (tick, counts)"
+    );
+    assert!(downed >= 2, "only {downed} knockdowns");
+    assert!(doubled >= 1, "no target took two hits in one tick");
+}
+
+/// D2: a party of three whose styles name the kinds and never qualify ticks like a control party
+/// that names none, tick for tick: a party tick already allocates once in `tick_down_and_revive`,
+/// so the guard is a zero delta against a control run, not zero. Expected green at once.
+#[test]
+fn a_party_with_down_kinds_that_never_qualify_allocates_as_its_control_does() {
+    drop(down_run(3, Down::Never));
+    let (ticks, downed, _) = down_run(3, Down::Never);
+    let (control, control_downed, _) = down_run(3, Down::Control);
+    assert_eq!(downed, control_downed, "it never qualifies");
+    assert_eq!(ticks, control, "tick for tick");
+}
+
+/// D4: the run of D3 for a party of three equals its control's counts on every counted tick, and
+/// knockdowns and second hits happened in it.
+#[test]
+fn a_party_with_the_down_kinds_playing_allocates_as_its_control_does() {
+    drop(down_run(3, Down::Plays));
+    let (ticks, downed, doubled) = down_run(3, Down::Plays);
+    let (control, _, _) = down_run(3, Down::Control);
+    assert!(downed >= 2, "only {downed} knockdowns");
+    assert!(doubled >= 1, "no target took two hits in one tick");
+    let sum = |t: &[Allocs]| {
+        t.iter().fold((0, 0, 0), |a, c| {
+            (a.0 + c.allocs, a.1 + c.reallocs, a.2 + c.frees)
+        })
+    };
+    assert_eq!(sum(&ticks), sum(&control), "totals over the window");
+    let apart: Vec<_> = ticks
+        .iter()
+        .zip(&control)
+        .enumerate()
+        .filter(|(_, (a, b))| a != b)
+        .map(|(i, (a, b))| (i + 1, *a, *b))
+        .collect();
+    assert_eq!(
+        apart,
+        vec![],
+        "ticks that differ from the control's, (tick, run, control)"
+    );
+}

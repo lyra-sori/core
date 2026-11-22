@@ -728,7 +728,7 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
             StyleKind::KnockdownSteps(k) => StyleKindView::KnockdownSteps {
                 steps: k.steps.clone(),
                 vulnerable_after: k.vulnerable_after,
-                second_hit_pct: k.second_hit_pct,
+                second_hit: k.second_hit.clone(),
             },
             StyleKind::DownBonusPct { pct } => StyleKindView::DownBonusPct { pct: *pct },
             StyleKind::AreaBonus(a) => StyleKindView::AreaBonus {

@@ -316,13 +316,27 @@ pub(super) fn raised(stage: &World, s: &State, target: Who, vulnerable: u32) -> 
 
 /// The percent `vulnerable` and the down bonus make together, in place of `vulnerable` alone, for
 /// a smash step's hit on a downed enemy: kinds multiply, `(100 + v) * (100 + d) / 100 - 100` (C09).
-/// Any other target, or an enemy standing, keeps `vulnerable`.
-pub(super) fn down_raised(stage: &World, s: &State, target: Who, vulnerable: u32) -> u32 {
-    let pct = stage.tuning.down_bonus_pct;
+/// Any other target, or an enemy standing, keeps `vulnerable`. The bonus is the hitting player's
+/// style's own `down_bonus_pct` when it names one (up or down), else the rules'; it is read only
+/// once the target is found down.
+pub(super) fn down_raised(
+    stage: &World,
+    s: &State,
+    me: PlayerIdx,
+    target: Who,
+    vulnerable: u32,
+) -> u32 {
     let Who::Enemy(i) = target else {
         return vulnerable;
     };
-    if pct == 0 || s.enemies[i].control.knocked_down == 0 {
+    if s.enemies[i].control.knocked_down == 0 {
+        return vulnerable;
+    }
+    let pct = stage
+        .down_of(s, me)
+        .and_then(|g| g.down_bonus_pct)
+        .unwrap_or(stage.tuning.down_bonus_pct);
+    if pct == 0 {
         return vulnerable;
     }
     let both = (100 + u64::from(vulnerable)) * (100 + u64::from(pct)) / 100 - 100;
@@ -473,7 +487,8 @@ pub(super) fn stagger_tick(stage: &World, s: &mut State, events: &mut Vec<Domain
     }
 }
 
-/// Knocks enemy `i` down when the knockback of `me`'s smash lands on it (C09): it must be a living
+/// Knocks enemy `i` down when the knockback of `me`'s smash lands on it (C09), or the counter's
+/// burst does (`land_knock_down` carries a style's knockdown steps): it must be a living
 /// regular enemy (no elite) and `me` must be up. A fresh knockdown keeps the rules' `down_ticks`
 /// (through the hard-control list when one is named, as a stun does, and is refused past it or
 /// while the enemy is stun-immune), cancels its running attack, ends a flinch and reports the
@@ -484,6 +499,20 @@ pub(super) fn knock_down(
     s: &mut State,
     me: PlayerIdx,
     i: usize,
+    events: &mut Vec<DomainEvent>,
+) {
+    land_knock_down(stage, s, me, i, 0, events);
+}
+
+/// `knock_down` with the ticks the `vulnerable` status the knockdown puts on is to outlast it by
+/// (0 for none). A style's knockdown steps call it with their `vulnerable_after`, for a regular
+/// enemy, before the base smash's own effect (a knockback then lengthens nothing).
+pub(super) fn land_knock_down(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    i: usize,
+    vulnerable_after: u32,
     events: &mut Vec<DomainEvent>,
 ) {
     if !s.players[me].is_up() {
@@ -543,7 +572,9 @@ pub(super) fn knock_down(
     if pct == 0 {
         return;
     }
-    // A lengthened knockdown lengthens the `vulnerable` it put and does not stack it.
+    // The status outlasts the knockdown by `vulnerable_after`. A lengthened knockdown lengthens
+    // the `vulnerable` it put and does not stack it.
+    let ticks = ticks.saturating_add(vulnerable_after);
     let held = s.enemies[i]
         .statuses
         .iter_mut()

@@ -269,6 +269,7 @@ fn kind_attacks(kind: &StyleKind) -> Vec<&crate::attack::AttackRef> {
         | StyleKind::RepeatRangePct { .. }
         | StyleKind::RepeatProcPct { .. }
         | StyleKind::RepeatSizeStack {}
+        // The kinds below change no step of the tree.
         | StyleKind::Encore(_)
         | StyleKind::KnockdownSteps(_)
         | StyleKind::DownBonusPct { .. }
@@ -356,6 +357,7 @@ fn needs_rule_issues(
     expertise: &Expertise,
     needs: fn(&StyleKind) -> bool,
     key: &str,
+    effect: Option<&str>,
 ) -> Vec<validate::Issue> {
     let mut issues = Vec::new();
     for (w, we) in expertise.weapons().iter().enumerate() {
@@ -372,10 +374,14 @@ fn needs_rule_issues(
                     if needs(kind) {
                         issues.push(validate::Issue {
                             path: format!("{path}[{k}]"),
-                            message: format!(
-                                "the kind {} needs the rules' {key}",
-                                kind.name().tag()
-                            ),
+                            message: match effect {
+                                Some(effect) => {
+                                    format!("the effect {effect} needs the rules' {key}")
+                                }
+                                None => {
+                                    format!("the kind {} needs the rules' {key}", kind.name().tag())
+                                }
+                            },
                         });
                     }
                 }
@@ -400,6 +406,22 @@ fn down_ticks_issues(expertise: &Expertise, rules: &Rules) -> Vec<validate::Issu
             )
         },
         "down_ticks",
+        None,
+    )
+}
+
+/// The kinds that name `vulnerable_after` where the rules name no `vulnerable_pcts.knockdown`:
+/// the effect lengthens the status the knockdown puts on, and with no percent there is none to
+/// lengthen, so it would silently do nothing. Each is an issue at its kind's path.
+fn vulnerable_after_issues(expertise: &Expertise, rules: &Rules) -> Vec<validate::Issue> {
+    if rules.vulnerable_knockdown_pct() != 0 {
+        return Vec::new();
+    }
+    needs_rule_issues(
+        expertise,
+        |k| matches!(k, StyleKind::KnockdownSteps(n) if n.vulnerable_after.is_some()),
+        "vulnerable_pcts.knockdown",
+        Some("vulnerable_after"),
     )
 }
 
@@ -414,6 +436,7 @@ fn encore_sweep_issues(expertise: &Expertise, rules: &Rules) -> Vec<validate::Is
         expertise,
         |k| matches!(k, StyleKind::Encore(_)),
         "sweep_min_enemies",
+        None,
     )
 }
 
@@ -434,7 +457,8 @@ pub(super) fn check_encore_sweep(expertise: &Expertise, rules: &Rules) -> Result
 /// A style naming `knockdown_steps` or `down_bonus_pct` needs the rules' `down_ticks`. It runs
 /// after the rules parse, which the style check precedes.
 pub(super) fn check_down_ticks(expertise: &Expertise, rules: &Rules) -> Result<(), PackError> {
-    let issues = down_ticks_issues(expertise, rules);
+    let mut issues = down_ticks_issues(expertise, rules);
+    issues.extend(vulnerable_after_issues(expertise, rules));
     if issues.is_empty() {
         Ok(())
     } else {
@@ -462,6 +486,7 @@ pub(super) fn with_down_ticks(
             Some(rules),
         ) => {
             issues.extend(down_ticks_issues(expertise, rules));
+            issues.extend(vulnerable_after_issues(expertise, rules));
             issues.extend(encore_sweep_issues(expertise, rules));
             PackError::File {
                 file: "expertise",
@@ -694,7 +719,8 @@ pub(super) fn check_style_grants(
                             }
                             continue;
                         }
-                        // Each knockdown step must reach a step of the tree.
+                        // Each knockdown step must reach a step of the tree (the second-hit steps
+                        // are checked against the knockdown steps by the style check).
                         StyleKind::KnockdownSteps(n) => {
                             for (i, step) in n.steps.iter().enumerate() {
                                 if step.members_in(&tree.combo).is_empty() {
