@@ -193,18 +193,20 @@ fn spirit_fell(events: &mut Vec<DomainEvent>, me: PlayerIdx, level: u8) {
     events.push(DomainEvent::SpiritFell { player: me, level });
 }
 
-/// The full-gauge smash of `me` raises its spirit level by one, to its style's top, and restarts
-/// the countdown; the event says it only when the level changed (ADR-SIM-9).
+/// The full-gauge smash of `me` raises its spirit level by the style's `raise_per_smash` (one when
+/// it names none), to its style's top, and restarts the countdown; the event says the level
+/// reached, only when the level changed (ADR-SIM-9).
 fn spirit_raise(stage: &World, s: &mut State, me: PlayerIdx, events: &mut Vec<DomainEvent>) {
     let Some(g) = stage.spirit_of(s, me) else {
         return;
     };
-    let (top, decay) = (
+    let (top, decay, raise) = (
         u8::try_from(g.levels.len()).unwrap_or(u8::MAX),
         g.decay_ticks,
+        g.raise_per_smash,
     );
     let c = &mut s.players[me].combat;
-    let level = c.spirit_level.saturating_add(1).min(top);
+    let level = c.spirit_level.saturating_add(raise).min(top);
     let changed = level != c.spirit_level;
     c.spirit_level = level;
     c.spirit_decay = decay;
