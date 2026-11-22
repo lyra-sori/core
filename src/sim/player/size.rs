@@ -2,6 +2,7 @@
 //! hit, the stacks last `ticks` and end together, and while they stand every hit box a combo step
 //! builds is wider. The numbers come from `World::size_stacks_of`, never a second copy.
 
+use crate::event::{DomainEvent, SizeStackSource};
 use crate::limits::{MAX_SIZE_STACKS, MAX_SIZE_TICKS, STEP_FLAG_STACK_GIVEN};
 use crate::sim::World;
 use crate::sim::state::{PlayerIdx, State};
@@ -19,6 +20,7 @@ pub(in crate::sim) fn size_from_hits(
     me: PlayerIdx,
     n: u32,
     full_attack: bool,
+    events: &mut Vec<DomainEvent>,
 ) {
     let p = &s.players[me];
     if n == 0
@@ -38,6 +40,18 @@ pub(in crate::sim) fn size_from_hits(
     c.size_stacks = c.size_stacks.saturating_add(per_hit).min(cap);
     c.size_ticks = u16::try_from(numbers.ticks.min(u32::from(MAX_SIZE_TICKS))).unwrap_or(u16::MAX);
     c.step_flags |= STEP_FLAG_STACK_GIVEN;
+    gained(s, me, SizeStackSource::Hit, events);
+}
+
+/// Pushes the gain that has just set player `me`'s stacks and timer.
+fn gained(s: &State, me: PlayerIdx, source: SizeStackSource, events: &mut Vec<DomainEvent>) {
+    let c = &s.players[me].combat;
+    events.push(DomainEvent::SizeStacksGained {
+        player: me,
+        source,
+        stacks: u32::from(c.size_stacks),
+        ticks: u32::from(c.size_ticks),
+    });
 }
 
 /// A repeat of player `me` hit in the outer half of its throw's reach: adds one stack (not the
@@ -45,7 +59,12 @@ pub(in crate::sim) fn size_from_hits(
 /// downed or out owner, or a weapon with no size stacks, adds none. True when it added. Cold:
 /// called at most once a throw.
 #[inline(never)]
-pub(in crate::sim) fn size_from_repeat(stage: &World, s: &mut State, me: PlayerIdx) -> bool {
+pub(in crate::sim) fn size_from_repeat(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    events: &mut Vec<DomainEvent>,
+) -> bool {
     if !s.players[me].is_up() {
         return false;
     }
@@ -56,6 +75,7 @@ pub(in crate::sim) fn size_from_repeat(stage: &World, s: &mut State, me: PlayerI
     let c = &mut s.players[me].combat;
     c.size_stacks = c.size_stacks.saturating_add(1).min(cap);
     c.size_ticks = u16::try_from(numbers.ticks.min(u32::from(MAX_SIZE_TICKS))).unwrap_or(u16::MAX);
+    gained(s, me, SizeStackSource::Repeat, events);
     true
 }
 
@@ -65,7 +85,12 @@ pub(in crate::sim) fn size_from_repeat(stage: &World, s: &mut State, me: PlayerI
 /// step's stack-given flag: a counter's fill is not a smash hit. A downed or out player, or a
 /// weapon with no size stacks, fills nothing. Cold: once a taken counter.
 #[inline(never)]
-pub(in crate::sim) fn fill_size_stacks(stage: &World, s: &mut State, me: PlayerIdx) {
+pub(in crate::sim) fn fill_size_stacks(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    events: &mut Vec<DomainEvent>,
+) {
     if !s.players[me].is_up() {
         return;
     }
@@ -76,6 +101,7 @@ pub(in crate::sim) fn fill_size_stacks(stage: &World, s: &mut State, me: PlayerI
     let c = &mut s.players[me].combat;
     c.size_stacks = cap;
     c.size_ticks = u16::try_from(numbers.ticks.min(u32::from(MAX_SIZE_TICKS))).unwrap_or(u16::MAX);
+    gained(s, me, SizeStackSource::Counter, events);
 }
 
 /// One tick of the stacks' timer, run for a downed or out player too: held stacks and timer are

@@ -1552,11 +1552,15 @@ fn a_refund_with_no_charge_recovering_emits_nothing() {
 fn two_recovering_charges_give_back_the_last_spent() {
     let mut r = rig(1, vec![plain()], 1);
     held_evade(&mut r, 0, 3, &[40, 10]);
-    let o = take(&mut r, 0, 60);
+    let (o, probes) = take_with(&mut r, 0, 60, Input::default(), |r| {
+        st(&mut r.e).players[ME].evade_recovering.clone()
+    });
     let refunds = events_of(&o, "EvadeRefunded");
     assert_eq!(refunds.len(), 1);
     assert_eq!(refunds[0].1, json!({ "player": "first", "ready": 2 }));
-    assert_eq!(st(&mut r.e).players[ME].evade_recovering, vec![40]);
+    // The timer of the first spent charge keeps running; the last spent one is gone.
+    let left = &probes[o.first().unwrap()];
+    assert!(left.len() == 1 && left[0] <= 40 && left[0] > 10, "{left:?}");
 }
 
 #[test]

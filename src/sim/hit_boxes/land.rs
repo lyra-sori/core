@@ -99,7 +99,7 @@ pub(super) fn land(
                     super::player::tempo_from_hits(stage, s, w.owner, n, events);
                 }
                 if size {
-                    size_stack_hit(stage, s, w, n);
+                    size_stack_hit(stage, s, w, n, events);
                 }
             }
             if stage.tuning.sweep_min_enemies > 0 && w.combo {
@@ -117,7 +117,13 @@ pub(super) fn land(
 /// attack is the vortex's opening, not a smash hit, and adds none (it is told apart here, where
 /// the run is at hand). Cold: only for a run whose weapon names size stacks.
 #[inline(never)]
-fn size_stack_hit(stage: &World, s: &mut State, w: &super::swings::Swing, n: u32) {
+fn size_stack_hit(
+    stage: &World,
+    s: &mut State,
+    w: &super::swings::Swing,
+    n: u32,
+    events: &mut Vec<DomainEvent>,
+) {
     let Some(me) = s.players.of_id(w.owner) else {
         return;
     };
@@ -125,7 +131,7 @@ fn size_stack_hit(stage: &World, s: &mut State, w: &super::swings::Swing, n: u32
         return;
     };
     let full = is_full_gauge_run(stage, s, me, &s.runs[i]);
-    super::player::size_from_hits(stage, s, me, n, full);
+    super::player::size_from_hits(stage, s, me, n, full, events);
 }
 
 /// Whether the combo swing `w` hit, this tick, an enemy beyond half of its step's reach, while

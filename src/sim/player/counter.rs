@@ -24,14 +24,17 @@ pub(in crate::sim) fn counter_pay(
     events: &mut Vec<DomainEvent>,
 ) {
     if g.refund_evade {
-        s.players[me].evade_recovering.pop();
+        if s.players[me].evade_recovering.pop().is_some() {
+            let ready = s.players[me].evade_ready();
+            events.push(DomainEvent::EvadeRefunded { player: me, ready });
+        }
     }
     pay_gauge(stage, s, me, g, events);
     if g.pull_round > 0 {
         pull_round(stage, s, me, g, hit, events);
     }
     if g.fill_size_stacks {
-        super::fill_size_stacks(stage, s, me);
+        super::fill_size_stacks(stage, s, me, events);
     }
     if g.clear_bullets > 0 {
         let radius = i64::from(g.clear_bullets);
