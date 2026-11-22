@@ -19,6 +19,22 @@
     "description": "Attacks 10 percent faster",
     "title": "Attack Speed"
   },
+  "expertise/big_top": {
+    "description": "Charge the smash, fill the spool and raise spirit levels with the full-gauge vortex",
+    "title": "Big Top"
+  },
+  "expertise/big_top_cap": {
+    "description": "At spirit level 3, every smash hit adds 2 size stacks",
+    "title": "Big Top Capstone"
+  },
+  "expertise/big_top_up_1": {
+    "description": "A spirit level lasts 30 seconds without a smash, up from 20",
+    "title": "Big Top I"
+  },
+  "expertise/big_top_up_2": {
+    "description": "The full-gauge vortex lasts 4 seconds, up from 3, and is 20% wider",
+    "title": "Big Top II"
+  },
   "expertise/breaker": {
     "description": "Charge the smash and knock back; smashes break stagger and poise faster",
     "title": "Breaker"
@@ -35,9 +51,41 @@
     "description": "Smashes break boss parts faster; a stagger bursts and stuns nearby enemies",
     "title": "Breaker II"
   },
+  "expertise/counter_snap": {
+    "description": "Snap right after a perfect evade to counter: heavy damage, a big stagger, a stun and a pull on nearby enemies",
+    "title": "Counter Snap"
+  },
+  "expertise/counter_snap_cap": {
+    "description": "A counter returns a spent evade",
+    "title": "Counter Snap Capstone"
+  },
+  "expertise/counter_snap_up_1": {
+    "description": "The counter window after a perfect evade lasts about 0.57 seconds, up from 0.5",
+    "title": "Counter Snap I"
+  },
+  "expertise/counter_snap_up_2": {
+    "description": "A counter fills the size stacks at once",
+    "title": "Counter Snap II"
+  },
   "expertise/damage": {
     "description": "10 percent more damage",
     "title": "Damage"
+  },
+  "expertise/echo_string": {
+    "description": "Smashes bleed instead of pulling; every throw strikes twice more along its line",
+    "title": "Echo String"
+  },
+  "expertise/echo_string_cap": {
+    "description": "The fifth throw strikes two more times, 40% damage each",
+    "title": "Echo String Capstone"
+  },
+  "expertise/echo_string_up_1": {
+    "description": "The repeats reach 20% wider",
+    "title": "Echo String I"
+  },
+  "expertise/echo_string_up_2": {
+    "description": "A repeat that hits the outer half of its throw adds a size stack, once per throw",
+    "title": "Echo String II"
   },
   "expertise/foresight_counter": {
     "description": "Charge the smash, knock enemies back and counter right after a perfect evade",
