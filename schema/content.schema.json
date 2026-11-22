@@ -10796,7 +10796,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "A level reached fires the on-hit runes on the listed steps at once; empty: owed at the\nlevel reached only. 0 to `MAX_RUNE_SURGE_STEPS` entries, each a legal step or group, no\ntwo sharing a member. Unshipped: no rule reads it yet.",
+          "description": "A level reached owes every on-hit rune one fire at the step's first landed hit, and so does\neach listed step at the level; empty: owed at the level reached only. 0 to\n`MAX_RUNE_SURGE_STEPS` entries, each a legal step or group, no two sharing a member. The\nowed fire is lost with the step.",
           "properties": {
             "steps": {
               "items": {
@@ -10839,7 +10839,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "A smash queues these repeats on its `place` anchor. 1 to `MAX_SMASH_REPEATS` entries.\nUnshipped: no rule reads it yet.",
+          "description": "A smash step queues these repeats on a `place` anchor when its last active phase ends,\nwhether it hit or not (the full-gauge attack, the dash branch and a held step queue none),\nwith no bleed, range rider or proc factor. 1 to `MAX_SMASH_REPEATS` entries.",
           "properties": {
             "repeats": {
               "items": {
@@ -12691,7 +12691,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The style's repeats add to the weapon's size stack, whose size, cap and ticks are the base\ntree's own fields. One per style path; the pack check refuses it where the style names no\n`repeat` at or before its level and where the base tree has no size-stack field.\n`sim_version` 2 only. Typed and viewed only: no rule reads it yet.",
+          "description": "The style's repeats add to the weapon's size stack, whose size, cap and ticks are the base\ntree's own fields. One per style path; the pack check refuses it where the style names no\n`repeat` at or before its level and where the base tree has no size-stack field.\n`sim_version` 2 only. A repeat that hits a foe in the outer half of its throw's reach adds\none stack, at most one a throw; a `place` repeat only (a hit list stores no origin).",
           "properties": {
             "type": {
               "const": "repeat_size_stack",

@@ -16,7 +16,8 @@
 //! order held, needing no cooldown and restarting none, with no proc draw. A busy slot still
 //! refuses (one attack per rune at a time), so a rune the hit just fired normally is not fired
 //! twice: callers run it after the hit's normal fire. Only a consumer sets
-//! `PlayerCombat::rune_fire_owed`; `fire_owed` spends it at the first landed combo hit of the
+//! `PlayerCombat::rune_fire_owed` (a spirit level's `rune_surge`, through `surge_owed`, once per
+//! combo step, after the gauge's spend); `fire_owed` spends it at the first landed combo hit of the
 //! step (`collide::damage`), and the step's end or a restart loses it. Forced fires never count
 //! for the gauge's `per_rune`; the counter's payout calls `fire_all` with its own flag.
 //!
@@ -226,6 +227,29 @@ fn spirit_haste(stage: &World, s: &State, me: PlayerIdx) -> u32 {
         .spirit_of(s, me)
         .and_then(|g| g.fx(level))
         .map_or(held, |fx| held.saturating_add(fx.rune_cooldown_pct))
+}
+
+/// A combo step of `me` has just started (after the gauge's spend, which restarts the step):
+/// when the spirit level it has now names a `rune_surge` and either the level rose at this press
+/// (`level_before` is the level read before the spend; a raise of two counts) or the step is
+/// one the surge lists, the step owes one fire of every on-hit rune at its first landed combo
+/// hit (`rune_fire_owed`, spent by `fire_owed`). An empty list is "the level reached only". Sets
+/// the flag and nothing else; the dash branch is never listed. Cold: one `has_spirit` test.
+#[inline(never)]
+pub(in crate::sim) fn surge_owed(stage: &World, s: &mut State, me: PlayerIdx, level_before: u8) {
+    let level = s.players[me].combat.spirit_level;
+    let Some(steps) = stage
+        .spirit_of(s, me)
+        .and_then(|g| g.fx(level))
+        .and_then(|fx| fx.rune_surge.as_deref())
+    else {
+        return;
+    };
+    let c = &s.players[me].combo;
+    let owed = level > level_before || steps.iter().any(|r| r.names(c.path, c.depth, c.dash));
+    if owed {
+        s.players[me].combat.rune_fire_owed = 1;
+    }
 }
 
 /// The rune-fire primitive (combat.md 6.4, "Rune fire"): every on-hit rune held fires once around

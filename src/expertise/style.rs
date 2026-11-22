@@ -158,9 +158,10 @@ pub(crate) fn weapon_with_style(base: &Weapon, style: &Style, taken: usize) -> W
                 StyleKind::RepeatProcPct { proc_pct } => {
                     level_proc = Some(u16::try_from(*proc_pct).unwrap_or(u16::MAX));
                 }
+                // The size-stack rider changes no step: `World::repeat_stack_of`, read at the deal.
+                StyleKind::RepeatSizeStack {} => {}
                 // No rule reads these yet: typed and viewed only.
-                StyleKind::RepeatSizeStack {}
-                | StyleKind::Encore(_)
+                StyleKind::Encore(_)
                 | StyleKind::KnockdownSteps(_)
                 | StyleKind::DownBonusPct { .. }
                 | StyleKind::AreaBonus(_) => {}

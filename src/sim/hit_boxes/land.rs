@@ -357,7 +357,12 @@ fn clear_orbs(stage: &World, s: &mut State, events: &mut Vec<DomainEvent>) {
 
 /// Whether `r` is player `me`'s full-gauge attack, told by its compiled index (a combo-slot run
 /// of that player; the pack check keeps the index apart from every attack of the base tree).
-fn is_full_gauge_run(stage: &World, s: &State, me: PlayerIdx, r: &super::state::AttackRun) -> bool {
+pub(in crate::sim) fn is_full_gauge_run(
+    stage: &World,
+    s: &State,
+    me: PlayerIdx,
+    r: &super::state::AttackRun,
+) -> bool {
     // The cheap tests first: most runs of a tick are not this player's combo run.
     if r.owner != s.players.id(me) || r.slot != super::player::COMBO_SLOT {
         return false;

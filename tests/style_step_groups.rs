@@ -415,14 +415,40 @@ fn is_refused(v: &Value, message: &str) -> bool {
 }
 
 /// M1: parse accepts an unshipped kind; the pack check refuses it at the kind, whatever the tree.
-/// The size-stack rider is the one rider whose rule is not in; the range and proc riders load.
+/// The size-stack rider needs a `place` repeat (a hit list stores no origin to measure the outer
+/// half from); with one it loads, like the range and proc riders.
 #[test]
 fn the_pack_refuses_an_unshipped_kind() {
     parses(&own(vec![repeat(json!(A)), size_stack()]));
     pack_refused_at(
         &hammer_pack(vec![repeat(json!(A)), size_stack()], [None, None, None]),
         &format!("{K0}[1]"),
-        "the kind repeat_size_stack is not shipped yet",
+        "nothing closes: the style names no place repeat at or before this level",
+    );
+    pack_refused_at(
+        &hammer_pack(vec![size_stack()], [None, None, None]),
+        &format!("{K0}[0]"),
+        "nothing closes: the style names no repeat at or before this level",
+    );
+    let mut v = hammer_pack(vec![place_repeat(), size_stack()], [None, None, None]);
+    pack_refused_at(&v, &format!("{K0}[1]"), "no size-stack field");
+    let hammer = v["weapons"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["id"] == "giant_hammer")
+        .expect("the Hammer");
+    hammer["trees"][0]["weapon"]["size_stacks"] =
+        json!({ "pct_per_stack": 20, "max_stacks": 3, "ticks": 300 });
+    loads(&v);
+    // A kind whose rule is not in is refused at the kind.
+    pack_refused_at(
+        &hammer_pack(
+            vec![json!({ "type": "down_bonus_pct", "pct": 10 })],
+            [None, None, None],
+        ),
+        &format!("{K0}[0]"),
+        "the kind down_bonus_pct is not shipped yet",
     );
     for rider in [range_pct(20), proc_pct(50)] {
         let first = if rider["type"] == "repeat_range_pct" {
@@ -453,7 +479,7 @@ fn the_pack_refuses_an_unshipped_kind() {
         .iter_mut()
         .find(|w| w["weapon"] == "giant_sword")
         .expect("the Sword's expertise");
-    sword["styles"][0]["kinds"] = json!([size_stack()]);
+    sword["styles"][0]["kinds"] = json!([json!({ "type": "down_bonus_pct", "pct": 10 })]);
     assert!(
         is_refused(&v, "is not shipped yet"),
         "{:?}",
@@ -462,7 +488,7 @@ fn the_pack_refuses_an_unshipped_kind() {
 }
 
 /// M3: the riders need a repeat to close; `repeat_range_pct` a place repeat; `repeat_size_stack`
-/// the base tree's size-stack field, which no tree has yet.
+/// a place repeat and the base tree's size-stack field, which the Hammer's tree lacks.
 #[test]
 fn a_rider_with_nothing_to_close_is_refused() {
     let nothing = "nothing closes";
@@ -517,18 +543,25 @@ fn a_rider_with_nothing_to_close_is_refused() {
         Some(vec![repeat(json!(A))]),
         nothing
     ));
-    // `repeat_size_stack`: a repeat does not make up for the missing field.
+    // `repeat_size_stack`: a hit-list repeat is no place repeat, a place repeat does not make up
+    // for the missing field, and a repeat is needed at all.
     assert!(run(
         vec![repeat(json!(A)), size_stack()],
         None,
         None,
-        no_field
+        no_place
     ));
     assert!(!run(
-        vec![repeat(json!(A)), size_stack()],
+        vec![place_repeat(), size_stack()],
         None,
         None,
-        nothing
+        no_place
+    ));
+    assert!(run(
+        vec![place_repeat(), size_stack()],
+        None,
+        None,
+        no_field
     ));
     assert!(run(vec![size_stack()], None, None, nothing));
     assert!(run(vec![size_stack()], None, None, no_field));

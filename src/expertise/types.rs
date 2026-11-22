@@ -165,6 +165,26 @@ impl StepRef {
         }
     }
 
+    /// Whether the reference names the combo step reached by `path` (one bit a press from bit 0,
+    /// 1 for a smash) at `depth` presses, with no allocation: a path equal to the presses, a group
+    /// holding them. A step of the dash branch (`dash`) is named by nothing, depth 0 neither.
+    pub(crate) fn names(&self, path: u32, depth: u8, dash: bool) -> bool {
+        if dash || depth == 0 || u32::from(depth) > MAX_COMBO_DEPTH {
+            return false;
+        }
+        let low = path & ((1u32 << depth) - 1);
+        match self {
+            Self::Path(p) => {
+                p.len() == usize::from(depth)
+                    && p.iter()
+                        .enumerate()
+                        .all(|(i, press)| (low >> i & 1 == 1) == matches!(press, Press::Smash))
+            }
+            Self::Group(StepGroup::Normals) => low == 0 && u32::from(depth) < MAX_COMBO_DEPTH,
+            Self::Group(StepGroup::Smashes) => low == 1u32 << (depth - 1),
+        }
+    }
+
     /// The members the combo tree `branches` has, in `members` order.
     pub(crate) fn members_in(&self, branches: &Branches) -> Vec<Vec<Press>> {
         let mut members = self.members();
@@ -321,7 +341,8 @@ pub enum StyleKind {
     /// The style's repeats add to the weapon's size stack, whose size, cap and ticks are the base
     /// tree's own fields. One per style path; the pack check refuses it where the style names no
     /// `repeat` at or before its level and where the base tree has no size-stack field.
-    /// `sim_version` 2 only. Typed and viewed only: no rule reads it yet.
+    /// `sim_version` 2 only. A repeat that hits a foe in the outer half of its throw's reach adds
+    /// one stack, at most one a throw; a `place` repeat only (a hit list stores no origin).
     RepeatSizeStack {},
     /// The style's encore: after `skip_presses` presses of the combo the step reached by `step`
     /// is entered as though they were played, for `ticks`, with the attack speed raised by
@@ -504,12 +525,9 @@ impl StyleKindName {
             | Self::GiantTrigger
             | Self::Breaker
             | Self::RepeatRangePct
-            | Self::RepeatProcPct => true,
-            Self::RepeatSizeStack
-            | Self::Encore
-            | Self::KnockdownSteps
-            | Self::DownBonusPct
-            | Self::AreaBonus => false,
+            | Self::RepeatProcPct
+            | Self::RepeatSizeStack => true,
+            Self::Encore | Self::KnockdownSteps | Self::DownBonusPct | Self::AreaBonus => false,
         }
     }
 }
@@ -679,10 +697,10 @@ impl StyleEffectName {
             | Self::SpiritSizeStacksPerHit
             | Self::SpiritRuneCooldownPct
             | Self::SpiritExtraPresses
-            | Self::SpiritRaisePerSmash => true,
-            Self::SpiritRuneSurge
-            | Self::SpiritSmashRepeat
-            | Self::CounterPullRound
+            | Self::SpiritRaisePerSmash
+            | Self::SpiritRuneSurge
+            | Self::SpiritSmashRepeat => true,
+            Self::CounterPullRound
             | Self::CounterFillSizeStacks
             | Self::CounterClearBullets
             | Self::CounterFireRunes
@@ -1244,9 +1262,10 @@ pub enum SpiritEffect {
         #[schemars(range(min = 1, max = crate::rewards::MAX_RUNE_HASTE_PCT))]
         pct: u32,
     },
-    /// A level reached fires the on-hit runes on the listed steps at once; empty: owed at the
-    /// level reached only. 0 to `MAX_RUNE_SURGE_STEPS` entries, each a legal step or group, no
-    /// two sharing a member. Unshipped: no rule reads it yet.
+    /// A level reached owes every on-hit rune one fire at the step's first landed hit, and so does
+    /// each listed step at the level; empty: owed at the level reached only. 0 to
+    /// `MAX_RUNE_SURGE_STEPS` entries, each a legal step or group, no two sharing a member. The
+    /// owed fire is lost with the step.
     RuneSurge {
         #[schemars(length(max = MAX_RUNE_SURGE_STEPS))]
         steps: Vec<StepRef>,
@@ -1257,8 +1276,9 @@ pub enum SpiritEffect {
         #[schemars(range(min = 1, max = MAX_COUNTED_PRESSES))]
         presses: u32,
     },
-    /// A smash queues these repeats on its `place` anchor. 1 to `MAX_SMASH_REPEATS` entries.
-    /// Unshipped: no rule reads it yet.
+    /// A smash step queues these repeats on a `place` anchor when its last active phase ends,
+    /// whether it hit or not (the full-gauge attack, the dash branch and a held step queue none),
+    /// with no bleed, range rider or proc factor. 1 to `MAX_SMASH_REPEATS` entries.
     SmashRepeat {
         #[schemars(length(min = 1, max = MAX_SMASH_REPEATS))]
         repeats: Vec<SmashRepeat>,

@@ -500,8 +500,10 @@ pub(super) fn check_style_grants(
                             if !repeat_seen {
                                 issues.push(nothing("repeat"));
                             }
-                            if matches!(kind, StyleKind::RepeatRangePct { .. })
-                                && !place_repeat_seen
+                            if matches!(
+                                kind,
+                                StyleKind::RepeatRangePct { .. } | StyleKind::RepeatSizeStack {}
+                            ) && !place_repeat_seen
                             {
                                 issues.push(nothing("place repeat"));
                             }

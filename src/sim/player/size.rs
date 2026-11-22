@@ -40,6 +40,25 @@ pub(in crate::sim) fn size_from_hits(
     c.step_flags |= STEP_FLAG_STACK_GIVEN;
 }
 
+/// A repeat of player `me` hit in the outer half of its throw's reach: adds one stack (not the
+/// level's per-hit number), held to the effective cap, and restarts the timer, at the cap too. A
+/// downed or out owner, or a weapon with no size stacks, adds none. True when it added. Cold:
+/// called at most once a throw.
+#[inline(never)]
+pub(in crate::sim) fn size_from_repeat(stage: &World, s: &mut State, me: PlayerIdx) -> bool {
+    if !s.players[me].is_up() {
+        return false;
+    }
+    let Some(numbers) = stage.size_stacks_of(s, me) else {
+        return false;
+    };
+    let cap = u8::try_from(numbers.max_stacks.min(u32::from(MAX_SIZE_STACKS))).unwrap_or(u8::MAX);
+    let c = &mut s.players[me].combat;
+    c.size_stacks = c.size_stacks.saturating_add(1).min(cap);
+    c.size_ticks = u16::try_from(numbers.ticks.min(u32::from(MAX_SIZE_TICKS))).unwrap_or(u16::MAX);
+    true
+}
+
 /// One tick of the stacks' timer, run for a downed or out player too: held stacks and timer are
 /// first held to the numbers of the spirit level the player has now (a level that fell, or a
 /// style change, never leaves more than the cap or a longer timer), then when the timer reaches

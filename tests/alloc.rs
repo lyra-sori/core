@@ -1506,3 +1506,194 @@ fn spirit_effects_run() -> (Vec<Allocs>, usize) {
     }
     (ticks, raised)
 }
+
+/// D2: T1b for the spirit's surge, smash repeats and the repeat's size stack: a run whose first
+/// style names a gauge a step fills, a spirit whose levels name `rune_surge`, four `smash_repeat`
+/// entries and `repeat_size_stack` with a place repeat, a rune each, raised by real full-gauge
+/// smashes, tapping and smashing over the mode's crowd, calls the allocator never after warm-up.
+/// A run goes first: the first one builds shared IDs.
+#[test]
+fn the_surge_repeats_and_size_stack_add_no_allocation_after_load() {
+    drop(surge_repeats_run(1, true));
+    let (ticks, raised, hits) = surge_repeats_run(1, true);
+    let grew: Vec<_> = ticks
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| **c != pin(0, 0, 0))
+        .map(|(i, c)| (i + 1, *c))
+        .collect();
+    assert_eq!(
+        grew,
+        vec![],
+        "ticks that called the allocator, (tick, counts)"
+    );
+    assert!(raised >= 2, "only {raised} ticks raised a level");
+    assert!(hits >= 50, "only {hits} hits landed");
+}
+
+/// D2 for a party of three. A party's tick calls the allocator once as it is (one allocation and
+/// one free a tick in a control run too: the party benches pin it), so the guard is a zero delta:
+/// the same run with none of the three effects, under the counting allocator, makes exactly the
+/// same calls on every counted tick, (the totals over the window are asserted first, so a failure says which kind it is).
+#[test]
+fn a_party_with_the_surge_repeats_and_size_stack_allocates_as_its_control_does() {
+    drop(surge_repeats_run(3, true));
+    let (ticks, raised, hits) = surge_repeats_run(3, true);
+    let (control, _, _) = surge_repeats_run(3, false);
+    assert!(raised >= 2, "only {raised} ticks raised a level");
+    assert!(hits >= 50, "only {hits} hits landed");
+    let sum = |t: &[Allocs]| {
+        t.iter().fold((0, 0, 0), |a, c| {
+            (a.0 + c.allocs, a.1 + c.reallocs, a.2 + c.frees)
+        })
+    };
+    assert_eq!(sum(&ticks), sum(&control), "totals over the window");
+    let apart: Vec<_> = ticks
+        .iter()
+        .zip(&control)
+        .enumerate()
+        .filter(|(_, (a, b))| a != b)
+        .map(|(i, (a, b))| (i + 1, *a, *b))
+        .collect();
+    assert_eq!(
+        apart,
+        vec![],
+        "ticks that differ from the control's, (tick, run, control)"
+    );
+}
+
+/// 1800 ticks of the run above, the last 600 counted (the run ledger's list of star picks grows
+/// by doubling, at tick 1967 for this seed, which is not these effects): each counted tick's allocator counts, the
+/// ticks that raised a level and the hits that landed in them.
+fn surge_repeats_run(party: u8, effects: bool) -> (Vec<Allocs>, usize, usize) {
+    use serde_json::{Value, json};
+    use stella_rain_core::id::PlayerIdx;
+    use stella_rain_core::input::EquipAction;
+    use stella_rain_core::pack::Pack;
+    use stella_rain_core::run_setup::RunSetup;
+    use stella_rain_core::rune::Rune;
+
+    let mut v: Value = serde_json::from_slice(crate::before::pack_bytes()).unwrap();
+    v["expertise"]["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+    // Every kinds list loses its gauge and spirit; the Sword's first style gets ours.
+    fn strip(v: &mut Value) {
+        match v {
+            Value::Object(m) => {
+                for (k, x) in m.iter_mut() {
+                    if k == "kinds" {
+                        if let Some(a) = x.as_array_mut() {
+                            a.retain(|k| k["type"] != "gauge" && k["type"] != "spirit");
+                        }
+                    }
+                    strip(x);
+                }
+            }
+            Value::Array(a) => a.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    strip(&mut v["expertise"]);
+    let w = v["weapons"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["id"] == "giant_sword")
+        .expect("the Sword");
+    w["trees"][0]["weapon"]["size_stacks"] =
+        json!({ "pct_per_stack": 20, "max_stacks": 3, "ticks": 300 });
+    let repeats: Vec<Value> = (1..=4)
+        .map(|i| json!({ "after_ticks": 10 * i, "repeat_pct": 20 }))
+        .collect();
+    let level = if effects {
+        json!([
+            { "type": "rune_surge", "steps": [["main"], ["main", "main"]] },
+            { "type": "smash_repeat", "repeats": repeats }
+        ])
+    } else {
+        json!([])
+    };
+    let own: Vec<Value> = if effects {
+        vec![
+            json!({ "type": "repeat", "step": "smashes", "anchor": "place",
+                    "after_ticks": 10, "repeat_pct": 50 }),
+            json!({ "type": "repeat_size_stack" }),
+        ]
+    } else {
+        vec![]
+    };
+    let w = v["expertise"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["weapon"] == "giant_sword")
+        .expect("the Sword's expertise");
+    w["base"] = json!([]);
+    for s in w["styles"].as_array_mut().unwrap() {
+        s["stats"] = json!([]);
+    }
+    w["styles"][0]["kinds"] = json!([
+        { "type": "gauge", "max": 100, "per_step": 100, "step_cap": 100,
+          "spend": { "type": "full_smash",
+                     "attack": { "inline": [
+                         { "kind": "wind_up", "ticks": 1 },
+                         { "kind": "active", "ticks": 2, "type": "slash", "damage": 9000,
+                           "hit_box": { "type": "circle", "radius": 12000,
+                                        "offset": { "forward": 0, "right": 0 } } },
+                         { "kind": "recovery", "ticks": 6 }] } } },
+        { "type": "spirit", "decay_ticks": 120, "raise_per_smash": 1,
+          "levels": [level.clone(), level.clone(), level] }
+    ]);
+    w["styles"][0]["kinds"].as_array_mut().unwrap().extend(own);
+    let pack = Pack::from_bytes(&serde_json::to_vec(&v).unwrap()).expect("the pack loads");
+    let setup = RunSetup {
+        mode: "time_limit".into(),
+        weapon: "giant_sword".into(),
+        seed: 20_261_123,
+        ..RunSetup::default()
+    };
+    let mut e = Engine::start_party_with(&setup, pack.content(), party).expect("a run");
+    let slot = crate::common::equip::rune_slot(&json!({}), 0);
+    for i in 0..party {
+        let me = PlayerIdx::new(i).expect("a slot");
+        e.script_runes(me, &[Rune::Explosion]).expect("a rune");
+        e.script_expertise(me, 550).expect("points");
+    }
+    e.step(&[Input::default(); 3]);
+    for i in 0..party {
+        let me = PlayerIdx::new(i).expect("a slot");
+        e.act(
+            me,
+            EquipAction::Equip {
+                item: 0,
+                slot: u32::try_from(slot).unwrap(),
+            },
+        )
+        .expect("the rune equips");
+        e.act(me, EquipAction::TreePick { option: 0 })
+            .expect("the style pick");
+    }
+    let (mut raised, mut hits) = (0, 0);
+    let mut ticks = Vec::new();
+    for tick in 1..=1800u32 {
+        let input = Input {
+            main: tick % 7 == 0 && tick % 50 > 5,
+            smash: tick % 50 == 3,
+            ..Input::default()
+        };
+        let c = counted3(|| e.step(&[input, input, input]));
+        if tick > 1200 {
+            ticks.push(c);
+        }
+        raised += usize::from(
+            e.events()
+                .iter()
+                .any(|ev| matches!(ev, DomainEvent::SpiritRaised { .. })),
+        );
+        hits += e
+            .events()
+            .iter()
+            .filter(|ev| matches!(ev, DomainEvent::Hit { .. }))
+            .count();
+    }
+    (ticks, raised, hits)
+}

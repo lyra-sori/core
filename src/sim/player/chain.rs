@@ -54,7 +54,7 @@ pub(in crate::sim) fn combo_proc(stage: &World, s: &State, me: PlayerIdx) -> Opt
 }
 
 /// The charge level recorded for the combo's step at `index` in `levels` (4 bits a step).
-pub(super) fn level_of(levels: u32, index: u8) -> u8 {
+pub(in crate::sim) fn level_of(levels: u32, index: u8) -> u8 {
     (levels >> (4 * u32::from(index)) & 0xf) as u8
 }
 
@@ -357,7 +357,15 @@ fn take_step(
         // Every smash step restarts a raised level's countdown (the raise below sets it too).
         spirit_restart(stage, s, me);
     }
-    if smash && stage.has_gauge && spend_gauge(stage, s, me, input.assist || !by_hand, events) {
+    // The level before the gauge's spend: the surge asks whether the press raised it.
+    let level_before = s.players[me].combat.spirit_level;
+    let spent =
+        smash && stage.has_gauge && spend_gauge(stage, s, me, input.assist || !by_hand, events);
+    // After the spend, whose `restart_step()` would wipe an earlier stamp.
+    if stage.has_spirit {
+        crate::sim::runes::surge_owed(stage, s, me, level_before);
+    }
+    if spent {
         if smash {
             tempo_on_smash(stage, s, me, events);
         }

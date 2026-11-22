@@ -463,7 +463,7 @@ fn repeat_size_stack_finds_the_base_field() {
             .unwrap();
         hammer["styles"][0]["kinds"] = json!([
             { "type": "repeat", "step": ["main"], "after_ticks": 10, "repeat_pct": 50,
-              "anchor": "hit_list" },
+              "anchor": "place" },
             { "type": "repeat_size_stack" }
         ]);
         for field in ["upgrade_1", "upgrade_2", "capstone"] {
@@ -489,11 +489,10 @@ fn repeat_size_stack_finds_the_base_field() {
     let mut with = pack();
     style(&mut with);
     tree(&mut with["weapons"])["size_stacks"] = stacks(20, 3, 300);
-    let found = issues(&with);
-    assert!(!found.iter().any(|m| m.contains(word)), "{found:?}");
+    // The rider's rule is in: with the field on the tree and a place repeat the pack loads.
     assert!(
-        found.iter().all(|m| m.contains("is not shipped yet")),
-        "{found:?}"
+        Pack::from_bytes(&serde_json::to_vec(&with).unwrap()).is_ok(),
+        "the style with the field loads"
     );
 }
 

@@ -277,6 +277,11 @@ pub(crate) struct World {
     grant_repeat_breaks: Vec<Option<OrbBreakGrant>>,
     /// Some style names the kind: the deal of a repeat looks for the grant only then.
     pub has_repeat_break: bool,
+    /// Whether each of those copies names `repeat_size_stack`, at the same index; empty when no
+    /// style does.
+    grant_repeat_size_stacks: Vec<bool>,
+    /// Some style names the rider: a repeat's deal looks for the grant only then.
+    pub has_repeat_size_stack: bool,
 }
 
 /// The places of a style's path (0 to 3 taken): the copies of one style.
@@ -505,6 +510,18 @@ impl World {
         self.grant_repeat_breaks
             .get(self.grant_slot(s, me)?)?
             .as_ref()
+    }
+
+    /// Whether player `me`'s style lets its repeats add a size stack, read from the same slot as
+    /// `weapon_of` at the deal (as `repeat_break_of`); false after one bool test for a run that
+    /// names no such rider.
+    pub(crate) fn repeat_stack_of(&self, s: &super::state::State, me: PlayerIdx) -> bool {
+        self.has_repeat_size_stack
+            && self
+                .grant_slot(s, me)
+                .and_then(|at| self.grant_repeat_size_stacks.get(at))
+                .copied()
+                .unwrap_or(false)
     }
 
     /// Every full-gauge attack, for the attack table.
