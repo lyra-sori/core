@@ -950,13 +950,16 @@ fn a_new_reward_is_listed_at_the_pack_version() {
     );
 }
 
-const STYLES: [&str; 6] = [
+const STYLES: [&str; 9] = [
     "titan_trigger",
     "momentum",
     "breaker",
     "spirit_blade",
     "foresight_counter",
     "judgement_cut",
+    "big_top",
+    "counter_snap",
+    "echo_string",
 ];
 
 #[test]
@@ -981,7 +984,7 @@ fn the_bundled_pack_introduces_every_id_in_version_1() {
     ] {
         assert!(!list.is_empty(), "{name}");
         for e in list {
-            // The six equipment-only Rune Haste stars and the 24 IDs of the six styles (a style
+            // The six equipment-only Rune Haste stars and the 36 IDs of the nine styles (a style
             // and its upgrade 1, upgrade 2 and capstone) are the pack's own sim_version 2; the
             // old placeholder style IDs are gone from the table.
             let style = STYLES.iter().any(|s| {
