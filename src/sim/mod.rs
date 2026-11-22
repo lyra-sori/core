@@ -211,6 +211,8 @@ pub(crate) mod before;
 mod codec_fields_tests;
 mod combat;
 #[cfg(test)]
+mod counter_fx_tests;
+#[cfg(test)]
 mod counter_tests;
 mod damage;
 mod dash;

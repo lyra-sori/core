@@ -109,6 +109,16 @@ pub(crate) struct CounterGrant {
     pub refund_evade: bool,
     /// Percent of the weapon gauge's bar filled at that hit, 0 for none.
     pub gauge_fill_pct: u32,
+    /// Radius (1/256 px) of the round drawn in at that hit, 0 for none.
+    pub pull_round: i32,
+    /// The pull's move-order duration in ticks (`pull_round` > 0), 1 to `MAX_PULL_TICKS`.
+    pub pull_ticks: u32,
+    /// Fill the size stacks and their timer at that hit.
+    pub fill_size_stacks: bool,
+    /// Radius (1/256 px) of the breakable-orb clear at that hit, 0 for none.
+    pub clear_bullets: i32,
+    /// Fire every on-hit rune once at that hit.
+    pub fire_runes: bool,
 }
 
 /// A style's spirit resolved once: the countdown and, for each level, the effects folded into
@@ -711,7 +721,12 @@ impl CounterGrant {
     /// Whether a taken counter pays anything at its first landed hit: the one gate of
     /// `counter_pay`.
     pub(in crate::sim) fn pays(&self) -> bool {
-        self.refund_evade || self.gauge_fill_pct > 0
+        self.refund_evade
+            || self.gauge_fill_pct > 0
+            || self.pull_round > 0
+            || self.fill_size_stacks
+            || self.clear_bullets > 0
+            || self.fire_runes
     }
 
     /// A counter bonus that does nothing yet: the longest window, no effect.
@@ -724,8 +739,20 @@ impl CounterGrant {
             advance: Fx(0),
             refund_evade: false,
             gauge_fill_pct: 0,
+            pull_round: 0,
+            pull_ticks: 0,
+            fill_size_stacks: false,
+            clear_bullets: 0,
+            fire_runes: false,
         }
     }
+}
+
+/// A counter effect's radius in 1/256 px, held to 1 to `MAX_BURST_RADIUS_PX` as the stagger
+/// burst's is.
+fn burst_radius(radius_px: u32) -> i32 {
+    let px = radius_px.clamp(1, crate::rewards::MAX_BURST_RADIUS_PX);
+    Fx::px(i32::try_from(px).unwrap_or(1)).0
 }
 
 /// `c` laid over `g`, every number inside its cap: its window replaces the earlier one and each
@@ -746,11 +773,13 @@ pub(in crate::sim) fn counter_fold(g: &mut CounterGrant, c: &crate::expertise::C
             }
             CounterEffect::RefundEvade {} => g.refund_evade = true,
             CounterEffect::GaugeFillPct { pct } => g.gauge_fill_pct = (*pct).min(100),
-            // Typed and viewed only: no rule reads these yet.
-            CounterEffect::PullRound { .. }
-            | CounterEffect::FillSizeStacks {}
-            | CounterEffect::ClearBullets { .. }
-            | CounterEffect::FireRunes {} => {}
+            CounterEffect::PullRound { radius_px, ticks } => {
+                g.pull_round = burst_radius(*radius_px);
+                g.pull_ticks = (*ticks).clamp(1, crate::validate::limits::MAX_PULL_TICKS);
+            }
+            CounterEffect::FillSizeStacks {} => g.fill_size_stacks = true,
+            CounterEffect::ClearBullets { radius_px } => g.clear_bullets = burst_radius(*radius_px),
+            CounterEffect::FireRunes {} => g.fire_runes = true,
         }
     }
 }
