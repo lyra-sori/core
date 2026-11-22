@@ -16,7 +16,9 @@
 //! - A lingering area (`State.lingers`, opened by `open_linger` and pulsed by `deal_lingers`) is a
 //!   player's friendly area that an active phase leaves behind; it counts inside the same cap. The
 //!   owner's style may lengthen it, widen it and set its proc as it opens (the area bonus,
-//!   `World::area_of`); the entry keeps those numbers.
+//!   `World::area_of`); the entry keeps those numbers. An opening that names `opens_with_runes`
+//!   also owes the owner's step one rune fire (`PlayerCombat::rune_fire_owed`), for a combo run
+//!   only; a pulse never spends it.
 //!
 //! What it does not do yet: a zone has no combo credit or smash of its own; a friendly zone
 //! hurts as a plain hit.

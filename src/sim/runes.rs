@@ -17,7 +17,8 @@
 //! refuses (one attack per rune at a time), so a rune the hit just fired normally is not fired
 //! twice: callers run it after the hit's normal fire. Only a consumer sets
 //! `PlayerCombat::rune_fire_owed` (a spirit level's `rune_surge`, through `surge_owed`, once per
-//! combo step, after the gauge's spend); `fire_owed` spends it at the first landed combo hit of the
+//! combo step, after the gauge's spend, and a lingering area's opening that names
+//! `opens_with_runes`, in `zones::open_linger`, for a combo run); `fire_owed` spends it at the first landed combo hit of the
 //! step (`collide::damage`), and the step's end or a restart loses it. Forced fires never count
 //! for the gauge's `per_rune`; the counter's payout calls `fire_all` with its own flag.
 //!
