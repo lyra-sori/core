@@ -388,6 +388,10 @@ fn take_step(
     if stage.has_spirit {
         crate::sim::runes::surge_owed(stage, s, me, level_before);
     }
+    // Likewise after it: the full-gauge attack is no knockdown step.
+    if !spent && stage.has_down_grant {
+        stamp_knockdown(stage, s, me);
+    }
     if spent {
         if smash {
             tempo_on_smash(stage, s, me, events);
@@ -654,5 +658,20 @@ mod press_tests {
         assert_eq!(counted_presses(&at(0, 20), 0), 16);
         assert_eq!(counted_presses(&at(0b100000, 6), 3), 8);
         assert_eq!(counted_presses(&at(0b100000, 6), u32::MAX), 16);
+    }
+}
+
+/// The step just taken is one of the style's knockdown steps: stamps `STEP_FLAG_KNOCKDOWN`, which
+/// the step's hits read and the next step's `restart_step()` clears. Cold: the caller has checked
+/// `World::has_down_grant`.
+#[inline(never)]
+fn stamp_knockdown(stage: &World, s: &mut State, me: PlayerIdx) {
+    let Some(grant) = stage.down_of(s, me) else {
+        return;
+    };
+    let c = &s.players[me].combo;
+    let listed = grant.steps.iter().any(|r| r.names(c.path, c.depth, c.dash));
+    if listed {
+        s.players[me].combat.step_flags |= crate::limits::STEP_FLAG_KNOCKDOWN;
     }
 }

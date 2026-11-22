@@ -534,6 +534,17 @@ impl Rig {
         self.idle(tail);
     }
 
+    /// Ticks until the combo is back at its root.
+    fn reset_combo(&mut self) {
+        for _ in 0..600 {
+            if self.depth() == 0 {
+                return;
+            }
+            self.tick(Input::default());
+        }
+        panic!("the combo never resets");
+    }
+
     fn walk(&mut self, presses: &str, tail: u32) {
         self.walk_for(&[0], presses, tail);
     }
@@ -696,7 +707,7 @@ fn the_base_smash_does_not_matter() {
     ];
     for effect in effects {
         let mut r = rig(&listed(&["AAB"]).smash_effect(effect.clone()), 1);
-        r.walk("AAB", 5);
+        r.walk("AAB", 40);
         assert_eq!(r.downs().len(), 1, "{effect}");
     }
     let knockback = json!({ "type": "knockback", "distance": 0, "ticks": 1 });
@@ -726,7 +737,7 @@ fn what_names_a_step() {
     for presses in ["AA", "AAA"] {
         assert!(downs(normal_group.clone(), presses), "normals {presses}");
     }
-    assert!(!downs(normal_group, "AB"), "normals never down on AB");
+    assert!(!downs(normal_group, "B"), "a smash is no normal step");
     let one = listed(&["AAB"]);
     assert!(downs(one.clone(), "AAB"));
     assert!(!downs(one.clone(), "AB"));
@@ -766,9 +777,7 @@ fn only_the_players_combo_swing_knocks_down() {
 
     for who in ["companion", "downed"] {
         let mut r = rig(&listed(&["AAB"]), 3);
-        r.walk("AA", 0);
-        r.tick(Input::default());
-        r.tick(press(true));
+        r.walk("AAB", 0);
         if who == "companion" {
             st(&mut r.e).runs[0].owner = EntityId(u32::MAX - 1);
         } else {
@@ -801,6 +810,7 @@ fn the_knockdown_flag_follows_the_step() {
         0,
         "kept"
     );
+    r.reset_combo();
     r.walk("A", 0);
     assert_eq!(
         st(&mut r.e).players[ME].combat.step_flags & KNOCKDOWN,
@@ -879,13 +889,13 @@ fn a_listed_knockdown_is_a_hard_control() {
     assert_eq!(r.down_of(0), 30);
     st(&mut r.e).enemies[0].control.knocked_down = 0;
     st(&mut r.e).enemies[0].stun_immune = 0;
-    r.idle(40);
+    r.reset_combo();
     r.walk("AAB", 0);
     r.until_down(0, 60).expect("the second knockdown");
     assert_eq!(r.down_of(0), 15, "the second lasts 15 (C42)");
     st(&mut r.e).enemies[0].control.knocked_down = 0;
     st(&mut r.e).enemies[0].stun_immune = 0;
-    r.idle(40);
+    r.reset_combo();
     let before = r.downs().len();
     r.walk("AAB", 0);
     r.idle(20);

@@ -172,10 +172,16 @@ pub const STEP_FLAG_NORMAL_PULL: u8 = 1 << 2;
 /// Bit 3: the step's swing hit the boss, its body or a part, while the boss was staggered (read
 /// when the hit landed, before that hit's own stagger fill): the encore's boss clause.
 pub const STEP_FLAG_BOSS_STAGGERED: u8 = 1 << 3;
+/// Bit 4: the step is one of the style's knockdown steps, stamped at the step's start: its hits
+/// knock a regular enemy down and fill a resisting target's gauge.
+pub const STEP_FLAG_KNOCKDOWN: u8 = 1 << 4;
 /// The step flags a decode accepts, a mask: every bit a rule may set (a later bit is added to this
 /// OR). Tuning value: bounds a decode and fixes no behaviour (ADR-SIM-5 point 9).
-pub const MAX_STEP_FLAGS: u8 =
-    STEP_FLAG_OUTER_PAID | STEP_FLAG_STACK_GIVEN | STEP_FLAG_NORMAL_PULL | STEP_FLAG_BOSS_STAGGERED;
+pub const MAX_STEP_FLAGS: u8 = STEP_FLAG_OUTER_PAID
+    | STEP_FLAG_STACK_GIVEN
+    | STEP_FLAG_NORMAL_PULL
+    | STEP_FLAG_BOSS_STAGGERED
+    | STEP_FLAG_KNOCKDOWN;
 /// Lingering areas alive at once; held below `MAX_ZONES_ALIVE`, inside which the placement check
 /// will count them once a rule opens one.
 pub const MAX_LINGERS_ALIVE: usize = 16;
@@ -323,11 +329,12 @@ pub const LIMITS: &[LimitEntry] = &[
     LimitEntry::new("MAX_ENCORE_TICKS", "1800", "ticks", "ADR-SIM-5"),
     LimitEntry::new("MAX_ENCORE_READY", "1", "flag", "ADR-SIM-5"),
     LimitEntry::new("MAX_STACK_GIVEN", "1", "flag", "ADR-SIM-5"),
-    LimitEntry::new("MAX_STEP_FLAGS", "15", "mask", "ADR-SIM-5"),
+    LimitEntry::new("MAX_STEP_FLAGS", "31", "mask", "ADR-SIM-5"),
     LimitEntry::new("STEP_FLAG_OUTER_PAID", "1", "bit", "ADR-SIM-5"),
     LimitEntry::new("STEP_FLAG_STACK_GIVEN", "2", "bit", "ADR-SIM-5"),
     LimitEntry::new("STEP_FLAG_NORMAL_PULL", "4", "bit", "ADR-SIM-5"),
     LimitEntry::new("STEP_FLAG_BOSS_STAGGERED", "8", "bit", "ADR-SIM-5"),
+    LimitEntry::new("STEP_FLAG_KNOCKDOWN", "16", "bit", "ADR-SIM-5"),
     LimitEntry::new("MAX_LINGERS_ALIVE", "16", "entries", "ADR-SIM-5"),
     LimitEntry::new("MAX_LINGERS_PER_OWNER", "4", "entries", "ADR-SIM-5"),
     LimitEntry::new("MAX_LINGER_TICKS", "1800", "ticks", "ADR-SIM-5"),
@@ -535,11 +542,12 @@ mod tests {
             ("MAX_ENCORE_TICKS", "1800", "ticks"),
             ("MAX_ENCORE_READY", "1", "flag"),
             ("MAX_STACK_GIVEN", "1", "flag"),
-            ("MAX_STEP_FLAGS", "15", "mask"),
+            ("MAX_STEP_FLAGS", "31", "mask"),
             ("STEP_FLAG_OUTER_PAID", "1", "bit"),
             ("STEP_FLAG_STACK_GIVEN", "2", "bit"),
             ("STEP_FLAG_NORMAL_PULL", "4", "bit"),
             ("STEP_FLAG_BOSS_STAGGERED", "8", "bit"),
+            ("STEP_FLAG_KNOCKDOWN", "16", "bit"),
             ("MAX_LINGERS_ALIVE", "16", "entries"),
             ("MAX_LINGERS_PER_OWNER", "4", "entries"),
             ("MAX_LINGER_TICKS", "1800", "ticks"),

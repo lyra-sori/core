@@ -85,6 +85,21 @@ fn encore_boss_stamp(s: &mut State, w: &Swing) {
     s.players[me].combat.step_flags |= crate::limits::STEP_FLAG_BOSS_STAGGERED;
 }
 
+/// A player's own combo swing of a knockdown step (its flag, stamped at the step's start) hit
+/// regular enemy `i`: the knockdown lands, a fresh one carrying the rules' length. A companion's
+/// swing has no player owner and a downed player's is refused inside. Cold: the caller has checked
+/// `World::has_down_grant` and `has_down`.
+#[inline(never)]
+fn down_hit(stage: &World, s: &mut State, w: &Swing, i: usize, events: &mut Vec<DomainEvent>) {
+    let Some(owner) = s.players.of_id(w.owner) else {
+        return;
+    };
+    if s.players[owner].combat.step_flags & crate::limits::STEP_FLAG_KNOCKDOWN == 0 {
+        return;
+    }
+    super::stun::land_knock_down(stage, s, owner, i, 0, events);
+}
+
 /// The boss, its parts and the enemies, in entity-ID order. An invulnerable boss shields its
 /// parts, as it does from orbs.
 pub(super) fn hit_enemy_side(
@@ -189,6 +204,10 @@ pub(super) fn hit_enemy_side(
                 && s.players[me].combat.step_flags & crate::limits::STEP_FLAG_NORMAL_PULL != 0
             {
                 normal_pull_hit(stage, s, me, i);
+            }
+            // The style's knockdown runs before the base smash's, whatever that is.
+            if w.combo && stage.has_down_grant && stage.has_down {
+                down_hit(stage, s, w, i, events);
             }
             match w.smash {
                 Some(Smash::Pull(pull)) => super::pull_enemy(stage, s, me, i, pull),
