@@ -513,7 +513,7 @@ fn gap_between(a: Point, b: Point) -> i64 {
 
 /// A normal step at spirit `level`, the foes laid out at `px` for the first 5 ticks, then free.
 fn pulled_run(cfg: Cfg, level: u8, px: &[i32], prep: impl Fn(&mut Rig)) -> Rig {
-    let mut r = rig(cfg, px.len() as u32);
+    let mut r = rig(cfg, u32::try_from(px.len()).expect("a few foes"));
     prep(&mut r);
     at_level(&mut r, level);
     r.step_placed(false, px, 5, 40);
@@ -626,12 +626,12 @@ fn two_players_each_pull_toward_their_own() {
             let s = st(&mut r.e);
             let facing = s.players[ME].facing;
             let scale = i64::from(crate::trig::SCALE);
-            for i in 0..2usize {
-                let owner = s.players[slot(i as u8)].at;
+            for i in 0..2u8 {
+                let owner = s.players[slot(i)].at;
                 let along = i64::from(Fx::px(24).0);
                 if k < 5 {
-                    s.enemies[i].hp = BIG;
-                    s.enemies[i].at = Point {
+                    s.enemies[usize::from(i)].hp = BIG;
+                    s.enemies[usize::from(i)].at = Point {
                         x: Fx(owner.x.0
                             + i32::try_from(i64::from(facing.x) * along / scale).unwrap_or(0)),
                         y: Fx(owner.y.0
@@ -646,7 +646,7 @@ fn two_players_each_pull_toward_their_own() {
             r.e.step(&[press, press, Input::default()]);
         }
         let s = st(&mut r.e);
-        [0usize, 1].map(|i| gap_between(s.enemies[i].at, s.players[slot(i as u8)].at))
+        [0u8, 1].map(|i| gap_between(s.enemies[usize::from(i)].at, s.players[slot(i)].at))
     };
     let (pulled, plain) = (run(2), run(1));
     for i in 0..2 {
