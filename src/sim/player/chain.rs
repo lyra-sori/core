@@ -84,9 +84,19 @@ pub(in crate::sim) fn counted_presses(c: &ComboState, extra: u32) -> u32 {
 }
 
 /// The presses a smash's counted presses gain beyond the path's, read when the attack starts: the
-/// spirit level's `extra_presses`. The sum is held by `counted_presses`.
+/// spirit level's `extra_presses` and the encore's `wave_presses` while its window runs, one sum.
+/// The sum is held by `counted_presses`.
 pub(in crate::sim) fn extra_counted_presses(stage: &World, s: &State, me: PlayerIdx) -> u32 {
-    spirit_presses(stage, s, me)
+    spirit_presses(stage, s, me).saturating_add(encore_presses(stage, s, me))
+}
+
+/// The presses the encore's window adds to a smash's counted presses (`wave_presses`), 0 outside
+/// the window and where none is named.
+fn encore_presses(stage: &World, s: &State, me: PlayerIdx) -> u32 {
+    if !stage.has_encore || s.players[me].combat.encore_ticks == 0 {
+        return 0;
+    }
+    stage.encore_of(s, me).map_or(0, |g| g.wave_presses)
 }
 
 /// The presses the spirit level `me` has now adds to a smash's counted presses (`extra_presses`),
