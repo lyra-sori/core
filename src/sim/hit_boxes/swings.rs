@@ -136,6 +136,30 @@ pub(in crate::sim) fn area_of(h: &HitBox, from: Point, facing: Dir) -> Area {
     }
 }
 
+/// Whether `at`, a target's centre, is in the outer half of the reach of hit box `h` centred from
+/// `from`: farther than half the reach, so exactly half is inner. The reach is measured from
+/// `from`, not from the box's own centre: a circle's `|offset| + radius`, an arc's `radius`, a
+/// line's `length`. Exact in integers: with `d` the distance and `o` the offset's length, `2d >
+/// radius + o` is told by squaring (all terms are non-negative), so no square root is taken.
+pub(in crate::sim) fn outer_half(h: &HitBox, from: Point, at: Point) -> bool {
+    let (dx, dy) = (
+        i128::from(at.x.0) - i128::from(from.x.0),
+        i128::from(at.y.0) - i128::from(from.y.0),
+    );
+    let d2 = dx * dx + dy * dy;
+    match h {
+        HitBox::Circle { offset, radius, .. } => {
+            let o2 = i128::from(offset.forward.0).pow(2) + i128::from(offset.right.0).pow(2);
+            let r = i128::from(radius.0);
+            // 4 d^2 > (o + r)^2  <=>  4 d^2 - o^2 - r^2 > 2 o r  (the left side then positive).
+            let left = 4 * d2 - o2 - r * r;
+            left > 0 && left * left > 4 * r * r * o2
+        }
+        HitBox::Arc { radius, .. } => 4 * d2 > i128::from(radius.0).pow(2),
+        HitBox::Line { length, .. } => 4 * d2 > i128::from(length.0).pow(2),
+    }
+}
+
 /// Adds a swing for each zone that is active this tick.
 pub(super) fn zone_swings(s: &State, swings: &mut Vec<Swing>) {
     for (i, z) in s.zones.iter().enumerate() {

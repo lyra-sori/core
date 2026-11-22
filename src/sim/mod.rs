@@ -211,6 +211,8 @@ mod expertise;
 #[cfg(test)]
 mod frozen_tests;
 #[cfg(test)]
+mod gauge_fill_tests;
+#[cfg(test)]
 mod gauge_tests;
 mod grid;
 #[cfg(test)]

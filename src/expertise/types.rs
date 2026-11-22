@@ -669,11 +669,11 @@ impl StyleEffectName {
             | Self::CounterStunTicks
             | Self::CounterAdvance
             | Self::CounterRefundEvade
-            | Self::CounterGaugeFillPct => true,
-            Self::GaugePerRune
+            | Self::CounterGaugeFillPct
+            | Self::GaugePerRune
             | Self::GaugeOuterHalfPct
-            | Self::GaugePerSmashHit
-            | Self::SpiritRaisePerSmash
+            | Self::GaugePerSmashHit => true,
+            Self::SpiritRaisePerSmash
             | Self::SpiritSizeStackCap
             | Self::SpiritSizeStackTicksPct
             | Self::SpiritSizeStacksPerHit

@@ -146,9 +146,6 @@ fn the_unshipped_effects_are_the_new_ones() {
     assert_eq!(
         unshipped,
         [
-            GaugePerRune,
-            GaugeOuterHalfPct,
-            GaugePerSmashHit,
             SpiritRaisePerSmash,
             SpiritSizeStackCap,
             SpiritSizeStackTicksPct,
