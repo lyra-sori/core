@@ -30,24 +30,57 @@ fn json_of(bytes: &[u8]) -> Value {
     serde_json::from_slice(bytes).expect("a fixture is JSON")
 }
 
-/// Appends to `old` a clone of its `template` entry under each ID `bundled` holds and `old` lacks.
-fn append_lacking(old: &mut Vec<Value>, bundled: &[Value], template: &str) {}
-
-/// The old expertise file (reader to come).
-fn expertise_file() -> Value {
-    json_of(EXPERTISE)
+/// Appends to `old`, in `bundled`'s order, a clone of its `template` entry under each `weapon`
+/// ID that `bundled` holds and `old` lacks. An entry `old` has is never replaced. A new weapon
+/// thus needs no fixture entry: the old content gives it the placeholder entry the old Sword has.
+fn append_lacking(old: &mut Vec<Value>, bundled: &[Value], template: &str) {
+    let has = |list: &[Value], id: &str| list.iter().any(|e| e["weapon"] == id);
+    for entry in bundled {
+        let id = entry["weapon"].as_str().expect("a weapon ID");
+        if has(old, id) {
+            continue;
+        }
+        let mut copy = old
+            .iter()
+            .find(|e| e["weapon"] == template)
+            .unwrap_or_else(|| panic!("the old content has no {template} to copy for {id}"))
+            .clone();
+        copy["weapon"] = json!(id);
+        old.push(copy);
+    }
 }
 
+/// The old expertise file, with each weapon the bundle holds and the old content lacks given the
+/// old Sword's entry.
+pub fn expertise_file() -> Value {
+    let mut file = json_of(EXPERTISE);
+    let bundled = json_of(Pack::BUNDLED);
+    let bundled = bundled["expertise"]["weapons"].as_array().expect("a list");
+    append_lacking(
+        file["weapons"].as_array_mut().expect("a list"),
+        bundled,
+        "giant_sword",
+    );
+    file
+}
+
+/// The old `introduced.expertise` rows, completed the same way.
 fn introduced_rows() -> Value {
-    json_of(INTRODUCED_EXPERTISE)
+    let mut rows = json_of(INTRODUCED_EXPERTISE);
+    let bundled = json_of(Pack::BUNDLED);
+    let bundled = bundled["introduced"]["expertise"]
+        .as_array()
+        .expect("a list");
+    append_lacking(rows.as_array_mut().expect("a list"), bundled, "giant_sword");
+    rows
 }
 
 /// The bundled pack as JSON with the old content patched in.
 pub fn pack_value() -> Value {
     let mut v: Value = json_of(Pack::BUNDLED);
-    v["expertise"] = json_of(EXPERTISE);
+    v["expertise"] = expertise_file();
     let sim_version = v["sim_version"].clone();
-    let mut introduced = json_of(INTRODUCED_EXPERTISE);
+    let mut introduced = introduced_rows();
     for weapon in introduced.as_array_mut().expect("a list").iter_mut() {
         for id in weapon["ids"].as_array_mut().expect("a list").iter_mut() {
             id["sim_version"] = sim_version.clone();
