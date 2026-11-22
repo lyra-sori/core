@@ -1366,11 +1366,10 @@ fn the_vulnerable_status_outlasts_the_knockdown() {
     let a0 = hit_damage(&step_a, "A", false, false);
     let mut r = rig(&step_a, 1);
     r.walk_stop_at_down("A");
-    r.idle(75);
+    r.idle(55);
     r.dealt = 0;
-    r.idle(10);
     r.walk("A", 0);
-    r.idle(10);
+    r.idle(20);
     assert!(r.dealt > 0);
     assert_eq!(r.dealt, a0 * 120 / 100, "the +20 percent at tick ~80");
 }

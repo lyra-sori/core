@@ -97,7 +97,8 @@ fn down_hit(stage: &World, s: &mut State, w: &Swing, i: usize, events: &mut Vec<
     if s.players[owner].combat.step_flags & crate::limits::STEP_FLAG_KNOCKDOWN == 0 {
         return;
     }
-    super::stun::land_knock_down(stage, s, owner, i, 0, events);
+    let after = stage.down_of(s, owner).map_or(0, |g| g.vulnerable_after);
+    super::stun::land_knock_down(stage, s, owner, i, after, events);
 }
 
 /// A player's own combo swing of a knockdown step hit `target`, an elite, the boss or a part,

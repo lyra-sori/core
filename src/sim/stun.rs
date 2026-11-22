@@ -509,7 +509,7 @@ pub(super) fn land_knock_down(
     s: &mut State,
     me: PlayerIdx,
     i: usize,
-    _vulnerable_after: u32,
+    vulnerable_after: u32,
     events: &mut Vec<DomainEvent>,
 ) {
     if !s.players[me].is_up() {
@@ -569,7 +569,9 @@ pub(super) fn land_knock_down(
     if pct == 0 {
         return;
     }
-    // A lengthened knockdown lengthens the `vulnerable` it put and does not stack it.
+    // The status outlasts the knockdown by `vulnerable_after`. A lengthened knockdown lengthens
+    // the `vulnerable` it put and does not stack it.
+    let ticks = ticks.saturating_add(vulnerable_after);
     let held = s.enemies[i]
         .statuses
         .iter_mut()
