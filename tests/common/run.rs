@@ -127,6 +127,22 @@ pub const UMBRELLA_RAIN_DANCE_SEED: u64 = 1;
 /// The building bot's seed of the `umbrella_rain_dance` run case.
 pub const UMBRELLA_RAIN_DANCE_BOT_SEED: u64 = 1;
 
+/// How long the two Tuna run cases run: 4 minutes, as the Hammer's, the Yo-Yo's and the Umbrella's.
+pub const TUNA_TICKS: u32 = 14_400;
+
+/// The world seed of the `tuna_spring_tide` run case, found by `search_corpus_run_seeds`: the
+/// first world seed in 1..=20 (with `TUNA_SPRING_TIDE_BOT_SEED`) whose run keeps the promise of
+/// the case.
+pub const TUNA_SPRING_TIDE_SEED: u64 = 1;
+/// The building bot's seed of the `tuna_spring_tide` run case.
+pub const TUNA_SPRING_TIDE_BOT_SEED: u64 = 1;
+
+/// The world seed of the `tuna_encore` run case, found by `search_corpus_run_seeds`: the first
+/// world seed in 1..=20 (with `TUNA_ENCORE_BOT_SEED`) whose run keeps the promise of the case.
+pub const TUNA_ENCORE_SEED: u64 = 1;
+/// The building bot's seed of the `tuna_encore` run case.
+pub const TUNA_ENCORE_BOT_SEED: u64 = 1;
+
 /// The seed of the runes reroll test: the first seed under R1's streams where the first offer
 /// after the reroll holds the three other rewards.
 pub const RUNES_REROLL_SEED: u32 = 9;

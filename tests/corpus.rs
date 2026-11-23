@@ -1388,7 +1388,7 @@ pub(crate) fn definitions() -> Vec<Definition> {
 /// overtime, the elites run, the Hammer's three styles (`hammer_titan`, `hammer_momentum`,
 /// `hammer_breaker`) and the Yo-Yo's three (`yo_yo_big_top`, `yo_yo_counter_snap`,
 /// `yo_yo_echo_string`) and the Umbrella's three (`umbrella_rune_bloom`, `umbrella_parry_plunge`,
-/// `umbrella_rain_dance`).
+/// `umbrella_rain_dance`) and the Tuna's two (`tuna_spring_tide`, `tuna_encore`).
 /// A run case: its name, setup, the derived pack it plays on (the bundled pack for `None`) and its commands.
 pub(crate) type RunDefinition = (&'static str, RunSetup, Option<Vec<u8>>, Vec<Command>);
 
@@ -1402,11 +1402,12 @@ fn run_definitions() -> Vec<RunDefinition> {
         HAMMER_MOMENTUM_BOT_SEED, HAMMER_MOMENTUM_SEED, HAMMER_TITAN_BOT_SEED, HAMMER_TITAN_SEED,
         KEPT_BOT_SEED, KILL_BOT_SEED, KILL_SEED, STAGE_SKILL_BOT_SEED, STAGE_SKILL_SEED,
         TIME_LIMIT_BOT_SEED, TIME_LIMIT_SEED, TRIAL_BOT_SEED, TRIAL_KINDS_BOT_SEED,
-        TRIAL_KINDS_SEED, TRIAL_SEED, UMBRELLA_PARRY_PLUNGE_BOT_SEED, UMBRELLA_PARRY_PLUNGE_SEED,
-        UMBRELLA_RAIN_DANCE_BOT_SEED, UMBRELLA_RAIN_DANCE_SEED, UMBRELLA_RUNE_BLOOM_BOT_SEED,
-        UMBRELLA_RUNE_BLOOM_SEED, YO_YO_BIG_TOP_BOT_SEED, YO_YO_BIG_TOP_SEED,
-        YO_YO_COUNTER_SNAP_BOT_SEED, YO_YO_COUNTER_SNAP_SEED, YO_YO_ECHO_STRING_BOT_SEED,
-        YO_YO_ECHO_STRING_SEED, trial_setup,
+        TRIAL_KINDS_SEED, TRIAL_SEED, TUNA_ENCORE_BOT_SEED, TUNA_ENCORE_SEED,
+        TUNA_SPRING_TIDE_BOT_SEED, TUNA_SPRING_TIDE_SEED, UMBRELLA_PARRY_PLUNGE_BOT_SEED,
+        UMBRELLA_PARRY_PLUNGE_SEED, UMBRELLA_RAIN_DANCE_BOT_SEED, UMBRELLA_RAIN_DANCE_SEED,
+        UMBRELLA_RUNE_BLOOM_BOT_SEED, UMBRELLA_RUNE_BLOOM_SEED, YO_YO_BIG_TOP_BOT_SEED,
+        YO_YO_BIG_TOP_SEED, YO_YO_COUNTER_SNAP_BOT_SEED, YO_YO_COUNTER_SNAP_SEED,
+        YO_YO_ECHO_STRING_BOT_SEED, YO_YO_ECHO_STRING_SEED, trial_setup,
     };
     // The cases that keep the world seed they had play it with the bot's first seed.
     let kept = trial_setup().seed;
@@ -1485,6 +1486,15 @@ fn run_definitions() -> Vec<RunDefinition> {
             UMBRELLA_RAIN_DANCE_SEED,
             UMBRELLA_RAIN_DANCE_BOT_SEED,
         ),
+        // The Giant Tuna with one style locked, played 4 minutes: Spring Tide's charged releases
+        // at the top spirit level, steered, with the capstone's third wave; Encore's crowd sweeps
+        // by the finishing step, steered to depth 5, and the combos that start deep.
+        equipment_run_definition(
+            "tuna_spring_tide",
+            TUNA_SPRING_TIDE_SEED,
+            TUNA_SPRING_TIDE_BOT_SEED,
+        ),
+        equipment_run_definition("tuna_encore", TUNA_ENCORE_SEED, TUNA_ENCORE_BOT_SEED),
     ]
 }
 
@@ -1507,7 +1517,8 @@ pub(crate) fn equipment_run_definition(name: &str, seed: u64, bot_seed: u64) -> 
     };
     use common::equip_run::equipment_setup;
     use common::run::{
-        HAMMER_TICKS, TRIAL_LENGTH, UMBRELLA_TICKS, YOYO_TICKS, time_limit_setup, trial_setup,
+        HAMMER_TICKS, TRIAL_LENGTH, TUNA_TICKS, UMBRELLA_TICKS, YOYO_TICKS, time_limit_setup,
+        trial_setup,
     };
     let bot = PartyBot::building(bot_seed);
     let bundled = RunContent::bundled();
@@ -1658,6 +1669,33 @@ pub(crate) fn equipment_run_definition(name: &str, seed: u64, bot_seed: u64) -> 
                     play_equipment_run_with(&setup, bundled, UMBRELLA_TICKS, input, &bot)
                 }
                 _ => play_equipment_run_from(&setup, UMBRELLA_TICKS, &bot),
+            };
+            (case, setup, None, commands)
+        }
+        "tuna_spring_tide" | "tuna_encore" => {
+            // The Giant Tuna with one style unlocked: the bot's one-option `Style` offer takes it,
+            // whatever the seeds. Spring Tide is steered to release its charge at the level the
+            // capstone's second repeat asks for (read from the pack); Encore's combos are steered
+            // to depth 5, so the finishing step comes (`tests/steer_bot.rs`).
+            let (case, style) = match name {
+                "tuna_spring_tide" => ("tuna_spring_tide", "spring_tide"),
+                _ => ("tuna_encore", "encore"),
+            };
+            let setup = equipment_setup(RunSetup {
+                weapon: "giant_tuna".into(),
+                unlocked_styles: Some(vec![style.into()]),
+                ..limited
+            });
+            let commands = match style {
+                "spring_tide" => {
+                    let level = crate::corpus_tuna::bundled_numbers().charge_level;
+                    let input = crate::steer_bot::charge_input(level);
+                    play_equipment_run_with(&setup, bundled, TUNA_TICKS, input, &bot)
+                }
+                _ => {
+                    let input = crate::steer_bot::combo_input;
+                    play_equipment_run_with(&setup, bundled, TUNA_TICKS, input, &bot)
+                }
             };
             (case, setup, None, commands)
         }

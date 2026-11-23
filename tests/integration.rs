@@ -43,6 +43,7 @@ mod corpus_hammer;
 mod corpus_keeps;
 mod corpus_pins;
 mod corpus_seeds;
+mod corpus_tuna;
 mod corpus_umbrella;
 mod corpus_yoyo;
 mod counter_window;
