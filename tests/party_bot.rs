@@ -816,7 +816,7 @@ pub struct RigTally {
     pub revived_have_hp: bool,
     /// The `GaugeSpent` events of the run: full-gauge smashes (ADR-SIM-9).
     pub gauge_spent: u32,
-    /// The most lingering areas on one snapshot.
+    /// Slot 0's signals (a steered rig is a party of 1): the most lingering areas on one snapshot.
     pub lingers_max: usize,
     /// The first tick the player's size stacks stood at their maximum.
     pub size_full: Option<u32>,

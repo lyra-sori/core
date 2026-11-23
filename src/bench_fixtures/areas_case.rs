@@ -111,6 +111,13 @@ pub fn play_party(engine: &mut Engine, tick: u32, party: u8) {
     combat_case::play_party(engine, tick, party);
 }
 
+/// Plays tick `tick` (the engine's next) as the bench counts it: `input` in slot 0 and nothing in
+/// the other two (`Case` holds one input, `support::tick`). The warm-up plays the party's taps
+/// (`play_party`); the tests that check the measured tick use this.
+pub fn play_measured(engine: &mut Engine, tick: u32) {
+    engine.step(&[input(tick), Default::default(), Default::default()]);
+}
+
 /// Plays tick `tick` (the engine's next): the caps written first, from `CAPS_FROM`; then every
 /// slot, in slot order, takes the next point of its tree the engine offers (the style, its
 /// upgrades, its capstone: option 0).
@@ -317,7 +324,7 @@ pub fn warmed_up_party(party: u8) -> Engine {
 mod tests {
     use super::*;
     use crate::engine::{Load, Outcome};
-    use crate::limits::{MAX_LINGER_TARGETS, MAX_SIZE_STACKS};
+    use crate::limits::MAX_SIZE_STACKS;
 
     fn state_of(e: &Engine) -> (&crate::sim::World, &crate::sim::state::State) {
         match e.run() {
@@ -349,19 +356,17 @@ mod tests {
         assert_eq!(places * 2, s.lingers.len(), "half place, half player");
     }
 
-    /// B1, after the tick: each area has pulsed on the crowd (a pulse hits at most
-    /// `MAX_LINGER_TARGETS` foes).
+    /// B1, after the tick: each area has pulsed and begun its next wait.
     #[test]
     fn every_area_pulses_on_the_measured_tick() {
         let mut engine = warmed_up_party(PARTY);
-        step_party(&mut engine, WARMUP_TICKS + 1, PARTY);
+        play_measured(&mut engine, WARMUP_TICKS + 1);
         let (_, s) = state_of(&engine);
         assert_eq!(s.lingers.len(), usize::from(PARTY) * MAX_LINGERS_PER_OWNER);
         assert!(
             s.lingers.iter().all(|l| l.next_pulse == l.rate_ticks),
             "every area pulsed and began its next wait"
         );
-        let _ = MAX_LINGER_TARGETS;
     }
 
     /// B2: every present slot's stacks stand at the world's cap (4 in the bundled pack; the
@@ -383,10 +388,12 @@ mod tests {
         assert_eq!(MAX_SIZE_STACKS, 8, "the clamp");
         // The Yo-Yo's base cap is 3; Echo String adds none (Big Top's spirit makes it 4, in a
         // style that queues no repeat), so 3 is the bundled reach of this case.
+        let (world, s) = state_of(&engine);
+        let base = world.weapon_of(s, PlayerIdx::new(0).unwrap()).unwrap();
         assert_eq!(
             snap.players[0].size.as_ref().unwrap().max_stacks,
-            3,
-            "the bundled reach"
+            base.size_stacks.unwrap().max_stacks,
+            "the weapon's own cap: the style adds none"
         );
     }
 
@@ -439,7 +446,7 @@ mod tests {
             let (_, s) = state_of(&engine);
             assert_eq!(s.lingers.len(), 12, "tick {tick}");
             assert_eq!(s.repeats.len(), MAX_REPEATS_QUEUED, "tick {tick}");
-            step_party(&mut engine, tick, PARTY);
+            play_measured(&mut engine, tick);
             assert_eq!(engine.outcome(), Outcome::Running, "tick {tick}");
             let load = engine.load();
             assert_eq!(load.orbs, 32, "tick {tick}");

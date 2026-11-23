@@ -477,7 +477,7 @@ fn the_areas_ticks_after_the_measured_one_allocate_nothing() {
     let mut engine = areas_case::warmed_up_party(areas_case::PARTY);
     let from = areas_case::WARMUP_TICKS + 1;
     for tick in from..=from + 60 {
-        let counts = counted3(|| areas_case::play_party(&mut engine, tick, areas_case::PARTY));
+        let counts = counted3(|| areas_case::play_measured(&mut engine, tick));
         assert_eq!(
             counts,
             pin(0, 0, 0),
