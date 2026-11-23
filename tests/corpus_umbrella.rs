@@ -739,10 +739,11 @@ fn rune_bloom_kept() -> UmbrellaReach {
 fn parry_plunge_kept() -> UmbrellaReach {
     UmbrellaReach {
         picks: picks(),
-        evaded: vec![110, 210],
-        windows: vec![112, 212],
-        taken: vec![(120, 30), (220, 34)],
-        // No counter is taken after the capstone: the refund predicates hold vacuously.
+        // The last take is after the capstone, with its refund.
+        evaded: vec![110, 210, 410],
+        windows: vec![112, 212, 412],
+        taken: vec![(120, 30), (220, 34), (420, 34)],
+        refunds: vec![422],
         ..UmbrellaReach::default()
     }
 }
@@ -862,25 +863,30 @@ fn the_parry_plunge_promise_names_each_missed_predicate() {
     let mut r = parry_plunge_kept();
     r.taken = vec![(90, 30)];
     miss_of(parry_plunge_miss(&r), "no counter taken");
-    // The capstone's refund. The blessed replay takes no counter after the capstone, so the
-    // predicate is vacuous there (a steering follow-up will make it bite); a taken counter after
-    // the capstone is what it reads, with a refund beside it.
-    let after_cap = || {
-        let mut r = parry_plunge_kept();
-        r.evaded.push(410);
-        r.windows.push(412);
-        r.taken.push((420, 34));
-        r.refunds = vec![422];
-        r
-    };
-    assert_eq!(parry_plunge_miss(&after_cap()), None);
-    let mut r = after_cap();
+    // The capstone's refund: a counter taken at or after the capstone, paid within `PAY_WITHIN`.
+    let mut r = parry_plunge_kept();
+    r.taken.truncate(2);
     r.refunds.clear();
+    miss_of(
+        parry_plunge_miss(&r),
+        "no counter taken at or after the capstone",
+    );
+    let mut r = parry_plunge_kept();
+    r.refunds.clear();
+    miss_of(
+        parry_plunge_miss(&r),
+        "no evade refund at or after the capstone",
+    );
+    // Two takes after the capstone, one refund: the per-take predicate.
+    let mut r = parry_plunge_kept();
+    r.evaded.push(510);
+    r.windows.push(512);
+    r.taken.push((520, 34));
     miss_of(parry_plunge_miss(&r), "has no evade refund");
-    let mut r = after_cap();
+    let mut r = parry_plunge_kept();
     r.refunds = vec![122, 422];
     miss_of(parry_plunge_miss(&r), "refund before the capstone");
-    let mut r = after_cap();
+    let mut r = parry_plunge_kept();
     r.refunds = vec![430];
     miss_of(parry_plunge_miss(&r), "refund with no counter take");
 }
