@@ -335,12 +335,12 @@ fn the_expertise_holds_three_styles_one_choice_per_level_and_the_umbrellas_commo
     assert_eq!(kinds(&style("encore")), ["encore"]);
     assert_eq!(
         kinds(&style("down_specialist")),
-        ["knockdown_steps", "down_bonus_pct"]
+        ["knockdown_steps", "down_bonus_pct", "smash_damage_pct"]
     );
 }
 
 #[test]
-fn the_tuna_names_fifteen_kinds_and_the_pack_loads_its_tree_and_styles() {
+fn the_tuna_names_sixteen_kinds_and_the_pack_loads_its_tree_and_styles() {
     let ex = Expertise::bundled();
     let w = ex
         .weapons()
@@ -358,9 +358,9 @@ fn the_tuna_names_fifteen_kinds_and_the_pack_loads_its_tree_and_styles() {
                 .count(),
         );
     }
-    // Spring Tide 6, Encore 4, Down Specialist 5.
-    assert_eq!(per_style, [6, 4, 5]);
-    assert_eq!(per_style.iter().sum::<usize>(), 15);
+    // Spring Tide 6, Encore 4, Down Specialist 6 (the smash damage percent is the sixth).
+    assert_eq!(per_style, [6, 4, 6]);
+    assert_eq!(per_style.iter().sum::<usize>(), 16);
 
     let content = Pack::bundled().content();
     let weapons = content.weapons();
@@ -493,6 +493,10 @@ fn down_specialist_knocks_down_the_deep_smashes_and_adds_a_second_hit_at_the_cap
         json!({ "type": "down_bonus_pct", "pct": 50 })
     );
     assert_eq!(
+        s["kinds"][2],
+        json!({ "type": "smash_damage_pct", "pct": 6 })
+    );
+    assert_eq!(
         option(&s, "upgrade_1")["kinds"][0],
         json!({ "type": "knockdown_steps", "steps": [path("AAB")] })
     );
@@ -505,12 +509,14 @@ fn down_specialist_knocks_down_the_deep_smashes_and_adds_a_second_hit_at_the_cap
         json!({ "type": "knockdown_steps", "steps": [],
                 "second_hit": { "steps": [path("AAAAAB")], "pct": 50 } })
     );
-    // `down_bonus_pct` only at the style level.
+    // `down_bonus_pct` and `smash_damage_pct` only at the style level.
     for l in ["upgrade_1", "upgrade_2", "capstone"] {
-        assert!(
-            !kinds(&option(&s, l)).contains(&"down_bonus_pct".to_string()),
-            "{l}"
-        );
+        for name in ["down_bonus_pct", "smash_damage_pct"] {
+            assert!(
+                !kinds(&option(&s, l)).contains(&name.to_string()),
+                "{l} {name}"
+            );
+        }
     }
 }
 
