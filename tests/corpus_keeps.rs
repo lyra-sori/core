@@ -34,6 +34,8 @@ const KEEPS: &[Keep] = &[
     ("runs/time_limit_overtime", 600, "Failed", "|", 0),
     ("runs/trial", 3241, "Failed", "|", 0),
     ("runs/trial_kinds", 3472, "Cleared", "|", 0),
+    ("runs/tuna_encore", 14400, "Running", "|", 27460),
+    ("runs/tuna_spring_tide", 14400, "Running", "|", 27270),
     ("runs/tutorial", 4192, "Cleared", "|", 0),
     ("runs/tutorial_opening", 240, "Running", "|", 0),
     ("runs/umbrella_parry_plunge", 14400, "Running", "|", 17360),
