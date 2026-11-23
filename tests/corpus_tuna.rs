@@ -106,7 +106,10 @@ pub(crate) fn tuna_reach_of(replay: &RunReplay, content: &RunContent) -> TunaRea
                     ..
                 } if r.repeats.last() != Some(&tick) => r.repeats.push(tick),
                 DomainEvent::SweepSet { count, .. } => r.sweeps.push((tick, *count, depth)),
-                DomainEvent::ComboReset => fresh = true,
+                DomainEvent::ComboReset => {
+                    fresh = true;
+                    depth = 0;
+                }
                 DomainEvent::ComboStep { depth: d, .. } => {
                     if fresh {
                         r.starts.push((tick, *d, was_ready));
@@ -286,7 +289,9 @@ fn repeats_of(r: &TunaReach, i: usize, gap: u32) -> (bool, bool) {
 /// and after the capstone; before it a repeat tick but never the pair; after it the pair.
 fn spring_tide_miss(r: &TunaReach, n: &Numbers) -> Option<String> {
     let [t_style, _, _, t_cap] = pick_ticks(r);
-    let top = r.spirit_max?;
+    let Some(top) = r.spirit_max else {
+        return Some("the style never shows a spirit".into());
+    };
     if !r
         .gauge_spent
         .iter()
@@ -505,6 +510,9 @@ fn the_spring_tide_promise_names_each_missed_predicate() {
     let n = bundled_numbers();
     let l = n.charge_level;
     assert_eq!(spring_tide_miss(&spring_tide_kept(), &n), None);
+    let mut r = spring_tide_kept();
+    r.spirit_max = None;
+    miss_of(spring_tide_miss(&r, &n), "never shows a spirit");
     let mut r = spring_tide_kept();
     r.gauge_spent.clear();
     miss_of(spring_tide_miss(&r, &n), "no gauge spend");
