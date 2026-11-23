@@ -153,8 +153,9 @@ pub(super) fn deal_lingers(stage: &World, s: &mut State, events: &mut Vec<Domain
         }
         l.ticks_left > 0
     });
-    // Anything opened meanwhile goes after the kept entries (`push` cannot overflow: the opening
-    // check counts the cap).
+    // Anything opened meanwhile goes after the kept entries. A pulse opens none today
+    // (`open_linger` runs only from the attack runs), so this is empty; the kept entries and the
+    // new ones together stay within the cap only because of that.
     for l in &s.lingers {
         queue.push(*l);
     }
