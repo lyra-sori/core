@@ -34,9 +34,8 @@ const OPENING_HIT_WITHIN: u32 = 2;
 /// A rune's attack lands this many ticks after the fill or the opening that set it off (its
 /// one-tick lag).
 const RUNE_LAG: u32 = 1;
-/// Ticks a payout may follow its counter's take: measured on the blessed Yo-Yo cases (the
-/// Umbrella's own Parry Plunge takes no counter after its capstone), the largest gap between a
-/// `CounterBonusTaken` and the `EvadeRefunded` it paid was 2.
+/// Ticks a payout may follow its counter's take: measured on the blessed Yo-Yo and Parry Plunge
+/// cases, the largest gap between a `CounterBonusTaken` and the `EvadeRefunded` it paid was 2.
 const PAY_WITHIN: u32 = 5;
 /// The depth of the step the capstone's `rune_surge` entry `["main", "main"]` names.
 const CAPSTONE_DEPTH: u8 = 2;
@@ -519,10 +518,9 @@ fn parry_plunge_miss(r: &UmbrellaReach) -> Option<String> {
     refund_miss(r)
 }
 
-/// The capstone's refund (`refund_evade`): none before the capstone, each belonging to a take, and
-/// every counter taken at or after the capstone paid within `PAY_WITHIN` ticks. The blessed
-/// replay takes no counter after its capstone, so the last predicate is vacuous on it; a steering
-/// follow-up will make it bite.
+/// The capstone's refund (`refund_evade`): none before the capstone, each belonging to a take, a
+/// counter taken at or after the capstone with a refund at or after it, and every such counter
+/// paid within `PAY_WITHIN` ticks.
 fn refund_miss(r: &UmbrellaReach) -> Option<String> {
     let t_cap = pick_ticks(r)[3];
     if let Some(t) = r.refunds.iter().find(|&&t| t < t_cap) {
@@ -538,6 +536,18 @@ fn refund_miss(r: &UmbrellaReach) -> Option<String> {
         return Some(format!(
             "refund with no counter take in the {PAY_WITHIN} ticks before tick {t}: {:?}",
             r.taken
+        ));
+    }
+    if !r.taken.iter().any(|&(take, _)| take >= t_cap) {
+        return Some(format!(
+            "no counter taken at or after the capstone (tick {t_cap}): {:?}",
+            r.taken
+        ));
+    }
+    if !r.refunds.iter().any(|&t| t >= t_cap) {
+        return Some(format!(
+            "no evade refund at or after the capstone (tick {t_cap}): {:?}",
+            r.refunds
         ));
     }
     r.taken
