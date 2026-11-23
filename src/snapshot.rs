@@ -383,6 +383,8 @@ pub enum StyleKindView {
     },
     /// The percent more damage to a foe that is down.
     DownBonusPct { pct: u32 },
+    /// The percent of a combo smash swing's damage.
+    SmashDamagePct { pct: u32 },
     /// The bonus to the style's lingering area.
     AreaBonus {
         #[serde(default, skip_serializing_if = "Option::is_none")]

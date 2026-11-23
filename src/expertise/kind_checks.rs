@@ -667,6 +667,11 @@ pub(super) fn check_down_bonus(issue: &mut impl FnMut(String, String), at: &str,
     check_range(issue, at, "pct", pct, (1, MAX_PCT));
 }
 
+/// A smash damage percent's `pct`.
+pub(super) fn check_smash_damage(issue: &mut impl FnMut(String, String), at: &str, pct: u32) {
+    check_range(issue, at, "pct", pct, (1, MAX_PCT));
+}
+
 pub(super) fn check_proc_pct(
     issue: &mut impl FnMut(String, String),
     at: &str,
@@ -709,6 +714,7 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
     let mut stack_set = false;
     let mut gauge_set = false;
     let mut down_bonus_set = false;
+    let mut smash_damage_set = false;
     // The members earlier levels list as knockdown steps.
     let mut knocked: Vec<Vec<Press>> = Vec::new();
     // The tempo's folded `max_stacks` and `speed_pct` over the levels so far, once one named it.
@@ -923,6 +929,15 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                         );
                     }
                     down_bonus_set = true;
+                }
+                StyleKind::SmashDamagePct { .. } => {
+                    if smash_damage_set {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the style already sets the smash damage".into(),
+                        );
+                    }
+                    smash_damage_set = true;
                 }
                 StyleKind::AreaBonus(_) => {
                     if area_here {
