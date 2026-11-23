@@ -41,6 +41,11 @@ pub fn combo_input(engine: &Engine, tick: u32) -> Input {
     input
 }
 
+/// The shared bot with the charge of the Tuna's Spring Tide held to `level` and then let go. Stub.
+pub fn charge_input(_level: u8) -> impl Fn(&Engine, u32) -> Input {
+    run_input
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,5 +197,116 @@ mod tests {
                 "depth {depth} tick {t}"
             );
         });
+    }
+
+    fn tuna_setup(world: u64) -> RunSetup {
+        RunSetup {
+            seed: world,
+            weapon: "giant_tuna".into(),
+            unlocked_styles: Some(vec!["spring_tide".into()]),
+            ..time_limit_setup()
+        }
+    }
+
+    /// A Spring Tide recorder stepped with `charge_input(level)` until `stop` holds on the engine
+    /// after a tick; `check` is called before each step with the engine and the tick. The bound
+    /// fails the test.
+    fn tuna_run(
+        level: u8,
+        bound: u32,
+        mut check: impl FnMut(&Engine, u32, Input),
+        mut stop: impl FnMut(&RunRecorder) -> bool,
+    ) -> RunRecorder {
+        let bot = PartyBot::building(1);
+        let mut rec = RunRecorder::start_with(&tuna_setup(1), RunContent::bundled()).unwrap();
+        let input = charge_input(level);
+        while !stop(&rec) {
+            let t = rec.engine().tick();
+            assert!(t < bound, "no stop by tick {bound}");
+            check(rec.engine(), t, input(rec.engine(), t));
+            step(&mut rec, &bot, &input);
+        }
+        rec
+    }
+
+    #[test]
+    fn without_a_charge_it_is_the_zone_bot() {
+        let mut ticks = 0;
+        tuna_run(
+            2,
+            600,
+            |e, t, got| {
+                if e.snapshot().players[0].charge.is_none() {
+                    assert_eq!(got, base(e, t), "{t}");
+                    ticks += 1;
+                }
+            },
+            |rec| rec.engine().tick() >= 600,
+        );
+        assert!(ticks > 0, "a charge held all 600 ticks");
+    }
+
+    #[test]
+    fn a_charge_below_the_level_holds_smash() {
+        let mut seen = false;
+        tuna_run(
+            2,
+            6_000,
+            |e, _, got| {
+                if let Some(c) = e.snapshot().players[0].charge
+                    && c.level < 2
+                {
+                    assert!(got.smash && !got.main, "{c:?} {got:?}");
+                    seen = true;
+                }
+            },
+            |rec| rec.engine().tick() >= 1_800,
+        );
+        assert!(seen, "no charge below level 2 in 1,800 ticks");
+    }
+
+    #[test]
+    fn at_the_level_it_lets_go() {
+        let mut seen = false;
+        tuna_run(
+            2,
+            6_000,
+            |e, _, got| {
+                if let Some(c) = e.snapshot().players[0].charge
+                    && c.level >= 2
+                {
+                    assert!(!got.smash && !got.main, "{c:?} {got:?}");
+                    seen = true;
+                }
+            },
+            |rec| rec.engine().tick() >= 1_800,
+        );
+        assert!(seen, "no charge at level 2 in 1,800 ticks");
+    }
+
+    #[test]
+    fn it_releases_a_charge_at_the_level_on_the_tuna() {
+        // A release at the asked level, within 1,200 ticks of the style pick, on world 1.
+        let mut picked = None;
+        let mut released = None;
+        tuna_run(
+            2,
+            6_000,
+            |_, _, _| {},
+            |rec| {
+                let e = rec.engine();
+                if picked.is_none() && e.snapshot().players[0].spirit.is_some() {
+                    picked = Some(e.tick());
+                }
+                if released.is_none() {
+                    released = e.events().iter().find_map(|ev| match ev {
+                        DomainEvent::ChargeReleased { level, .. } => Some(*level),
+                        _ => None,
+                    });
+                }
+                released.is_some() || picked.is_some_and(|p| e.tick() > p + 1_200)
+            },
+        );
+        assert_eq!(released, Some(2), "picked at {picked:?}");
     }
 }
