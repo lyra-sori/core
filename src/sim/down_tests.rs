@@ -1833,6 +1833,95 @@ fn a_savepoint_keeps_the_second_hit_bit() {
     }
 }
 
+// ---- The smash damage percent ----
+
+fn smash_pct(pct: u32) -> Value {
+    json!({ "type": "smash_damage_pct", "pct": pct })
+}
+
+/// The style names the smash damage percent (or nothing), and the smash has no effect of its own.
+fn smashing(own: Vec<Value>) -> Setup {
+    down_setup(own).smash_effect(Value::Null)
+}
+
+/// S1: the percent scales the player's smash swings only, exactly: the swing's damage is fixed
+/// when it starts, so the press bonus rides on the scaled number.
+#[test]
+fn the_smash_percent_scales_the_smash_swings_only() {
+    let plain = smashing(vec![]);
+    let scaled = smashing(vec![smash_pct(25)]);
+    for presses in ["B", "AB", "AAAAAB"] {
+        let y = hit_damage(&plain, presses, false, false);
+        assert!(y >= 4, "{presses}: {y}");
+        let got = hit_damage(&scaled, presses, false, false);
+        assert!(
+            got.abs_diff(y / 4) <= 1,
+            "{presses}: {got} against a quarter of {y}"
+        );
+        assert!(got < y, "{presses}");
+    }
+    // The normals' last press is no smash.
+    for presses in ["A", "AAAAA"] {
+        assert_eq!(
+            hit_damage(&scaled, presses, false, false),
+            hit_damage(&plain, presses, false, false),
+            "{presses}"
+        );
+    }
+}
+
+/// S2: a style naming no percent, one naming only the bonus and a percent of 100 deal the plain
+/// amount.
+#[test]
+fn no_percent_or_a_hundred_changes_nothing() {
+    let y = hit_damage(&smashing(vec![]), "AAAAAB", false, false);
+    for own in [vec![bonus(25)], vec![smash_pct(100)]] {
+        assert_eq!(hit_damage(&smashing(own), "AAAAAB", false, false), y);
+    }
+}
+
+/// S3: the percent is the player's own: a party's other player, without the kind, deals the
+/// plain amount in the same run.
+#[test]
+fn the_smash_percent_is_the_players_own() {
+    let setup = smashing(vec![smash_pct(25)]);
+    let swing = |who: u8, with: bool| {
+        let mut r = rig_party(&setup, 1, 2);
+        let (at, facing) = {
+            let s = st(&mut r.e);
+            (s.players[ME].at, s.players[ME].facing)
+        };
+        for (i, style) in [with, !with].into_iter().enumerate() {
+            let me = slot(u8::try_from(i).unwrap());
+            let s = st(&mut r.e);
+            s.players[me].at = at;
+            s.players[me].facing = facing;
+            // Style 0 names the percent; no style names nothing.
+            s.players.career_mut(me).expertise.as_mut().unwrap().style = style.then_some(0);
+        }
+        r.lead = who;
+        r.walk_for(&[who], "B", 40);
+        r.dealt
+    };
+    let plain = hit_damage(&smashing(vec![]), "B", false, false);
+    assert_eq!(swing(0, false), plain);
+    assert!(swing(0, true) < plain);
+    assert_eq!(swing(1, true), plain);
+}
+
+/// S4: the percent follows the places taken, and a style change clears it.
+#[test]
+fn the_smash_percent_follows_the_places_taken() {
+    let setup = smashing(vec![]).level(0, vec![smash_pct(25)]);
+    let plain = hit_damage(&smashing(vec![]), "B", false, false);
+    for (taken, scaled) in [(0usize, false), (1, true)] {
+        let mut r = rig(&setup, 1);
+        places(&mut r, taken);
+        r.walk("B", 40);
+        assert_eq!(r.dealt < plain, scaled, "{taken} places");
+    }
+}
+
 // ---- Dormancy ----
 
 /// The input script the dormancy runs share: A presses and a smash now and then.
