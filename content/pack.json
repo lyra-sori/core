@@ -7906,7 +7906,8 @@
   "perfect_evade_cooldown_ticks": 300,
   "perfect_evade_reach": 51200,
   "perfect_evade_slow_every": 2,
-  "orb_clear_radius": 25600
+  "orb_clear_radius": 25600,
+  "sweep_min_enemies": 5
 },
   "starting_unlocks": {
   "free_weapon": "giant_sword",
