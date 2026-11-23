@@ -24,7 +24,7 @@ fn rewards_json() -> Value {
 }
 
 fn expertise_json() -> Value {
-    serde_json::from_slice(crate::before::EXPERTISE).unwrap()
+    crate::before::expertise_file()
 }
 
 fn parse_rewards(v: &Value) -> Result<Rewards, Error> {
