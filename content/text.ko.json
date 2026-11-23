@@ -71,6 +71,22 @@
     "description": "피해가 10% 늘어요",
     "title": "피해"
   },
+  "expertise/down_specialist": {
+    "description": "깊은 강타의 파동이 적을 쓰러뜨리고, 쓰러진 적은 강타에 더 큰 피해를 받아요",
+    "title": "쓰러뜨리기 달인"
+  },
+  "expertise/down_specialist_cap": {
+    "description": "마지막 강타의 파동이 그 안의 쓰러진 적을 모두 50% 피해로 한 번 더 때려요",
+    "title": "쓰러뜨리기 달인 정점"
+  },
+  "expertise/down_specialist_up_1": {
+    "description": "두 번 공격한 뒤의 강타도 적을 쓰러뜨려요",
+    "title": "쓰러뜨리기 달인 Ⅰ"
+  },
+  "expertise/down_specialist_up_2": {
+    "description": "쓰러졌던 적이 일어난 뒤 1초 동안 취약 상태로 남아요",
+    "title": "쓰러뜨리기 달인 Ⅱ"
+  },
   "expertise/echo_string": {
     "description": "강타가 끌어당기는 대신 출혈을 일으키고, 모든 던지기가 같은 선을 따라 두 번 더 때려요",
     "title": "메아리 줄"
@@ -86,6 +102,22 @@
   "expertise/echo_string_up_2": {
     "description": "던지기의 바깥쪽 절반을 맞힌 반복 타격이 크기 중첩을 하나 더하며, 던지기당 한 번이에요",
     "title": "메아리 줄 Ⅱ"
+  },
+  "expertise/encore": {
+    "description": "마지막 강타가 적 무리나 경직된 보스를 맞히면 다음 연속 공격이 더 깊은 단계에서 더 빠르게 시작돼요",
+    "title": "앙코르"
+  },
+  "expertise/encore_cap": {
+    "description": "앙코르 중에는 파동이 공격을 한 번 더 센 만큼 강해져요",
+    "title": "앙코르 정점"
+  },
+  "expertise/encore_up_1": {
+    "description": "앙코르가 연속 공격을 세 번째가 아닌 네 번째 공격부터 시작해요",
+    "title": "앙코르 Ⅰ"
+  },
+  "expertise/encore_up_2": {
+    "description": "앙코르 지속 시간이 3초에서 5초로 늘어요",
+    "title": "앙코르 Ⅱ"
   },
   "expertise/foresight_counter": {
     "description": "강타를 모아 치고, 적을 밀어내며 완벽한 회피 직후 반격해요",
@@ -202,6 +234,22 @@
   "expertise/spirit_blade_up_2": {
     "description": "세 번째 공격을 모으면 각 단계에 25% 더 빨리 도달해요",
     "title": "정령검 Ⅱ"
+  },
+  "expertise/spring_tide": {
+    "description": "모든 강타를 모아 치고, 비늘 게이지를 채워 꽉 찬 일격으로 정령 단계를 올려요",
+    "title": "한사리"
+  },
+  "expertise/spring_tide_cap": {
+    "description": "정령 3단계에서 2단계까지 모은 강타가 60% 피해의 세 번째 파동을 보내요",
+    "title": "한사리 정점"
+  },
+  "expertise/spring_tide_up_1": {
+    "description": "강타 없이 정령 단계가 유지되는 시간이 20초에서 30초로 늘어요",
+    "title": "한사리 Ⅰ"
+  },
+  "expertise/spring_tide_up_2": {
+    "description": "꽉 찬 일격이 정령 단계를 두 단계 올려요",
+    "title": "한사리 Ⅱ"
   },
   "expertise/swiftness": {
     "description": "이동 속도가 5% 빨라져요",
