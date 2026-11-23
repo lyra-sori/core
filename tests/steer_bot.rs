@@ -1,4 +1,4 @@
-//! Steering for the Yo-Yo run cases that the shared run bot (`zone_bot::run_input`) cannot play:
+//! Steering for the Yo-Yo and Umbrella run cases that the shared run bot (`zone_bot::run_input`) cannot play:
 //! it evades only before `BRAVE_FROM` and presses `main` three times in a 60-tick cycle, so a
 //! counter is never taken late in a run and a combo never reaches its fifth step. Beside
 //! `zone_bot.rs`, not in `common`: `tests/common/` is a bench input.

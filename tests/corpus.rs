@@ -1468,8 +1468,8 @@ fn run_definitions() -> Vec<RunDefinition> {
         ),
         // The Umbrella with one style locked, played 4 minutes: Rune Bloom's spin that opens with a
         // rune fire and its rune fills, with the explosion rune held from tick 0; Parry Plunge's
-        // counter taken after a perfect evade; Rain Dance's repeats, steered to the capstone's
-        // fifth step.
+        // counters taken after a perfect evade, the capstone's too, steered; Rain Dance's repeats,
+        // steered to the capstone's fifth step.
         equipment_run_definition(
             "umbrella_rune_bloom",
             UMBRELLA_RUNE_BLOOM_SEED,
@@ -1645,12 +1645,16 @@ pub(crate) fn equipment_run_definition(name: &str, seed: u64, bot_seed: u64) -> 
                 starting_rune: (style == "rune_bloom").then(|| "explosion".into()),
                 ..limited
             });
-            // Rain Dance is steered: the shared bot never reaches the fifth step of a combo
-            // (`tests/steer_bot.rs`). The shared bot's evades before tick 2,400 take Parry
-            // Plunge's counter, and the spin is the gauge's full press the bot makes.
+            // Rain Dance and Parry Plunge are steered (`tests/steer_bot.rs`): the shared bot never
+            // reaches the fifth step of a combo and takes no counter after tick 2,400, so none
+            // after the capstone. The spin is the gauge's full press the bot makes.
             let commands = match style {
                 "rain_dance" => {
                     let input = crate::steer_bot::combo_input;
+                    play_equipment_run_with(&setup, bundled, UMBRELLA_TICKS, input, &bot)
+                }
+                "parry_plunge" => {
+                    let input = crate::steer_bot::counter_input;
                     play_equipment_run_with(&setup, bundled, UMBRELLA_TICKS, input, &bot)
                 }
                 _ => play_equipment_run_from(&setup, UMBRELLA_TICKS, &bot),

@@ -950,3 +950,40 @@ fn the_combo_input_reaches_depth_5_on_the_umbrella() {
         assert!(deep, "no depth 5 step in 3,000 ticks of world {world}");
     }
 }
+
+#[test]
+fn the_counter_input_takes_a_counter_on_the_umbrella() {
+    use crate::party_bot::PartyBot;
+    use stella_rain_core::input::Input;
+    use stella_rain_core::run_content::RunContent;
+    use stella_rain_core::run_replay::RunRecorder;
+    use stella_rain_core::run_setup::RunSetup;
+    for world in 1..=2 {
+        let setup = RunSetup {
+            seed: world,
+            weapon: WEAPON.into(),
+            unlocked_styles: Some(vec!["parry_plunge".into()]),
+            ..crate::common::run::time_limit_setup()
+        };
+        let bot = PartyBot::building(1);
+        let mut rec = RunRecorder::start_with(&setup, RunContent::bundled()).unwrap();
+        let mut late = false;
+        for _ in 0..6_000 {
+            let t = rec.engine().tick();
+            let mut input = crate::steer_bot::counter_input(rec.engine(), t);
+            input.action = bot.action(rec.engine(), 0, t);
+            rec.step(&[input, Input::default(), Input::default()])
+                .unwrap();
+            late |= rec.engine().tick() >= 2_400
+                && rec
+                    .engine()
+                    .events()
+                    .iter()
+                    .any(|e| matches!(e, DomainEvent::CounterBonusTaken { .. }));
+        }
+        assert!(
+            late,
+            "no counter taken at tick 2,400 or later in 6,000 ticks of world {world}"
+        );
+    }
+}
