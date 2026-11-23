@@ -951,6 +951,8 @@ fn the_combo_input_reaches_depth_5_on_the_umbrella() {
     }
 }
 
+/// `counter_input` takes a counter at or after tick 2,400 on the Umbrella, which the shared bot
+/// never does (it evades only before then).
 #[test]
 fn the_counter_input_takes_a_counter_on_the_umbrella() {
     use crate::party_bot::PartyBot;
