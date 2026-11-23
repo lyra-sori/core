@@ -118,7 +118,7 @@ pub const UMBRELLA_RUNE_BLOOM_BOT_SEED: u64 = 6;
 /// of the case.
 pub const UMBRELLA_PARRY_PLUNGE_SEED: u64 = 2;
 /// The building bot's seed of the `umbrella_parry_plunge` run case.
-pub const UMBRELLA_PARRY_PLUNGE_BOT_SEED: u64 = 2;
+pub const UMBRELLA_PARRY_PLUNGE_BOT_SEED: u64 = 4;
 
 /// The world seed of the `umbrella_rain_dance` run case, found by `search_corpus_run_seeds`: the
 /// first world seed in 1..=20 (with `UMBRELLA_RAIN_DANCE_BOT_SEED`) whose run keeps the promise of

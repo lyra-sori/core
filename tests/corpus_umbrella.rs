@@ -34,9 +34,8 @@ const OPENING_HIT_WITHIN: u32 = 2;
 /// A rune's attack lands this many ticks after the fill or the opening that set it off (its
 /// one-tick lag).
 const RUNE_LAG: u32 = 1;
-/// Ticks a payout may follow its counter's take: measured on the blessed Yo-Yo cases (the
-/// Umbrella's own Parry Plunge takes no counter after its capstone), the largest gap between a
-/// `CounterBonusTaken` and the `EvadeRefunded` it paid was 2.
+/// Ticks a payout may follow its counter's take: measured on the blessed Yo-Yo and Parry Plunge
+/// cases, the largest gap between a `CounterBonusTaken` and the `EvadeRefunded` it paid was 2.
 const PAY_WITHIN: u32 = 5;
 /// The depth of the step the capstone's `rune_surge` entry `["main", "main"]` names.
 const CAPSTONE_DEPTH: u8 = 2;
@@ -519,10 +518,9 @@ fn parry_plunge_miss(r: &UmbrellaReach) -> Option<String> {
     refund_miss(r)
 }
 
-/// The capstone's refund (`refund_evade`): none before the capstone, each belonging to a take, and
-/// every counter taken at or after the capstone paid within `PAY_WITHIN` ticks. The blessed
-/// replay takes no counter after its capstone, so the last predicate is vacuous on it; a steering
-/// follow-up will make it bite.
+/// The capstone's refund (`refund_evade`): none before the capstone, each belonging to a take, a
+/// counter taken at or after the capstone with a refund at or after it, and every such counter
+/// paid within `PAY_WITHIN` ticks.
 fn refund_miss(r: &UmbrellaReach) -> Option<String> {
     let t_cap = pick_ticks(r)[3];
     if let Some(t) = r.refunds.iter().find(|&&t| t < t_cap) {
@@ -538,6 +536,18 @@ fn refund_miss(r: &UmbrellaReach) -> Option<String> {
         return Some(format!(
             "refund with no counter take in the {PAY_WITHIN} ticks before tick {t}: {:?}",
             r.taken
+        ));
+    }
+    if !r.taken.iter().any(|&(take, _)| take >= t_cap) {
+        return Some(format!(
+            "no counter taken at or after the capstone (tick {t_cap}): {:?}",
+            r.taken
+        ));
+    }
+    if !r.refunds.iter().any(|&t| t >= t_cap) {
+        return Some(format!(
+            "no evade refund at or after the capstone (tick {t_cap}): {:?}",
+            r.refunds
         ));
     }
     r.taken
@@ -739,10 +749,11 @@ fn rune_bloom_kept() -> UmbrellaReach {
 fn parry_plunge_kept() -> UmbrellaReach {
     UmbrellaReach {
         picks: picks(),
-        evaded: vec![110, 210],
-        windows: vec![112, 212],
-        taken: vec![(120, 30), (220, 34)],
-        // No counter is taken after the capstone: the refund predicates hold vacuously.
+        // The last take is after the capstone, with its refund.
+        evaded: vec![110, 210, 410],
+        windows: vec![112, 212, 412],
+        taken: vec![(120, 30), (220, 34), (420, 34)],
+        refunds: vec![422],
         ..UmbrellaReach::default()
     }
 }
@@ -862,25 +873,30 @@ fn the_parry_plunge_promise_names_each_missed_predicate() {
     let mut r = parry_plunge_kept();
     r.taken = vec![(90, 30)];
     miss_of(parry_plunge_miss(&r), "no counter taken");
-    // The capstone's refund. The blessed replay takes no counter after the capstone, so the
-    // predicate is vacuous there (a steering follow-up will make it bite); a taken counter after
-    // the capstone is what it reads, with a refund beside it.
-    let after_cap = || {
-        let mut r = parry_plunge_kept();
-        r.evaded.push(410);
-        r.windows.push(412);
-        r.taken.push((420, 34));
-        r.refunds = vec![422];
-        r
-    };
-    assert_eq!(parry_plunge_miss(&after_cap()), None);
-    let mut r = after_cap();
+    // The capstone's refund: a counter taken at or after the capstone, paid within `PAY_WITHIN`.
+    let mut r = parry_plunge_kept();
+    r.taken.truncate(2);
     r.refunds.clear();
+    miss_of(
+        parry_plunge_miss(&r),
+        "no counter taken at or after the capstone",
+    );
+    let mut r = parry_plunge_kept();
+    r.refunds.clear();
+    miss_of(
+        parry_plunge_miss(&r),
+        "no evade refund at or after the capstone",
+    );
+    // Two takes after the capstone, one refund: the per-take predicate.
+    let mut r = parry_plunge_kept();
+    r.evaded.push(510);
+    r.windows.push(512);
+    r.taken.push((520, 34));
     miss_of(parry_plunge_miss(&r), "has no evade refund");
-    let mut r = after_cap();
+    let mut r = parry_plunge_kept();
     r.refunds = vec![122, 422];
     miss_of(parry_plunge_miss(&r), "refund before the capstone");
-    let mut r = after_cap();
+    let mut r = parry_plunge_kept();
     r.refunds = vec![430];
     miss_of(parry_plunge_miss(&r), "refund with no counter take");
 }
@@ -932,5 +948,44 @@ fn the_combo_input_reaches_depth_5_on_the_umbrella() {
                 .any(|e| matches!(e, DomainEvent::ComboStep { depth: 5, .. }));
         }
         assert!(deep, "no depth 5 step in 3,000 ticks of world {world}");
+    }
+}
+
+/// `counter_input` takes a counter at or after tick 2,400 on the Umbrella, which the shared bot
+/// never does (it evades only before then).
+#[test]
+fn the_counter_input_takes_a_counter_on_the_umbrella() {
+    use crate::party_bot::PartyBot;
+    use stella_rain_core::input::Input;
+    use stella_rain_core::run_content::RunContent;
+    use stella_rain_core::run_replay::RunRecorder;
+    use stella_rain_core::run_setup::RunSetup;
+    for world in 1..=2 {
+        let setup = RunSetup {
+            seed: world,
+            weapon: WEAPON.into(),
+            unlocked_styles: Some(vec!["parry_plunge".into()]),
+            ..crate::common::run::time_limit_setup()
+        };
+        let bot = PartyBot::building(1);
+        let mut rec = RunRecorder::start_with(&setup, RunContent::bundled()).unwrap();
+        let mut late = false;
+        for _ in 0..6_000 {
+            let t = rec.engine().tick();
+            let mut input = crate::steer_bot::counter_input(rec.engine(), t);
+            input.action = bot.action(rec.engine(), 0, t);
+            rec.step(&[input, Input::default(), Input::default()])
+                .unwrap();
+            late |= rec.engine().tick() >= 2_400
+                && rec
+                    .engine()
+                    .events()
+                    .iter()
+                    .any(|e| matches!(e, DomainEvent::CounterBonusTaken { .. }));
+        }
+        assert!(
+            late,
+            "no counter taken at tick 2,400 or later in 6,000 ticks of world {world}"
+        );
     }
 }
