@@ -23,21 +23,22 @@ numbers.
 
 - A `rules.json` key read into `Tuning` (`src/rules.rs`; `COMBAT_RULE_KEYS` in `tests/common/mod.rs` lists them: poise damage,
   flinch, the hard-control list, `vulnerable`, the stagger numbers, knockdown, the counter stun, `ranged_grace_ticks`, the perfect
-  evade, `orb_clear_radius`); a field of an enemy, boss or attack phase (`poise`, `stagger_max`, `counterable`, `poise_damage`,
+  evade, `orb_clear_radius`; and the crowd sweep key `sweep_min_enemies`, which the bundled rules name so the Encore loads and
+  `COMBAT_RULE_KEYS` does not list); a field of an enemy, boss or attack phase (`poise`, `stagger_max`, `counterable`, `poise_damage`,
   `advance`: `behaviour.rs`, `attack.rs`); or a style kind (`weapon-styles.md`).
 - An absent key or a kind no style names is off: one bool test (`World::has_stagger`, `has_down`, `has_gauge`, ...), no state
   moved. `sim_version` 2 only (ADR-REPL-2).
 - The bundled content ships them on: the combat keys, poise and `stagger_max` on every enemy and boss, the ranged grace, the
   perfect evade, the orb clear and the shipped styles' kinds; the `rally_*` keys are not shipped. A test that assumed a rule off
-  starts from `dormant_rules_value()` and sets its own keys; a test that reads the styles uses `crate::before` (`weapon-tree.md`).
+  starts from `dormant_rules_value()` (it also drops `sweep_min_enemies`) and sets its own keys; a test that reads the styles uses `crate::before` (`weapon-tree.md`).
   A change that turns a rule on moves the corpus, seeds, scan constants, pins and generated sets in the same PR (ADR-SIM-3).
 
 ## State
 
-- A rule's state is `PlayerCombat`, `FoeControl`, `Stagger` and `State.repeats` (`MAX_REPEATS_QUEUED`), and the foe status
+- A rule's state is `PlayerCombat`, `FoeControl`, `Stagger` and `State.repeats` (`MAX_REPEATS_QUEUED`), `State.lingers`, `PlayerState.sweep_hits`, and the foe status
   `repeat_bleed` that the repeat bleed puts on a foe (`StatusKind::RepeatBleed`), and nothing else; a view or an event is derived
   (`state-hash.md`). A new field is a hash move and its own change: format bump, pins, corpus, bench (ADR-SAVE-4).
-- Snapshot fields and events for the gauge, spirit, counter, tempo, trigger, rally, perfect evade and the stagger burst are
+- Snapshot fields and events for the gauge, spirit, counter, tempo, trigger, size, encore, the lingering areas, rally, perfect evade and the stagger burst are
   derived: the app draws them, and a change to one is a schema change (`schema-change` skill).
 
 ## One path per effect

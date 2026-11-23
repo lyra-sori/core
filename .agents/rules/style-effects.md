@@ -51,5 +51,29 @@ combat effect shares are `combat.md`; the bytes are `state-hash.md`.
 - Repeat riders are stored on the queued repeat (`queue_repeats`): `repeat_range_pct` widens a `place` repeat (held to
   `MAX_RANGE_PCT`), `repeat_proc_pct` is its proc factor, `Repeat.stack_given` lets a throw give its size stack once and
   `Repeat.queued` is the tick it was queued; both are saved and hashed.
-- A `step` of a kind that is a group (`normals`, `smashes`) names every member: `StepRef::names(path, depth, dash)` is the one
-  test, and the same grant never reads two members as one.
+
+## Crowd sweep, encore, down kinds, areas
+
+- The crowd sweep (`hit_boxes::land`, `sweep_from_hits`): a player's combo swing records each distinct regular enemy or elite it hits
+  in `PlayerState.sweep_hits` (ascending, at most `MAX_SWEEP_COUNT`; emptied at the swing's first boxed active tick) and emits
+  `SweepSet` once, when the record reaches the rules' `sweep_min_enemies`. The full-gauge attack, a rune's, a skill's and a downed
+  player's swing leave the record as it was.
+- The encore (`combat::encore_check`, at the step's last active phase): a step the grant names that set the sweep, or hit the boss
+  while it was staggered (`STEP_FLAG_BOSS_STAGGERED`, stamped before the hit's own fill), opens a window and sets it ready
+  (`encore_ticks`, `encore_ready`). The first combo started at the root while ready begins `skip_presses` deep (`encore_start`),
+  and the window adds speed and `wave_presses`; a down ends it.
+- The down kinds: a step named by `knockdown_steps` is stamped `STEP_FLAG_KNOCKDOWN` at its start (`stamp_knockdown`) and its
+  hits knock a regular enemy down (`down_hit`, `land_knock_down`) and fill a resisting target's gauge once a hit; a second-hit step
+  (`STEP_FLAG_SECOND_HIT`) deals a percent of the swing's damage again on an enemy already down; `down_bonus_pct` replaces the
+  rules' bonus for the style's own hits, folded with `vulnerable`.
+- Lingering areas (`zones::open_linger`, `deal_lingers`; `State.lingers`): an attack phase's `linger` node opens one when the phase
+  begins, with its numbers fixed then and the style's `area_bonus` applied once. An area is dropped, never replacing an older
+  one, at `MAX_LINGERS_ALIVE`, `MAX_LINGERS_PER_OWNER` or the zone cap. It pulses after the repeats and before the hit boxes land:
+  damage through `damage::land`, `cuts_orbs`, a pull on regular enemies, the owner's ready runes at `proc_pct`; no combo credit.
+  A `place` area outlives a downed owner, a `player` one does not. `opens_with_runes` makes the step owe one rune fire.
+- Step flags (`PlayerCombat::step_flags`) hold what is true of one step and are cleared by `restart_step`; a new flag is a bit
+  in `MAX_STEP_FLAGS`, never a field.
+
+## Tests
+
+- By kind: `tests/style_*.rs`, `tests/sweep_rule.rs`, `tests/press_factor.rs` and the `src/sim/*_tests.rs` units in `paths:`.
