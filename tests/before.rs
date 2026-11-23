@@ -16,7 +16,7 @@ use stella_rain_core::run_setup::RunSetup;
 use stella_rain_core::validate::Error;
 
 /// `content/expertise.json` before the move: the bytes of its placeholder styles.
-pub const EXPERTISE: &[u8] = include_bytes!("fixtures/expertise_before.json");
+const EXPERTISE: &[u8] = include_bytes!("fixtures/expertise_before.json");
 
 /// The pack's `introduced.expertise` table for those IDs, each at the pack's own `sim_version`
 /// (a new ID must carry it, whether or not the bundled table lists the ID).
