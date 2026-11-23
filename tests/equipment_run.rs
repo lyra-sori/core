@@ -3,7 +3,7 @@
 
 use crate::common::equip_run::{equipment_setup, play};
 use crate::common::run::{time_limit_setup, trial_setup};
-use crate::party_bot::{PartyBot, RigParty, RigRun};
+use crate::party_bot::{PartyBot, RigParty, RigRun, Steer};
 use crate::run_play::{
     EQUIP_RIG_SEEDS, equipment_rig, party_inputs_with, play_equipment_run, play_equipment_run_from,
     play_equipment_run_in, play_equipment_run_with,
@@ -148,6 +148,7 @@ fn a_bot_without_builds_records_no_action() {
     let bot = PartyBot {
         seed: EQUIP_RIG_SEEDS[0].1,
         builds: false,
+        steer: Steer::Plain,
     };
     let commands = play_equipment_run_with(
         &case.setup,

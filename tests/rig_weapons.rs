@@ -223,7 +223,12 @@ fn every_weapon_run_survives_and_replays() {
         let bytes = p.replay.to_bytes();
         assert!(bytes.len() < 64 * 1024, "{what}: {} bytes", bytes.len());
         let v = verify_run(&bytes).unwrap_or_else(|e| panic!("{what}: {e:?}"));
-        assert_eq!(v.outcome, Outcome::Running, "{what} ended at {}", p.replay.ticks);
+        assert_eq!(
+            v.outcome,
+            Outcome::Running,
+            "{what} ended at {}",
+            p.replay.ticks
+        );
         assert_eq!(p.replay.ticks, RUN_TICKS, "{what}");
         let mut engine =
             Engine::start_party_with(&p.replay.setup, Pack::bundled().content(), 1).unwrap();
@@ -269,7 +274,9 @@ fn every_style_of_every_weapon_is_picked_by_some_seed() {
                 replay,
             };
             let ids = picked_ids(&p);
-            let first = ids.first().unwrap_or_else(|| panic!("{weapon}: no pick, seed {seed}"));
+            let first = ids
+                .first()
+                .unwrap_or_else(|| panic!("{weapon}: no pick, seed {seed}"));
             let at = usize::try_from(mix(seed, 0, 5) % 3).unwrap();
             assert_eq!(first, styles[at], "{weapon} seed {seed}");
             taken.insert(first.clone());
