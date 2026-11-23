@@ -348,10 +348,10 @@ fn actions_per_slot(replay: &RunReplay) -> [u32; 3] {
 /// What the rig cases hold of downs and revives: per case the counts of `PlayerDowned`,
 /// `PlayerRevived` and `PlayerOut`, the tick of the first down and of the first revive (the
 /// engine's tick count after the step), and the final hash. From the seed search; the hashes
-/// re-pinned when the combat fields joined the state hash, then for the counter-bonus mark, then for the shipped ranged grace, then for the Wave 3 fields, then for the swing's hit record in place of `sweep_count`, then for `step_flags`.
+/// re-pinned when the combat fields joined the state hash, then for the counter-bonus mark, then for the shipped ranged grace, then for the Wave 3 fields, then for the swing's hit record in place of `sweep_count`, then for `step_flags`, then for the bundled rules naming `sweep_min_enemies` (the downs, revives and their ticks are as they were).
 const RIG_EVENTS: [(&str, [u32; 3], u32, u32, &str); 2] = [
-    ("two_revive", [1, 1, 0], 2074, 2254, "984ddf6c2a3f0567"),
-    ("three_revive", [3, 3, 0], 2254, 2434, "a9f601664ab6ee3f"),
+    ("two_revive", [1, 1, 0], 2074, 2254, "e865a553a02fe36e"),
+    ("three_revive", [3, 3, 0], 2254, 2434, "fb7f271ed93cb222"),
 ];
 
 /// What the building rig cases hold: per case and slot the actions the bot made, as `[equip,

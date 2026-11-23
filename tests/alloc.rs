@@ -236,12 +236,16 @@ pub(crate) const BENCH_TICK_ALLOCS: [(&str, Allocs); 7] = [
 /// `tick_down_and_revive` walks the slots from a copy of the presence mask and builds no list, which
 /// also took 8 allocs and 8 frees (one list per played tick) off each rollback: `rollback` 345 -> 337
 /// (frees 8 -> 0), `rollback_equip` 459 -> 451 (frees 119 -> 111), `rollback_combat_3p` 351 -> 343 (frees 8 -> 0).
+/// Then up, once, on the maintainer's word: the bundled rules name `sweep_min_enemies`, so a rollback's clone copies each
+/// player's non-empty swing record (a clone allocates its copy; the rolled-back ticks add one realloc to it): `rollback` 337 -> 340
+/// (reallocs 14 -> 15), `rollback_equip` 451 -> 454, `rollback_combat` 331 -> 332, `rollback_combat_3p` 343 -> 346. The record is state the
+/// run holds, not tick cost: every steady tick stays at 0.
 pub(crate) const PARTY_BENCH_ALLOCS: [(&str, Allocs); 5] = [
     ("worst_tick_3p", pin(0, 0, 0)),
-    ("rollback", pin(337, 14, 0)),
-    ("rollback_equip", pin(451, 23, 111)),
-    ("rollback_combat", pin(331, 11, 0)),
-    ("rollback_combat_3p", pin(343, 11, 0)),
+    ("rollback", pin(340, 15, 0)),
+    ("rollback_equip", pin(454, 23, 111)),
+    ("rollback_combat", pin(332, 11, 0)),
+    ("rollback_combat_3p", pin(346, 11, 0)),
 ];
 
 fn party_pinned(case: &str) -> Allocs {
