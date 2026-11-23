@@ -51,6 +51,17 @@ x86_64 = 6_500_000
 arm64 = 4_900_000
 x86_64 = 5_400_000
 
+# worst_tick_areas: a party of three on the Yo-Yo's Echo String with 12 lingering areas (4 a player,
+# the reachable cap), every player's size stacks at their cap and 64 queued `place` repeats, on the
+# worst_tick crowd (ADR-SIM-5, ADR-SIM-6; `bench_fixtures/areas_case.rs`). CI counts (arm64 / x86_64)
+# on the first run of the case: 4,926,948 / 5,434,752. Locally, removing one cap at a time (x86_64): the
+# areas cost 138,292, the repeats 1,377,543, the stacks nothing; the same repeats as hit lists count
+# 5,054,030, so the costlier `place` variant is kept. Budgets by the margin rule
+# ceil(count * 1.1 / 100_000) * 100_000.
+[worst_tick_areas]
+arm64 = 5_500_000
+x86_64 = 6_000_000
+
 [rollback]
 arm64 = 4_500_000
 x86_64 = 5_000_000

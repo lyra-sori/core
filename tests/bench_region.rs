@@ -31,7 +31,7 @@ fn minute_case(build: fn() -> Run, ticks: u32) -> Allocs {
     counts
 }
 
-fn measured() -> [(&'static str, Allocs); 7] {
+fn measured() -> [(&'static str, Allocs); 8] {
     [
         ("worst_tick", tick_case(bench_fixtures::worst_tick)),
         ("hit_tick", tick_case(bench_fixtures::hit_tick)),
@@ -55,6 +55,10 @@ fn measured() -> [(&'static str, Allocs); 7] {
             "worst_tick_combat",
             tick_case(bench_fixtures::worst_tick_combat),
         ),
+        (
+            "worst_tick_areas",
+            tick_case(bench_fixtures::worst_tick_areas),
+        ),
     ]
 }
 
@@ -77,7 +81,10 @@ fn the_bench_helpers_allocate_as_pinned() {
 fn the_allocation_free_regions_stay_free() {
     let zero = none();
     for (case, counts) in measured() {
-        if !matches!(case, "worst_tick" | "worst_minute" | "worst_tick_combat") {
+        if !matches!(
+            case,
+            "worst_tick" | "worst_minute" | "worst_tick_combat" | "worst_tick_areas"
+        ) {
             assert_eq!(counts, zero, "{case}: (allocs, reallocs, frees)");
         }
     }

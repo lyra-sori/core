@@ -151,6 +151,7 @@ mod repeat;
 mod replay;
 mod reward_kinds;
 mod rewards;
+mod rig_weapons;
 mod rng;
 mod rules;
 mod run_loadout;

@@ -19,6 +19,8 @@ use stella_rain_core::snapshot::{
 
 use crate::common::run::trial_setup;
 use crate::run_play::{Change, PartyCase};
+use crate::steer_bot::{charge_input, combo_input, counter_input};
+use crate::zone_bot::run_input;
 
 /// How near (1/256 pixel) the bot's revive walk gets before it holds `interact`: 40 pixels,
 /// inside the revive range (48 pixels) with room for the 2 pixels a player moves in a tick.
@@ -34,6 +36,25 @@ pub struct PartyBot {
     pub seed: u64,
     /// Plays the equipment actions of an equipment run (`action`); off, the bot makes none.
     pub builds: bool,
+    /// How `input` steers (opt-in; `Plain` is the bot every existing case records).
+    pub steer: Steer,
+}
+
+/// How a bot steers its buttons: `Plain` is `decide` (walk to the nearest enemy, never evade); the
+/// others are the shared run bots of `zone_bot.rs` and `steer_bot.rs`, which keep a slot alive on
+/// the Yo-Yo, the Umbrella and the Giant Tuna and reach their styles. They read slot 0, so a
+/// steered bot plays a party of one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Steer {
+    Plain,
+    /// `zone_bot::run_input`: orb, zone and swing avoidance.
+    Zone,
+    /// `steer_bot::counter_input`: `Zone` that takes an open counter window.
+    Counter,
+    /// `steer_bot::combo_input`: `Zone` that presses the combo through to its fifth step.
+    Combo,
+    /// `steer_bot::charge_input`: `Zone` that holds a charge to this level.
+    Charge(u8),
 }
 
 /// The bot decides on one tick in this many, per slot.
@@ -131,7 +152,11 @@ pub fn sight(engine: &Engine, slot: u8) -> Sight {
 impl PartyBot {
     /// The solo build bot: call `action` with slot 0.
     pub fn building(seed: u64) -> PartyBot {
-        PartyBot { seed, builds: true }
+        PartyBot {
+            seed,
+            builds: true,
+            steer: Steer::Plain,
+        }
     }
 
     /// Slot `slot`'s attack cadence offset.
@@ -331,7 +356,13 @@ impl PartyBot {
 
     /// The buttons of `slot` at `tick`.
     pub fn input(&self, engine: &Engine, slot: u8, tick: u32) -> Input {
-        self.decide(&sight(engine, slot), slot, tick)
+        match self.steer {
+            Steer::Plain => self.decide(&sight(engine, slot), slot, tick),
+            Steer::Zone => run_input(engine, tick),
+            Steer::Counter => counter_input(engine, tick),
+            Steer::Combo => combo_input(engine, tick),
+            Steer::Charge(level) => charge_input(level)(engine, tick),
+        }
     }
 }
 
@@ -348,6 +379,9 @@ pub struct RigParty {
     equipment: bool,
     builds: bool,
     changes: Vec<(u32, Change)>,
+    weapon: Option<String>,
+    styles: Option<Vec<String>>,
+    steer: Steer,
 }
 
 impl RigParty {
@@ -364,7 +398,33 @@ impl RigParty {
             equipment: false,
             builds: false,
             changes: vec![],
+            weapon: None,
+            styles: None,
+            steer: Steer::Plain,
         }
+    }
+
+    /// The weapon of every slot; off, `RunSetup::default()`'s `giant_sword`.
+    pub fn weapon(mut self, weapon: &str) -> RigParty {
+        self.weapon = Some(weapon.into());
+        self
+    }
+
+    /// The styles the run may pick (`RunSetup::unlocked_styles`); off, all of the weapon's.
+    pub fn styles(mut self, styles: &[&str]) -> RigParty {
+        self.styles = Some(styles.iter().map(|s| (*s).into()).collect());
+        self
+    }
+
+    /// How the bot steers (`Steer`); anything but `Plain` reads slot 0 and so needs a party of 1.
+    pub fn steer(mut self, steer: Steer) -> RigParty {
+        assert!(
+            steer == Steer::Plain || self.n == 1,
+            "a steered rig is a party of 1, not {}",
+            self.n
+        );
+        self.steer = steer;
+        self
     }
 
     pub fn mode(mut self, mode: &str) -> RigParty {
@@ -427,6 +487,20 @@ impl RigParty {
         } else {
             setup
         };
+        let setup = match &self.weapon {
+            Some(weapon) => RunSetup {
+                weapon: weapon.as_str().into(),
+                ..setup
+            },
+            None => setup,
+        };
+        let setup = match &self.styles {
+            Some(styles) => RunSetup {
+                unlocked_styles: Some(styles.iter().map(|s| s.as_str().into()).collect()),
+                ..setup
+            },
+            None => setup,
+        };
         PartyCase {
             name,
             setup,
@@ -436,6 +510,7 @@ impl RigParty {
             bot: Some(PartyBot {
                 seed: self.bot_seed,
                 builds: self.builds,
+                steer: self.steer,
             }),
             script: None,
         }
@@ -581,9 +656,29 @@ impl RigRun {
             Engine::start_party_with(&replay.setup, Pack::bundled().content(), self.n).unwrap();
         let mut t = RigTally::default();
         let mut down = [false; 3];
+        let (mut fresh, mut was_ready) = (true, false);
         let len = u32::try_from(self.ticks.len()).unwrap();
         self.play_with(&mut engine, 0, len, |e| {
             let tick = e.tick();
+            let snap = e.snapshot();
+            let me = &snap.players[0];
+            if let Some(sp) = &me.spirit {
+                t.spirit_max = t.spirit_max.max(sp.level);
+            }
+            if let Some(size) = &me.size
+                && size.max_stacks > 0
+                && size.stacks == size.max_stacks
+            {
+                t.size_full.get_or_insert(tick);
+            }
+            if me.counter.is_some_and(|c| c.taken) {
+                t.taken_ticks += 1;
+            }
+            t.lingers_max = t.lingers_max.max(snap.lingers.len());
+            let ready = me.encore.is_some_and(|v| v.ready);
+            if ready {
+                t.encore_ready += 1;
+            }
             for event in e.events() {
                 match event {
                     DomainEvent::PlayerDowned { player } => {
@@ -601,6 +696,23 @@ impl RigRun {
                         t.revived_have_hp &= e.snapshot().players[player.get()].hp > 0;
                     }
                     DomainEvent::GaugeSpent { .. } => t.gauge_spent += 1,
+                    DomainEvent::CounterWindowOpened { .. } => t.windows += 1,
+                    DomainEvent::ChargeReleased { .. } => t.releases += 1,
+                    DomainEvent::Hit {
+                        repeat: true,
+                        player: Some(_),
+                        ..
+                    } => {
+                        t.repeat_hits += 1;
+                        t.first_repeat.get_or_insert(tick);
+                    }
+                    DomainEvent::ComboReset => fresh = true,
+                    DomainEvent::ComboStep { depth, .. } => {
+                        if fresh && *depth > 1 && was_ready {
+                            t.deep_starts += 1;
+                        }
+                        fresh = false;
+                    }
                     DomainEvent::PlayerOut { .. } => {
                         t.out += 1;
                         t.first_out.get_or_insert(tick);
@@ -608,6 +720,7 @@ impl RigRun {
                     _ => {}
                 }
             }
+            was_ready = ready;
         });
         t
     }
@@ -703,6 +816,23 @@ pub struct RigTally {
     pub revived_have_hp: bool,
     /// The `GaugeSpent` events of the run: full-gauge smashes (ADR-SIM-9).
     pub gauge_spent: u32,
+    /// Slot 0's signals (a steered rig is a party of 1): the most lingering areas on one snapshot.
+    pub lingers_max: usize,
+    /// The first tick the player's size stacks stood at their maximum.
+    pub size_full: Option<u32>,
+    /// The player's delayed repeat hits, and the tick of the first.
+    pub repeat_hits: u32,
+    pub first_repeat: Option<u32>,
+    /// The counter windows opened, and the ticks the counter stood taken.
+    pub windows: u32,
+    pub taken_ticks: u32,
+    /// The charged releases.
+    pub releases: u32,
+    /// The spirit's highest level.
+    pub spirit_max: u8,
+    /// The ticks the encore window showed ready, and the combos that began deeper than 1 on one.
+    pub encore_ready: u32,
+    pub deep_starts: u32,
 }
 
 impl Default for RigTally {
@@ -718,6 +848,16 @@ impl Default for RigTally {
             revived_were_down: true,
             revived_have_hp: true,
             gauge_spent: 0,
+            lingers_max: 0,
+            size_full: None,
+            repeat_hits: 0,
+            first_repeat: None,
+            windows: 0,
+            taken_ticks: 0,
+            releases: 0,
+            spirit_max: 0,
+            encore_ready: 0,
+            deep_starts: 0,
         }
     }
 }
@@ -739,6 +879,7 @@ mod decisions {
         PartyBot {
             seed: 7,
             builds: false,
+            steer: Steer::Plain,
         }
     }
 
@@ -755,6 +896,7 @@ mod decisions {
             .map(|seed| PartyBot {
                 seed,
                 builds: false,
+                steer: Steer::Plain,
             })
             .find(|b| b.role(slot) == role)
             .unwrap()
@@ -895,6 +1037,7 @@ mod decisions {
             let b = PartyBot {
                 seed,
                 builds: false,
+                steer: Steer::Plain,
             };
             for slot in 0..3u8 {
                 let s = Sight {
@@ -941,6 +1084,7 @@ mod decisions {
                 let bot = |seed| PartyBot {
                     seed,
                     builds: false,
+                    steer: Steer::Plain,
                 };
                 let (x, y) = (bot(a), bot(b));
                 x.role(slot) != y.role(slot)
@@ -979,7 +1123,11 @@ mod builds {
     use stella_rain_core::snapshot::SwapItem;
 
     fn building(seed: u64) -> PartyBot {
-        PartyBot { seed, builds: true }
+        PartyBot {
+            seed,
+            builds: true,
+            steer: Steer::Plain,
+        }
     }
 
     fn equipment_engine(n: u8, world: u64) -> Engine {
@@ -1072,6 +1220,7 @@ mod builds {
         let bot = PartyBot {
             seed: 7,
             builds: false,
+            steer: Steer::Plain,
         };
         drive(3, 1, &bot, 3000, |_, s, t, a| {
             assert_eq!(a, None, "slot {s} tick {t}");
@@ -1339,7 +1488,8 @@ mod rig {
                 case.bot,
                 Some(PartyBot {
                     seed: 5,
-                    builds: false
+                    builds: false,
+                    steer: Steer::Plain,
                 })
             );
             assert!(case.changes.is_empty());
@@ -1582,6 +1732,7 @@ mod gauge {
         let bot = PartyBot {
             seed: 7,
             builds: false,
+            steer: Steer::Plain,
         };
         for t in 0..80u32 {
             assert!(!bot.decide(&full(), 0, t).smash, "t {t}");
