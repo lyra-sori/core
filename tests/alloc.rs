@@ -212,7 +212,7 @@ const fn pin(allocs: u64, reallocs: u64, frees: u64) -> Allocs {
 /// keeps its hook and path inline and firing it builds no list, so `worst_minute` was 9, 0, 8. It
 /// runs in equipment mode now (no offer, no expertise offer's `Vec`s, no orb): 3, 0, 2.
 /// The cases are built by `bench_fixtures`, outside the count.
-pub(crate) const BENCH_TICK_ALLOCS: [(&str, Allocs); 7] = [
+pub(crate) const BENCH_TICK_ALLOCS: [(&str, Allocs); 8] = [
     ("worst_tick", pin(0, 0, 0)),
     ("hit_tick", pin(0, 0, 0)),
     ("hit_tick_spread", pin(0, 0, 0)),
@@ -220,6 +220,7 @@ pub(crate) const BENCH_TICK_ALLOCS: [(&str, Allocs); 7] = [
     ("worst_minute", pin(3, 0, 2)),
     ("worst_minute_peak", pin(0, 0, 0)),
     ("worst_tick_combat", pin(0, 0, 0)),
+    ("worst_tick_areas", pin(0, 0, 0)),
 ];
 
 /// The allocator calls of the two party benches (`benches/worst_tick_3p.rs`, `benches/rollback.rs`),
@@ -460,6 +461,67 @@ fn the_combat_ticks_after_the_measured_one_allocate_nothing() {
         );
         combat_case::prepare(&mut engine);
     }
+}
+
+#[test]
+fn the_worst_tick_areas_allocates_as_pinned() {
+    measure_case("worst_tick_areas", bench_fixtures::worst_tick_areas);
+}
+
+/// The 60 ticks after the measured areas tick allocate nothing, with the caps written again before
+/// each (`areas_case::prepare_party` is outside the count): the 12 lingering areas, the size stacks
+/// and the 64 `place` repeats add no allocation to a steady tick (T1b).
+#[test]
+fn the_areas_ticks_after_the_measured_one_allocate_nothing() {
+    use stella_rain_core::bench_fixtures::areas_case;
+    let mut engine = areas_case::warmed_up_party(areas_case::PARTY);
+    let from = areas_case::WARMUP_TICKS + 1;
+    for tick in from..=from + 60 {
+        let counts = counted3(|| areas_case::play_party(&mut engine, tick, areas_case::PARTY));
+        assert_eq!(
+            counts,
+            pin(0, 0, 0),
+            "tick {tick}: (allocs, reallocs, frees)"
+        );
+        areas_case::prepare_party(&mut engine, areas_case::PARTY);
+    }
+}
+
+/// Reported, not pinned: the allocator calls of the tick that opens the first lingering area of a
+/// fresh engine (a Big Top smash of the rig bot). `Vec<Linger>` is built empty and `reserve` has
+/// no line for it, so the first opening may grow it; the run's later openings reuse the memory.
+/// The test finds the tick and prints the counts; it asserts only that an area opened.
+#[test]
+fn the_tick_that_opens_the_first_area_is_reported() {
+    use crate::party_bot::{RigParty, RigRun, Steer};
+    use stella_rain_core::engine::Engine;
+    use stella_rain_core::pack::Pack;
+    let rec = RigParty::new(1)
+        .equipment()
+        .builds()
+        .weapon("giant_yo_yo")
+        .styles(&["big_top"])
+        .steer(Steer::Zone)
+        .seed(2)
+        .bot_seed(2)
+        .ticks(3000)
+        .case("first_area")
+        .play();
+    let replay = rec.replay();
+    let run = RigRun::of(&replay);
+    let mut engine = Engine::start_party_with(&replay.setup, Pack::bundled().content(), 1).unwrap();
+    let len = u32::try_from(run.ticks.len()).unwrap();
+    let mut opened = None;
+    for t in 0..len {
+        let before = engine.snapshot().lingers.len();
+        let counts = counted3(|| run.play_onto(&mut engine, t, t + 1));
+        if before == 0 && !engine.snapshot().lingers.is_empty() {
+            opened = Some((t, counts));
+            break;
+        }
+    }
+    let (tick, counts) = opened.expect("a Big Top smash opens an area");
+    println!("first area opens at tick {tick}: (allocs, reallocs, frees) = {counts:?}");
 }
 
 /// The rune fire owed at every tick, with the seven runes held over the crowd at the cap: the
