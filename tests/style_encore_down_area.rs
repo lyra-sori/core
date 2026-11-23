@@ -499,6 +499,16 @@ fn pack_issues(v: &Value) -> Vec<(String, String)> {
     }
 }
 
+/// The issues at the Hammer-pack's own style path. The bundled pack's other rows stay in it, and
+/// the Tuna's bundled `knockdown_steps`, `down_bonus_pct` and `encore` carry their own refusals once
+/// a test removes a rules key; those are not what the Hammer-pack's tests read.
+fn hammer_issues(v: &Value) -> Vec<(String, String)> {
+    pack_issues(v)
+        .into_iter()
+        .filter(|(p, _)| p.starts_with("$.weapons[0]."))
+        .collect()
+}
+
 fn pack_has(v: &Value, path: &str, word: &str) -> bool {
     pack_issues(v)
         .iter()
@@ -573,7 +583,11 @@ fn the_down_kinds_need_the_rules_down_ticks() {
         pack_issues(&with)
     );
     let neither = without_down_ticks(hammer_pack(vec![encore(), area()]));
-    assert!(!pack_issues(&neither).iter().any(|(_, m)| m.contains(word)));
+    assert!(
+        !hammer_issues(&neither)
+            .iter()
+            .any(|(_, m)| m.contains(word))
+    );
 }
 
 /// K8: the views carry each kind compactly; an optional not named is an absent key.
@@ -681,13 +695,25 @@ fn the_encore_needs_the_rules_sweep_min_enemies() {
     )]));
     assert!(pack_has(&bad, &format!("{K0}[0].step"), "no such step"));
     assert!(pack_has(&bad, &format!("{K0}[0]"), word));
-    // A style naming no encore needs no key.
+    // A style naming no encore needs no key: the Hammer's styles name none, so with the key
+    // removed the only refusals are the Tuna's own encore (its four levels), at the Tuna's path.
     let mut bundled: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
     assert_eq!(bundled["rules"].get("sweep_min_enemies"), Some(&json!(5)));
     assert!(Pack::from_bytes(&serde_json::to_vec(&bundled).unwrap()).is_ok());
-    // With the key removed, a pack whose styles name no encore still loads.
+    let tuna = bundled["expertise"]["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|w| w["weapon"] == "giant_tuna")
+        .expect("the Tuna's expertise");
+    let tuna_encore = format!("$.weapons[{tuna}].styles[1].");
     bundled = without_sweep_key(bundled);
-    assert!(Pack::from_bytes(&serde_json::to_vec(&bundled).unwrap()).is_ok());
+    let issues = pack_issues(&bundled);
+    assert!(!issues.is_empty(), "the Tuna's encore needs the key");
+    for (path, message) in &issues {
+        assert!(path.starts_with(&tuna_encore), "{path}: {message}");
+        assert!(message.contains(word), "{path}: {message}");
+    }
     bundled["rules"]["sweep_min_enemies"] = json!(5);
     assert!(Pack::from_bytes(&serde_json::to_vec(&bundled).unwrap()).is_ok());
 }
@@ -743,7 +769,7 @@ fn the_encore_wave_presses_effect_loads() {
 }
 
 /// P1: the knockdown steps kind loads (the bundled rules name `down_ticks`); its effects are still
-/// refused until they ship; the bundled pack names none.
+/// refused until they ship; the bundled pack names the kind only in the Tuna's entry.
 #[test]
 fn the_knockdown_kind_loads() {
     let plain = knockdown_with(json!(["smashes"]), None);
@@ -751,8 +777,11 @@ fn the_knockdown_kind_loads() {
     assert!(Pack::from_bytes(&serde_json::to_vec(&v).unwrap()).is_ok());
     assert!(pack_issues(&v).is_empty(), "{:?}", pack_issues(&v));
     assert!(Pack::from_bytes(Pack::BUNDLED).is_ok());
-    let bundled = String::from_utf8_lossy(Pack::BUNDLED);
-    assert!(!bundled.contains("knockdown_steps"));
+    let bundled: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
+    for w in bundled["expertise"]["weapons"].as_array().unwrap() {
+        let names = w.to_string().contains("knockdown_steps");
+        assert_eq!(names, w["weapon"] == "giant_tuna", "{}", w["weapon"]);
+    }
 }
 
 /// P3: the down bonus kind loads with `down_ticks` and is refused without; twice in one style is
@@ -807,7 +836,11 @@ fn vulnerable_after_needs_the_rules_vulnerable_pct() {
     assert!(pack_has(&bad, &format!("{K0}[0]"), word));
     // The kind without the effect needs no percent.
     let plain = without_vulnerable_pct(hammer_pack(vec![knockdown_with(json!(["smashes"]), None)]));
-    assert!(pack_issues(&plain).is_empty(), "{:?}", pack_issues(&plain));
+    assert!(
+        hammer_issues(&plain).is_empty(),
+        "{:?}",
+        hammer_issues(&plain)
+    );
 }
 
 /// P5: `vulnerable_after` and `second_hit` load; the other effects are still refused (E1).
