@@ -89,9 +89,10 @@ pub(crate) struct EncoreGrant {
     pub wave_presses: u32,
 }
 
-/// A style's knockdown steps and down bonus resolved once, every number inside its cap
-/// (ADR-SVC-1): the steps that knock down, how long the knockdown's `vulnerable` outlasts it, the
-/// steps that hit a downed foe a second time and at what percent, and the style's own down bonus.
+/// A style's knockdown steps, down bonus and smash damage resolved once, every number inside its
+/// cap (ADR-SVC-1): the steps that knock down, how long the knockdown's `vulnerable` outlasts it,
+/// the steps that hit a downed foe a second time and at what percent, the style's own down bonus
+/// and the percent of its smash swings' damage.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct DownGrant {
     /// Every `knockdown_steps` entry along the style's own level and the places taken, in order.
@@ -104,6 +105,8 @@ pub(crate) struct DownGrant {
     pub second_pct: u32,
     /// The style's own down bonus, replacing the rules'; `None` keeps the rules'.
     pub down_bonus_pct: Option<u32>,
+    /// The style's smash damage percent, taken as a combo smash swing starts; `None` is 100.
+    pub smash_pct: Option<u32>,
 }
 
 /// A style's area bonus resolved once: the percent more ticks and more reach for the lingering
@@ -469,8 +472,9 @@ pub(super) fn grant_encores(
     out
 }
 
-/// The knockdown steps and down bonus of each style and number of places of its path taken (the
-/// same index as `grant_weapons`): the `knockdown_steps` and `down_bonus_pct` kinds of the style's
+/// The knockdown steps, down bonus and smash percent of each style and number of places of its
+/// path taken (the same index as `grant_weapons`): the `knockdown_steps`, `down_bonus_pct` and
+/// `smash_damage_pct` kinds of the style's
 /// own level, then of each place taken, in path order, folded by `down_fold` (ADR-SVC-1).
 /// Empty when no style of the weapon names one.
 pub(super) fn grant_downs(
@@ -733,7 +737,7 @@ pub(in crate::sim) fn encore_fold(g: &mut Option<EncoreGrant>, e: &crate::expert
 /// `kind` laid over the down grant `g` holds, every number inside its cap: the steps of a
 /// `knockdown_steps` add to the list, its `vulnerable_after` replaces the earlier one, its
 /// `second_hit` replaces the earlier steps and percent together, and a `down_bonus_pct` sets the
-/// style's bonus. Any other kind changes nothing.
+/// style's bonus, and a `smash_damage_pct` its smash percent. Any other kind changes nothing.
 pub(in crate::sim) fn down_fold(g: &mut Option<DownGrant>, kind: &StyleKind) {
     use crate::expertise::{MAX_KNOCKDOWN_STEPS, MAX_VULNERABLE_AFTER_TICKS};
     match kind {
@@ -757,6 +761,9 @@ pub(in crate::sim) fn down_fold(g: &mut Option<DownGrant>, kind: &StyleKind) {
         }
         StyleKind::DownBonusPct { pct } => {
             g.get_or_insert_with(DownGrant::default).down_bonus_pct = Some((*pct).min(MAX_PCT));
+        }
+        StyleKind::SmashDamagePct { pct } => {
+            g.get_or_insert_with(DownGrant::default).smash_pct = Some((*pct).clamp(1, MAX_PCT));
         }
         _ => {}
     }

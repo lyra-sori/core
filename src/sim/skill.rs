@@ -210,6 +210,7 @@ fn apply(
                 speed_pct: 0,
                 range_pct: 0,
                 smash: None,
+                damage_pct: None,
             };
             let damage = levels::attack(s, me, stage.player.atk);
             attacks::start_player(

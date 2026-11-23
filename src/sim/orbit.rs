@@ -84,6 +84,7 @@ pub(super) fn act(
                 speed_pct: 0,
                 range_pct: 0,
                 smash: None,
+                damage_pct: None,
             };
             for j in 0..o.orbs {
                 let dir = facing(o.angle, j, o.orbs);

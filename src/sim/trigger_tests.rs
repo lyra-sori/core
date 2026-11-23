@@ -907,6 +907,7 @@ fn play_ring(r: &mut Rig) {
         speed_pct: 0,
         range_pct: super::levels::range_pct(state, ME),
         smash: None,
+        damage_pct: None,
     };
     let mut events = Vec::new();
     assert!(super::attacks::start_player(

@@ -99,6 +99,21 @@ fn the_grant_folds_every_field_of_the_kinds() {
     assert_eq!((g.down_bonus_pct, g.steps.len()), (Some(50), 1));
 }
 
+/// The smash percent folds: kept, clamped, and not cleared by a later place's other kind.
+#[test]
+fn the_grant_keeps_the_smash_percent() {
+    let smash = |pct: u32| json!({ "type": "smash_damage_pct", "pct": pct });
+    let g = folded(&[smash(6)]).expect("a grant");
+    assert_eq!(g.smash_pct, Some(6));
+    assert!(g.steps.is_empty());
+    assert_eq!(folded(&[smash(5_000)]).unwrap().smash_pct, Some(1_000));
+    let g = folded(&[smash(6), bonus(50)]).expect("a grant");
+    assert_eq!((g.smash_pct, g.down_bonus_pct), (Some(6), Some(50)));
+    let g = folded(&[smash(6), knock(json!(["smashes"]), None, None)]).expect("a grant");
+    assert_eq!((g.smash_pct, g.steps.len()), (Some(6), 1));
+    assert_eq!(folded(&[bonus(50)]).unwrap().smash_pct, None);
+}
+
 /// F1: a style naming neither kind has no grant, in the fold and in the world.
 #[test]
 fn a_style_with_neither_kind_has_no_grant() {
@@ -1851,14 +1866,15 @@ fn the_smash_percent_scales_the_smash_swings_only() {
     let plain = smashing(vec![]);
     let scaled = smashing(vec![smash_pct(25)]);
     for presses in ["B", "AB", "AAAAAB"] {
-        let y = hit_damage(&plain, presses, false, false);
+        // What the presses before the smash deal is the same either way; the smash is the rest.
+        let before = hit_damage(&plain, &presses[..presses.len() - 1], false, false);
+        let y = hit_damage(&plain, presses, false, false) - before;
         assert!(y >= 4, "{presses}: {y}");
-        let got = hit_damage(&scaled, presses, false, false);
+        let got = hit_damage(&scaled, presses, false, false) - before;
         assert!(
             got.abs_diff(y / 4) <= 1,
             "{presses}: {got} against a quarter of {y}"
         );
-        assert!(got < y, "{presses}");
     }
     // The normals' last press is no smash.
     for presses in ["A", "AAAAA"] {
@@ -1919,6 +1935,25 @@ fn the_smash_percent_follows_the_places_taken() {
         places(&mut r, taken);
         r.walk("B", 40);
         assert_eq!(r.dealt < plain, scaled, "{taken} places");
+    }
+}
+
+/// S5: a savepoint taken mid-swing of a scaled smash restores the swing's damage percent and the
+/// two runs hash alike on every later tick.
+#[test]
+fn a_savepoint_keeps_the_swings_smash_percent() {
+    let setup = smashing(vec![smash_pct(25)]);
+    let mut a = rig(&setup, 1);
+    a.walk("AAAAAB", 0);
+    let held: Vec<u32> = st(&mut a.e).runs.iter().map(|r| r.damage_pct).collect();
+    assert!(held.contains(&25), "the smash swing runs at 25: {held:?}");
+    let mut b = restored_rig(&a, &setup);
+    let restored: Vec<u32> = st(&mut b.e).runs.iter().map(|r| r.damage_pct).collect();
+    assert_eq!(restored, held);
+    for tick in 0..120 {
+        a.tick(Input::default());
+        b.tick(Input::default());
+        assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
     }
 }
 

@@ -94,6 +94,7 @@ pub(in crate::sim) fn start_with(
             age,
             bonus_pct: 0,
             smash: None,
+            damage_pct: None,
             at: None,
         },
         events,
@@ -111,6 +112,10 @@ pub(in crate::sim) struct Strike {
     pub speed_pct: u32,
     pub range_pct: u32,
     pub smash: Option<Smash>,
+    /// The percent of the attack's own damage this swing deals, fixed as it starts (as the
+    /// spirit's and the counter's bonuses are): the style's smash damage. `None` keeps the
+    /// launch's rule.
+    pub damage_pct: Option<u32>,
 }
 
 /// Starts `attack` for the main character in `slot`, along `facing`, with its `strike`. False,
@@ -149,6 +154,7 @@ pub(in crate::sim) fn start_player(
             age: 0,
             bonus_pct: strike.bonus_pct,
             smash: strike.smash,
+            damage_pct: strike.damage_pct,
             at: None,
         },
         events,
@@ -192,6 +198,7 @@ pub(in crate::sim) fn start_rune(
             age: 0,
             bonus_pct: 0,
             smash: None,
+            damage_pct: None,
             at: Some(at),
         },
         events,
@@ -212,6 +219,8 @@ struct Launch {
     age: u32,
     bonus_pct: u32,
     smash: Option<Smash>,
+    /// `Some(p)` sets the run's damage percent; `None` is 100 for an ally, the difficulty's else.
+    damage_pct: Option<u32>,
     at: Option<Point>,
 }
 
@@ -234,6 +243,7 @@ fn launch(
         age,
         bonus_pct,
         smash,
+        damage_pct,
         at,
     } = launch;
     let id = s.id_of(owner);
@@ -262,11 +272,11 @@ fn launch(
         ranged: false,
         base: base_damage,
         atk_up_pct,
-        damage_pct: if State::is_ally(owner) {
+        damage_pct: damage_pct.unwrap_or(if State::is_ally(owner) {
             100
         } else {
             s.damage_pct
-        },
+        }),
         type_bonus_pct,
         age,
         hits: Vec::new(),

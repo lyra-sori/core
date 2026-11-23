@@ -260,11 +260,12 @@ pub(crate) struct World {
     grant_encores: Vec<Option<EncoreGrant>>,
     /// Some style names an encore: the view looks for one only then.
     pub has_encore: bool,
-    /// The knockdown steps and down bonus each of those copies has (the `knockdown_steps` and
-    /// `down_bonus_pct` kinds along the style's own level and the path levels taken, folded), at
+    /// The knockdown steps, down bonus and smash damage percent each of those copies has (the
+    /// `knockdown_steps`, `down_bonus_pct` and `smash_damage_pct` kinds along the style's own level and the path levels taken, folded), at
     /// the same index; empty when no style names one.
     grant_downs: Vec<Option<DownGrant>>,
-    /// Some style names knockdown steps or a down bonus: the hit looks for one only then.
+    /// Some style names knockdown steps, a down bonus or a smash percent: the hit and the swing
+    /// look for one only then.
     pub has_down_grant: bool,
     /// The area bonus each of those copies has (the `area_bonus` kinds along the style's own level
     /// and the path levels taken, folded), at the same index; empty when no style names one.
