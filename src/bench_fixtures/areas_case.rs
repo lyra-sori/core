@@ -187,6 +187,14 @@ fn repeat_rows(b: &Branches, out: &mut Vec<(crate::attack::AttackRef, StepRepeat
     }
 }
 
+/// Empties the lingering areas of the run, so a test can compare what they cost.
+pub fn clear_areas(engine: &mut Engine) {
+    let Run::V2 { state, .. } = engine.bench_run_mut() else {
+        panic!("a version 2 run");
+    };
+    state.lingers.clear();
+}
+
 /// Writes the areas, size stacks and repeats into the run, for the tick the engine plays next.
 ///
 /// Areas: `MAX_LINGERS_PER_OWNER` for each present slot (12 for three), alternately the `place`
