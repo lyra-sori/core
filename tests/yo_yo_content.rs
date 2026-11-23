@@ -113,12 +113,13 @@ fn the_weapons_file_holds_the_yo_yo_with_a_plain_base_tree() {
     )
     .expect("the bundled weapons parse");
     let ids: Vec<_> = w.ids().map(|i| i.as_str()).collect();
-    // In registry order (sorted by ID): the Umbrella comes before the Yo-Yo.
+    // In registry order (sorted by ID): the Tuna, the Umbrella, then the Yo-Yo.
     assert_eq!(
         ids,
         [
             "giant_hammer",
             "giant_sword",
+            "giant_tuna",
             "giant_umbrella",
             "giant_yo_yo"
         ]

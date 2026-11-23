@@ -2,7 +2,8 @@
   "weapons": [
     { "id": "giant_hammer", "price": 12000 },
     { "id": "giant_yo_yo", "price": 12000 },
-    { "id": "giant_umbrella", "price": 12000 }
+    { "id": "giant_umbrella", "price": 12000 },
+    { "id": "giant_tuna", "price": 12000 }
   ],
   "perk_sets": [
     { "id": "vanguard", "price": 8000 },
@@ -43,6 +44,11 @@
       { "id": "rune_bloom", "price": 25000 },
       { "id": "parry_plunge", "price": 25000 },
       { "id": "rain_dance", "price": 25000 }
+    ] },
+    { "weapon": "giant_tuna", "styles": [
+      { "id": "spring_tide", "price": 25000 },
+      { "id": "encore", "price": 25000 },
+      { "id": "down_specialist", "price": 25000 }
     ] }
   ],
   "expertise_levels": 5,

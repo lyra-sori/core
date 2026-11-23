@@ -129,7 +129,16 @@ pub const ENTRIES: &[Entry] = &[
     entry("giant_hammer", Kind::Weapon, 0),
     entry("giant_sword", Kind::Weapon, 0),
     // The IDs `sim_version` 2 introduced: a pack of version 1 holds no expertise for them
-    // (`entry` would say 1). Sorted by ID, so the Umbrella comes before the Yo-Yo.
+    // (`entry` would say 1). Sorted by ID, so the Tuna comes before the Umbrella and the Umbrella
+    // before the Yo-Yo.
+    Entry {
+        id: "giant_tuna",
+        kind: Kind::Weapon,
+        introduced: 2,
+        availability: Availability::Active,
+        args: 0,
+        arg_bounds: &[],
+    },
     Entry {
         id: "giant_umbrella",
         kind: Kind::Weapon,

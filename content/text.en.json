@@ -71,6 +71,22 @@
     "description": "10 percent more damage",
     "title": "Damage"
   },
+  "expertise/down_specialist": {
+    "description": "The deep smashes' waves knock enemies down, and downed enemies take more from smashes",
+    "title": "Down Specialist"
+  },
+  "expertise/down_specialist_cap": {
+    "description": "The finishing smash's wave hits every downed enemy in it again at 50% damage",
+    "title": "Down Specialist Capstone"
+  },
+  "expertise/down_specialist_up_1": {
+    "description": "The smash after two strikes knocks down too",
+    "title": "Down Specialist I"
+  },
+  "expertise/down_specialist_up_2": {
+    "description": "A downed enemy stays vulnerable for 1 second after it stands",
+    "title": "Down Specialist II"
+  },
   "expertise/echo_string": {
     "description": "Smashes bleed instead of pulling; every throw strikes twice more along its line",
     "title": "Echo String"
@@ -86,6 +102,22 @@
   "expertise/echo_string_up_2": {
     "description": "A repeat that hits the outer half of its throw adds a size stack, once per throw",
     "title": "Echo String II"
+  },
+  "expertise/encore": {
+    "description": "A finishing smash that hits a crowd or a staggered boss starts the next combo deeper and faster",
+    "title": "Encore"
+  },
+  "expertise/encore_cap": {
+    "description": "An encore's waves count one more strike",
+    "title": "Encore Capstone"
+  },
+  "expertise/encore_up_1": {
+    "description": "An encore starts the combo at the fourth strike, not the third",
+    "title": "Encore I"
+  },
+  "expertise/encore_up_2": {
+    "description": "An encore lasts 5 seconds, up from 3",
+    "title": "Encore II"
   },
   "expertise/foresight_counter": {
     "description": "Charge the smash, knock enemies back and counter right after a perfect evade",
@@ -202,6 +234,22 @@
   "expertise/spirit_blade_up_2": {
     "description": "The third strike's charge reaches each level 25% sooner",
     "title": "Spirit Blade II"
+  },
+  "expertise/spring_tide": {
+    "description": "Charge every smash, fill the scale gauge and raise spirit levels with the full-gauge surge",
+    "title": "Spring Tide"
+  },
+  "expertise/spring_tide_cap": {
+    "description": "At spirit level 3, a smash charged to level 2 sends a third wave at 60% damage",
+    "title": "Spring Tide Capstone"
+  },
+  "expertise/spring_tide_up_1": {
+    "description": "A spirit level lasts 30 seconds without a smash, up from 20",
+    "title": "Spring Tide I"
+  },
+  "expertise/spring_tide_up_2": {
+    "description": "The full-gauge surge raises two spirit levels",
+    "title": "Spring Tide II"
   },
   "expertise/swiftness": {
     "description": "5 percent faster movement",

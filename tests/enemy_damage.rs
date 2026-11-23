@@ -113,8 +113,8 @@ fn every_expertise_hit_point_amount_is_on_the_scaled_scale() {
         }
     }
     walk(&json, &mut found);
-    // The bundled file holds four: the plain `common` and `base` entries and the `common`
-    // `vitality` of the Yo-Yo and of the Umbrella (their `base` is a `by_level` set); the new styles
-    // name none.
-    assert_eq!(found, 4);
+    // The bundled file holds five: the plain `common` and `base` entries and the `common`
+    // `vitality` of the Yo-Yo, of the Umbrella and of the Tuna (their `base` is a `by_level` set);
+    // the new styles name none.
+    assert_eq!(found, 5);
 }
