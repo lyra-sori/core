@@ -25,8 +25,9 @@ use stella_rain_core::run_replay::{self, RunReplay};
 use stella_rain_core::snapshot::ExpertiseOfferKind;
 
 const WEAPON: &str = "giant_tuna";
-/// The ticks after a finishing swing within which the encore's window shows ready.
-const WINDOW_WITHIN: u32 = 60;
+/// The ticks after the swing that sets a sweep within which the encore's window shows ready:
+/// measured on nine runs, the longest lag was 6.
+const WINDOW_WITHIN: u32 = 12;
 
 /// One charged release: its tick, level and the spirit's level at that tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,14 +62,7 @@ pub(crate) struct TunaReach {
     pub starts: Vec<(u32, u8, bool)>,
 }
 
-/// Re-simulates the case in `case` (a verified run) and reads what it did.
-pub(crate) fn tuna_reach_at(case: &Path) -> TunaReach {
-    let content = case_content(case).unwrap();
-    let replay = RunReplay::from_bytes(&fs::read(case.join("run.replay")).unwrap()).unwrap();
-    tuna_reach_of(&replay, &content)
-}
-
-/// `tuna_reach_at` for a replay and its content.
+/// Re-simulates `replay` (a verified run) with its `content` and reads what it did.
 pub(crate) fn tuna_reach_of(replay: &RunReplay, content: &RunContent) -> TunaReach {
     let mut engine = run_steps::start(replay, content);
     let mut r = TunaReach::default();
