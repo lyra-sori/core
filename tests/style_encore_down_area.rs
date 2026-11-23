@@ -503,9 +503,16 @@ fn pack_issues(v: &Value) -> Vec<(String, String)> {
 /// the Tuna's bundled `knockdown_steps`, `down_bonus_pct` and `encore` carry their own refusals once
 /// a test removes a rules key; those are not what the Hammer-pack's tests read.
 fn hammer_issues(v: &Value) -> Vec<(String, String)> {
+    let at = v["expertise"]["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|w| w["weapon"] == "giant_hammer")
+        .expect("the Hammer's expertise");
+    let prefix = format!("$.weapons[{at}].");
     pack_issues(v)
         .into_iter()
-        .filter(|(p, _)| p.starts_with("$.weapons[0]."))
+        .filter(|(p, _)| p.starts_with(&prefix))
         .collect()
 }
 
