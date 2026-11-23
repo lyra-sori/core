@@ -70,6 +70,13 @@ after = "aade919646c8aef3"
 stage = "8f887754227498ad"
 input = "c8f0ff41826bb896"
 
+[worst_tick_areas]
+bench = "worst_tick_areas"
+before = "96f5e95b6c4d71fe"
+after = "82faaabd43d0decc"
+stage = "982f0d6069bfd4b0"
+input = "c8f0ff41826bb896"
+
 [rollback]
 bench = "rollback"
 before = "c6f24a89a79c1894"
