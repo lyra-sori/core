@@ -31,3 +31,25 @@ combat effect shares are `combat.md`; the bytes are `state-hash.md`.
   stored row (`Repeat.bleed`, fixed when queued: `runes::apply_repeat_bleed`, the status `repeat_bleed`, a damage-over-time status
   of its own that the runes' bleed, `reap` and the spirit's stacks do not see). Every damage-over-time tick is a `Shot.dot` hit
   and never crits or echoes, whatever rune or none applied it.
+
+## Gauge, spirit and size stacks
+
+- Gauge fills are `gauge_from_hits` (a normal step: `per_step`, its `outer_half_pct` bonus paid once a step, `per_hit`, `per_rune`;
+  a smash step: `per_smash_hit` up to its `smash_cap`; each step flag cleared at `restart_step`), `gauge_from_damage` and the counter
+  payout; the full-gauge smash is spent in `spend_gauge`, which raises the spirit level (`raise_per_smash`) and starts the trigger.
+- A spirit level's effects are read from the grant at the use (`World::spirit_of`, `fx`): `rune_cooldown_pct` (`runes.rs`),
+  `rune_surge` (`runes::surge_owed`: a rune fire owed to the step's first landed combo hit, spent by `fire_owed`, event
+  `RuneFireSpent`), `normal_pull` (stamped at the step's start, `STEP_FLAG_NORMAL_PULL`), `extra_presses` (counted with the encore's
+  `wave_presses`), `smash_repeat` (repeats queued after a smash step) and the size effects. A level that falls changes them at once.
+- Counter effects, after the payout's evade and gauge: `pull_round` (the regular enemies around the player are drawn in; an elite,
+  the boss and its parts resist and take one stagger fill, the boss and its parts never move), `fill_size_stacks`, `clear_bullets`
+  (`break_orbs_within`) and `fire_runes` (`runes::fire_all`, last, so a rune the hit just fired is busy and does not fire twice).
+- Size stacks (`player/size.rs`, the numbers `World::size_stacks_of`, a spirit level folding in): a landed smash step adds one stack
+  at its first hit (`STEP_FLAG_STACK_GIVEN`); a repeat's outer-half hit adds one (`size_from_repeat`); a taken counter can fill them;
+  `size_tick` holds them to the level's cap and ends them together; `size_range_pct` widens each box a step builds, the sum of
+  range terms held to `MAX_RANGE_PCT`. A weapon without `size_stacks` has none.
+- Repeat riders are stored on the queued repeat (`queue_repeats`): `repeat_range_pct` widens a `place` repeat (held to
+  `MAX_RANGE_PCT`), `repeat_proc_pct` is its proc factor, `Repeat.stack_given` lets a throw give its size stack once and
+  `Repeat.queued` is the tick it was queued; both are saved and hashed.
+- A `step` of a kind that is a group (`normals`, `smashes`) names every member: `StepRef::names(path, depth, dash)` is the one
+  test, and the same grant never reads two members as one.
