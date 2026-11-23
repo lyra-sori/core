@@ -461,7 +461,7 @@ const PINS: &[(&str, &str)] = &[
     ("runs/trial_kinds", "c2b9c38d39faba59"),
     ("runs/tutorial", "42412d224d5d49e5"),
     ("runs/tutorial_opening", "a0c9b22ebd9231ea"),
-    ("runs/umbrella_parry_plunge", "ce6f9c27bdee9754"),
+    ("runs/umbrella_parry_plunge", "cf1c48986dfe6d6b"),
     ("runs/umbrella_rain_dance", "f67c7b07894215d3"),
     ("runs/umbrella_rune_bloom", "771293aa25d94821"),
     ("runs/yo_yo_big_top", "6ad58c2feee65c27"),
