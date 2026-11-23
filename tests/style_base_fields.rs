@@ -488,6 +488,16 @@ fn the_sweep_accessor_reads_the_key() {
     assert_eq!(parse_rules(&v, 2).unwrap().sweep_min_enemies(), Some(5));
 }
 
+/// The bundled rules name the crowd sweep's key, so a style naming the Encore loads.
+#[test]
+fn the_bundled_rules_name_sweep_min_enemies_5() {
+    assert_eq!(Rules::bundled().sweep_min_enemies(), Some(5));
+    let file: Value = serde_json::from_slice(crate::common::bundled_file("rules")).unwrap();
+    assert_eq!(file["sweep_min_enemies"], json!(5));
+    let pack: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
+    assert_eq!(pack["rules"]["sweep_min_enemies"], json!(5));
+}
+
 /// M: a tag of the named-fields helper and of each rules and weapon name is a property of the
 /// schema of its own type.
 #[test]
