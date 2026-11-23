@@ -12974,6 +12974,27 @@
         },
         {
           "additionalProperties": false,
+          "description": "The style's smash damage: `pct` percent of the per-hit damage a combo smash swing of that\nplayer states (1 to `MAX_PCT`; 100 changes nothing, above 100 raises), taken as the swing\nstarts, before the press bonus. One per style path; `sim_version` 2 only; no pack\nprerequisite.",
+          "properties": {
+            "pct": {
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "smash_damage_pct",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "pct"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "The style's area bonus on its lingering areas: each field changes every lingering area the\nplayer opens, once, as it opens (a later pick changes nothing inside an open area): the\nticks percent longer (rounded up, held to `MAX_LINGER_TICKS`), the reach percent wider\n(rounded toward zero, held to the widest shape) and the chance it fires a ready on-hit\nrune, which replaces the area's own. A later level replaces a field it names. One per\nlevel; at least one field is named. The pack check refuses it where the weapon names no\nlingering area and where a number would take one past its cap.",
           "properties": {
             "proc_pct": {
@@ -13315,6 +13336,26 @@
             },
             "type": {
               "const": "down_bonus_pct",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "pct"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The percent of a combo smash swing's damage.",
+          "properties": {
+            "pct": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "smash_damage_pct",
               "type": "string"
             }
           },
