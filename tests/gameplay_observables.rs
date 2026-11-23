@@ -441,8 +441,9 @@ fn dir_digests(sub: &str, digest: fn(&Path) -> String) -> Vec<(String, String)> 
 
 /// The pins: first 16 hex of the digest, one per case. Set from the first run on the code before
 /// the entity numbers moved; they are hand-written and move only with a new observable.
-/// Sixteen rows moved when the bundled rules named `sweep_min_enemies` 5: the digest of every
-/// tick's events gains `SweepSet`, and with those events left out the old digests come back.
+/// Sixteen rows moved once the bundled rules named `sweep_min_enemies` 5: the digest of every
+/// tick's events gains `SweepSet`; with those events left out, the old digests came back (checked
+/// by hand when they moved).
 const PINS: &[(&str, &str)] = &[
     ("bench/hit_tick", "4fb89292b0cb8ceb"),
     ("bench/hit_tick_spread", "2eb243b4be8e2859"),

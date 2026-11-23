@@ -685,6 +685,9 @@ fn the_encore_needs_the_rules_sweep_min_enemies() {
     let mut bundled: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
     assert_eq!(bundled["rules"].get("sweep_min_enemies"), Some(&json!(5)));
     assert!(Pack::from_bytes(&serde_json::to_vec(&bundled).unwrap()).is_ok());
+    // With the key removed, a pack whose styles name no encore still loads.
+    bundled = without_sweep_key(bundled);
+    assert!(Pack::from_bytes(&serde_json::to_vec(&bundled).unwrap()).is_ok());
     bundled["rules"]["sweep_min_enemies"] = json!(5);
     assert!(Pack::from_bytes(&serde_json::to_vec(&bundled).unwrap()).is_ok());
 }
@@ -700,7 +703,7 @@ fn the_bundled_pack_loads_with_a_style_that_names_the_encore() {
     assert!(Pack::from_bytes(&serde_json::to_vec(&v).unwrap()).is_ok());
 }
 
-/// P2: the kind loads (with the key); the bundled pack names none.
+/// P2: the kind loads (with the key); the bundled pack's styles name no encore.
 #[test]
 fn the_encore_kind_loads() {
     let v = hammer_pack(vec![plain_encore()]);
