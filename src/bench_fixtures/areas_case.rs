@@ -15,8 +15,9 @@
 
 use super::combat_case;
 use super::{common, worst_case};
-use crate::attack::{HitBox, LingerAt, LingerNode, PhaseKind};
+use crate::attack::{AttackRef, HitBox, LingerAt, LingerNode, PhaseKind};
 use crate::engine::{Engine, Run};
+use crate::expertise::{Expertise, GaugeSpend, StyleKind};
 use crate::id::PlayerIdx;
 use crate::input::{EquipAction, Input};
 use crate::limits::{MAX_LINGER_TICKS, MAX_LINGERS_PER_OWNER, MAX_REPEATS_QUEUED, MAX_ZONES_ALIVE};
@@ -26,7 +27,7 @@ use crate::sim::AttackIndex;
 use crate::sim::state::{Dir, Linger, LingerAnchor, Repeat, RepeatAnchor};
 use crate::stage::Stage;
 use crate::weapon::{Branches, RepeatAnchorKind, StepRepeat};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::sync::OnceLock;
 
 /// Ticks to run before the tick that is measured: found by scan, the first tick of the attack
@@ -127,38 +128,42 @@ pub fn step_party(engine: &mut Engine, tick: u32, party: u8) {
     }
 }
 
-/// The two bundled lingering-area nodes: the first `place` one (Big Top) and the first `player` one
-/// (Rune Bloom), read from the bundled expertise, never typed.
+/// The two bundled lingering-area nodes: Big Top's (a `place` area, the Yo-Yo's) and Rune Bloom's
+/// (a `player` area, the Umbrella's), read from the bundled expertise's full-smash attacks, never
+/// typed.
 fn area_nodes() -> &'static [LingerNode; 2] {
     static NODES: OnceLock<[LingerNode; 2]> = OnceLock::new();
     NODES.get_or_init(|| {
-        fn walk(v: &Value, out: &mut Vec<LingerNode>) {
-            match v {
-                Value::Object(o) => {
-                    if o.contains_key("rate_ticks")
-                        && o.contains_key("anchor")
-                        && let Ok(n) = serde_json::from_value::<LingerNode>(v.clone())
-                    {
-                        out.push(n);
-                    }
-                    o.values().for_each(|c| walk(c, out));
-                }
-                Value::Array(a) => a.iter().for_each(|c| walk(c, out)),
-                _ => {}
-            }
-        }
-        let mut nodes = Vec::new();
-        let expertise: Value = serde_json::from_str(include_str!("../../content/expertise.json"))
-            .expect("the bundled expertise parses");
-        walk(&expertise, &mut nodes);
-        let first = |at: LingerAt| {
-            nodes
+        let node = |weapon: &str, style: &str, at: LingerAt| {
+            let weapon = Expertise::bundled()
+                .weapon(&weapon.into())
+                .unwrap_or_else(|| panic!("the bundled {weapon}"));
+            let style = weapon
+                .styles
                 .iter()
-                .find(|n| n.anchor == at)
-                .expect("the bundled pack has an area of each anchor")
-                .clone()
+                .find(|s| s.id.as_str() == style)
+                .unwrap_or_else(|| panic!("the bundled style {style}"));
+            style
+                .kinds
+                .iter()
+                .find_map(|k| {
+                    let StyleKind::Gauge(g) = k else { return None };
+                    let GaugeSpend::FullSmash { attack } = &g.spend;
+                    let AttackRef::Inline(phases) = attack else {
+                        return None;
+                    };
+                    phases
+                        .iter()
+                        .filter_map(|p| p.linger.as_ref())
+                        .find(|n| n.anchor == at)
+                        .cloned()
+                })
+                .unwrap_or_else(|| panic!("the style's smash opens an area"))
         };
-        [first(LingerAt::Place), first(LingerAt::Player)]
+        [
+            node("giant_yo_yo", "big_top", LingerAt::Place),
+            node("giant_umbrella", "rune_bloom", LingerAt::Player),
+        ]
     })
 }
 
