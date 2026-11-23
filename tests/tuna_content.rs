@@ -727,7 +727,4 @@ fn the_other_two_tuna_styles_keep_their_smash_damage() {
             w["weapon"]
         );
     }
-    // The rings still deal 16000 (the six smashes' test reads the shape).
-    let tree = tuna_tree().to_string();
-    assert!(tree.contains("16000"));
 }

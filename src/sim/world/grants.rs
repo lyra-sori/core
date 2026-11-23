@@ -474,9 +474,8 @@ pub(super) fn grant_encores(
 
 /// The knockdown steps, down bonus and smash percent of each style and number of places of its
 /// path taken (the same index as `grant_weapons`): the `knockdown_steps`, `down_bonus_pct` and
-/// `smash_damage_pct` kinds of the style's
-/// own level, then of each place taken, in path order, folded by `down_fold` (ADR-SVC-1).
-/// Empty when no style of the weapon names one.
+/// `smash_damage_pct` kinds of the style's own level, then of each place taken, in path order,
+/// folded by `down_fold` (ADR-SVC-1). Empty when no style of the weapon names one.
 pub(super) fn grant_downs(
     main: &WeaponRef<Weapon>,
     base: Option<&Weapon>,
