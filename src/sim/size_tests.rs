@@ -5,7 +5,7 @@
 
 use super::state::{PlayerIdx, State};
 use crate::engine::{Engine, Run};
-use crate::event::DomainEvent;
+use crate::event::{DomainEvent, SizeStackSource};
 use crate::fixed::{Fx, Point};
 use crate::id::EntityId;
 use crate::input::Input;
@@ -274,6 +274,28 @@ impl Rig {
         for _ in 0..ticks {
             self.e.step(&[Input::default(); 3]);
         }
+    }
+
+    /// As `step`, the size-stack gains pushed on each tick, as `(tick index, gain)`.
+    fn gains(&mut self, smash: bool, px: &[i32], ticks: u32) -> Vec<(u32, DomainEvent)> {
+        let mut out = Vec::new();
+        for k in 0..ticks {
+            self.place(px);
+            let i = Input {
+                main: k == 0 && !smash,
+                smash: k == 0 && smash,
+                ..Input::default()
+            };
+            self.e.step(&[i, Input::default(), Input::default()]);
+            out.extend(
+                self.e
+                    .events()
+                    .iter()
+                    .filter(|e| matches!(e, DomainEvent::SizeStacksGained { .. }))
+                    .map(|e| (k, e.clone())),
+            );
+        }
+        out
     }
 }
 
@@ -976,4 +998,56 @@ fn a_restore_after_the_first_hit_keeps_the_bit_and_adds_nothing_more() {
         assert_eq!(a.e.state_hash(), b.e.state_hash());
     }
     assert_eq!((a.stacks().0, b.stacks().0), (1, 1));
+}
+
+// ---- the gain's event ----
+
+fn gained(source: SizeStackSource, stacks: u32) -> DomainEvent {
+    DomainEvent::SizeStacksGained {
+        player: ME,
+        source,
+        stacks,
+        ticks: 300,
+    }
+}
+
+/// A landed smash pushes one gain naming a hit, once a step however many foes; at the cap it
+/// still pushes one (the timer restarts) with the cap as its stacks.
+#[test]
+fn a_landed_smash_names_a_hit_as_its_source() {
+    let mut r = rig(STACKS, 3);
+    let g = r.gains(true, &[INNER; 3], 40);
+    assert_eq!(g.len(), 1, "once a step: {g:?}");
+    assert_eq!(g[0].1, gained(SizeStackSource::Hit, 1));
+    for n in 2..=3 {
+        r.step(false, &[FAR; 3], 40);
+        let g = r.gains(true, &[INNER; 3], 40);
+        assert_eq!(
+            g.iter().map(|x| &x.1).collect::<Vec<_>>(),
+            [&gained(SizeStackSource::Hit, n)]
+        );
+    }
+    r.step(false, &[FAR; 3], 40);
+    let g = r.gains(true, &[INNER; 3], 40);
+    assert_eq!(g.len(), 1, "at the cap");
+    assert_eq!(g[0].1, gained(SizeStackSource::Hit, 3));
+}
+
+/// A miss, a normal step, a downed player and a pack with no size stacks push nothing.
+#[test]
+fn a_miss_a_normal_step_a_downed_player_and_a_stackless_pack_emit_nothing() {
+    let mut r = rig(STACKS, 1);
+    assert!(r.gains(true, &[FAR], 40).is_empty(), "a miss");
+    assert!(r.gains(false, &[INNER], 40).is_empty(), "a normal step");
+    let mut r = rig(STACKS, 1);
+    st(&mut r.e).players[ME].hp = 0;
+    assert!(r.gains(true, &[INNER], 40).is_empty(), "a downed player");
+    let mut r = rig(
+        Cfg {
+            stacks: None,
+            ..STACKS
+        },
+        1,
+    );
+    assert!(r.gains(true, &[INNER], 40).is_empty(), "no size stacks");
 }

@@ -439,7 +439,7 @@ fn deal_repeat(
                     outer |= want && super::hit_boxes::outer_half(&h, at, foe_at);
                 }
             }
-            outer && super::player::size_from_repeat(stage, s, me)
+            outer && super::player::size_from_repeat(stage, s, me, events)
         }
     }
 }

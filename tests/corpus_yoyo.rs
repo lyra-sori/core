@@ -12,7 +12,7 @@ use std::fs;
 use std::path::Path;
 use stella_rain_core::attack::ZoneShape;
 use stella_rain_core::engine::Outcome;
-use stella_rain_core::event::DomainEvent;
+use stella_rain_core::event::{DomainEvent, SizeStackSource};
 use stella_rain_core::fixed::Point;
 use stella_rain_core::input::EquipAction;
 use stella_rain_core::run_replay::{self, RunReplay};
@@ -25,6 +25,11 @@ const EVADE_LOOKBACK: u32 = 60;
 const REPEAT_WITHIN: u32 = 40;
 /// The repeats of the capstone's fifth step that must land within `REPEAT_WITHIN`.
 const CAPSTONE_REPEATS: usize = 4;
+
+/// Ticks a payout may follow its counter's take: measured on the blessed cases, the largest gap
+/// between a `CounterBonusTaken` and the `EvadeRefunded` or counter `SizeStacksGained` it paid
+/// was 2.
+const PAY_WITHIN: u32 = 5;
 
 /// What a Yo-Yo run did, read by re-simulating it. A tick is the engine's tick after the step
 /// whose events are read; a pick's tick is the one it was taken at.
@@ -50,6 +55,10 @@ pub(crate) struct YoYoReach {
     pub repeats: Vec<u32>,
     /// Each `ComboStep`: its tick and depth.
     pub steps: Vec<(u32, u8)>,
+    /// Each `EvadeRefunded`.
+    pub refunds: Vec<u32>,
+    /// Each `SizeStacksGained`: its tick, source, `stacks` and the snapshot's `max_stacks` then.
+    pub size_gains: Vec<(u32, SizeStackSource, u32, u32)>,
 }
 
 /// Re-simulates the case in `case` (a verified run) and reads what it did. Panics when the run
@@ -85,6 +94,7 @@ pub(crate) fn yoyo_reach_at(case: &Path) -> YoYoReach {
         if let Some(c) = me.counter {
             window_ticks = c.window_ticks;
         }
+        let max_stacks = me.size.as_ref().map_or(0, |z| z.max_stacks);
         // An area is new when no area of the previous tick stands at its place with one more
         // tick left.
         let mut now = Vec::new();
@@ -118,6 +128,10 @@ pub(crate) fn yoyo_reach_at(case: &Path) -> YoYoReach {
                     }
                 }
                 DomainEvent::ComboStep { depth, .. } => r.steps.push((tick, *depth)),
+                DomainEvent::EvadeRefunded { .. } => r.refunds.push(tick),
+                DomainEvent::SizeStacksGained { source, stacks, .. } => {
+                    r.size_gains.push((tick, *source, *stacks, max_stacks))
+                }
                 _ => {}
             }
         }
@@ -294,7 +308,72 @@ fn counter_snap_miss(r: &YoYoReach) -> Option<String> {
             ));
         }
     }
-    None
+    refund_miss(r).or_else(|| fill_miss(r))
+}
+
+/// Whether a counter was taken at most `PAY_WITHIN` ticks before tick `t`.
+fn take_before(r: &YoYoReach, t: u32) -> bool {
+    r.taken
+        .iter()
+        .any(|&(take, _)| take <= t && t - take <= PAY_WITHIN)
+}
+
+/// The capstone's refund (`refund_evade` is the only source of an `EvadeRefunded` in this style):
+/// none before the capstone, one at or after it, each belonging to a take.
+fn refund_miss(r: &YoYoReach) -> Option<String> {
+    let t_cap = pick_ticks(r)[3];
+    if let Some(t) = r.refunds.iter().find(|&&t| t < t_cap) {
+        return Some(format!(
+            "an evade refund at tick {t} falls before the capstone (tick {t_cap}): refund before the capstone"
+        ));
+    }
+    if !r.refunds.iter().any(|&t| t >= t_cap) {
+        return Some(format!(
+            "no evade refund after the capstone (tick {t_cap}): {:?}",
+            r.refunds
+        ));
+    }
+    r.refunds.iter().find(|&&t| !take_before(r, t)).map(|t| {
+        format!(
+            "refund with no counter take in the {PAY_WITHIN} ticks before tick {t}: {:?}",
+            r.taken
+        )
+    })
+}
+
+/// Up 2's fill: the source, not the stacks' level, proves `fill_size_stacks` fired. No counter
+/// gain before up 2, one at or after it, each at the cap and belonging to a take.
+fn fill_miss(r: &YoYoReach) -> Option<String> {
+    let t_up2 = pick_ticks(r)[2];
+    let fills: Vec<_> = r
+        .size_gains
+        .iter()
+        .filter(|g| g.1 == SizeStackSource::Counter)
+        .collect();
+    if let Some(g) = fills.iter().find(|g| g.0 < t_up2) {
+        return Some(format!(
+            "a counter size gain at tick {} falls before up_2 (tick {t_up2}): size fill before up_2",
+            g.0
+        ));
+    }
+    if fills.is_empty() {
+        return Some(format!(
+            "no counter size fill after up_2 (tick {t_up2}): {:?}",
+            r.size_gains
+        ));
+    }
+    if let Some(g) = fills.iter().find(|g| g.2 < g.3) {
+        return Some(format!(
+            "the counter fill at tick {} holds {} of {} stacks: fill below the cap",
+            g.0, g.2, g.3
+        ));
+    }
+    fills.iter().find(|g| !take_before(r, g.0)).map(|g| {
+        format!(
+            "fill with no counter take in the {PAY_WITHIN} ticks before tick {}: {:?}",
+            g.0, r.taken
+        )
+    })
 }
 
 /// Echo String: a repeat hit in each of the four segments, none before the style's first combo
@@ -440,6 +519,12 @@ fn counter_snap_kept() -> YoYoReach {
         evaded: vec![110, 210, 310, 410],
         windows: vec![112, 212, 312, 412],
         taken: vec![(120, 30), (220, 34), (320, 34), (420, 34)],
+        refunds: vec![422],
+        size_gains: vec![
+            (122, SizeStackSource::Hit, 1, 3),
+            (322, SizeStackSource::Counter, 3, 3),
+            (422, SizeStackSource::Counter, 3, 3),
+        ],
         ..YoYoReach::default()
     }
 }
@@ -496,6 +581,31 @@ fn the_counter_snap_promise_names_each_missed_predicate() {
     let mut r = counter_snap_kept();
     r.evaded.remove(2);
     miss_of(counter_snap_miss(&r), "has no evade");
+    // The capstone's refund.
+    let mut r = counter_snap_kept();
+    r.refunds = vec![350, 422];
+    miss_of(counter_snap_miss(&r), "refund before the capstone");
+    let mut r = counter_snap_kept();
+    r.refunds.clear();
+    miss_of(counter_snap_miss(&r), "no evade refund after the capstone");
+    let mut r = counter_snap_kept();
+    r.refunds = vec![430];
+    miss_of(counter_snap_miss(&r), "refund with no counter take");
+    // Up 2's fill, by its source.
+    let mut r = counter_snap_kept();
+    r.size_gains
+        .insert(0, (250, SizeStackSource::Counter, 3, 3));
+    miss_of(counter_snap_miss(&r), "size fill before up_2");
+    let mut r = counter_snap_kept();
+    r.size_gains.retain(|g| g.1 != SizeStackSource::Counter);
+    r.size_gains.push((330, SizeStackSource::Hit, 3, 3));
+    miss_of(counter_snap_miss(&r), "no counter size fill after up_2");
+    let mut r = counter_snap_kept();
+    r.size_gains[1].2 = 2;
+    miss_of(counter_snap_miss(&r), "fill below the cap");
+    let mut r = counter_snap_kept();
+    r.size_gains[1].0 = 340;
+    miss_of(counter_snap_miss(&r), "fill with no counter take");
 }
 
 #[test]

@@ -10,10 +10,11 @@ use super::gauge_fill_tests::{BASE, Cfg, FAR, INNER, ME, Rig, rig, st};
 use super::linger_tests::{HERE, crowd, linger, place, pulse};
 use super::repeat_tests::{bare, draws_since, slot};
 use super::runes::{FIRST_SLOT, MISSILE_SLOT};
-use super::state::{HeldRune, PartState, State};
+use super::state::{HeldRune, PartState, PlayerIdx, State};
 use super::{Shot, World, collide, combat, runes};
 use crate::bench_fixtures::worst_case;
 use crate::engine::Run;
+use crate::event::DomainEvent;
 use crate::id::EntityId;
 use crate::input::Input;
 use crate::rune::Rune;
@@ -545,6 +546,8 @@ struct Obs {
     /// The slots of player 0's rune runs, after each tick.
     runes: Vec<Vec<u8>>,
     gauge: (u32, u32),
+    /// The `RuneFireSpent` events of each tick, as `(player, fired)`.
+    spends: Vec<Vec<(PlayerIdx, u32)>>,
 }
 
 impl Obs {
@@ -573,9 +576,19 @@ fn drive(r: &mut Rig, owed: bool, ticks: u32, layout: impl Fn(u32) -> Vec<i32>) 
         owed: vec![],
         runes: vec![],
         gauge: (0, 0),
+        spends: vec![],
     };
     for k in 0..ticks {
         step_once(r, k, &layout(k), owed && k == 0);
+        o.spends.push(
+            r.e.events()
+                .iter()
+                .filter_map(|e| match e {
+                    DomainEvent::RuneFireSpent { player, fired } => Some((*player, *fired)),
+                    _ => None,
+                })
+                .collect(),
+        );
         let s = st(&mut r.e);
         o.owed.push(s.players[ME].combat.rune_fire_owed);
         let me = s.players.id(ME);
@@ -589,4 +602,74 @@ fn drive(r: &mut Rig, owed: bool, ticks: u32, layout: impl Fn(u32) -> Vec<i32>) 
     }
     o.gauge = r.gauge();
     o
+}
+
+// ---- the spend's event ----
+
+fn spends_of(ev: &[DomainEvent]) -> Vec<(PlayerIdx, u32)> {
+    ev.iter()
+        .filter_map(|e| match e {
+            DomainEvent::RuneFireSpent { player, fired } => Some((*player, *fired)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Two on-hit runes: one `RuneFireSpent { fired: 2 }` at the step's first landed combo hit, none
+/// at the second.
+#[test]
+fn the_spend_of_an_owed_fire_says_how_many_runes_fired() {
+    let (w, mut s, id, at) = owing(1, &[(Rune::Explosion, COOLING), (Rune::Thunder, COOLING)]);
+    let mut ev = Vec::new();
+    runes::fire_owed(&w, &mut s, slot(0), id, at, &mut ev);
+    assert_eq!(spends_of(&ev), vec![(slot(0), 2)]);
+    // Over a run: once, at the first landed hit, though two foes are hit.
+    let mut r = rig(BASE, 1, 2);
+    r.runes(&[(Rune::Explosion, COOLING), (Rune::Thunder, COOLING)]);
+    let o = drive(&mut r, true, 40, |_| vec![INNER, INNER]);
+    let all: Vec<_> = o.spends.iter().flatten().collect();
+    assert_eq!(all, vec![&(ME, 2)]);
+    let hit = o.spends.iter().position(|v| !v.is_empty()).unwrap();
+    assert_eq!(Some(hit), o.fired_at(), "at the tick the runes start");
+}
+
+/// A busy slot lowers the count; no rune held says 0.
+#[test]
+fn a_busy_slot_lowers_the_count() {
+    let (w, mut s, id, at) = owing(1, &[(Rune::Explosion, 7), (Rune::Thunder, 0)]);
+    let explosion = w.rune_attacks[usize::from(Rune::Explosion.index())].expect("an attack");
+    let facing = s.players[slot(0)].facing;
+    let mut ev = Vec::new();
+    assert!(super::attacks::start_rune(
+        &w,
+        &mut s,
+        slot(0),
+        slot_of(Rune::Explosion),
+        at,
+        facing,
+        explosion,
+        1,
+        &mut ev
+    ));
+    ev.clear();
+    runes::fire_owed(&w, &mut s, slot(0), id, at, &mut ev);
+    assert_eq!(spends_of(&ev), vec![(slot(0), 1)]);
+}
+
+#[test]
+fn a_spend_with_no_rune_held_says_zero() {
+    let (w, mut s, id, at) = owing(1, &[]);
+    let mut ev = Vec::new();
+    runes::fire_owed(&w, &mut s, slot(0), id, at, &mut ev);
+    assert_eq!(spends_of(&ev), vec![(slot(0), 0)]);
+}
+
+/// A flag that dies at its step's end spends nothing.
+#[test]
+fn a_flag_lost_at_the_steps_end_emits_nothing() {
+    let mut r = rig(BASE, 1, 1);
+    r.runes(&[(Rune::Explosion, COOLING)]);
+    let o = drive(&mut r, true, 40, |_| vec![FAR]);
+    assert_eq!(*o.owed.last().unwrap(), 0);
+    assert!(o.spends.iter().all(Vec::is_empty));
 }

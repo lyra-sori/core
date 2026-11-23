@@ -275,8 +275,9 @@ pub(super) fn fire_all(
     fired
 }
 
-/// A combo hit of a player that owes a rune fire: clears the flag, then fires every rune
-/// (`fire_all`). Cold: `collide::damage` calls it behind one byte test.
+/// A combo hit of a player that owes a rune fire: clears the flag, fires every rune
+/// (`fire_all`) and pushes `RuneFireSpent` with the count. Cold: `collide::damage` calls it
+/// behind one byte test.
 #[inline(never)]
 pub(super) fn fire_owed(
     stage: &World,
@@ -287,7 +288,8 @@ pub(super) fn fire_owed(
     events: &mut Vec<DomainEvent>,
 ) {
     s.players[me].combat.rune_fire_owed = 0;
-    fire_all(stage, s, me, hit, at, events);
+    let fired = fire_all(stage, s, me, hit, at, events);
+    events.push(DomainEvent::RuneFireSpent { player: me, fired });
 }
 
 /// A combo step hit `target`, which still stands: each damage-over-time rune held puts its
