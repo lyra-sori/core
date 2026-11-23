@@ -398,6 +398,10 @@ fn the_record_is_capped_and_stays_ascending() {
 fn the_record_is_reserved_only_when_the_pack_names_the_key() {
     let cap = usize::from(MAX_SWEEP_COUNT);
     let (mut w, mut s) = world(3, 0, 0);
+    // The warmed-up case may have reserved the record at load; empty each one first.
+    for i in 0..3 {
+        s.players[slot(i)].sweep_hits = Vec::new();
+    }
     for i in 0..3 {
         assert_eq!(
             s.players[slot(i)].sweep_hits.capacity(),

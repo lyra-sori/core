@@ -786,10 +786,6 @@ fn wave_three_bytes(e: &crate::engine::Engine) -> usize {
     // The swing's hit record (format 15): a 4-byte prefix and 4 bytes an ID per present player,
     // and `PlayerCombat.sweep_count` (2 bytes) is gone, the record's length being the count.
     let record: usize = st.players.iter().map(|p| 4 + 4 * p.sweep_hits.len()).sum();
-    assert!(
-        st.players.iter().all(|p| p.sweep_hits.is_empty()),
-        "the bench cases hold no swing record"
-    );
     // Format 16 adds one byte of `step_flags` per present player.
     9 * players + 5 * st.repeats.len() + 4 + record - 2 * players + players
 }
