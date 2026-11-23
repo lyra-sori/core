@@ -29,18 +29,18 @@ fn after_commands(name: &str, take: usize) -> Vec<Pin> {
 }
 
 /// The first six equipment actions of three run cases: the state hash, the events and the tick
-/// after each. The hash column was re-pinned when the swing's hit record replaced `sweep_count`, and again for `step_flags`;
-/// the events and ticks are as they were.
+/// after each. The hash column was re-pinned when the swing's hit record replaced `sweep_count`, and again for `step_flags`, and again
+/// when the bundled rules named `sweep_min_enemies` (`easy` and `rainy` move, `elites` does not); the events and ticks are as they were.
 const PINS: [(&str, [Pin; 6]); 3] = [
     (
         "easy",
         [
             (15162310213938970018, 0, 142),
-            (13376568526898944122, 3, 202),
-            (7420119022002263998, 0, 262),
-            (3830726090346170808, 0, 292),
-            (15155470044050984401, 3, 322),
-            (4269173557446062523, 0, 352),
+            (9442214424272041057, 3, 202),
+            (9456470213374554929, 0, 262),
+            (14059451615033564621, 0, 292),
+            (2172024098611279226, 3, 322),
+            (1188075821287693584, 0, 352),
         ],
     ),
     (
@@ -57,10 +57,10 @@ const PINS: [(&str, [Pin; 6]); 3] = [
     (
         "rainy",
         [
-            (1916615667137701963, 3, 202),
-            (16065941495482653072, 0, 262),
-            (13061815696493157693, 3, 322),
-            (3346082589691225293, 0, 352),
+            (17143408741989288411, 3, 202),
+            (16873349192841453115, 0, 262),
+            (1099994734712403757, 3, 322),
+            (10274403322638185786, 0, 352),
             (6569514449593089165, 0, 382),
             (17386940013054714740, 0, 412),
         ],
