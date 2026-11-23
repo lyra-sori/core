@@ -438,7 +438,7 @@ pub enum HitBox {
 }
 
 /// The area of a zone (core Z1), laid out like a hit box but placed by its emitter node.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ZoneShape {
     Circle {

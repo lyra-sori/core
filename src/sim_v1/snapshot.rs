@@ -347,7 +347,7 @@ pub(crate) fn build(world: &World, content: &RunContent, s: &State) -> Snapshot 
                     (PhaseKind::Active, z.active_left, z.active_ticks)
                 };
                 ZoneView {
-                    shape: z.shape.clone(),
+                    shape: z.shape,
                     at: z.at,
                     direction: Facing {
                         x: z.dir.x,

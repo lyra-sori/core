@@ -270,7 +270,7 @@ pub fn prepare_party(engine: &mut Engine, party: u8) {
                 rate_ticks: u16::try_from(node.rate_ticks).expect("a rate"),
                 damage: AREA_DAMAGE,
                 damage_pct: u16::try_from(node.damage_pct).expect("a percent"),
-                shape: node.shape.clone(),
+                shape: node.shape,
                 pull: node.pull.unwrap_or_default(),
                 cuts_orbs: node.cuts_orbs,
                 proc_pct: node.proc_pct.map(|p| u16::try_from(p).expect("a percent")),

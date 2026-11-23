@@ -1063,7 +1063,7 @@ fn the_linger_queue_is_bounded_at_decode() {
         rate_ticks: 1,
         next_pulse: 1,
         pull: Fx(0),
-        ..at_cap.clone()
+        ..at_cap
     });
     let refused = |l: &Linger| {
         assert!(matches!(
@@ -1072,7 +1072,7 @@ fn the_linger_queue_is_bounded_at_decode() {
         ));
     };
     let with = |f: &dyn Fn(&mut Linger)| {
-        let mut l = at_cap.clone();
+        let mut l = at_cap;
         f(&mut l);
         l
     };
@@ -1108,10 +1108,7 @@ fn the_linger_queue_is_bounded_at_decode() {
 
     let fresh = engine();
     let mut s = base();
-    let owned = |owner: u8| Linger {
-        owner,
-        ..at_cap.clone()
-    };
+    let owned = |owner: u8| Linger { owner, ..at_cap };
     s.lingers = (0..MAX_LINGERS_PER_OWNER).map(|_| owned(0)).collect();
     assert!(decoded(&bytes_of(&s), fresh.run.live()).is_ok());
     s.lingers.push(owned(0));
@@ -1123,9 +1120,20 @@ fn the_linger_queue_is_bounded_at_decode() {
     s.lingers = (0..MAX_LINGERS_ALIVE)
         .map(|n| owned(u8::try_from(n % usize::from(MAX_PLAYERS)).unwrap()))
         .collect();
-    s.lingers.push(owned(0));
+    // The queue is inline and cannot hold a 17th: patch the saved bytes of 16 areas to say 17 and
+    // add one more entry, so decode meets a queue over the cap.
+    let full = bytes_of(&s);
+    s.lingers.pop();
+    let short = bytes_of(&s);
+    let entry = full.len() - short.len();
+    let at = full.iter().zip(&short).position(|(a, b)| a != b).unwrap();
+    let mut over = full.clone();
+    over[at] = u8::try_from(MAX_LINGERS_ALIVE + 1).unwrap();
+    let one = full[at + 4..at + 4 + entry].to_vec();
+    let end = at + 4 + entry * MAX_LINGERS_ALIVE;
+    over.splice(end..end, one);
     assert!(matches!(
-        decoded(&bytes_of(&s), fresh.run.live()),
+        decoded(&over, fresh.run.live()),
         Err(DecodeError::Invalid(_))
     ));
     // A fresh state: no area and every new field zero.
@@ -1179,10 +1187,10 @@ fn a_lingering_areas_fields_agree_with_each_other_at_decode() {
     round_trip_hashed(&valid);
     round_trip_hashed(&Linger {
         damage_type: Some(crate::attack::DamageType::ALL[0]),
-        ..valid.clone()
+        ..valid
     });
     let with = |f: &dyn Fn(&mut Linger)| {
-        let mut l = valid.clone();
+        let mut l = valid;
         f(&mut l);
         l
     };
@@ -1251,10 +1259,7 @@ fn a_lingering_areas_fields_agree_with_each_other_at_decode() {
     // The owner against the presence mask, and the zone cap over zones and areas together.
     let fresh = engine();
     let mut s = base();
-    s.lingers = vec![Linger {
-        owner: 1,
-        ..valid.clone()
-    }];
+    s.lingers = [Linger { owner: 1, ..valid }].into_iter().collect();
     assert!(matches!(
         decoded(&bytes_of(&s), fresh.run.live()),
         Err(DecodeError::Invalid(_))
@@ -1267,7 +1272,7 @@ fn a_lingering_areas_fields_agree_with_each_other_at_decode() {
         .cloned()
         .expect("the base state holds a zone");
     s.zones = vec![zone; cap - 2];
-    s.lingers = vec![valid.clone(); 2];
+    s.lingers = std::iter::repeat_n(valid, 2).collect();
     assert!(decoded(&bytes_of(&s), fresh.run.live()).is_ok());
     s.zones.push(s.zones[0].clone());
     assert!(matches!(
@@ -1377,7 +1382,7 @@ fn the_swing_record_is_refused_unless_sorted_distinct_and_in_range() {
 #[test]
 fn a_lingering_areas_damage_type_round_trips_over_the_closed_list_and_refuses_the_rest() {
     use crate::attack::DamageType;
-    let mut l = base().lingers[0].clone();
+    let mut l = base().lingers[0];
     l.damage_type = None;
     round_trip_hashed(&l);
     let none_len = to_bytes(&l).len();

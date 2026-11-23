@@ -67,6 +67,23 @@ impl<T: Copy + Default, const N: usize> InlineVec<T, N> {
         item
     }
 
+    /// Empties the list.
+    pub(crate) fn clear(&mut self) {
+        self.len = 0;
+    }
+
+    /// Keeps the items `keep` accepts, in order; it may change each item it is shown.
+    pub(crate) fn retain_mut(&mut self, mut keep: impl FnMut(&mut T) -> bool) {
+        let mut kept = 0;
+        for i in 0..usize::from(self.len) {
+            if keep(&mut self.items[i]) {
+                self.items[kept] = self.items[i];
+                kept += 1;
+            }
+        }
+        self.len = u8::try_from(kept).expect("at most the length it had");
+    }
+
     /// Keeps the items `keep` accepts, in order.
     pub(crate) fn retain(&mut self, mut keep: impl FnMut(&T) -> bool) {
         let mut kept = 0;
@@ -147,5 +164,24 @@ mod tests {
         let mut v: InlineVec<u8, 1> = InlineVec::new();
         v.push(1);
         v.push(2);
+    }
+
+    #[test]
+    fn retain_mut_edits_the_kept_items_in_place_and_drops_the_rest_in_order() {
+        let mut v: InlineVec<u32, 5> = [1, 2, 3, 4, 5].into_iter().collect();
+        v.retain_mut(|x| {
+            *x *= 10;
+            *x != 20 && *x != 40
+        });
+        assert_eq!(&*v, &[10, 30, 50]);
+    }
+
+    #[test]
+    fn clear_empties_the_list_and_push_still_works() {
+        let mut v: InlineVec<u32, 2> = [1, 2].into_iter().collect();
+        v.clear();
+        assert!(v.is_empty());
+        v.push(7);
+        assert_eq!(&*v, &[7]);
     }
 }

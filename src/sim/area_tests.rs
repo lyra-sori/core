@@ -154,7 +154,7 @@ fn opened(n: LingerNode, grant: Option<AreaGrant>) -> (Linger, Linger) {
     let run = push_run(&mut control.1, 0, a, j);
     open(&control.0, &mut control.1, run);
     assert_eq!((s.lingers.len(), control.1.lingers.len()), (1, 1));
-    (s.lingers[0].clone(), control.1.lingers[0].clone())
+    (s.lingers[0], control.1.lingers[0])
 }
 
 /// O1: the vortex opens 33% longer and 20% wider; nothing else of the entry moves.
@@ -337,7 +337,7 @@ fn each_player_reads_their_own_grant() {
     let shown: Vec<_> = s
         .lingers
         .iter()
-        .map(|l| (l.owner, l.ticks, l.shape.clone(), l.proc_pct))
+        .map(|l| (l.owner, l.ticks, l.shape, l.proc_pct))
         .collect();
     assert_eq!(
         shown,
@@ -695,7 +695,7 @@ impl Rig {
         for k in 0..30 {
             self.tick(k == 0);
             if let Some(l) = st(&mut self.e).lingers.first() {
-                return l.clone();
+                return *l;
             }
         }
         panic!("no area opened");
@@ -757,20 +757,17 @@ fn an_open_area_is_baked_and_survives_a_save() {
     for k in 0..30 {
         r.tick(k == 0);
         drive(&mut control, k == 0);
-        let (mine, theirs) = (
-            st(&mut r.e).lingers[0].clone(),
-            st(&mut control).lingers[0].clone(),
-        );
+        let (mine, theirs) = (st(&mut r.e).lingers[0], st(&mut control).lingers[0]);
         assert_eq!(mine, theirs, "tick {k}");
         if st(&mut r.e).lingers.len() == 2 {
             break;
         }
     }
-    let lingers = st(&mut r.e).lingers.clone();
+    let lingers = st(&mut r.e).lingers;
     assert_eq!(lingers.len(), 2);
     assert_eq!(
-        (lingers[0].ticks, lingers[0].shape.clone()),
-        (first.ticks, first.shape.clone()),
+        (lingers[0].ticks, lingers[0].shape),
+        (first.ticks, first.shape),
         "the open area is unchanged"
     );
     assert_eq!(lingers[1].ticks, 360, "the next area: 100% longer");

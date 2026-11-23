@@ -9,6 +9,7 @@ use crate::difficulties::scale_pct;
 use crate::engine::Outcome;
 use crate::fixed::Point;
 use crate::id::EntityId;
+use crate::inline::InlineVec;
 use crate::kinds::KindTable;
 use crate::rewards::Rarity;
 use crate::run_content::RunContent;
@@ -312,7 +313,7 @@ fn unreserved_state(
         damage_pct: pool.difficulty.damage_pct,
         crit_seed: seed,
         echoes: Vec::new(),
-        lingers: Vec::new(),
+        lingers: InlineVec::new(),
         // A run whose styles name no repeat never queues one: no memory is held for it.
         repeats: if stage.has_repeat {
             Vec::with_capacity(crate::limits::MAX_REPEATS_QUEUED)

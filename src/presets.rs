@@ -269,7 +269,7 @@ fn emitters(nodes: &[Emitter], args: &[i32]) -> Vec<Emitter> {
                 active_ticks,
                 warn_only,
             } => Emitter::Zone {
-                shape: shape.clone(),
+                shape: *shape,
                 anchor: *anchor,
                 offset: *offset,
                 direction: direction(d, args),

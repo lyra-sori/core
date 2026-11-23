@@ -343,7 +343,7 @@ fn keeps_hits_and_an_area_on_one_phase_do_not_touch() {
             usize::from(keeps),
             "keeps_hits {keeps}"
         );
-        opened.push(s.lingers[0].clone());
+        opened.push(s.lingers[0]);
     }
     assert_eq!(
         opened[0], opened[1],
