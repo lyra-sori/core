@@ -6,6 +6,7 @@
 //!
 //! Behind the `bench` feature; not part of the library's API.
 
+pub mod areas_case;
 pub mod combat_case;
 pub mod equip_case;
 pub mod hit_case;
@@ -40,6 +41,16 @@ pub fn worst_tick() -> Case {
     Case {
         engine: worst_case::warmed_up(),
         input: worst_case::input(worst_case::WARMUP_TICKS + 1),
+    }
+}
+
+/// The worst areas tick (`benches/worst_tick_areas.rs`): a party of three on the Yo-Yo's Echo
+/// String with the lingering areas, the size stacks and the queued `place` repeats at their caps
+/// (`areas_case`).
+pub fn worst_tick_areas() -> Case {
+    Case {
+        engine: areas_case::warmed_up_party(areas_case::PARTY),
+        input: areas_case::input(areas_case::WARMUP_TICKS + 1),
     }
 }
 
