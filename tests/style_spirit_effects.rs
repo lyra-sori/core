@@ -38,7 +38,7 @@ fn one_level(effects: Value) -> Value {
 }
 
 fn file() -> Value {
-    serde_json::from_slice(crate::before::EXPERTISE).unwrap()
+    crate::before::expertise_file()
 }
 
 fn with_kinds(kinds: Value) -> Value {

@@ -47,7 +47,7 @@ fn burst(effects: Value) -> Value {
 
 /// The styles from before the weapons' content moved (`crate::before`): the tests patch style 0.
 fn file() -> Value {
-    serde_json::from_slice(crate::before::EXPERTISE).unwrap()
+    crate::before::expertise_file()
 }
 
 fn with_kinds(kinds: Value) -> Value {

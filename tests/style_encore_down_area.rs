@@ -49,7 +49,7 @@ fn parse_at(v: &Value, sim_version: u32) -> Result<Expertise, Error> {
 /// The expertise file with the first style naming `own`, and its upgrade_1, upgrade_2 and
 /// capstone levels naming `levels` (`None`: as the fixture has it).
 fn file_with(own: Vec<Value>, levels: [Option<Vec<Value>>; 3]) -> Value {
-    let mut file: Value = serde_json::from_slice(crate::before::EXPERTISE).unwrap();
+    let mut file: Value = crate::before::expertise_file();
     file["weapons"][0]["styles"][0]["kinds"] = json!(own);
     for (field, kinds) in ["upgrade_1", "upgrade_2", "capstone"].iter().zip(levels) {
         if let Some(kinds) = kinds {
@@ -580,7 +580,7 @@ fn the_down_kinds_need_the_rules_down_ticks() {
 #[test]
 fn the_views_carry_the_kinds() {
     let view = |kinds: Vec<Value>| {
-        let mut f: Value = serde_json::from_slice(crate::before::EXPERTISE).unwrap();
+        let mut f: Value = crate::before::expertise_file();
         f["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
         let w = f["weapons"]
             .as_array_mut()
