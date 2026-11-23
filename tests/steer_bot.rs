@@ -41,9 +41,20 @@ pub fn combo_input(engine: &Engine, tick: u32) -> Input {
     input
 }
 
-/// The shared bot with the charge of the Tuna's Spring Tide held to `level` and then let go. Stub.
-pub fn charge_input(_level: u8) -> impl Fn(&Engine, u32) -> Input {
-    run_input
+/// The shared bot with the Tuna's Spring Tide charge steered: while a charge is held, `main` is
+/// off and `smash` stays pressed until the charge reaches `level`, then it is let go, so every
+/// smash becomes a release at that level; with no charge it is the shared bot unchanged. The
+/// shared bot taps `smash` for too short a time to charge, so no release would ever reach the
+/// level the capstone's second repeat asks for. The case passes the level from the pack.
+pub fn charge_input(level: u8) -> impl Fn(&Engine, u32) -> Input {
+    move |engine, tick| {
+        let mut input = run_input(engine, tick);
+        if let Some(c) = engine.snapshot().players[0].charge {
+            input.main = false;
+            input.smash = c.level < level;
+        }
+        input
+    }
 }
 
 #[cfg(test)]
