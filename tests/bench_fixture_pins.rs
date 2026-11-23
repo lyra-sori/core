@@ -21,7 +21,7 @@ use stella_rain_core::bench_fixtures::worst_minute_case::{
     MINUTE_START, MINUTE_TICKS, Run, input_at, worst_minute_window,
 };
 use stella_rain_core::bench_fixtures::{
-    self, Case, combat_case, hit_case, time_limit_case, worst_case,
+    self, Case, areas_case, combat_case, hit_case, time_limit_case, worst_case,
 };
 use stella_rain_core::engine::Engine;
 use stella_rain_core::id::PlayerIdx;
@@ -93,7 +93,7 @@ struct Spec {
 }
 
 /// The cases, in the order of `benches/`.
-fn specs() -> [Spec; 16] {
+fn specs() -> [Spec; 17] {
     [
         Spec {
             id: "worst_tick",
@@ -142,6 +142,12 @@ fn specs() -> [Spec; 16] {
             bench: "worst_tick_combat",
             mode: "time_limit",
             kind: Kind::Tick(bench_fixtures::worst_tick_combat, combat_case::stage),
+        },
+        Spec {
+            id: "worst_tick_areas",
+            bench: "worst_tick_areas",
+            mode: "time_limit",
+            kind: Kind::Tick(bench_fixtures::worst_tick_areas, areas_case::stage),
         },
         Spec {
             id: "rollback",
@@ -561,6 +567,11 @@ fn the_worst_minute_peak_tick_is_the_benches_case() {
 #[test]
 fn the_worst_tick_combat_is_the_benches_case() {
     check("worst_tick_combat");
+}
+
+#[test]
+fn the_worst_tick_areas_is_the_benches_case() {
+    check("worst_tick_areas");
 }
 
 #[test]
