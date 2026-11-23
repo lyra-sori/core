@@ -26,11 +26,15 @@ const STYLES: [(&str, [&str; 3]); 3] = [
     (TUNA, ["spring_tide", "encore", "down_specialist"]),
 ];
 
-/// The (world seed, bot seed) pairs every style is played on.
+/// The (world seed, bot seed) pairs every style is played on: the pairs of the rig's own cases
+/// (`EQUIP_RIG_SEEDS`). Measured at 3,000 ticks on all three: a style's effect shows from tick 235
+/// (size stacks), 279 (Echo String's repeats), 337 (Rain Dance's) and its first spend, counter take
+/// or release after its pick (tick 238 to 322); the weakest margin is Big Top's and Rune Bloom's
+/// single area and spend, the smash coming once the gauge fills.
 const SEEDS: [(u64, u64); 3] = [(2, 2), (1, 3), (1, 1)];
 
 /// The length of a weapon run: a multiple of 600 at most 3,000 in which every style reaches its
-/// predicate on every seed.
+/// predicate on every seed (measured: all 24 covered runs, Running at the end, 3,000 ticks).
 const RUN_TICKS: u32 = 3000;
 
 /// What the rig does not cover: Down Specialist's knockdown. A knockdown is refused on a foe with 0
