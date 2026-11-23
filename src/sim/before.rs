@@ -230,4 +230,38 @@ mod reader_tests {
         assert!(held.windows(2).all(|w| w[0] != w[1]), "no duplicate ID");
         pack();
     }
+
+    #[test]
+    fn the_fixtures_hold_only_the_old_weapons() {
+        let old = ["giant_hammer", "giant_sword"];
+        let raw = json_of(EXPERTISE);
+        assert_eq!(ids(raw["weapons"].as_array().expect("a list")), old);
+        let raw_rows = json_of(INTRODUCED_EXPERTISE);
+        assert_eq!(ids(raw_rows.as_array().expect("a list")), old);
+
+        let bundled = json_of(Pack::BUNDLED);
+        let file = expertise_file();
+        let rows = introduced_rows();
+        let find = |list: &Value, id: &str| {
+            list.as_array()
+                .expect("a list")
+                .iter()
+                .find(|e| e["weapon"] == id)
+                .unwrap_or_else(|| panic!("no entry for {id}"))
+                .clone()
+        };
+        for (list, own) in [
+            (&bundled["expertise"]["weapons"], &file["weapons"]),
+            (&bundled["introduced"]["expertise"], &rows),
+        ] {
+            let sword = find(own, "giant_sword");
+            for id in ids(list.as_array().expect("a list")) {
+                if !old.contains(&id.as_str()) {
+                    let mut want = sword.clone();
+                    want["weapon"] = json!(id);
+                    assert_eq!(find(own, &id), want, "{id} gets the Sword's entry");
+                }
+            }
+        }
+    }
 }
