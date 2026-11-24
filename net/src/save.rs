@@ -90,9 +90,17 @@ impl Save for CloneRing {
             slot.clone_from(engine);
             slot
         } else if self.saved.len() >= self.capacity {
-            let (_, mut slot) = self.saved.pop_front().expect("a full ring holds a slot");
-            slot.clone_from(engine);
-            slot
+            // Written where it lies, so the engine is not moved out of the queue and back; the
+            // oldest slot then becomes the newest.
+            let oldest = self.saved.front_mut().expect("a full ring holds a slot");
+            oldest.1.clone_from(engine);
+            oldest.0 = tick;
+            self.saved.rotate_left(1);
+            #[cfg(test)]
+            {
+                self.writes += 1;
+            }
+            return;
         } else {
             #[cfg(test)]
             {
@@ -224,5 +232,26 @@ mod tests {
             assert!(ring.held() <= 5);
         }
         assert_eq!(ring.made, 5, "a full ring reuses its slots in place");
+    }
+
+    #[test]
+    fn a_full_ring_keeps_the_newest_saves_in_order_across_wraps() {
+        let mut e = engine();
+        let mut ring = CloneRing::new(3);
+        let mut hashes = Vec::new();
+        for t in 0..8 {
+            ring.save(t, &e);
+            hashes.push(e.state_hash());
+            step(&mut e);
+        }
+        assert_eq!(ring.held(), 3);
+        assert_eq!(ring.made, 3, "a full ring writes its slots in place");
+        for t in 5..8 {
+            let mut loaded = engine();
+            assert!(ring.load(t, &mut loaded), "tick {t} is held");
+            assert_eq!(loaded.state_hash(), hashes[t as usize]);
+        }
+        let mut loaded = engine();
+        assert!(!ring.load(4, &mut loaded), "tick 4 was overwritten");
     }
 }

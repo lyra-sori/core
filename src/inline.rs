@@ -67,6 +67,19 @@ impl<T: Copy + Default, const N: usize> InlineVec<T, N> {
         item
     }
 
+    /// Copies `source` into `self`: the live items only; the unused places keep what they held.
+    pub(crate) fn clone_live_from(&mut self, source: &Self) {
+        let len = usize::from(source.len);
+        self.items[..len].copy_from_slice(&source.items[..len]);
+        self.len = source.len;
+    }
+
+    /// The unused places, which the list never reads: visible to tests only.
+    #[cfg(test)]
+    pub(crate) fn dead_slots(&self) -> &[T] {
+        &self.items[usize::from(self.len)..]
+    }
+
     /// Empties the list.
     pub(crate) fn clear(&mut self) {
         self.len = 0;
@@ -183,5 +196,24 @@ mod tests {
         assert!(v.is_empty());
         v.push(7);
         assert_eq!(&*v, &[7]);
+    }
+
+    #[test]
+    fn clone_live_from_copies_the_live_items_and_leaves_the_dead_places_alone() {
+        let mut dst: InlineVec<u32, 5> = [7, 7, 7, 7, 7].into_iter().collect();
+        dst.clear();
+        let src: InlineVec<u32, 5> = [1, 2].into_iter().collect();
+        dst.clone_live_from(&src);
+        assert_eq!(&*dst, &[1, 2]);
+        assert_eq!(dst.dead_slots(), &[7, 7, 7]);
+
+        let mut short: InlineVec<u32, 5> = [9].into_iter().collect();
+        let long: InlineVec<u32, 5> = [1, 2, 3, 4].into_iter().collect();
+        short.clone_live_from(&long);
+        assert_eq!(&*short, &*long);
+
+        short.clone_live_from(&InlineVec::new());
+        assert!(short.is_empty());
+        assert_eq!(short.dead_slots(), &[1, 2, 3, 4, 0]);
     }
 }
