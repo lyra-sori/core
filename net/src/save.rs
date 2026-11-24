@@ -225,4 +225,24 @@ mod tests {
         }
         assert_eq!(ring.made, 5, "a full ring reuses its slots in place");
     }
+
+    #[test]
+    fn a_full_ring_keeps_the_newest_saves_in_order_across_wraps() {
+        let mut e = engine();
+        let mut ring = CloneRing::new(3);
+        let mut hashes = Vec::new();
+        for t in 0..8 {
+            ring.save(t, &e);
+            hashes.push(e.state_hash());
+            step(&mut e);
+        }
+        assert_eq!(ring.held(), 3);
+        for t in 5..8 {
+            let mut loaded = engine();
+            assert!(ring.load(t, &mut loaded), "tick {t} is held");
+            assert_eq!(loaded.state_hash(), hashes[t as usize]);
+        }
+        let mut loaded = engine();
+        assert!(!ring.load(4, &mut loaded), "tick 4 was overwritten");
+    }
 }
