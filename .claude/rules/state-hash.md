@@ -24,7 +24,9 @@ Sources: ADR-SIM-3, ADR-SIM-7, ADR-SIM-8, ADR-SIM-9, ADR-REPL-5, ADR-SAVE-4. Als
 - the shared fields (`tick`, the four streams, `outcome`, `boss`, `companions`, `enemies`, `tasks`,
   `runs`, `ranged_cooling`, `orbs`, `zones`, `spawned`, `next_id`, `next_orb_group`, the star
   field's shared part, `heal_pickups`, the tuning percentages, `horde`, `crit_seed`,
-  `echoes`, `repeats`: each entry `owner`, `due`, `percent`, `proc_pct`, `anchor`, `attack`, `phase`, `damage`, `width_pct`, `bleed`);
+  `echoes`, `repeats`: each entry `owner`, `due`, `percent`, `proc_pct`, `anchor`, `attack`, `phase`, `damage`, `width_pct`, `bleed`,
+  `stack_given`, `queued`; then `lingers`, before the presence byte: each `owner`, `anchor`, `ticks_left`, `ticks`, `next_pulse`,
+  `rate_ticks`, `damage`, `damage_pct`, `shape`, `pull`, `cuts_orbs`, `proc_pct`, `damage_type`);
 - the presence byte `players.mask()` (bit `i` is slot `i`, the step log's byte 0), then three
   bytes: the generation of every slot, present or not (an absent slot's next occupant depends
   on it);
@@ -35,14 +37,15 @@ Sources: ADR-SIM-3, ADR-SIM-7, ADR-SIM-8, ADR-SIM-9, ADR-REPL-5, ADR-SAVE-4. Als
 - The combat state is inside these blocks, not a block of its own: `AgentState.control`
   (`FoeControl`: flinch, flinch immunity, hard controls and their reset, knocked down),
   `EliteState.stagger` and the boss's (`Stagger`: gauge, breaks, drain, staggered, total) and
-  `PlayerState.combat` (`PlayerCombat`, 15 fields: the perfect evade window, slow and cooldown;
+  `PlayerState.combat` (`PlayerCombat`: the perfect evade window, slow and cooldown;
   the weapon gauge and its step fill; rally and its ticks; spirit level and decay; the counter
   window, the step that took the bonus and the payout it still owes (`counter_payout`); combo tempo; the giant trigger; the
-  ranged grace).
+  ranged grace; the size stacks and their timer, the rune fire owed, the encore's timer and ready flag, the step flags).
+  `PlayerState.sweep_hits` is hashed right after `combat`, outside `PlayerCombat`.
   Derived, not hashed: the snapshot's `flinch`, `knocked_down`, `staggered`, the views and events
-  (`PlayerView.spirit`, `.counter`, `.tempo`, `.trigger`, `.rally`), the slowed set
+  (`PlayerView.spirit`, `.counter`, `.tempo`, `.trigger`, `.rally`, `.size`, `.encore`, the snapshot's `lingers`), the slowed set
   (`Scratch::slowed`) and the grants a style gives (`World::grant_slot` reads the recorded style
-  and path).
+  and path; the numbers it gives: `World::size_stacks_of`, `encore_of`, `area_of`, `down_of`).
 
 A hole mask (0b101) hashes and saves; the step log reaches one by LEAVE (only a hole at tick 0 is
 refused). Each impl destructures its type without `..`; a skipped field is `_` with
