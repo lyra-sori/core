@@ -317,7 +317,7 @@ impl Clone for State {
         *crit_seed = *s_crit_seed;
         echoes.clone_from(s_echoes);
         repeats.clone_from(s_repeats);
-        *lingers = *s_lingers;
+        lingers.clone_live_from(s_lingers);
     }
 }
 

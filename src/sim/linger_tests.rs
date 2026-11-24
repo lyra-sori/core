@@ -796,3 +796,30 @@ fn the_inline_list_of_areas_is_sixteen_entries_of_sixty_bytes() {
             <= MAX_LINGERS_ALIVE * size_of::<Linger>() + align_of::<Linger>()
     );
 }
+
+/// `State::clone_from` moves the live areas only: the places past the length keep what the
+/// destination held, which nothing reads.
+#[test]
+fn a_state_copy_moves_the_live_areas_only() {
+    use super::state::Linger;
+    let (_, mut dst) = bare(1);
+    for _ in 0..3 {
+        dst.lingers.push(Linger {
+            damage: 777,
+            ..Linger::default()
+        });
+    }
+    dst.lingers.clear();
+    let (_, mut src) = bare(1);
+    src.lingers.push(Linger {
+        damage: 5,
+        ..Linger::default()
+    });
+    dst.clone_from(&src);
+    assert_eq!(dst.lingers, src.lingers);
+    assert!(
+        dst.lingers.dead_slots()[..2]
+            .iter()
+            .all(|l| l.damage == 777)
+    );
+}
