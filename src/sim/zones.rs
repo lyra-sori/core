@@ -93,7 +93,7 @@ pub(super) fn open_linger(world: &World, s: &mut State, i: usize) {
     // The style's area bonus, resolved here and kept: a later pick changes nothing inside an open
     // area. With none the numbers are the node's own.
     let (ticks, shape, proc_pct) = match world.area_of(s, me) {
-        None => (node.ticks, node.shape.clone(), node.proc_pct),
+        None => (node.ticks, node.shape, node.proc_pct),
         Some(g) => (
             node.ticks_with(g.ticks_pct),
             node.shape_with(g.range_pct),
@@ -115,6 +115,7 @@ pub(super) fn open_linger(world: &World, s: &mut State, i: usize) {
         proc_pct: proc_pct.map(narrow),
         damage_type: p.damage_type,
     };
+    // Cannot overflow: the check above refused an opening at `MAX_LINGERS_ALIVE`.
     s.lingers.push(linger);
     // The opening's fire: the owner's step owes one rune fire, spent at its first landed combo
     // hit. Only an area that opened owes, and only for a run whose hits are combo hits (the
@@ -133,9 +134,9 @@ pub(super) fn open_linger(world: &World, s: &mut State, i: usize) {
 /// of 60 ticks at a rate of 15 pulses on the 15th, 30th, 45th and 60th tick of its life, the
 /// opening tick counted. Called only when an area stands.
 pub(super) fn deal_lingers(stage: &World, s: &mut State, events: &mut Vec<DomainEvent>) {
-    // The areas are taken out so that a pulse can change the rest of the state; the vector keeps
-    // its memory.
-    let mut queue = std::mem::take(&mut s.lingers);
+    // The list is copied out (16 x 60 bytes) so that a pulse can change the rest of the state.
+    let mut queue = s.lingers;
+    s.lingers.clear();
     queue.retain_mut(|l| {
         let owner = PlayerIdx::new(l.owner).filter(|me| s.players.is_present(*me));
         let Some(me) = owner.filter(|me| !s.players[*me].is_out()) else {
@@ -152,7 +153,12 @@ pub(super) fn deal_lingers(stage: &World, s: &mut State, events: &mut Vec<Domain
         }
         l.ticks_left > 0
     });
-    queue.append(&mut s.lingers);
+    // Anything opened meanwhile goes after the kept entries. A pulse opens none today
+    // (`open_linger` runs only from the attack runs), so this is empty; the kept entries and the
+    // new ones together stay within the cap only because of that.
+    for l in &s.lingers {
+        queue.push(*l);
+    }
     s.lingers = queue;
 }
 

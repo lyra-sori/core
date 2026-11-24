@@ -797,7 +797,7 @@ pub(super) fn live_full_state(e: &Engine) -> State {
         stack_given: 1,
         queued: 2,
     }];
-    s.lingers = vec![Linger {
+    s.lingers = [Linger {
         owner: 0,
         anchor: LingerAnchor::Place {
             at: pt(2),
@@ -814,7 +814,9 @@ pub(super) fn live_full_state(e: &Engine) -> State {
         cuts_orbs: true,
         proc_pct: Some(12),
         damage_type: Some(DamageType::Pyro),
-    }];
+    }]
+    .into_iter()
+    .collect();
     s.echoes = vec![Echo {
         source: EntityId(1),
         target: EntityId(2),

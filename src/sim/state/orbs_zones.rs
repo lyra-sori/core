@@ -161,7 +161,7 @@ impl Clone for ZoneState {
         ZoneState {
             owner: *owner,
             friendly: *friendly,
-            shape: shape.clone(),
+            shape: *shape,
             at: *at,
             dir: *dir,
             wind_left: *wind_left,

@@ -187,6 +187,14 @@ fn repeat_rows(b: &Branches, out: &mut Vec<(crate::attack::AttackRef, StepRepeat
     }
 }
 
+/// Empties the lingering areas of the run, so a test can compare what they cost.
+pub fn clear_areas(engine: &mut Engine) {
+    let Run::V2 { state, .. } = engine.bench_run_mut() else {
+        panic!("a version 2 run");
+    };
+    state.lingers.clear();
+}
+
 /// Writes the areas, size stacks and repeats into the run, for the tick the engine plays next.
 ///
 /// Areas: `MAX_LINGERS_PER_OWNER` for each present slot (12 for three), alternately the `place`
@@ -262,7 +270,7 @@ pub fn prepare_party(engine: &mut Engine, party: u8) {
                 rate_ticks: u16::try_from(node.rate_ticks).expect("a rate"),
                 damage: AREA_DAMAGE,
                 damage_pct: u16::try_from(node.damage_pct).expect("a percent"),
-                shape: node.shape.clone(),
+                shape: node.shape,
                 pull: node.pull.unwrap_or_default(),
                 cuts_orbs: node.cuts_orbs,
                 proc_pct: node.proc_pct.map(|p| u16::try_from(p).expect("a percent")),

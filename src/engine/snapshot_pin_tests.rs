@@ -304,7 +304,7 @@ fn the_wave_three_views_are_absent_at_zero_and_built_from_the_state() {
         proc_pct: None,
         damage_type: None,
     };
-    e.run.live_mut().lingers = vec![
+    e.run.live_mut().lingers = [
         linger(
             0,
             LingerAnchor::Place {
@@ -313,7 +313,9 @@ fn the_wave_three_views_are_absent_at_zero_and_built_from_the_state() {
             },
         ),
         linger(1, LingerAnchor::Player),
-    ];
+    ]
+    .into_iter()
+    .collect();
     let v = serde_json::to_value(e.snapshot()).unwrap();
     let l = v["lingers"].as_array().unwrap();
     assert_eq!(l.len(), 2);

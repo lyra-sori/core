@@ -9,14 +9,9 @@ paths:
   - "src/sim/heal.rs"
   - "src/sim/snapshot.rs"
   - "src/progression.rs"
-  - "src/sim/tether_tests.rs"
-  - "src/sim/party_act_tests.rs"
-  - "src/sim/party_fix_tests.rs"
-  - "tests/party_down.rs"
-  - "tests/party_tether.rs"
-  - "tests/party_bot.rs"
-  - "tests/run_play.rs"
-  - "tests/sync_rig.rs"
+  - "src/sim/{tether,party_act,party_fix}_tests.rs"
+  - "tests/party_{down,tether}.rs"
+  - "tests/{party_bot,run_play,sync_rig,rig_weapons,steer_bot,zone_bot}.rs"
 ---
 
 # Parties in play: acting, down, tether, rewards
@@ -72,9 +67,13 @@ tick order: the `sim` module doc.
 - `src/sim/`: `party_act_tests.rs` (acting, rooted reviver), `party_fix_tests.rs` (out, max hp, experience, Stardust,
   the drop tier), `tether_tests.rs`. `tests/party_down.rs`: down, out timer, revive, wipe, events once each, no solo down
   view. `tests/party_tether.rs`: a walker held within 856 px over 600 ticks, a three-player party deterministic.
-- `tests/party_bot.rs`: `PartyBot` (a pure function of seed, engine, slot and tick), `RigParty` (the builder over
-  `run_play::PartyCase`), `RigRun` (replays a recorded run onto an engine). With `builds`, in an equipment run a bot
+- `tests/party_bot.rs`: `PartyBot` (a pure function of seed, engine, slot and tick; `steer`: `Plain`, the bot every recorded case
+  plays, or `Zone`, `Counter`, `Combo`, `Charge(u8)`, which hand `input` to the shared run bots of `tests/zone_bot.rs` and
+  `tests/steer_bot.rs` and read slot 0, so a steered rig is a party of one), `RigParty` (the builder over `run_play::PartyCase`, also
+  `weapon`, `styles`, `steer`), `RigRun` (replays a recorded run onto an engine), `RigTally` (also counts the weapon signals: areas,
+  full size stacks, repeat hits, counter windows and takes, charged releases, spirit, the encore window). With `builds`, in an equipment run a bot
   acts one tick in `ACTION_EVERY` (30) per slot: the tree point (a style by the seed, option 0 for an upgrade or capstone; presses the smash while `Sight.gauge_full`, so the corpus plays the style kinds); best rated equip or replace (never lowers a slot);
   extract the rest; with an empty inventory, craft the best rated star; each action passed `Engine::check_action`.
 - Cases `equipment_rig_1` to `_3` (3000 ticks, 1 to 3 players; each must pass `rig_builds_miss`); `tests/sync_rig.rs`
-  rolls the rig cases back 1 to 8 ticks at every boundary and compares hashes.
+  rolls the rig cases back 1 to 8 ticks at every boundary and compares hashes. `tests/rig_weapons.rs` plays all nine styles of the three
+  weapons on three seed pairs, records no corpus case and names Down Specialist's knockdown as not covered.

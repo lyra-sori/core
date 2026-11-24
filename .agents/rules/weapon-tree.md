@@ -3,7 +3,8 @@ globs:
   - "src/sim/{expertise,levels,levels_tests,tree_stats_tests,try_styles_tests,before,stacking_tests}.rs"
   - "src/{expertise,run_stats}.rs"
   - "src/expertise/**"
-  - "tests/{weapon_tree,level_table,before}.rs"
+  - "tests/{weapon_tree,level_table,before,press_factor}.rs"
+  - "src/sim/step_group_tests.rs"
   - "tests/*style*.rs"
 ---
 
@@ -25,6 +26,9 @@ the savepoint's checks: `savepoint.md`.
 - A style pick sets `style` and adds no stat of its own: the tree's set is all it gives. An
   upgrade or capstone applies its effect and records its place in `path`.
 - Style kinds (ADR-SIM-9): `weapon-styles.md`.
+- The base tree also names optional numbers the kinds read: `Weapon.size_stacks` and `Weapon.press_factor` (`src/weapon.rs`) and an
+  attack phase's `linger` node (`LingerNode`, `src/attack.rs`: anchor, ticks, rate, shape, damage percent, pull, `cuts_orbs`,
+  `proc_pct`, `opens_with_runes`), all `sim_version` 2 only; the engine side is `style-effects.md`.
 - `RunSetup.unlocked_styles` becomes `World::styles_offered`: the offer lists only those styles;
   `check_tree` does not refuse a gauge of a style the setup did not unlock. `Stage.try_styles`
   (tutorial mode only) makes every table level a style pick.
@@ -57,10 +61,13 @@ the savepoint's checks: `savepoint.md`.
   ids, and `kinds`, `StyleKindView`) is none at `sim_version` 1 and while no point is held. `PlayerView.weapon_stats`
   (`WeaponStatsView`: the weapon level, the active style, the base set and every tree's, each
   effect now and at the next level) is none at `sim_version` 1, without an expertise gauge and for an inline weapon.
-  Both read, write and hash nothing.
+  Both read, write and hash nothing. The size, encore, lingering-area, gauge, spirit and counter views are `style-effects.md`'s
+  (`PlayerView.size`, `.encore`, the snapshot's `lingers`).
 
 ## Tests
 
 - `tests/weapon_tree.rs` (picks, refusals, the sets), `tree_stats_tests.rs` (the set reader),
-  `tests/equipment_pack.rs` (the pack's sets), `tests/level_table.rs`, the `*style*` tests. A hand
+  `tests/equipment_pack.rs` (the pack's sets), `tests/level_table.rs`, `tests/press_factor.rs`, `tests/style_base_fields.rs`, the `*style*` tests. A hand
   test that reads the bundled styles uses the content from before the weapons' content moved: `crate::before` (`tests/before.rs`, `src/sim/before.rs`), as `tests/common/equip.rs` does.
+  The old content gives a weapon it does not hold the old Sword's placeholder entry (`append_lacking`, `src/sim/before.rs`,
+  `tests/before.rs`), so a new weapon needs no fixture edit.
