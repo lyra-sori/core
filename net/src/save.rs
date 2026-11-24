@@ -90,9 +90,17 @@ impl Save for CloneRing {
             slot.clone_from(engine);
             slot
         } else if self.saved.len() >= self.capacity {
-            let (_, mut slot) = self.saved.pop_front().expect("a full ring holds a slot");
-            slot.clone_from(engine);
-            slot
+            // Written where it lies, so the engine is not moved out of the queue and back; the
+            // oldest slot then becomes the newest.
+            let oldest = self.saved.front_mut().expect("a full ring holds a slot");
+            oldest.1.clone_from(engine);
+            oldest.0 = tick;
+            self.saved.rotate_left(1);
+            #[cfg(test)]
+            {
+                self.writes += 1;
+            }
+            return;
         } else {
             #[cfg(test)]
             {
