@@ -1859,23 +1859,42 @@ fn smashing(own: Vec<Value>) -> Setup {
     down_setup(own).smash_effect(Value::Null)
 }
 
-/// S1: the percent scales the player's smash swings only, exactly: the swing's damage is fixed
-/// when it starts, so the press bonus rides on the scaled number.
+/// A smash of one 16000 hit that every foe in reach takes once; no damage type, so no type bonus.
+fn ring() -> Value {
+    json!({ "inline": [
+        { "kind": "wind_up", "ticks": 2 },
+        { "kind": "active", "ticks": 4, "damage": 16_000,
+          "hit_box": { "type": "circle", "radius": 20_000,
+                       "offset": { "forward": 0, "right": 0 } } },
+        { "kind": "recovery", "ticks": 4 }] })
+}
+
+/// The Tuna's smash: rings of 16000 on `B` and `AAAAAB`, 25 percent more per counted press, so
+/// the deepest smash is 16000 x 225 / 100.
+fn tuna_like(own: Vec<Value>) -> Setup {
+    let mut s = smashing(own).attack("B", ring()).attack("AAAAAB", ring());
+    s.factor = Some(25);
+    s
+}
+
+/// What the smash alone deals: the presses of `presses` less the plain presses before it.
+fn smash_damage(setup: &Setup, presses: &str) -> u64 {
+    let before = hit_damage(setup, &presses[..presses.len() - 1], false, false);
+    hit_damage(setup, presses, false, false) - before
+}
+
+/// S1: the percent scales the player's smash swings only, exactly (the swing's damage is fixed
+/// when it starts, so the press bonus rides on the scaled number): 9000 against 36000 plain at
+/// `AAAAAB`, 4000 against 16000 at `B`. A style naming no percent deals the plain 36000 and
+/// 16000, which is Spring Tide and Encore.
 #[test]
 fn the_smash_percent_scales_the_smash_swings_only() {
-    let plain = smashing(vec![]);
-    let scaled = smashing(vec![smash_pct(25)]);
-    for presses in ["B", "AB", "AAAAAB"] {
-        // What the presses before the smash deal is the same either way; the smash is the rest.
-        let before = hit_damage(&plain, &presses[..presses.len() - 1], false, false);
-        let y = hit_damage(&plain, presses, false, false) - before;
-        assert!(y >= 4, "{presses}: {y}");
-        let got = hit_damage(&scaled, presses, false, false) - before;
-        assert!(
-            got.abs_diff(y / 4) <= 1,
-            "{presses}: {got} against a quarter of {y}"
-        );
-    }
+    let plain = tuna_like(vec![]);
+    let scaled = tuna_like(vec![smash_pct(25)]);
+    assert_eq!(smash_damage(&plain, "AAAAAB"), 36_000);
+    assert_eq!(smash_damage(&plain, "B"), 16_000);
+    assert_eq!(smash_damage(&scaled, "AAAAAB"), 9_000);
+    assert_eq!(smash_damage(&scaled, "B"), 4_000);
     // The normals' last press is no smash.
     for presses in ["A", "AAAAA"] {
         assert_eq!(
@@ -1884,6 +1903,10 @@ fn the_smash_percent_scales_the_smash_swings_only() {
             "{presses}"
         );
     }
+    // A style naming only the down bonus is plain too.
+    let bonus_only = tuna_like(vec![bonus(25)]);
+    assert_eq!(smash_damage(&bonus_only, "AAAAAB"), 36_000);
+    assert_eq!(smash_damage(&bonus_only, "B"), 16_000);
 }
 
 /// S2: a style naming no percent, one naming only the bonus and a percent of 100 deal the plain
