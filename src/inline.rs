@@ -68,9 +68,10 @@ impl<T: Copy + Default, const N: usize> InlineVec<T, N> {
     }
 
     /// Copies `source` into `self`: the live items only; the unused places keep what they held.
-    /// (Stub: still the full copy.)
     pub(crate) fn clone_live_from(&mut self, source: &Self) {
-        *self = *source;
+        let len = usize::from(source.len);
+        self.items[..len].copy_from_slice(&source.items[..len]);
+        self.len = source.len;
     }
 
     /// The unused places, which the list never reads: visible to tests only.
