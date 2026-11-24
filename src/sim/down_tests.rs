@@ -1948,7 +1948,7 @@ fn the_smash_percent_is_the_players_own() {
     assert_eq!(swing(1, true), plain);
 }
 
-/// S4: the percent follows the places taken, and a style change clears it.
+/// S4: the percent follows the places taken.
 #[test]
 fn the_smash_percent_follows_the_places_taken() {
     let setup = smashing(vec![]).level(0, vec![smash_pct(25)]);
@@ -1958,6 +1958,25 @@ fn the_smash_percent_follows_the_places_taken() {
         places(&mut r, taken);
         r.walk("B", 40);
         assert_eq!(r.dealt < plain, scaled, "{taken} places");
+    }
+}
+
+/// S4b: a style change clears it: the same player on another style of the weapon deals the plain
+/// smash, and back on the style it deals the scaled one.
+#[test]
+fn a_style_change_clears_the_smash_percent() {
+    let setup = tuna_like(vec![smash_pct(25)]);
+    for (style, want) in [(0u8, 4_000u64), (1, 16_000), (0, 4_000)] {
+        let mut r = rig(&setup, 1);
+        st(&mut r.e)
+            .players
+            .career_mut(slot(0))
+            .expertise
+            .as_mut()
+            .expect("an expertise gauge")
+            .style = Some(style);
+        r.walk("B", 40);
+        assert_eq!(r.dealt, want, "style {style}");
     }
 }
 
