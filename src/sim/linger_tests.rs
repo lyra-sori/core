@@ -343,7 +343,7 @@ fn keeps_hits_and_an_area_on_one_phase_do_not_touch() {
             usize::from(keeps),
             "keeps_hits {keeps}"
         );
-        opened.push(s.lingers[0].clone());
+        opened.push(s.lingers[0]);
     }
     assert_eq!(
         opened[0], opened[1],
@@ -781,4 +781,18 @@ fn the_same_area_pulses_the_same_way_twice() {
         let hp = |s: &State| s.enemies.iter().map(|e| (e.hp, e.at)).collect::<Vec<_>>();
         assert_eq!(hp(&s), hp(&t));
     }
+}
+
+/// The list of areas is held inline in the state, so its size is a number to see: a field added to
+/// `Linger` costs `MAX_LINGERS_ALIVE` copies of it in every `State`, every clone and every
+/// rollback copy.
+#[test]
+fn the_inline_list_of_areas_is_sixteen_entries_of_sixty_bytes() {
+    use super::state::Linger;
+    use crate::inline::InlineVec;
+    assert_eq!(size_of::<Linger>(), 60);
+    assert!(
+        size_of::<InlineVec<Linger, MAX_LINGERS_ALIVE>>()
+            <= MAX_LINGERS_ALIVE * size_of::<Linger>() + align_of::<Linger>()
+    );
 }

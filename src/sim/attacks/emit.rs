@@ -237,7 +237,7 @@ fn emit_zone(s: &mut State, t: &mut AttackTask, ab: &Above, node: &Emitter) -> b
         ZoneState {
             owner: t.owner,
             friendly: t.friendly,
-            shape: shape.clone(),
+            shape: *shape,
             at: super::hit_boxes::centre(from, dir, offset.forward.0, offset.right.0),
             dir,
             wind_left,

@@ -6,6 +6,7 @@ use crate::fixed::{Fx, Point};
 use crate::id::EntityId;
 use crate::inline::InlineVec;
 use crate::kinds::KindTable;
+use crate::limits::MAX_LINGERS_ALIVE;
 use crate::match_ups::MatchUps;
 use crate::rng::{SplitMix64, TAG_ATTACK, TAG_HORDE, TAG_LOOT, TAG_SPAWN, derive};
 use crate::runes::Runes;
@@ -135,7 +136,7 @@ pub(crate) struct State {
     /// one.
     pub repeats: Vec<Repeat>,
     /// The lingering areas, at most `MAX_LINGERS_ALIVE`; empty until a rule opens one.
-    pub lingers: Vec<Linger>,
+    pub lingers: InlineVec<Linger, MAX_LINGERS_ALIVE>,
 }
 
 impl Clone for State {
@@ -208,7 +209,7 @@ impl Clone for State {
             crit_seed: *crit_seed,
             echoes: echoes.clone(),
             repeats: repeats.clone(),
-            lingers: lingers.clone(),
+            lingers: *lingers,
         }
     }
 
@@ -316,7 +317,7 @@ impl Clone for State {
         *crit_seed = *s_crit_seed;
         echoes.clone_from(s_echoes);
         repeats.clone_from(s_repeats);
-        lingers.clone_from(s_lingers);
+        *lingers = *s_lingers;
     }
 }
 
@@ -364,7 +365,7 @@ pub(crate) struct Repeat {
 /// `proc_pct`, as `Repeat` fixes `damage` and `width_pct` when queued), so a later style change
 /// changes nothing inside it (`zones::open_linger` reads the owner's area grant once). Hashed and
 /// saved.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Linger {
     /// The slot of the player whose area it is.
     pub owner: u8,
@@ -387,6 +388,27 @@ pub(crate) struct Linger {
     pub proc_pct: Option<u16>,
     /// The damage type of the phase that opened the area, fixed then; a pulse deals it.
     pub damage_type: Option<DamageType>,
+}
+
+/// The filler of the unused places of the inline list: never read, never hashed or saved.
+impl Default for Linger {
+    fn default() -> Self {
+        Linger {
+            owner: 0,
+            anchor: LingerAnchor::Player,
+            ticks_left: 0,
+            ticks: 0,
+            next_pulse: 0,
+            rate_ticks: 1,
+            damage: 0,
+            damage_pct: 0,
+            shape: ZoneShape::Circle { radius: Fx(0) },
+            pull: Fx(0),
+            cuts_orbs: false,
+            proc_pct: None,
+            damage_type: None,
+        }
+    }
 }
 
 /// Where a lingering area stands: on a place, or on its owner.

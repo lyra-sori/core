@@ -527,7 +527,7 @@ impl State {
             crit_seed: Decode::decode(r)?,
             echoes: decode_vec(r, cap_u32(crate::limits::MAX_ECHOES_PER_TICK))?,
             repeats: decode_vec(r, cap_u32(crate::limits::MAX_REPEATS_QUEUED))?,
-            lingers: decode_vec(r, cap_u32(crate::limits::MAX_LINGERS_ALIVE))?,
+            lingers: Decode::decode(r)?,
         };
         let mut held = [0usize; crate::id::MAX_PLAYERS as usize];
         for l in &state.lingers {

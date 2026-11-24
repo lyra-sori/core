@@ -487,12 +487,10 @@ fn the_areas_ticks_after_the_measured_one_allocate_nothing() {
     }
 }
 
-/// Reported, not pinned: the allocator calls of the tick that opens the first lingering area of a
-/// fresh engine (a Big Top smash of the rig bot). `Vec<Linger>` is built empty and `reserve` has
-/// no line for it, so the first opening may grow it; the run's later openings reuse the memory.
-/// The test finds the tick and prints the counts; it asserts only that an area opened.
+/// The tick that opens the first lingering area of a fresh engine (a Big Top smash of the rig
+/// bot) allocates nothing: the areas live in an inline list, so there is no `Vec` to grow.
 #[test]
-fn the_tick_that_opens_the_first_area_is_reported() {
+fn the_tick_that_opens_the_first_area_allocates_nothing() {
     use crate::party_bot::{RigParty, RigRun, Steer};
     use stella_rain_core::engine::Engine;
     use stella_rain_core::pack::Pack;
@@ -521,7 +519,24 @@ fn the_tick_that_opens_the_first_area_is_reported() {
         }
     }
     let (tick, counts) = opened.expect("a Big Top smash opens an area");
-    println!("first area opens at tick {tick}: (allocs, reallocs, frees) = {counts:?}");
+    assert_eq!(
+        counts,
+        pin(0, 0, 0),
+        "the tick that opens the first area (tick {tick}): (allocs, reallocs, frees)"
+    );
+}
+
+/// A clone of an engine whose areas stand allocates what a clone with no areas does: the areas
+/// are copied inline, with no `Vec` to allocate or to regrow in `Engine::clone`.
+#[test]
+fn a_clone_of_a_state_with_areas_allocates_nothing_for_them() {
+    use stella_rain_core::bench_fixtures::areas_case;
+    let mut engine = areas_case::warmed_up_party(areas_case::PARTY);
+    areas_case::prepare_party(&mut engine, areas_case::PARTY);
+    let with_areas = counted3(|| engine.clone());
+    areas_case::clear_areas(&mut engine);
+    let without = counted3(|| engine.clone());
+    assert_eq!(with_areas, without, "(allocs, reallocs, frees) of a clone");
 }
 
 /// The rune fire owed at every tick, with the seven runes held over the crowd at the cap: the
