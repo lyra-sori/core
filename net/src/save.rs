@@ -245,6 +245,7 @@ mod tests {
             step(&mut e);
         }
         assert_eq!(ring.held(), 3);
+        assert_eq!(ring.made, 3, "a full ring writes its slots in place");
         for t in 5..8 {
             let mut loaded = engine();
             assert!(ring.load(t, &mut loaded), "tick {t} is held");
