@@ -5,6 +5,7 @@
 use serde_json::{Value, json};
 use stella_rain_core::expertise::Expertise;
 use stella_rain_core::limits::MAX_PCT;
+use stella_rain_core::pack::{Pack, PackError};
 use stella_rain_core::validate::Error;
 use stella_rain_core::version::Versions;
 
@@ -149,4 +150,77 @@ fn the_tree_ready_view_carries_the_kind() {
     let ready =
         serde_json::to_value(snap.players[0].tree_ready.as_ref().expect("a point")).unwrap();
     assert_eq!(ready["kinds"][0], json!([smash(6)]));
+}
+
+/// The bundled pack with the Hammer's first style naming `kinds` and no upgrade naming any.
+fn hammer_pack(kinds: Vec<Value>) -> Value {
+    let mut v: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
+    let w = v["expertise"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["weapon"] == "giant_hammer")
+        .expect("the Hammer's expertise");
+    w["styles"][0]["kinds"] = json!(kinds);
+    for field in ["upgrade_1", "upgrade_2", "capstone"] {
+        let level = &mut w["styles"][0][field][0];
+        level["effect"] = json!("attack_pct");
+        level["amount"] = json!(10);
+        level["kinds"] = json!([]);
+    }
+    v
+}
+
+/// The pack with the rules naming no `down_ticks` (and none of the keys that need it).
+fn without_down_ticks(mut v: Value) -> Value {
+    let rules = v["rules"].as_object_mut().unwrap();
+    rules.remove("down_ticks");
+    rules.remove("down_bonus_pct");
+    for table in ["vulnerable_pcts", "stagger_values"] {
+        rules[table].as_object_mut().unwrap().remove("knockdown");
+    }
+    v
+}
+
+/// The issues of the Hammer's expertise rows: the bundled Tuna names down kinds that carry their
+/// own refusal once the rules lose `down_ticks`, and those are not what this test reads.
+fn hammer_issues(v: &Value) -> Vec<(String, String)> {
+    let at = v["expertise"]["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|w| w["weapon"] == "giant_hammer")
+        .expect("the Hammer's expertise");
+    let prefix = format!("$.weapons[{at}].");
+    match Pack::from_bytes(&serde_json::to_vec(v).unwrap()) {
+        Ok(_) => Vec::new(),
+        Err(PackError::File {
+            file: "expertise",
+            error: Error::Invalid(issues),
+        }) => issues
+            .into_iter()
+            .map(|i| (i.path, i.message))
+            .filter(|(p, _)| p.starts_with(&prefix))
+            .collect(),
+        Err(e) => panic!("expected an expertise refusal or a load, got {e:?}"),
+    }
+}
+
+#[test]
+fn the_kind_needs_no_rule_of_the_pack() {
+    // The control: a down kind on the same style is refused without `down_ticks`.
+    let control = without_down_ticks(hammer_pack(vec![
+        json!({ "type": "down_bonus_pct", "pct": 50 }),
+    ]));
+    assert!(
+        hammer_issues(&control)
+            .iter()
+            .any(|(_, m)| m.contains("down_ticks")),
+        "{:?}",
+        hammer_issues(&control)
+    );
+    // The smash percent is accepted with the rules naming none of the down keys.
+    let pack = without_down_ticks(hammer_pack(vec![smash(6)]));
+    assert_eq!(hammer_issues(&pack), []);
+    assert!(pack["rules"].get("down_ticks").is_none());
 }
