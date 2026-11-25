@@ -1468,6 +1468,10 @@ fn a_lingering_areas_damage_type_round_trips_over_the_closed_list_and_refuses_th
 /// table's size, and twice in one store; `ticks_left` past `total` is refused. The boss's own
 /// store holds content by design (a part's hit puts its rows there), so it is not refused.
 #[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "each value is a cap or one past it, which fits its field"
+)]
 fn a_burst_and_a_content_status_are_held_to_their_caps() {
     use crate::limits::*;
     let fresh = engine();
