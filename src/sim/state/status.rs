@@ -8,9 +8,35 @@ use std::sync::LazyLock;
 
 /// The rule states of an agent or a boss: at most `MAX_RULES`, which the validator holds.
 pub(crate) type Rules = InlineVec<RuleState, { validate::limits::MAX_RULES }>;
-/// The statuses on one entity: one of each kind at most (`add_status`, `add_stun`, `add_dot` add
-/// a stack to the one there), so no more than there are kinds.
-pub(crate) type Statuses = InlineVec<StatusState, { StatusKind::COUNT }>;
+/// The built-in statuses on one entity: one of each kind at most (`add_status`, `add_stun`,
+/// `add_dot` add a stack to the one there), so no more than there are kinds.
+pub(crate) type Builtins = InlineVec<StatusState, { StatusKind::COUNT }>;
+
+/// Every status an entity holds (ADR-SIM-3, ADR-SIM-5). The built-ins are the list in the order
+/// applied, which the damage-over-time pass and the hash read.
+///
+/// It is not `Copy`: `clone_from` copies the live entries only, so a state copy of an enemy
+/// with no status writes a length byte, not the whole store.
+#[derive(Clone, Debug, Default)]
+#[cfg_attr(test, derive(PartialEq))]
+pub(crate) struct StatusStore {
+    pub builtin: Builtins,
+}
+
+/// A deliberate shortcut: the store derefs to its built-in list, so every reader and writer of
+/// the built-ins stays as it was. The other parts are reached by field.
+impl std::ops::Deref for StatusStore {
+    type Target = Builtins;
+    fn deref(&self) -> &Builtins {
+        &self.builtin
+    }
+}
+
+impl std::ops::DerefMut for StatusStore {
+    fn deref_mut(&mut self) -> &mut Builtins {
+        &mut self.builtin
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default)]
 #[cfg_attr(test, derive(PartialEq))]
@@ -143,4 +169,45 @@ pub(crate) struct DotState {
     pub type_bonus_pct: u32,
     pub interval: u32,
     pub next_in: u32,
+}
+
+#[cfg(test)]
+mod store_tests {
+    use super::*;
+
+    fn status(kind: StatusKind) -> StatusState {
+        StatusState {
+            kind,
+            remaining: 5,
+            total: 5,
+            stacks: 1,
+            ..StatusState::default()
+        }
+    }
+
+    #[test]
+    fn a_store_copy_moves_the_live_statuses_only() {
+        let mut dst = StatusStore::default();
+        for kind in [
+            StatusKind::Bleed,
+            StatusKind::Poison,
+            StatusKind::Burn,
+            StatusKind::Stun,
+            StatusKind::AtkUp,
+        ] {
+            dst.builtin.push(status(kind));
+        }
+        dst.builtin.clear();
+        let mut src = StatusStore::default();
+        src.builtin.push(status(StatusKind::Slow));
+        src.builtin.push(status(StatusKind::Stun));
+        dst.clone_from(&src);
+        assert!(dst.iter().eq(src.iter()));
+        // The places past the live ones were not written.
+        let dead = dst.builtin.dead_slots();
+        assert_eq!(
+            dead[..3].iter().map(|d| d.kind).collect::<Vec<_>>(),
+            [StatusKind::Burn, StatusKind::Stun, StatusKind::AtkUp,]
+        );
+    }
 }

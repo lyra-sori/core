@@ -89,6 +89,21 @@ impl Decode for DotState {
     }
 }
 
+impl Encode for StatusStore {
+    fn encode(&self, w: &mut Writer) {
+        let StatusStore { builtin } = self;
+        builtin.encode(w);
+    }
+}
+
+impl Decode for StatusStore {
+    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        Ok(StatusStore {
+            builtin: Decode::decode(r)?,
+        })
+    }
+}
+
 impl Encode for StatusState {
     fn encode(&self, w: &mut Writer) {
         let StatusState {

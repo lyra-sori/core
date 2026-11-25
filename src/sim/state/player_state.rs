@@ -5,7 +5,7 @@ use crate::fixed::Point;
 use crate::id::EntityId;
 use crate::rune::Rune;
 
-use super::{Dir, Statuses};
+use super::{Dir, StatusStore};
 
 #[derive(Debug)]
 #[cfg_attr(test, derive(PartialEq))]
@@ -85,7 +85,7 @@ pub(crate) struct PlayerState {
     ///.
     pub runes: Vec<HeldRune>,
     pub aggro: u32,
-    pub statuses: Statuses,
+    pub statuses: StatusStore,
     /// Ticks elapsed since downed (0 while up or out, ADR-SIM-7).
     pub down_ticks: u32,
     /// Ticks accumulated toward revive while interact is held in range (0 while up or out, ADR-SIM-7).
@@ -239,7 +239,7 @@ impl Clone for PlayerState {
             type_bonus_pct: *type_bonus_pct,
             runes: runes.clone(),
             aggro: *aggro,
-            statuses: *statuses,
+            statuses: statuses.clone(),
             down_ticks: *down_ticks,
             revive_hold: *revive_hold,
             out: *out,
@@ -365,7 +365,7 @@ impl Clone for PlayerState {
         *type_bonus_pct = *s_type_bonus_pct;
         runes.clone_from(s_runes);
         *aggro = *s_aggro;
-        *statuses = *s_statuses;
+        statuses.clone_from(s_statuses);
         *down_ticks = *s_down_ticks;
         *revive_hold = *s_revive_hold;
         *out = *s_out;

@@ -429,6 +429,13 @@ impl StableHash for DotState {
     }
 }
 
+impl StableHash for StatusStore {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        let StatusStore { builtin } = self;
+        builtin.stable_hash(h);
+    }
+}
+
 impl StableHash for StatusState {
     fn stable_hash(&self, h: &mut StateHasher) {
         let StatusState {

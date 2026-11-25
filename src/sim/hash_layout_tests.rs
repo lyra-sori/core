@@ -285,3 +285,35 @@ fn hook_of(step: PathStep) -> Hook {
         combo: true,
     }
 }
+
+#[test]
+fn a_store_hashes_as_its_list_does() {
+    use crate::savepoint::testing::to_bytes;
+    use crate::sim::state::{DotState, StatusKind, StatusState, StatusStore};
+    let status = |kind, dot| StatusState {
+        kind,
+        source: EntityId(3),
+        remaining: 9,
+        total: 10,
+        stacks: 2,
+        value_pct: 15,
+        dot,
+    };
+    let mut store = StatusStore::default();
+    store.builtin.push(status(StatusKind::Slow, None));
+    store.builtin.push(status(StatusKind::AtkUp, None));
+    store.builtin.push(status(
+        StatusKind::Bleed,
+        Some(DotState {
+            damage: 4,
+            damage_type: None,
+            atk_up_pct: 5,
+            type_bonus_pct: 6,
+            interval: 7,
+            next_in: 8,
+        }),
+    ));
+    // Applied order, not kind order: Slow, AtkUp, Bleed.
+    assert_eq!(hash_of(&store), hash_of(&store.builtin));
+    assert_eq!(to_bytes(&store), to_bytes(&store.builtin));
+}

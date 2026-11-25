@@ -339,7 +339,7 @@ fn the_longest_legal_lists_round_trip_and_one_more_is_refused() {
     let rules: Rules = std::iter::repeat_n(rule, 8).collect();
     round_trip(&rules);
     let status = solo(&s).statuses[0];
-    let statuses: Statuses = std::iter::repeat_n(status, StatusKind::COUNT).collect();
+    let statuses: Builtins = std::iter::repeat_n(status, StatusKind::COUNT).collect();
     round_trip(&statuses);
     let frame = s.tasks[0].frames[0];
     let frames: Frames = std::iter::repeat_n(frame, 8).collect();

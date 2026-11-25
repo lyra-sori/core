@@ -74,6 +74,12 @@ impl<T: Copy + Default, const N: usize> Perturb for crate::inline::InlineVec<T, 
     }
 }
 
+impl Perturb for StatusStore {
+    fn perturb(&mut self) {
+        self.builtin.perturb();
+    }
+}
+
 impl<T: Perturb> Perturb for Box<T> {
     fn perturb(&mut self) {
         (**self).perturb();
@@ -373,8 +379,10 @@ fn rules() -> Rules {
     .collect()
 }
 
-fn statuses() -> Statuses {
-    [status()].into_iter().collect()
+fn statuses() -> StatusStore {
+    StatusStore {
+        builtin: [status()].into_iter().collect(),
+    }
 }
 
 fn smash() -> Smash {

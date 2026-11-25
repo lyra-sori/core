@@ -639,3 +639,50 @@ fn the_rating_reads_the_rules_formula_and_keeps_no_copy() {
         assert!(!code.contains(copy), "{copy}");
     }
 }
+
+/// A one-stack damage-over-time status of `kind`, 6 damage, due on the next tick.
+fn dot_status(kind: super::state::StatusKind, by: u8) -> super::state::StatusState {
+    use super::state::{DotState, StatusState};
+    StatusState {
+        kind,
+        source: slot(by).id(),
+        remaining: 10,
+        total: 10,
+        stacks: 1,
+        value_pct: 0,
+        dot: Some(DotState {
+            damage: 6,
+            damage_type: None,
+            atk_up_pct: 0,
+            type_bonus_pct: 0,
+            interval: 1,
+            next_in: 1,
+        }),
+    }
+}
+
+#[test]
+fn damage_over_time_statuses_tick_in_the_order_applied() {
+    use super::state::StatusKind::{Bleed, Poison};
+    // 6 hit points, two statuses of 6 each due at once: the first applied hits, the target
+    // dies, the second never ticks. Applied the other way round, the other one hits.
+    for (first, second) in [(Poison, Bleed), (Bleed, Poison)] {
+        let (w, mut s) = bare(3);
+        s.enemies[0].hp = 6;
+        s.enemies[0].defence = 0;
+        while !s.enemies[0].statuses.is_empty() {
+            s.enemies[0].statuses.pop();
+        }
+        s.enemies[0].statuses.push(dot_status(first, 1));
+        s.enemies[0].statuses.push(dot_status(second, 2));
+        let mut ev = Vec::new();
+        super::entity::tick_dots(&w, &mut s, &mut ev);
+        let ev = only(ev, s.enemies[0].id);
+        assert_eq!(s.enemies[0].hp, 0);
+        assert_eq!(
+            hits(&ev),
+            vec![(6, false, false, Some(slot(1).id()), None)],
+            "{first:?} then {second:?}"
+        );
+    }
+}

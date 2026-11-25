@@ -1,5 +1,5 @@
 //! Reading and changing the entities of a run by `Who`: the main character, the boss, a
-//! companion or an enemy. Statuses and aggro live here too, since every kind of entity has
+//! companion or an enemy. StatusStore and aggro live here too, since every kind of entity has
 //! them.
 
 use super::World;
@@ -9,7 +9,7 @@ use crate::id::EntityId;
 use crate::rewards::MAX_TYPE_BONUS_PCT;
 use crate::rune::Rune;
 use crate::sim::state::PlayerIdx;
-use crate::sim::state::{DotState, State, StatusKind, StatusState, Statuses};
+use crate::sim::state::{DotState, State, StatusKind, StatusState, StatusStore};
 
 use super::{MAX_AGGRO, Shot};
 
@@ -159,7 +159,7 @@ impl State {
         }
     }
 
-    pub(super) fn statuses_mut(&mut self, who: Who) -> &mut Statuses {
+    pub(super) fn statuses_mut(&mut self, who: Who) -> &mut StatusStore {
         match who {
             Who::Player(i) => &mut self.players[i].statuses,
             Who::Boss => &mut self.boss.as_mut().expect("a boss").statuses,
@@ -517,7 +517,7 @@ impl ControlTick {
     }
 }
 
-/// Statuses run out and aggro fades, once per tick. Damage-over-time statuses run out as they
+/// StatusStore run out and aggro fades, once per tick. Damage-over-time statuses run out as they
 /// tick instead (`tick_dots`); whether there is one on anyone is returned, so a tick without
 /// one skips that pass.
 pub(super) fn tick_statuses_and_aggro(
@@ -526,7 +526,7 @@ pub(super) fn tick_statuses_and_aggro(
     control: ControlTick,
     events: &mut Vec<DomainEvent>,
 ) -> bool {
-    fn age(list: &mut Statuses) -> bool {
+    fn age(list: &mut StatusStore) -> bool {
         let mut dots = false;
         for st in list.iter_mut() {
             if st.dot.is_some() {
