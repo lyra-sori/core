@@ -25,8 +25,6 @@ pub(crate) enum Who {
     Enemy(usize),
 }
 
-/// A status stacks up to this many times.
-const MAX_STACKS: u16 = 5;
 /// Bounds on the percent a kind of status can add up to.
 const MAX_BONUS_PCT: u32 = 1000;
 const MAX_SLOW_PCT: u32 = 90;
@@ -236,10 +234,13 @@ impl State {
         duration: u32,
         events: &mut Vec<DomainEvent>,
     ) {
+        // The kind's row of the statuses file holds the stacks and the longest an application lasts.
+        let row = self.status_rows[kind as usize];
+        let duration = duration.min(row.ticks);
         let list = self.statuses_mut(target);
         let stacks = match list.iter_mut().find(|s| s.kind == kind) {
             Some(s) => {
-                s.stacks = (s.stacks + 1).min(MAX_STACKS);
+                s.stacks = (s.stacks + 1).min(u16::from(row.stack_cap));
                 if duration > s.remaining {
                     s.total = duration;
                 }

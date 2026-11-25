@@ -16,7 +16,6 @@ use crate::limits::MAX_STAGGER_BREAKS;
 use crate::sim::PlayerIdx;
 use crate::sim::state::{AgentState, Stagger, State, StatusKind, StatusState};
 use crate::sim::world::{AttackIndex, Tuning};
-use crate::validate::limits::MAX_STUN_TICKS;
 
 use super::attacks;
 use super::entity::Who;
@@ -102,7 +101,7 @@ fn apply_hit(
     if s.enemies[i].stun_immune > 0 {
         return;
     }
-    let ticks = ticks.min(MAX_STUN_TICKS);
+    let ticks = ticks.min(s.status_rows[StatusKind::Stun as usize].ticks);
     let elite = stage.defs.agent(s.enemies[i].def).elite.is_some();
     let ticks = if elite {
         ticks.saturating_mul(s.stun.elite_pct) / 100
