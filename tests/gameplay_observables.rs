@@ -156,6 +156,12 @@ pub(crate) fn drop_empty_added_fields(text: &str) -> String {
         // Wave 3: the size and encore views and the lingering areas, absent while their state is
         // zero, as it is in every pinned case.
         .replace(", size: None, encore: None", "")
+        // The player's mode-state views (ride, songs, stored steps, accent count, element cycle,
+        // dragged foes): absent while their rows are zero, as they are in every pinned case.
+        .replace(
+            ", ride: None, songs: None, stored: 0, accent_count: 0, element_cycle: 0, dragged: []",
+            "",
+        )
         .replace(", lingers: []", "")
         .replace(
             ", gauge: None, spirit: None, counter: None, tempo: None, trigger: None, rally: None, perfect_evade: None",
@@ -241,6 +247,13 @@ fn the_mask_removes_the_new_view_fields() {
     // Wave 3: the empty views and the empty lingers list print nothing.
     assert_eq!(
         drop_empty_added_fields("rally: None, size: None, encore: None, perfect_evade: None }"),
+        "rally: None, perfect_evade: None }"
+    );
+    // The mode-state views print nothing at zero.
+    assert_eq!(
+        drop_empty_added_fields(
+            "rally: None, size: None, encore: None, ride: None, songs: None, stored: 0, accent_count: 0, element_cycle: 0, dragged: [], perfect_evade: None }"
+        ),
         "rally: None, perfect_evade: None }"
     );
     // The gauge view's empty fills list prints nothing.
