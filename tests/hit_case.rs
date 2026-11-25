@@ -249,6 +249,6 @@ fn the_spread_ticks_hash_as_they_did_with_every_enemy_tested() {
 }
 
 /// Re-pinned when the case moved to equipment mode (the equipment section is in the hash), and
-/// again when the combat fields joined the hash (every agent and player holds them), then for the counter-bonus mark (every player holds it), then for the counter payout flag, then for the stagger length, then for the Wave 3 fields (every player holds them), then for the swing's hit record in place of `sweep_count` (every player holds it), then for `step_flags` (the same), then for the bundled rules naming `sweep_min_enemies` (every swing now records its hits, so the hash moves; no outcome does).
-const PINNED_CLUSTERED: [u64; 3] = [0x9ab06b95fbee46f1, 0xa155e4f064901a68, 0x59b8ea0e707c3782];
-const PINNED_SPREAD: [u64; 3] = [0x7c5324f79ca8b854, 0x049941937f317364, 0xe30f88bacb6232c4];
+/// again when the combat fields joined the hash (every agent and player holds them), then for the counter-bonus mark (every player holds it), then for the counter payout flag, then for the stagger length, then for the Wave 3 fields (every player holds them), then for the swing's hit record in place of `sweep_count` (every player holds it), then for `step_flags` (the same), then for the bundled rules naming `sweep_min_enemies` (every swing now records its hits, so the hash moves; no outcome does), then for `FoeControl::exposed` (every enemy hashes 2 more bytes; no outcome moves).
+const PINNED_CLUSTERED: [u64; 3] = [0x779917ea14c4c789, 0xff0331cdb165cb48, 0xcb3336a5ae06b2ba];
+const PINNED_SPREAD: [u64; 3] = [0x673deddb7a4320ec, 0x8bb7b8ee69e3b65c, 0x1500f89b13d95804];
