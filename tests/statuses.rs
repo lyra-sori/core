@@ -140,11 +140,16 @@ fn a_pack_leader_s_aura_is_a_status_of_each_enemy_in_its_reach_and_leaves_with_i
 fn a_companion_carries_a_status_it_is_given() {
     // A companion that casts atk_up on itself once: the store is shared by every agent, so a
     // companion holds, shows and loses a status as an enemy does.
-    let rules = json!([rule(always(), json!("self"), atk_up(30, 60), 18_000)]);
+    let rules = json!([{
+        "when": always(), "target": "self", "do": atk_up(30, 600), "once": true
+    }]);
+    // A far, idle enemy keeps the run going: with none, the stage clears on the first tick and
+    // the world stops stepping, so nothing would age.
+    let idle = enemy(10_000, hold(100_000, 170_000), json!([]));
     let stage = quiet(stage_full(
         18_000,
         None,
-        vec![],
+        vec![wave(0, 1, 1, idle, 100_000, 170_000)],
         vec![companion(50, hold(46_080, 140_000), rules)],
     ));
     let mut e = engine(&stage);
@@ -160,10 +165,16 @@ fn a_companion_carries_a_status_it_is_given() {
     for _ in 0..2 {
         e.step(&[Input::default(), Default::default(), Default::default()]);
     }
-    assert_eq!(listed(&e), vec![view("atk_up", 60, 60)]);
-    // Its rule keeps it applied at the Base; the point is that the companion holds it at all.
-    for _ in 2..120 {
+    let seen = listed(&e);
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert_eq!(seen[0].id, "atk_up".into());
+    assert_eq!(seen[0].total, 600);
+    // Given once, it counts down and is gone after 601 ticks.
+    for _ in 2..600 {
         e.step(&[Input::default(), Default::default(), Default::default()]);
     }
-    assert_eq!(listed(&e), vec![view("atk_up", 60, 60)]);
+    let left = listed(&e);
+    assert_eq!(left.len(), 1, "still held at tick 600: {left:?}");
+    e.step(&[Input::default(), Default::default(), Default::default()]);
+    assert!(listed(&e).is_empty(), "{:?}", listed(&e));
 }
