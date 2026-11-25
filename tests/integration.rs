@@ -172,6 +172,7 @@ mod schema2_write;
 mod share;
 mod shot;
 mod smash_styles;
+mod snip;
 mod stage_skill;
 mod stage_skill_file;
 mod stage_verify;
