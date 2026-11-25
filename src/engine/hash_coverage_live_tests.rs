@@ -1173,6 +1173,16 @@ fn every_state_field_moves_the_hash_or_is_listed_as_content() {
             ));
         }
     }
+    // An empty queue and a one-entry queue hash differently (the base holds one entry), and a
+    // second entry moves it again.
+    if !p.moves(|s| s.status_bursts.clear()) {
+        p.failures
+            .push("an empty status_bursts hashes as a one-entry queue".into());
+    }
+    if !p.moves(|s| s.status_bursts.push(s.status_bursts[0])) {
+        p.failures
+            .push("a second status_bursts entry does not move the hash".into());
+    }
     each_field_moves_the_hash!(p, DotState, |s| s.players[PlayerIdx::SOLO].statuses[0].dot.as_mut().unwrap(),
         moves: [damage, damage_type, atk_up_pct, type_bonus_pct, interval, next_in],
         not_hashed: [],
