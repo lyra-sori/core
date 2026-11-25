@@ -1,12 +1,14 @@
 //! The style-kind checks: each closed kind's numbers, and the per-path and per-step rules.
 
 use super::{
-    AreaBonus, Breaker, BreakerEffect, BurstEffect, ComboTempo, CounterBonus, CounterEffect,
-    Encore, Gauge, GaugeSpend, GiantTrigger, KnockdownSteps, MAX_COUNTED_PRESSES,
-    MAX_COUNTER_EFFECTS, MAX_HOLD_MOVE_PCT, MAX_KNOCKDOWN_STEPS, MAX_LEVEL_KINDS, MAX_PROC_PCT,
-    MAX_REPEAT_AFTER_TICKS, MAX_RUNE_SURGE_STEPS, MAX_SMASH_REPEATS, MAX_SPIRIT_BLEED_STACKS,
-    MAX_TEMPO_EFFECTS, MAX_TRIGGER_EFFECTS, MAX_VULNERABLE_AFTER_TICKS, SmashRepeat, Spirit,
-    SpiritEffect, StepRef, Style, StyleKind, TempoEffect, TriggerEffect, style_levels,
+    AreaBonus, Breaker, BreakerEffect, BurstEffect, ComboTempo, CounterBonus, CounterEffect, Cull,
+    CullEffect, CullThreshold, Encore, Gauge, GaugeSpend, GiantTrigger, KnockdownSteps,
+    MAX_COUNTED_PRESSES, MAX_COUNTER_EFFECTS, MAX_CULL_EFFECTS, MAX_CULL_PCT,
+    MAX_CULL_VULNERABLE_TICKS, MAX_HOLD_MOVE_PCT, MAX_KNOCKDOWN_STEPS, MAX_LEVEL_KINDS,
+    MAX_PROC_PCT, MAX_REPEAT_AFTER_TICKS, MAX_RUNE_SURGE_STEPS, MAX_SMASH_REPEATS,
+    MAX_SPIRIT_BLEED_STACKS, MAX_TEMPO_EFFECTS, MAX_TRIGGER_EFFECTS, MAX_VULNERABLE_AFTER_TICKS,
+    SmashRepeat, Spirit, SpiritEffect, StepRef, Style, StyleKind, TempoEffect, TriggerEffect,
+    style_levels,
 };
 use crate::event::Press;
 use crate::fixed::Fx;
@@ -662,6 +664,95 @@ pub(super) fn check_area_bonus(issue: &mut impl FnMut(String, String), at: &str,
     }
 }
 
+/// The cull's numbers; `later` is whether an earlier level of the path names the kind (it may
+/// then leave out the threshold, and every selector and effect). A first naming states a
+/// threshold and a selector, a smash step or the full-gauge attack.
+pub(super) fn check_cull(issue: &mut impl FnMut(String, String), at: &str, c: &Cull, later: bool) {
+    match c.threshold {
+        Some(CullThreshold::MaxPct(v) | CullThreshold::Pct(v)) => {
+            check_range(issue, at, "threshold", v, (1, MAX_CULL_PCT));
+        }
+        None if !later => issue(
+            format!("{at}.threshold"),
+            "the first naming states a threshold".into(),
+        ),
+        None => {}
+    }
+    if let Some(step) = &c.steps {
+        check_step_len_at(issue, &format!("{at}.steps"), step);
+        let smash = match step {
+            StepRef::Path(p) => p.last() == Some(&Press::Smash),
+            StepRef::Group(g) => matches!(g, super::StepGroup::Smashes),
+        };
+        if !smash {
+            issue(format!("{at}.steps"), "a cull rides smash steps".into());
+        }
+    }
+    if !later && c.steps.is_none() && !c.full_gauge {
+        issue(at.to_string(), "the kind names nothing to cull on".into());
+    }
+    if c.effects.len() > MAX_CULL_EFFECTS {
+        issue(
+            format!("{at}.effects"),
+            format!(
+                "0 to {MAX_CULL_EFFECTS} effects (found {})",
+                c.effects.len()
+            ),
+        );
+    }
+    let mut seen = [false; MAX_CULL_EFFECTS];
+    for (e, effect) in c.effects.iter().enumerate().take(MAX_CULL_EFFECTS) {
+        let at = format!("{at}.effects[{e}]");
+        match effect {
+            CullEffect::EliteBonus {
+                below_pct,
+                bonus_pct,
+            } => {
+                check_range(issue, &at, "below_pct", *below_pct, (1, 100));
+                check_range(issue, &at, "bonus_pct", *bonus_pct, (1, MAX_PCT));
+            }
+            CullEffect::XElitePct { pct } => check_range(issue, &at, "pct", *pct, (1, MAX_PCT)),
+            CullEffect::GaugeFillPct { pct } => check_range(issue, &at, "pct", *pct, (1, 100)),
+            CullEffect::XVulnerablePct { pct } => {
+                check_range(issue, &at, "pct", *pct, (1, MAX_CULL_PCT));
+            }
+            CullEffect::KillVulnerable {
+                radius_px,
+                pct,
+                ticks,
+            } => {
+                check_range(
+                    issue,
+                    &at,
+                    "radius_px",
+                    *radius_px,
+                    (1, MAX_BURST_RADIUS_PX),
+                );
+                check_range(issue, &at, "pct", *pct, (1, MAX_PCT));
+                check_range(issue, &at, "ticks", *ticks, (1, MAX_CULL_VULNERABLE_TICKS));
+            }
+        }
+        if std::mem::replace(&mut seen[effect.name()], true) {
+            issue(at, "the kind already names this effect".into());
+        }
+    }
+}
+
+/// Whether a cull reads the weapon gauge: a `max_pct` share, the full-gauge attack, or an effect
+/// that reads the bar.
+pub(super) fn cull_reads_gauge(c: &Cull) -> bool {
+    matches!(c.threshold, Some(CullThreshold::MaxPct(_)))
+        || c.full_gauge
+        || c.effects.iter().any(|e| {
+            matches!(
+                e,
+                CullEffect::XElitePct { .. }
+                    | CullEffect::GaugeFillPct { .. }
+                    | CullEffect::XVulnerablePct { .. }
+            )
+        })
+}
+
 /// A down bonus's `pct`.
 pub(super) fn check_down_bonus(issue: &mut impl FnMut(String, String), at: &str, pct: u32) {
     check_range(issue, at, "pct", pct, (1, MAX_PCT));
@@ -736,6 +827,7 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
         let mut encore_here = false;
         let mut knockdown_here = false;
         let mut area_here = false;
+        let mut cull_here = false;
         let knocked_before = knocked.clone();
         for (k, kind) in kinds.iter().enumerate().take(MAX_LEVEL_KINDS) {
             match kind {
@@ -947,6 +1039,23 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                         );
                     }
                     area_here = true;
+                }
+                StyleKind::Cull(c) => {
+                    if cull_here {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the level already names a cull".into(),
+                        );
+                    }
+                    cull_here = true;
+                    if cull_reads_gauge(c) && !gauge_set {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the kind reads the weapon gauge: the style names a gauge at or \
+                             before the level"
+                                .into(),
+                        );
+                    }
                 }
             }
         }

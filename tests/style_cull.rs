@@ -379,7 +379,7 @@ fn the_pack_reads_the_steps_against_the_tree() {
     let ok = hammer_pack(vec![gauge(), cull()]);
     let issues = pack_issues(&ok);
     assert!(issues.is_empty(), "{issues:?}");
-    let missing = with("steps", json!(["smash", "main"]));
+    let missing = with("steps", json!(["smash", "smash"]));
     let issues = pack_issues(&hammer_pack(vec![gauge(), missing]));
     assert!(
         issues.iter().any(|(p, m)| p == &format!("{K0}[1].steps")
