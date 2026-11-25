@@ -88,6 +88,14 @@ impl Encode for StatusBurst {
     }
 }
 
+/// Whether a decoded position is inside the widest map and the margin an entity may stand
+/// outside it, plus one hit box's offset (the decode has no map, so this is wide on purpose).
+fn in_field(at: crate::fixed::Point) -> bool {
+    let reach = crate::validate::limits::FIELD_MARGIN + crate::validate::limits::MAX_RADIUS;
+    let (least, most) = (-reach, crate::validate::limits::MAX_MAP_SIDE + reach);
+    [at.x.0, at.y.0].iter().all(|v| (least..=most).contains(v))
+}
+
 impl Decode for StatusBurst {
     fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         Ok(StatusBurst {
@@ -219,11 +227,7 @@ impl Decode for Linger {
                 // The widest map, the margin an enemy may stand outside it and one hit box's
                 // offset: no decoded position of any other list is bounded, and the decode has no
                 // map, so this bound is wide on purpose.
-                let reach =
-                    crate::validate::limits::FIELD_MARGIN + crate::validate::limits::MAX_RADIUS;
-                let least = -reach;
-                let most = crate::validate::limits::MAX_MAP_SIDE + reach;
-                if ![at.x.0, at.y.0].iter().all(|v| (least..=most).contains(v)) {
+                if !in_field(*at) {
                     return Err(DecodeError::Invalid("linger anchor past its bound"));
                 }
                 let scale = crate::trig::SCALE.unsigned_abs();
@@ -591,6 +595,35 @@ impl State {
                 crate::limits::MAX_PCT,
                 "burst damage_pct past its bound",
             )?;
+            // The row names a content status: past the built-ins, inside the table.
+            if usize::from(b.row) < crate::limits::MAX_BUILTIN_SLOTS
+                || usize::from(b.row) >= crate::limits::MAX_STATUS_TABLE_ROWS
+            {
+                return Err(DecodeError::Invalid("burst row past its bound"));
+            }
+            within(
+                b.spread_count,
+                crate::limits::MAX_BURST_SPREAD_COUNT,
+                "burst spread_count past its bound",
+            )?;
+            within(
+                u32::from(b.spread_radius),
+                crate::rewards::MAX_BURST_RADIUS_PX,
+                "burst spread_radius past its bound",
+            )?;
+            within(
+                b.spread_stacks,
+                crate::limits::MAX_STATUS_STACKS,
+                "burst spread_stacks past its bound",
+            )?;
+            within(
+                b.power,
+                crate::limits::MAX_STATUS_POWER,
+                "burst power past its bound",
+            )?;
+            if !in_field(b.at) {
+                return Err(DecodeError::Invalid("burst position past its bound"));
+            }
         }
         let mut held = [0usize; crate::id::MAX_PLAYERS as usize];
         for l in &state.lingers {

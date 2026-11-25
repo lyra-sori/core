@@ -1506,10 +1506,7 @@ fn a_burst_and_a_content_status_are_held_to_their_caps() {
         ("stacks", u64::from(MAX_STATUS_STACKS), |c, v| c.stacks = v as u8),
         ("value_pct", u64::from(MAX_PCT), |c, v| c.value_pct = v as u16),
         ("total", u64::from(MAX_STATUS_TICKS), |c, v| c.total = v as u32),
-        ("ticks_left", u64::from(MAX_STATUS_TICKS), |c, v| {
-            c.ticks_left = v as u32;
-            c.total = c.total.max(v as u32 + 1);
-        }),
+        ("ticks_left", u64::from(MAX_STATUS_TICKS), |c, v| c.ticks_left = v as u32),
     ];
     for (name, cap, set) in content_caps {
         let mut s = base();

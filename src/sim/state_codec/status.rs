@@ -1,7 +1,10 @@
 //! The savepoint encoding of the status types.
 
 use crate::inline::InlineVec;
-use crate::limits::{MAX_BUILTIN_SLOTS, MAX_CONTENT_SLOTS};
+use crate::limits::{
+    MAX_BUILTIN_SLOTS, MAX_CONTENT_SLOTS, MAX_PCT, MAX_STATUS_STACKS, MAX_STATUS_TABLE_ROWS,
+    MAX_STATUS_TICKS,
+};
 use crate::savepoint::codec::{Decode, DecodeError, Encode, Reader, Writer};
 use crate::sim::state::AURA_SOURCES;
 use crate::sim::state::*;
@@ -115,6 +118,12 @@ impl Decode for StatusStore {
     fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         let builtin = Decode::decode(r)?;
         let content: InlineVec<ContentStatus, MAX_CONTENT_SLOTS> = Decode::decode(r)?;
+        // One slot a row: the same row twice is a store no rule writes.
+        for (i, c) in content.iter().enumerate() {
+            if content.iter().skip(i + 1).any(|d| d.row == c.row) {
+                return Err(DecodeError::Invalid("content row twice in one store"));
+            }
+        }
         let mut aura_cooldown = [[0u8; AURA_SOURCES]; crate::id::MAX_PLAYERS as usize];
         for row in &mut aura_cooldown {
             for cell in row {
@@ -191,17 +200,35 @@ impl Encode for ContentStatus {
 impl Decode for ContentStatus {
     fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         let row = r.u8()?;
-        if usize::from(row) < MAX_BUILTIN_SLOTS {
+        if usize::from(row) < MAX_BUILTIN_SLOTS || usize::from(row) >= MAX_STATUS_TABLE_ROWS {
             return Err(DecodeError::Invalid("content row past its bound"));
+        }
+        let stacks: u8 = Decode::decode(r)?;
+        if stacks > MAX_STATUS_STACKS {
+            return Err(DecodeError::Invalid("content stacks past its bound"));
+        }
+        let variant = Decode::decode(r)?;
+        let source = Decode::decode(r)?;
+        let ticks_left: u32 = Decode::decode(r)?;
+        let total: u32 = Decode::decode(r)?;
+        if total > MAX_STATUS_TICKS {
+            return Err(DecodeError::Invalid("content duration past its bound"));
+        }
+        if ticks_left > total {
+            return Err(DecodeError::Invalid("content ticks_left past its total"));
+        }
+        let value_pct: u16 = Decode::decode(r)?;
+        if u32::from(value_pct) > MAX_PCT {
+            return Err(DecodeError::Invalid("content value_pct past its bound"));
         }
         Ok(ContentStatus {
             row,
-            stacks: Decode::decode(r)?,
-            variant: Decode::decode(r)?,
-            source: Decode::decode(r)?,
-            ticks_left: Decode::decode(r)?,
-            total: Decode::decode(r)?,
-            value_pct: Decode::decode(r)?,
+            stacks,
+            variant,
+            source,
+            ticks_left,
+            total,
+            value_pct,
             next_pulse: Decode::decode(r)?,
             power: Decode::decode(r)?,
         })
