@@ -25,7 +25,7 @@ the savepoint's checks: `savepoint.md`.
   past the next pick's choices); the engine maps them to `ActionError`.
 - A style pick sets `style` and adds no stat of its own: the tree's set is all it gives. An
   upgrade or capstone applies its effect and records its place in `path`.
-- Style kinds (ADR-SIM-9): `weapon-styles.md`.
+- Style kinds (ADR-SIM-9): `weapon-styles.md`; the closed list has 21 kinds (`StyleKindName::ALL`).
 - The base tree also names optional numbers the kinds read: `Weapon.size_stacks` and `Weapon.press_factor` (`src/weapon.rs`) and an
   attack phase's `linger` node (`LingerNode`, `src/attack.rs`: anchor, ticks, rate, shape, damage percent, pull, `cuts_orbs`,
   `proc_pct`, `opens_with_runes`), all `sim_version` 2 only; the engine side is `style-effects.md`.
