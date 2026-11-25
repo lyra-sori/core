@@ -276,3 +276,24 @@ fn the_same_hand_built_swing_snips_as_a_combo_swing() {
     land_one(&w, &mut s, &run_swing);
     assert_eq!(vulnerable_of(&s, 0), vec![(20, 1)]);
 }
+
+/// A downed player's combo swing, played through the hit pass (`land`), puts none; the same swing
+/// of an up player puts one (the control above).
+#[test]
+fn a_downed_players_combo_swing_puts_none_through_the_hit_pass() {
+    let (w, mut s) = stage(&[(60, 0)]);
+    let mut sw = copied(&s, Source::Run(0), true);
+    sw.slot = crate::sim::player::COMBO_SLOT;
+    s.players[crate::sim::PlayerIdx::SOLO].hp = 0;
+    land_one(&w, &mut s, &sw);
+    assert!(
+        s.runs[0].hits.iter().any(|h| h.0 == EntityId(FOE)),
+        "the pass reached the elite and took the hit"
+    );
+    assert!(vulnerable_of(&s, 0).is_empty());
+    // Up again, a later landing (a fresh hit list) puts it.
+    s.players[crate::sim::PlayerIdx::SOLO].hp = 10;
+    s.runs[0].hits.clear();
+    land_one(&w, &mut s, &sw);
+    assert_eq!(vulnerable_of(&s, 0), vec![(20, 1)]);
+}
