@@ -92,33 +92,43 @@ fn the_line_is_half_its_width_to_each_side() {
 #[test]
 fn between_the_blades_of_an_arc_the_line_covers_what_the_arc_cannot() {
     let right = Fx::px(30).0;
-    // The axis is in both.
-    assert!(covered(&arc(), Dir::UP, Fx::px(60).0, 0));
-    assert!(covered(&line(0), Dir::UP, Fx::px(60).0, 0));
-    // 30 px to the side at 30 px ahead is inside the arc's 45 degrees and outside the line.
-    assert!(covered(&arc(), Dir::UP, Fx::px(30).0, right));
-    assert!(!covered(&line(0), Dir::UP, Fx::px(30).0, right));
-    // On the axis past the arc's radius and its target radius, only the line reaches.
-    assert!(!covered(&arc(), Dir::UP, Fx::px(96 + R + 5).0, 0));
-    assert!(covered(&line(0), Dir::UP, Fx::px(96 + R + 5).0, 0));
+    for facing in [Dir::UP, EAST] {
+        // The axis is in both.
+        assert!(covered(&arc(), facing, Fx::px(60).0, 0));
+        assert!(covered(&line(0), facing, Fx::px(60).0, 0));
+        // 30 px to the side at 30 px ahead is inside the arc's 45 degrees and outside the line.
+        assert!(covered(&arc(), facing, Fx::px(30).0, right));
+        assert!(!covered(&line(0), facing, Fx::px(30).0, right));
+        // On the axis past the arc's radius and its target radius, only the line reaches.
+        assert!(!covered(&arc(), facing, Fx::px(96 + R + 5).0, 0));
+        assert!(covered(&line(0), facing, Fx::px(96 + R + 5).0, 0));
+    }
 }
 
 #[test]
-fn the_angle_turns_the_line_toward_the_right() {
+fn the_angle_turns_the_line_off_the_facing_axis() {
     let angle = 4_096;
-    let turned = crate::sim::attacks::rotate(Dir::UP, angle);
-    assert_ne!(turned, Dir::UP);
-    let on_turned_axis = centre(ORIGIN, turned, Fx::px(100).0, 0);
-    let turned_line = area_of(&line(angle), ORIGIN, Dir::UP);
-    assert!(turned_line.covers(on_turned_axis, Fx::px(R).0));
-    assert!(
-        !covered(&line(angle), Dir::UP, Fx::px(100).0, 0),
-        "the old axis"
-    );
-    assert!(
-        !area_of(&line(0), ORIGIN, Dir::UP).covers(on_turned_axis, Fx::px(R).0),
-        "the unturned line misses it"
-    );
+    for facing in [Dir::UP, EAST] {
+        let turned = crate::sim::attacks::rotate(facing, angle);
+        assert_ne!(turned, facing);
+        let on_turned_axis = centre(ORIGIN, turned, Fx::px(100).0, 0);
+        let turned_line = area_of(&line(angle), ORIGIN, facing);
+        assert!(turned_line.covers(on_turned_axis, Fx::px(R).0));
+        assert!(
+            !covered(&line(angle), facing, Fx::px(100).0, 0),
+            "the old axis"
+        );
+        // At 60 px the old axis is only 44 * sin(16 degrees) = 12 px off the turned axis, inside
+        // the half width and the radius (22 px): still covered; at 100 px it is 23 px off.
+        assert!(
+            covered(&line(angle), facing, Fx::px(60).0, 0),
+            "the old axis at 60 px is still within the width"
+        );
+        assert!(
+            !area_of(&line(0), ORIGIN, facing).covers(on_turned_axis, Fx::px(R).0),
+            "the unturned line misses it"
+        );
+    }
 }
 
 // ---- The snip's hit pass ----
