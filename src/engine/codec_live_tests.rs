@@ -252,6 +252,8 @@ fn the_agent_boss_and_status_types_of_the_full_state_round_trip() {
     round_trip_hashed(&s.echoes[0]);
     round_trip_hashed(&s.repeats[0]);
     round_trip_hashed(&s.lingers[0]);
+    round_trip_hashed(&s.status_bursts[0]);
+    round_trip_hashed(&s.enemies[0].statuses.content[0]);
     for kind in StatusKind::ALL {
         round_trip_hashed(&kind);
     }
@@ -392,6 +394,8 @@ fn every_agent_boss_and_status_field_moves_the_encoding() {
         fields: [damage, damage_type, atk_up_pct, type_bonus_pct, interval, next_in]);
     each_field_moves_the_encoding!(failures, base, Repeat, |s| &mut s.repeats[0],
         fields: [owner, due, percent, proc_pct, anchor, attack, phase, damage, width_pct, bleed, stack_given, queued]);
+    each_field_moves_the_encoding!(failures, base, StatusBurst, |s| &mut s.status_bursts[0],
+        fields: [applier, row, at, power, radius, damage_pct, spread_count, spread_radius, spread_stacks]);
     each_field_moves_the_encoding!(failures, base, Linger, |s| &mut s.lingers[0],
         fields: [owner, anchor, ticks_left, ticks, next_pulse, rate_ticks, damage, damage_pct, shape, pull, cuts_orbs, proc_pct, damage_type]);
     each_field_moves_the_encoding!(failures, base, Echo, |s| &mut s.echoes[0],
@@ -686,7 +690,7 @@ fn every_saved_field_of_the_state_moves_the_encoding() {
     let base = base();
     let mut failures: Vec<String> = Vec::new();
     each_field_moves_the_encoding!(failures, base, State, |s| s,
-        fields: [tick, rng, outcome, players, boss, companions, enemies, tasks, runs, ranged_cooling, orbs, zones, spawned, next_id, next_orb_group, heal_pickups, max_attack_speed_pct, enemy_attack_damage, max_rune_haste_pct, horde, hp_pct, damage_pct, crit_seed, echoes, repeats, lingers],
+        fields: [tick, rng, outcome, players, boss, companions, enemies, tasks, runs, ranged_cooling, orbs, zones, spawned, next_id, next_orb_group, heal_pickups, max_attack_speed_pct, enemy_attack_damage, max_rune_haste_pct, horde, hp_pct, damage_pct, crit_seed, echoes, repeats, lingers, status_bursts],
         rebuilt: [scratch, kinds, move_index, match_ups, runes, stun],
         // `stars` and each career's `offers` are saved together: perturbed as a pair below.
         skip: [stars]);
@@ -1457,4 +1461,62 @@ fn a_lingering_areas_damage_type_round_trips_over_the_closed_list_and_refuses_th
         from_bytes::<crate::sim::state::Linger>(&b),
         Err(DecodeError::Invalid(_))
     ));
+}
+
+/// The refusals of the status store and the burst queue (ADR-SIM-5 point 9, ADR-SAVE-4).
+#[test]
+fn the_status_store_and_the_burst_queue_refuse_what_is_past_their_bounds() {
+    let fresh = engine();
+    let live = fresh.run.live();
+    let refused = |s: &State| decoded(&bytes_of(s), live).is_err();
+    assert!(!refused(&base()), "the base state decodes");
+
+    // A queue of 501 bursts, a radius or a percent one past its bound.
+    let mut s = base();
+    let burst = s.status_bursts[0];
+    s.status_bursts = vec![burst; crate::limits::MAX_PENDING_BURSTS];
+    assert!(!refused(&s));
+    s.status_bursts.push(burst);
+    assert!(refused(&s), "501 bursts");
+    let mut s = base();
+    s.status_bursts[0].radius = u16::try_from(crate::rewards::MAX_BURST_RADIUS_PX + 1).unwrap();
+    assert!(refused(&s), "burst radius one past");
+    let mut s = base();
+    s.status_bursts[0].damage_pct = u16::try_from(crate::limits::MAX_PCT + 1).unwrap();
+    assert!(refused(&s), "burst damage_pct one past");
+
+    // A content row below the built-ins.
+    let mut s = base();
+    s.enemies[0].statuses.content[0].row = 7;
+    assert!(refused(&s), "content row of 7");
+    // Content on a player, a companion and a boss part; a cooldown on each.
+    let content = s.enemies[0].statuses.content[0];
+    let mut s = base();
+    s.enemies[0].statuses.content[0].row = 9;
+    s.companions[0]
+        .statuses
+        .content
+        .push(ContentStatus { row: 9, ..content });
+    assert!(refused(&s), "content on a companion");
+    let mut s = base();
+    s.companions[0].statuses.aura_cooldown[0][0] = 1;
+    assert!(refused(&s), "a cooldown on a companion");
+    let mut s = base();
+    s.players[PlayerIdx::SOLO]
+        .statuses
+        .content
+        .push(ContentStatus { row: 9, ..content });
+    assert!(refused(&s), "content on a player");
+    let mut s = base();
+    s.players[PlayerIdx::SOLO].statuses.aura_cooldown[2][3] = 1;
+    assert!(refused(&s), "a cooldown on a player");
+    let mut s = base();
+    s.boss.as_mut().unwrap().parts[0]
+        .statuses
+        .content
+        .push(ContentStatus { row: 9, ..content });
+    assert!(refused(&s), "content on a boss part");
+    let mut s = base();
+    s.boss.as_mut().unwrap().parts[0].statuses.aura_cooldown[1][1] = 1;
+    assert!(refused(&s), "a cooldown on a boss part");
 }

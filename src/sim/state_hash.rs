@@ -430,14 +430,71 @@ impl StableHash for DotState {
 }
 
 impl StableHash for StatusStore {
+    /// The built-ins as the bare list, then the content slots, then the aura's cooldowns row by
+    /// row (3 x 4 bytes). Every owner writes the same bytes.
     fn stable_hash(&self, h: &mut StateHasher) {
         let StatusStore {
             builtin,
-            // not hashed: no rule writes them yet (hashed with the encoding next commit)
-            content: _,
-            aura_cooldown: _,
+            content,
+            aura_cooldown,
         } = self;
         builtin.stable_hash(h);
+        content.stable_hash(h);
+        for row in aura_cooldown {
+            for cell in row {
+                cell.stable_hash(h);
+            }
+        }
+    }
+}
+
+impl StableHash for StatusBurst {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        let StatusBurst {
+            applier,
+            row,
+            at,
+            power,
+            radius,
+            damage_pct,
+            spread_count,
+            spread_radius,
+            spread_stacks,
+        } = self;
+        applier.stable_hash(h);
+        row.stable_hash(h);
+        at.stable_hash(h);
+        power.stable_hash(h);
+        radius.stable_hash(h);
+        damage_pct.stable_hash(h);
+        spread_count.stable_hash(h);
+        spread_radius.stable_hash(h);
+        spread_stacks.stable_hash(h);
+    }
+}
+
+impl StableHash for ContentStatus {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        let ContentStatus {
+            row,
+            stacks,
+            variant,
+            source,
+            ticks_left,
+            total,
+            value_pct,
+            next_pulse,
+            power,
+        } = self;
+        row.stable_hash(h);
+        stacks.stable_hash(h);
+        variant.stable_hash(h);
+        source.stable_hash(h);
+        ticks_left.stable_hash(h);
+        total.stable_hash(h);
+        value_pct.stable_hash(h);
+        next_pulse.stable_hash(h);
+        power.stable_hash(h);
     }
 }
 
@@ -1200,6 +1257,7 @@ impl State {
             echoes,
             repeats,
             lingers,
+            status_bursts,
         } = self;
         tick.stable_hash(h);
         hash_streams(rng, h);
@@ -1227,6 +1285,7 @@ impl State {
         echoes.stable_hash(h);
         repeats.stable_hash(h);
         lingers.stable_hash(h);
+        status_bursts.stable_hash(h);
         // The presence byte (bit `i` is slot `i`, as in the step log's byte 0), then the block of
         // each present player, ascending. Absent slots write nothing.
         h.write_u8(players.mask());

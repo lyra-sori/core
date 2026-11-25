@@ -137,6 +137,9 @@ pub(crate) struct State {
     pub repeats: Vec<Repeat>,
     /// The lingering areas, at most `MAX_LINGERS_ALIVE`; empty until a rule opens one.
     pub lingers: InlineVec<Linger, MAX_LINGERS_ALIVE>,
+    /// The status bursts waiting to land, at most `MAX_PENDING_BURSTS`; empty until a rule
+    /// queues one.
+    pub status_bursts: Vec<StatusBurst>,
 }
 
 impl Clone for State {
@@ -175,6 +178,7 @@ impl Clone for State {
             echoes,
             repeats,
             lingers,
+            status_bursts,
         } = self;
         State {
             scratch: scratch.clone(),
@@ -210,6 +214,7 @@ impl Clone for State {
             echoes: echoes.clone(),
             repeats: repeats.clone(),
             lingers: *lingers,
+            status_bursts: status_bursts.clone(),
         }
     }
 
@@ -249,6 +254,7 @@ impl Clone for State {
             echoes,
             repeats,
             lingers,
+            status_bursts,
         } = self;
         let State {
             scratch: s_scratch,
@@ -284,6 +290,7 @@ impl Clone for State {
             echoes: s_echoes,
             repeats: s_repeats,
             lingers: s_lingers,
+            status_bursts: s_status_bursts,
         } = source;
         scratch.clone_from(s_scratch);
         kinds.clone_from(s_kinds);
@@ -318,7 +325,25 @@ impl Clone for State {
         echoes.clone_from(s_echoes);
         repeats.clone_from(s_repeats);
         lingers.clone_live_from(s_lingers);
+        status_bursts.clone_from(s_status_bursts);
     }
+}
+
+/// A burst of a content status waiting to land (ADR-SIM-9): where it goes off, its power and
+/// reach, and the spread to the next foes. `Copy`; no rule queues one yet.
+#[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(test, derive(PartialEq))]
+pub(crate) struct StatusBurst {
+    pub applier: EntityId,
+    /// The row of the status table that burst.
+    pub row: u8,
+    pub at: Point,
+    pub power: u32,
+    pub radius: u16,
+    pub damage_pct: u16,
+    pub spread_count: u8,
+    pub spread_radius: u16,
+    pub spread_stacks: u8,
 }
 
 /// A repeat of a step's damage, queued to be dealt at its tick (ADR-SIM-5 point 9: the queue and

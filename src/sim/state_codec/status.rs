@@ -1,6 +1,9 @@
 //! The savepoint encoding of the status types.
 
+use crate::inline::InlineVec;
+use crate::limits::{MAX_BUILTIN_SLOTS, MAX_CONTENT_SLOTS};
 use crate::savepoint::codec::{Decode, DecodeError, Encode, Reader, Writer};
+use crate::sim::state::AURA_SOURCES;
 use crate::sim::state::*;
 
 impl Encode for RuleState {
@@ -93,19 +96,99 @@ impl Encode for StatusStore {
     fn encode(&self, w: &mut Writer) {
         let StatusStore {
             builtin,
-            // not hashed: no rule writes them yet (hashed with the encoding next commit)
-            content: _,
-            aura_cooldown: _,
+            content,
+            aura_cooldown,
         } = self;
         builtin.encode(w);
+        content.encode(w);
+        for row in aura_cooldown {
+            for cell in row {
+                cell.encode(w);
+            }
+        }
     }
 }
 
 impl Decode for StatusStore {
+    /// The lists are held to their caps; a content row below the built-ins is refused. Whether
+    /// the owner may hold content at all is the owner's check (`builtins_only`).
     fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        let builtin = Decode::decode(r)?;
+        let content: InlineVec<ContentStatus, MAX_CONTENT_SLOTS> = Decode::decode(r)?;
+        let mut aura_cooldown = [[0u8; AURA_SOURCES]; crate::id::MAX_PLAYERS as usize];
+        for row in &mut aura_cooldown {
+            for cell in row {
+                *cell = r.u8()?;
+            }
+        }
         Ok(StatusStore {
-            builtin: Decode::decode(r)?,
-            ..StatusStore::default()
+            builtin,
+            content,
+            aura_cooldown,
+        })
+    }
+}
+
+impl StatusStore {
+    /// Refuses a store with a content slot or an aura cooldown: a player, a boss part and a
+    /// companion hold built-ins only.
+    pub(super) fn builtins_only(self) -> Result<Self, DecodeError> {
+        self.check_builtins_only()?;
+        Ok(self)
+    }
+
+    pub(super) fn check_builtins_only(&self) -> Result<(), DecodeError> {
+        if !self.content.is_empty() {
+            return Err(DecodeError::Invalid("content status past its bound"));
+        }
+        if self.aura_cooldown.iter().flatten().any(|c| *c != 0) {
+            return Err(DecodeError::Invalid("aura cooldown past its bound"));
+        }
+        Ok(())
+    }
+}
+
+impl Encode for ContentStatus {
+    fn encode(&self, w: &mut Writer) {
+        let ContentStatus {
+            row,
+            stacks,
+            variant,
+            source,
+            ticks_left,
+            total,
+            value_pct,
+            next_pulse,
+            power,
+        } = self;
+        row.encode(w);
+        stacks.encode(w);
+        variant.encode(w);
+        source.encode(w);
+        ticks_left.encode(w);
+        total.encode(w);
+        value_pct.encode(w);
+        next_pulse.encode(w);
+        power.encode(w);
+    }
+}
+
+impl Decode for ContentStatus {
+    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        let row = r.u8()?;
+        if usize::from(row) < MAX_BUILTIN_SLOTS {
+            return Err(DecodeError::Invalid("content row past its bound"));
+        }
+        Ok(ContentStatus {
+            row,
+            stacks: Decode::decode(r)?,
+            variant: Decode::decode(r)?,
+            source: Decode::decode(r)?,
+            ticks_left: Decode::decode(r)?,
+            total: Decode::decode(r)?,
+            value_pct: Decode::decode(r)?,
+            next_pulse: Decode::decode(r)?,
+            power: Decode::decode(r)?,
         })
     }
 }

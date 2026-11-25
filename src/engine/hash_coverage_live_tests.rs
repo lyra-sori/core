@@ -137,6 +137,7 @@ perturb_through! {
     RuleState => cooldown_left,
     StatusState => remaining,
     ContentStatus => ticks_left,
+    StatusBurst => power,
     DotState => damage,
     Echo => damage,
     Repeat => due,
@@ -860,6 +861,17 @@ pub(super) fn live_full_state(e: &Engine) -> State {
     }]
     .into_iter()
     .collect();
+    s.status_bursts = vec![StatusBurst {
+        applier: EntityId(1),
+        row: 9,
+        at: pt(3),
+        power: 4,
+        radius: 5,
+        damage_pct: 6,
+        spread_count: 7,
+        spread_radius: 8,
+        spread_stacks: 9,
+    }];
     s.echoes = vec![Echo {
         source: EntityId(1),
         target: EntityId(2),
@@ -988,7 +1000,7 @@ fn every_state_field_moves_the_hash_or_is_listed_as_content() {
     let mut p = Probe::new();
 
     each_field_moves_the_hash!(p, State, |s| s,
-        moves: [tick, rng, outcome, players, boss, companions, enemies, tasks, runs, ranged_cooling, orbs, zones, spawned, next_id, next_orb_group, heal_pickups, max_attack_speed_pct, enemy_attack_damage, max_rune_haste_pct, horde, hp_pct, damage_pct, crit_seed, echoes, repeats, lingers],
+        moves: [tick, rng, outcome, players, boss, companions, enemies, tasks, runs, ranged_cooling, orbs, zones, spawned, next_id, next_orb_group, heal_pickups, max_attack_speed_pct, enemy_attack_damage, max_rune_haste_pct, horde, hp_pct, damage_pct, crit_seed, echoes, repeats, lingers, status_bursts],
         not_hashed: [move_index],
         // `stars` and each career's `offers` are `Some` together (`hash_fields` asserts it):
         // they are perturbed as a pair below.
@@ -999,6 +1011,10 @@ fn every_state_field_moves_the_hash_or_is_listed_as_content() {
         content: []);
     each_field_moves_the_hash!(p, Repeat, |s| &mut s.repeats[0],
         moves: [owner, due, percent, proc_pct, anchor, attack, phase, damage, width_pct, bleed, stack_given, queued],
+        not_hashed: [],
+        content: []);
+    each_field_moves_the_hash!(p, StatusBurst, |s| &mut s.status_bursts[0],
+        moves: [applier, row, at, power, radius, damage_pct, spread_count, spread_radius, spread_stacks],
         not_hashed: [],
         content: []);
     each_field_moves_the_hash!(p, Linger, |s| &mut s.lingers[0],

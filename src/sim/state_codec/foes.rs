@@ -359,7 +359,7 @@ impl Decode for PartState {
             defence: Decode::decode(r)?,
             offset: Decode::decode(r)?,
             radius: Decode::decode(r)?,
-            statuses: Decode::decode(r)?,
+            statuses: StatusStore::decode(r)?.builtins_only()?,
         })
     }
 }

@@ -63,6 +63,47 @@ impl Encode for Repeat {
     }
 }
 
+impl Encode for StatusBurst {
+    fn encode(&self, w: &mut Writer) {
+        let StatusBurst {
+            applier,
+            row,
+            at,
+            power,
+            radius,
+            damage_pct,
+            spread_count,
+            spread_radius,
+            spread_stacks,
+        } = self;
+        applier.encode(w);
+        row.encode(w);
+        at.encode(w);
+        power.encode(w);
+        radius.encode(w);
+        damage_pct.encode(w);
+        spread_count.encode(w);
+        spread_radius.encode(w);
+        spread_stacks.encode(w);
+    }
+}
+
+impl Decode for StatusBurst {
+    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        Ok(StatusBurst {
+            applier: Decode::decode(r)?,
+            row: Decode::decode(r)?,
+            at: Decode::decode(r)?,
+            power: Decode::decode(r)?,
+            radius: Decode::decode(r)?,
+            damage_pct: Decode::decode(r)?,
+            spread_count: Decode::decode(r)?,
+            spread_radius: Decode::decode(r)?,
+            spread_stacks: Decode::decode(r)?,
+        })
+    }
+}
+
 impl Encode for Linger {
     fn encode(&self, w: &mut Writer) {
         let Linger {
@@ -402,6 +443,7 @@ impl State {
             echoes,
             repeats,
             lingers,
+            status_bursts,
         } = self;
         tick.encode(w);
         encode_streams(rng, w);
@@ -429,6 +471,7 @@ impl State {
         echoes.encode(w);
         repeats.encode(w);
         lingers.encode(w);
+        status_bursts.encode(w);
         // The presence byte, then the block of each present player in slot order, as the hash.
         w.u8(players.mask());
         for g in players.generations() {
@@ -495,7 +538,13 @@ impl State {
             // The party comes last in the bytes; `fresh`'s stands in until then.
             players: fresh.players.clone(),
             boss: Decode::decode(r)?,
-            companions: decode_vec(r, companions_cap)?,
+            companions: {
+                let companions: Vec<AgentState> = decode_vec(r, companions_cap)?;
+                for c in &companions {
+                    c.statuses.check_builtins_only()?;
+                }
+                companions
+            },
             enemies: decode_vec(r, enemies_cap)?,
             tasks: decode_vec(r, crate::limits::MAX_ATTACK_TASKS)?,
             runs: decode_vec(r, (enemies_cap + companions_cap + 1) * MAX_RUN_SLOTS)?,
@@ -528,7 +577,21 @@ impl State {
             echoes: decode_vec(r, cap_u32(crate::limits::MAX_ECHOES_PER_TICK))?,
             repeats: decode_vec(r, cap_u32(crate::limits::MAX_REPEATS_QUEUED))?,
             lingers: Decode::decode(r)?,
+            status_bursts: decode_vec(r, cap_u32(crate::limits::MAX_PENDING_BURSTS))?,
         };
+        for b in &state.status_bursts {
+            use super::foes::within;
+            within(
+                u32::from(b.radius),
+                crate::rewards::MAX_BURST_RADIUS_PX,
+                "burst radius past its bound",
+            )?;
+            within(
+                u32::from(b.damage_pct),
+                crate::limits::MAX_PCT,
+                "burst damage_pct past its bound",
+            )?;
+        }
         let mut held = [0usize; crate::id::MAX_PLAYERS as usize];
         for l in &state.lingers {
             let n = &mut held[usize::from(l.owner)];
