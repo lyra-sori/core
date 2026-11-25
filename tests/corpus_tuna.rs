@@ -607,8 +607,7 @@ fn down_miss(r: &DownReach, n: &DownNumbers) -> Option<String> {
             .iter()
             .filter(move |k| k.tick >= from && k.tick < to)
     };
-    for i in 0..4 {
-        let (from, to) = ph[i];
+    for (i, &(from, to)) in ph.iter().enumerate() {
         if !in_phase(i).any(|k| k.down_ticks == n.down_ticks && k.ended.is_some()) {
             return Some(format!(
                 "no knockdown of {} ticks that ran to its end in phase {i} ({from}..{to})",
