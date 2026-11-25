@@ -392,6 +392,17 @@
             }
           ],
           "description": "The damage type of the phase's hits and of the zones it spawns; absent, they\nare neutral and never get a match-up."
+        },
+        "vulnerable": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PhaseVulnerable"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The same kind of phase only: the `vulnerable` status its combo hits put on an elite they\nleave standing (a regular enemy, the boss and a boss part take none); `sim_version` 2 only.\nAbsent: none."
         }
       },
       "required": [
@@ -7884,6 +7895,31 @@
         }
       ]
     },
+    "PhaseVulnerable": {
+      "additionalProperties": false,
+      "description": "What a phase's combo hits put on an elite: the `vulnerable` status of `pct` percent for `ticks`.",
+      "properties": {
+        "pct": {
+          "description": "The extra damage the elite takes, in percent, 1 to `limits::MAX_PCT` (1,000).",
+          "format": "uint32",
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "ticks": {
+          "description": "How long it lasts, 1 to `MAX_PHASE_VULNERABLE_TICKS`.",
+          "format": "uint32",
+          "maximum": 300,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "pct",
+        "ticks"
+      ],
+      "type": "object"
+    },
     "Player": {
       "additionalProperties": false,
       "description": "The main character, as the creator configured it; challengers get exactly this.",
@@ -13285,6 +13321,27 @@
             "effects"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "From the level that names it on, every repeat the style queues deals `poise_damage` poise\nto the regular enemy or elite it leaves standing, through the one flinch (C02): the\nexception to \"a repeat deals no poise damage\". Flat, no breaker factor. `poise_damage` 1\nto `MAX_POISE_DAMAGE`. One per style path; the pack check refuses it where the style names\nno `repeat` at or before its level. Read at the deal from the owner's grant\n(`World::repeat_poise_of`); no step changes, no state. `sim_version` 2 only.",
+          "properties": {
+            "poise_damage": {
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "repeat_poise",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "poise_damage"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -13396,6 +13453,26 @@
             "type",
             "chance_pct",
             "radius_px"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Each repeat of the style deals `poise_damage` poise to what it hits and leaves standing.",
+          "properties": {
+            "poise_damage": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "repeat_poise",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "poise_damage"
           ],
           "type": "object"
         },
