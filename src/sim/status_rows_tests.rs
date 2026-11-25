@@ -177,18 +177,18 @@ fn a_stun_lands_no_longer_than_its_row_and_the_elite_share_comes_after() {
         .find(|st| st.kind == StatusKind::Stun)
         .expect("a stun");
     assert_eq!(stun.remaining, 60);
-    let elite = (0..s.enemies.len()).find(|&i| w.defs.agent(s.enemies[i].def).elite.is_some());
-    if let Some(elite) = elite {
-        s.enemies[elite].statuses = Default::default();
-        s.enemies[elite].stun_immune = 0;
-        super::stun::apply(&w, &mut s, Who::Enemy(elite), source, 100, &mut Vec::new());
-        let stun = s.enemies[elite]
-            .statuses
-            .iter()
-            .find(|st| st.kind == StatusKind::Stun)
-            .expect("an elite's stun");
-        assert_eq!(stun.remaining, 30, "the row's 60, then half");
-    }
+    let elite = (0..s.enemies.len())
+        .find(|&i| w.defs.agent(s.enemies[i].def).elite.is_some())
+        .expect("the rig carries an elite, so the clamp-then-share order is always asserted");
+    s.enemies[elite].statuses = Default::default();
+    s.enemies[elite].stun_immune = 0;
+    super::stun::apply(&w, &mut s, Who::Enemy(elite), source, 100, &mut Vec::new());
+    let stun = s.enemies[elite]
+        .statuses
+        .iter()
+        .find(|st| st.kind == StatusKind::Stun)
+        .expect("an elite's stun");
+    assert_eq!(stun.remaining, 30, "the row's 60, then half");
 }
 
 #[test]
