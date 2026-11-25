@@ -1477,13 +1477,37 @@ fn a_burst_and_a_content_status_are_held_to_their_caps() {
     // Each burst field: (name, the cap, how to set it).
     type Set = fn(&mut StatusBurst, u64);
     let burst_caps: [(&str, u64, Set); 7] = [
-        ("row", (MAX_STATUS_TABLE_ROWS - 1) as u64, |b, v| b.row = v as u8),
-        ("spread_count", u64::from(MAX_BURST_SPREAD_COUNT), |b, v| b.spread_count = v as u8),
-        ("spread_radius", u64::from(crate::rewards::MAX_BURST_RADIUS_PX), |b, v| b.spread_radius = v as u16),
-        ("spread_stacks", u64::from(MAX_STATUS_STACKS), |b, v| b.spread_stacks = v as u8),
-        ("power", u64::from(MAX_STATUS_POWER), |b, v| b.power = v as u32),
-        ("at.x", crate::validate::limits::MAX_MAP_SIDE as u64 + (crate::validate::limits::FIELD_MARGIN + crate::validate::limits::MAX_RADIUS) as u64, |b, v| b.at.x = crate::fixed::Fx(v as i32)),
-        ("at.y", crate::validate::limits::MAX_MAP_SIDE as u64 + (crate::validate::limits::FIELD_MARGIN + crate::validate::limits::MAX_RADIUS) as u64, |b, v| b.at.y = crate::fixed::Fx(v as i32)),
+        ("row", (MAX_STATUS_TABLE_ROWS - 1) as u64, |b, v| {
+            b.row = v as u8
+        }),
+        ("spread_count", u64::from(MAX_BURST_SPREAD_COUNT), |b, v| {
+            b.spread_count = v as u8
+        }),
+        (
+            "spread_radius",
+            u64::from(crate::rewards::MAX_BURST_RADIUS_PX),
+            |b, v| b.spread_radius = v as u16,
+        ),
+        ("spread_stacks", u64::from(MAX_STATUS_STACKS), |b, v| {
+            b.spread_stacks = v as u8
+        }),
+        ("power", u64::from(MAX_STATUS_POWER), |b, v| {
+            b.power = v as u32
+        }),
+        (
+            "at.x",
+            crate::validate::limits::MAX_MAP_SIDE as u64
+                + (crate::validate::limits::FIELD_MARGIN + crate::validate::limits::MAX_RADIUS)
+                    as u64,
+            |b, v| b.at.x = crate::fixed::Fx(v as i32),
+        ),
+        (
+            "at.y",
+            crate::validate::limits::MAX_MAP_SIDE as u64
+                + (crate::validate::limits::FIELD_MARGIN + crate::validate::limits::MAX_RADIUS)
+                    as u64,
+            |b, v| b.at.y = crate::fixed::Fx(v as i32),
+        ),
     ];
     for (name, cap, set) in burst_caps {
         let mut s = base();
@@ -1502,11 +1526,21 @@ fn a_burst_and_a_content_status_are_held_to_their_caps() {
     // A content status: each field at its cap, then one past.
     type SetC = fn(&mut ContentStatus, u64);
     let content_caps: [(&str, u64, SetC); 5] = [
-        ("row", (MAX_STATUS_TABLE_ROWS - 1) as u64, |c, v| c.row = v as u8),
-        ("stacks", u64::from(MAX_STATUS_STACKS), |c, v| c.stacks = v as u8),
-        ("value_pct", u64::from(MAX_PCT), |c, v| c.value_pct = v as u16),
-        ("total", u64::from(MAX_STATUS_TICKS), |c, v| c.total = v as u32),
-        ("ticks_left", u64::from(MAX_STATUS_TICKS), |c, v| c.ticks_left = v as u32),
+        ("row", (MAX_STATUS_TABLE_ROWS - 1) as u64, |c, v| {
+            c.row = v as u8
+        }),
+        ("stacks", u64::from(MAX_STATUS_STACKS), |c, v| {
+            c.stacks = v as u8
+        }),
+        ("value_pct", u64::from(MAX_PCT), |c, v| {
+            c.value_pct = v as u16
+        }),
+        ("total", u64::from(MAX_STATUS_TICKS), |c, v| {
+            c.total = v as u32
+        }),
+        ("ticks_left", u64::from(MAX_STATUS_TICKS), |c, v| {
+            c.ticks_left = v as u32
+        }),
     ];
     for (name, cap, set) in content_caps {
         let mut s = base();
@@ -1527,7 +1561,10 @@ fn a_burst_and_a_content_status_are_held_to_their_caps() {
     // A duplicate row in one store; a second row is held.
     let mut s = base();
     let first = s.enemies[0].statuses.content[0];
-    s.enemies[0].statuses.content.push(ContentStatus { row: first.row + 1, ..first });
+    s.enemies[0].statuses.content.push(ContentStatus {
+        row: first.row + 1,
+        ..first
+    });
     assert!(!refused(&s), "two content statuses on two rows");
     s.enemies[0].statuses.content[1].row = first.row;
     assert!(refused(&s), "a duplicate content row");
