@@ -7976,6 +7976,13 @@
     "PlayerView": {
       "additionalProperties": false,
       "properties": {
+        "accent_count": {
+          "description": "The accent counter, raw; absent at zero.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
         "at": {
           "$ref": "#/$defs/Point"
         },
@@ -8059,8 +8066,22 @@
           ],
           "description": "Downed state when the player has 0 HP in a party (ADR-SIM-7)."
         },
+        "dragged": {
+          "description": "The foes a ride, evade attack or smash carries, to mark; absent when none.",
+          "items": {
+            "$ref": "#/$defs/EntityId"
+          },
+          "type": "array"
+        },
         "echo_hit_pct": {
           "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "element_cycle": {
+          "description": "The element cycle's index, raw (the frontend maps it through the Staff's list); absent at\nzero.",
+          "format": "uint8",
+          "maximum": 255,
           "minimum": 0,
           "type": "integer"
         },
@@ -8207,6 +8228,17 @@
           "minimum": 0,
           "type": "integer"
         },
+        "ride": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RideView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The ride, while it runs; absent otherwise."
+        },
         "rune_haste_pct": {
           "description": "What the Rune Haste rewards taken add up to, in percent, before the clamp at\nthe rewards file's `max_rune_haste_pct`. The shorter cooldowns and intervals are already in the\nrunes' cooldowns and the statuses' timers.",
           "format": "uint32",
@@ -8266,6 +8298,17 @@
           },
           "type": "array"
         },
+        "songs": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SongsView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The songs, while any timer runs; absent otherwise."
+        },
         "spirit": {
           "anyOf": [
             {
@@ -8289,6 +8332,13 @@
             "$ref": "#/$defs/StatusView"
           },
           "type": "array"
+        },
+        "stored": {
+          "description": "How many stored steps it holds; absent at zero.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
         },
         "super_armour": {
           "description": "The player has super armour: a hit that breaks a charge or a hold does not break it. Derived\neach tick from its charge and its running step, not a timer; absent is the key missing.",
@@ -9052,6 +9102,29 @@
       "required": [
         "rarities",
         "rewards"
+      ],
+      "type": "object"
+    },
+    "RideView": {
+      "additionalProperties": false,
+      "description": "A player's ride: the ticks it has left and its whole length, for a bar. Not state, built each\nframe.",
+      "properties": {
+        "ticks": {
+          "description": "The ride's whole length in ticks.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ticks_left": {
+          "description": "The ticks before the ride ends.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ticks_left",
+        "ticks"
       ],
       "type": "object"
     },
@@ -11002,6 +11075,66 @@
         "entities",
         "orbs"
       ],
+      "type": "object"
+    },
+    "SongView": {
+      "additionalProperties": false,
+      "description": "One running song: the ticks it has left and the slot of the player singing it. Not state,\nbuilt each frame.",
+      "properties": {
+        "source": {
+          "description": "The slot of the player the song comes from.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ticks_left": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ticks_left",
+        "source"
+      ],
+      "type": "object"
+    },
+    "SongsView": {
+      "additionalProperties": false,
+      "description": "The songs running on a player, each present while its timer runs. Not state, built each frame.",
+      "properties": {
+        "attack": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SongView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "regen": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SongView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "speed": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SongView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
       "type": "object"
     },
     "SpiritEffect": {

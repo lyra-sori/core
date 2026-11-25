@@ -236,6 +236,12 @@ pub(crate) fn build(world: &World, content: &RunContent, s: &State) -> Snapshot 
             size: None,
             encore: None,
             perfect_evade: None,
+            ride: None,
+            songs: None,
+            stored: 0,
+            accent_count: 0,
+            element_cycle: 0,
+            dragged: Vec::new(),
             combo: {
                 let (presses, dash, buffered, window_left, auto) = combo_view(s);
                 ComboView {

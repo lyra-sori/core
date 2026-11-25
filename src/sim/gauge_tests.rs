@@ -823,11 +823,11 @@ fn a_broken_orb_names_the_player_that_broke_it() {
 
 // --- the step's flags (`PlayerCombat::step_flags`): reset wherever the step's fill is -------------
 
-fn set_flags(r: &mut Rig, flags: u8) {
+fn set_flags(r: &mut Rig, flags: u16) {
     st(&mut r.e).players[ME].combat.step_flags = flags;
 }
 
-fn flags(r: &mut Rig) -> u8 {
+fn flags(r: &mut Rig) -> u16 {
     st(&mut r.e).players[ME].combat.step_flags
 }
 

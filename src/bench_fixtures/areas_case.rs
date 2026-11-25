@@ -310,6 +310,7 @@ pub fn prepare_party(engine: &mut Engine, party: u8) {
             bleed: world.repeat_bleed_index(row.bleed),
             stack_given: 0,
             queued: 0,
+            from_burst: 0,
         });
     }
     for e in &mut state.enemies {

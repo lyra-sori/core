@@ -323,3 +323,24 @@ fn the_burst_queue_is_reserved_fills_without_allocating_and_keeps_its_buffer_on_
         );
     }
 }
+
+/// The knockdown's second-hit window sits in the status store: `clone_from` over a store that
+/// holds another window copies the source's, and a copy of it equals the source (ADR-SIM-5 point 4).
+#[test]
+fn a_store_clone_from_copies_the_knockdown_window() {
+    use crate::sim::state::StatusStore;
+    let mut src = StatusStore {
+        exposed: 90,
+        ..StatusStore::default()
+    };
+    let mut dst = StatusStore {
+        exposed: 5,
+        ..StatusStore::default()
+    };
+    dst.clone_from(&src);
+    assert_eq!(dst.exposed, 90, "clone_from over a store holding 5");
+    assert_eq!(src.clone().exposed, 90, "clone");
+    src.exposed = 0;
+    dst.clone_from(&src);
+    assert_eq!(dst.exposed, 0, "and back to none");
+}

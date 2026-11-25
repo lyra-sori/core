@@ -3,6 +3,8 @@
 use crate::attack::DamageType;
 use crate::fixed::Point;
 use crate::id::EntityId;
+use crate::inline::InlineVec;
+use crate::limits::{MAX_DRAGGED, MAX_STORED_SLOTS};
 use crate::rune::Rune;
 
 use super::{BuiltinStore, Dir};
@@ -99,6 +101,22 @@ pub(crate) struct PlayerState {
     /// enemies the swing has reached (ADR-SIM-5 point 9); it cannot sit in `PlayerCombat`, which is
     /// `Copy`.
     pub sweep_hits: Vec<EntityId>,
+    /// The entity numbers a ride, evade attack or smash carries, sorted ascending and without
+    /// duplicates, at most `MAX_DRAGGED`; empty when nothing is carried. A number, not an
+    /// `EntityId` (which has no `Default`); the view wraps it back.
+    pub dragged: InlineVec<u32, { MAX_DRAGGED as usize }>,
+    /// The stored steps, the live entries only, at most `MAX_STORED_SLOTS`.
+    pub stored: InlineVec<StoredStep, { MAX_STORED_SLOTS as usize }>,
+}
+
+/// A step stored for a later release: its combo path (the presses from the root, the first in
+/// bit 0, 1 for smash, as `ComboState::path`), its depth, and its song (0 attack, 1 speed, 2
+/// regen). A placeholder shape: a rule that needs another field adds it in its own format step.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct StoredStep {
+    pub path: u32,
+    pub depth: u8,
+    pub song: u8,
 }
 
 /// A player's combat counters (ADR-SIM-5 point 9: each is capped at decode by its `limits.rs`
@@ -148,7 +166,26 @@ pub(crate) struct PlayerCombat {
     /// stack, bit 2 (`STEP_FLAG_NORMAL_PULL`) when the step's hits pull. Reset wherever
     /// `gauge_step_fill` is (`restart_step`); a bit outside `MAX_STEP_FLAGS` is refused at
     /// decode. Zero until a rule sets a bit.
-    pub step_flags: u8,
+    pub step_flags: u16,
+    /// Ticks left of the ride, and its total (for the bar); zero is none.
+    pub ride_left: u16,
+    pub ride_total: u16,
+    /// The accent counter.
+    pub accent_count: u8,
+    /// Ticks left of each of the three songs (attack, speed, regen), and the slot of the player
+    /// singing each. A source is read only while its timer runs.
+    pub song_attack_ticks: u16,
+    pub song_speed_ticks: u16,
+    pub song_regen_ticks: u16,
+    pub song_attack_source: u8,
+    pub song_speed_source: u8,
+    pub song_regen_source: u8,
+    /// The run tick the beat counts from; 0 is a valid anchor.
+    pub beat_anchor: u32,
+    /// The element cycle's index.
+    pub element_cycle: u8,
+    /// Ticks the harvest has been extended by.
+    pub harvest_extended: u16,
 }
 
 impl PlayerCombat {
@@ -204,6 +241,8 @@ impl Clone for PlayerState {
             out,
             combat,
             sweep_hits,
+            dragged,
+            stored,
         } = self;
         PlayerState {
             at: *at,
@@ -245,6 +284,8 @@ impl Clone for PlayerState {
             out: *out,
             combat: *combat,
             sweep_hits: sweep_hits.clone(),
+            dragged: *dragged,
+            stored: *stored,
         }
     }
 
@@ -290,6 +331,8 @@ impl Clone for PlayerState {
             out,
             combat,
             sweep_hits,
+            dragged,
+            stored,
         } = self;
         let PlayerState {
             at: s_at,
@@ -331,6 +374,8 @@ impl Clone for PlayerState {
             out: s_out,
             combat: s_combat,
             sweep_hits: s_sweep_hits,
+            dragged: s_dragged,
+            stored: s_stored,
         } = source;
         *at = *s_at;
         *hp = *s_hp;
@@ -371,6 +416,8 @@ impl Clone for PlayerState {
         *out = *s_out;
         *combat = *s_combat;
         sweep_hits.clone_from(s_sweep_hits);
+        dragged.clone_live_from(s_dragged);
+        stored.clone_live_from(s_stored);
     }
 }
 

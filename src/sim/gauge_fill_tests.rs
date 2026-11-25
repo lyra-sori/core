@@ -104,7 +104,7 @@ struct Trace {
     gauge: Vec<(u32, u32)>,
     /// The `amount` of each tick's `GaugeFilled` events of player 0.
     filled: Vec<Vec<u32>>,
-    flags: Vec<u8>,
+    flags: Vec<u16>,
 }
 
 impl Trace {

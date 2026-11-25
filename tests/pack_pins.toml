@@ -2,4 +2,4 @@
 # writes them (`UPDATE_PACK_PINS=1 cargo test --test integration pack_pins::`) and `--check`
 # reads them. Never edit by hand; a pin that does not move with the pack stays in its test.
 pack_sha256 = "49565a6c6047dacf5ad12fac42747d919bd5bb6241b4abd840d14a95e16a949a"
-savepoint_v2_trial_300 = "1ba1d120da5595c1a89ca6cfe48245ea7311b5fb7e45fa00d6a7c64e20593b9f"
+savepoint_v2_trial_300 = "3dc157bc1b87fee09d7421970ec82469d1f16f3c7fa7cc9f5246dec67234cca4"

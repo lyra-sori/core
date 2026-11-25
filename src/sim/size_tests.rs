@@ -240,7 +240,7 @@ impl Rig {
 
     /// One press (`smash`: B, else A), then `ticks` ticks in all with every foe at `px`; the
     /// stacks and flags after each tick.
-    fn step(&mut self, smash: bool, px: &[i32], ticks: u32) -> Vec<((u8, u16), u8)> {
+    fn step(&mut self, smash: bool, px: &[i32], ticks: u32) -> Vec<((u8, u16), u16)> {
         self.step_placed(smash, px, ticks, ticks)
     }
 
@@ -252,7 +252,7 @@ impl Rig {
         px: &[i32],
         placed: u32,
         ticks: u32,
-    ) -> Vec<((u8, u16), u8)> {
+    ) -> Vec<((u8, u16), u16)> {
         let mut out = Vec::new();
         for k in 0..ticks {
             if k < placed {
@@ -300,7 +300,7 @@ impl Rig {
 }
 
 /// The first tick of `t` that holds `n` stacks, with its timer.
-fn landing(t: &[((u8, u16), u8)], n: u8) -> Option<usize> {
+fn landing(t: &[((u8, u16), u16)], n: u8) -> Option<usize> {
     t.iter().position(|x| x.0.0 == n)
 }
 
