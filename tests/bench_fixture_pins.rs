@@ -17,6 +17,7 @@ use std::fmt::Write as _;
 use sha2::{Digest, Sha256};
 use stella_rain_core::bench_fixtures::equip_case::{self, EQUIP_PEAK_TICK, ROLLBACK_ACTIONS};
 use stella_rain_core::bench_fixtures::party_case::{self, PEAK_TICK_3P, ROLLBACK_TICKS};
+use stella_rain_core::bench_fixtures::status_case;
 use stella_rain_core::bench_fixtures::worst_minute_case::{
     MINUTE_START, MINUTE_TICKS, Run, input_at, worst_minute_window,
 };
@@ -28,7 +29,7 @@ use stella_rain_core::id::PlayerIdx;
 use stella_rain_core::input::Input;
 use stella_rain_core::run_replay::content_sha256_with;
 use stella_rain_core::stage::Stage;
-use stella_rain_net::save::CloneRing;
+use stella_rain_net::save::{CloneRing, Save};
 use stella_rain_net::session::{Config, Session};
 use stella_rain_net::wire::{InputFrame, WireInput};
 
@@ -80,6 +81,10 @@ enum Kind {
     SessionRollback(u32),
     /// One `CloneRing` save of the saved engine (`session_case::save_once`).
     RingSave,
+    /// A save of the full-store engine into an empty ring, as `RingSave`.
+    StatusSave,
+    /// A save of it into a reused slot of a full ring, as `RingResave`.
+    StatusResave,
     /// One `CloneRing` save into the oldest slot of a full ring (`session_case::full_ring`).
     RingResave,
 }
@@ -93,7 +98,7 @@ struct Spec {
 }
 
 /// The cases, in the order of `benches/`.
-fn specs() -> [Spec; 17] {
+fn specs() -> [Spec; 20] {
     [
         Spec {
             id: "worst_tick",
@@ -136,6 +141,24 @@ fn specs() -> [Spec; 17] {
             bench: "worst_tick_3p",
             mode: "time_limit",
             kind: Kind::Party(party_case::worst_tick_3p, worst_case::stage),
+        },
+        Spec {
+            id: "worst_tick_status",
+            bench: "worst_tick_status",
+            mode: "time_limit",
+            kind: Kind::Party(bench_fixtures::worst_tick_status, worst_case::stage),
+        },
+        Spec {
+            id: "status_save_full",
+            bench: "worst_tick_status",
+            mode: "time_limit",
+            kind: Kind::StatusSave,
+        },
+        Spec {
+            id: "status_resave_full",
+            bench: "worst_tick_status",
+            mode: "time_limit",
+            kind: Kind::StatusResave,
         },
         Spec {
             id: "worst_tick_combat",
@@ -452,6 +475,39 @@ fn measure(spec: &Spec) -> Pins {
                 session_case::RING_CAPACITY.to_string().as_bytes(),
                 b"ring:full",
             ]);
+            let (ring, engine) = session_case::save_once((ring, engine));
+            after = hash_hex(engine.state_hash());
+            std::mem::forget((ring, engine));
+        }
+        Kind::StatusSave | Kind::StatusResave => {
+            let resave = matches!(spec.kind, Kind::StatusResave);
+            let (ring, engine) = if resave {
+                let engine = status_case::warmed_up_full();
+                let mut ring = CloneRing::new(session_case::RING_CAPACITY);
+                let held = u32::try_from(session_case::RING_CAPACITY).expect("a small capacity");
+                for back in (1..=held).rev() {
+                    ring.save(engine.tick() - back, &engine);
+                }
+                (ring, engine)
+            } else {
+                (
+                    CloneRing::new(session_case::RING_CAPACITY),
+                    status_case::warmed_up_full(),
+                )
+            };
+            before = hash_hex(engine.state_hash());
+            stage = digest(&[
+                b"stella-rain/bench-stage/v1\n",
+                &content_hash(&engine, spec.mode),
+            ]);
+            let mut parts: Vec<&[u8]> =
+                vec![b"stella-rain/bench-input-status-save/v1\n", b"capacity:"];
+            let capacity = session_case::RING_CAPACITY.to_string();
+            parts.push(capacity.as_bytes());
+            if resave {
+                parts.push(b"ring:full");
+            }
+            input = digest(&parts);
             let (ring, engine) = session_case::save_once((ring, engine));
             after = hash_hex(engine.state_hash());
             std::mem::forget((ring, engine));

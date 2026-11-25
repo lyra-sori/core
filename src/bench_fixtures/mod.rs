@@ -13,6 +13,7 @@ pub mod hit_case;
 #[cfg(test)]
 pub(crate) mod offers_cases;
 pub mod party_case;
+pub mod status_case;
 pub mod time_limit_case;
 pub mod worst_case;
 pub mod worst_minute_case;
@@ -61,6 +62,12 @@ pub fn worst_tick_combat() -> Case {
         engine: combat_case::warmed_up(),
         input: combat_case::input(combat_case::WARMUP_TICKS + 1),
     }
+}
+
+/// The worst status tick (`benches/worst_tick_status.rs`): the three-player worst-case crowd with
+/// every enemy's built-in and content slots full and the burst queue at its cap (`status_case`).
+pub fn worst_tick_status() -> party_case::Case {
+    status_case::worst_tick_status()
 }
 
 /// The melee hit boxes and zones against the crowd in a clump (`benches/hit_tick.rs`).
