@@ -64,8 +64,13 @@ combat effect shares are `combat.md`; the bytes are `state-hash.md`.
   and the window adds speed and `wave_presses`; a down ends it.
 - The down kinds: a step named by `knockdown_steps` is stamped `STEP_FLAG_KNOCKDOWN` at its start (`stamp_knockdown`) and its
   hits knock a regular enemy down (`down_hit`, `land_knock_down`) and fill a resisting target's gauge once a hit; a second-hit step
-  (`STEP_FLAG_SECOND_HIT`) deals a percent of the swing's damage again on an enemy already down; `down_bonus_pct` replaces the
-  rules' bonus for the style's own hits, folded with `vulnerable`.
+  (`STEP_FLAG_SECOND_HIT`) deals a percent of the swing's damage again on a regular enemy that is down or inside its knockdown's
+  window (`stun::exposed`, read before the hit); `down_bonus_pct` replaces the rules' bonus for the style's own hits, folded
+  with `vulnerable`. The window is `FoeControl::exposed`: only a knockdown writes it (the fall plus `vulnerable_after` when
+  `vulnerable` is on, the longer window stays); a stun's, stagger's or skill's `vulnerable` opens none.
+- `smash_damage_pct`: a percent of the swing's damage, written into the swing when it starts with a smash as the last press
+  (`strike` in `chain.rs`, `World::down_of`): a combo smash, a charged or held one and the full-gauge attack; taken before the
+  press bonus; no state.
 - Lingering areas (`zones::open_linger`, `deal_lingers`; `State.lingers`): an attack phase's `linger` node opens one when the phase
   begins, with its numbers fixed then and the style's `area_bonus` applied once. An area is dropped, never replacing an older
   one, at `MAX_LINGERS_ALIVE`, `MAX_LINGERS_PER_OWNER` or the zone cap. It pulses after the repeats and before the hit boxes land:
@@ -73,7 +78,3 @@ combat effect shares are `combat.md`; the bytes are `state-hash.md`.
   A `place` area outlives a downed owner, a `player` one does not. `opens_with_runes` makes the step owe one rune fire.
 - Step flags (`PlayerCombat::step_flags`) hold what is true of one step and are cleared by `restart_step`; a new flag is a bit
   in `MAX_STEP_FLAGS`, never a field.
-
-## Tests
-
-- By kind: `tests/style_*.rs`, `tests/sweep_rule.rs`, `tests/press_factor.rs` and the `src/sim/*_tests.rs` units in `paths:`.
