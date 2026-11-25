@@ -71,6 +71,24 @@ pub(super) fn land(
             record_kill(s, i, me);
         }
     }
+    report(stage, s, me, target, shown, (how, before), events);
+    Landed { dead }
+}
+
+/// The `Hit` and, when `target` is at 0 hit points, the `Died` of a landed hit, and the source's
+/// aggro. `before` is the target's hit points before the hit, which tells a kill from a corpse.
+#[inline(always)]
+fn report(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    target: Who,
+    shown: u32,
+    (how, before): (Landing, u32),
+    events: &mut Vec<DomainEvent>,
+) {
+    let foe = !State::is_ally(target);
+    let dead = s.hp(target) == 0;
     events.push(DomainEvent::Hit {
         source: how.source,
         target: how.id,
@@ -93,5 +111,4 @@ pub(super) fn land(
         how.source,
         shown.saturating_mul(stage.tuning.aggro_per_damage),
     );
-    Landed { dead }
 }
