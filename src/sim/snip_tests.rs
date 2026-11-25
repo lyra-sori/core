@@ -641,3 +641,67 @@ fn a_savepoint_before_and_after_a_snip_restores_the_same_run() {
     assert_eq!(statuses(&mut c, 0), statuses(&mut a, 0));
     assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 18);
 }
+
+/// Runs the repeat's smash with a copy of the player's run held in its wind-up as the foe's own
+/// running attack; returns, for the first tick the foe flinched, `control.flinch` there and
+/// whether the foe's run was still going, and whether it still was at the end.
+fn flinch_with_a_run(poise: u32) -> (Option<(u16, bool)>, bool) {
+    let mut r = poised(
+        &repeating(vec![repeat_kind(), poise_kind(100)]),
+        1,
+        true,
+        poise,
+    );
+    r.walk("B", 1);
+    let (foe, mut run) = {
+        let s = st(&mut r.e);
+        (s.enemies[0].id, s.runs[0].clone())
+    };
+    run.owner = foe;
+    run.friendly = false;
+    run.slot = crate::sim::player::COMBO_SLOT + 1;
+    run.phase = 0;
+    run.tick = 0;
+    run.hits.clear();
+    st(&mut r.e).runs.push(run);
+    let held = |r: &mut Rig| {
+        let s = st(&mut r.e);
+        if let Some(x) = s.runs.iter_mut().find(|x| x.owner == foe) {
+            x.phase = 0;
+            x.tick = 0;
+        }
+    };
+    let mut at_flinch = None;
+    for _ in 0..40 {
+        held(&mut r);
+        let seen = r.log.len();
+        r.idle(1);
+        let flinching = r.log[seen..].iter().any(|(_, e)| {
+            matches!(e, DomainEvent::StatusApplied { status, .. }
+                if *status == crate::sim::snapshot::FLINCH_ID.clone())
+        });
+        if flinching && at_flinch.is_none() {
+            let s = st(&mut r.e);
+            at_flinch = Some((
+                s.enemies[0].control.flinch,
+                s.runs.iter().any(|x| x.owner == foe),
+            ));
+        }
+    }
+    let going = st(&mut r.e).runs.iter().any(|x| x.owner == foe);
+    (at_flinch, going)
+}
+
+/// A repeat's flinch is the rules' `flinch_ticks` (20 here) and ends the foe's running attack;
+/// a repeat that does not reach the poise leaves the attack running.
+#[test]
+fn a_repeats_flinch_lasts_the_rules_ticks_and_cancels_the_running_attack() {
+    let (at_flinch, going) = flinch_with_a_run(100);
+    let (ticks, run_left) = at_flinch.expect("the repeat flinched the foe");
+    assert_eq!(ticks, 20, "control.flinch is the rules' flinch_ticks");
+    assert!(!run_left, "its running attack is gone at once");
+    assert!(!going);
+    let (at_flinch, going) = flinch_with_a_run(101);
+    assert!(at_flinch.is_none(), "poise 101 is not reached");
+    assert!(going, "control: the held attack keeps running");
+}
