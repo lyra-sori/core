@@ -215,6 +215,7 @@ fn an_agent_is_all_its_fields_with_a_tag_for_each_option() {
             hard_controls: 17,
             hard_control_reset: 18,
             knocked_down: 19,
+            exposed: 20,
         },
         elite: None,
         leave: None,
@@ -246,6 +247,7 @@ fn an_agent_is_all_its_fields_with_a_tag_for_each_option() {
     live.push(17); // control.hard_controls
     live.extend(18u16.to_le_bytes()); // control.hard_control_reset
     live.extend(19u16.to_le_bytes()); // control.knocked_down
+    live.extend(20u16.to_le_bytes()); // control.exposed
     assert_eq!(hash_of(&a), fnv1a64(&live));
 }
 

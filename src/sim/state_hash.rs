@@ -659,12 +659,14 @@ impl StableHash for FoeControl {
             hard_controls,
             hard_control_reset,
             knocked_down,
+            exposed,
         } = self;
         flinch.stable_hash(h);
         flinch_immune.stable_hash(h);
         hard_controls.stable_hash(h);
         hard_control_reset.stable_hash(h);
         knocked_down.stable_hash(h);
+        exposed.stable_hash(h);
     }
 }
 

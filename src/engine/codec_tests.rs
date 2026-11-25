@@ -737,10 +737,10 @@ fn the_state_has_no_star_offer_fields() {
 }
 
 /// The live state holds the combat fields (format 11): the encoding is the Base length plus what
-/// they take. Per enemy and companion `FoeControl` 9 bytes, per elite and the boss `Stagger` 12,
+/// they take. Per enemy and companion `FoeControl` 11 bytes (9 before format 17), per elite and the boss `Stagger` 12,
 /// per present player `PlayerCombat` 32 (fifteen fields: 8 of 2 bytes, 3 of 4, 4 of 1; the
 /// plan's 28 left out one of the 2-byte fields), and the queue's 4-byte length prefix.
-/// The bytes the combat fields add: 9 per enemy and companion, 12 per elite and boss (one `u32`, four `u16`), 32 per
+/// The bytes the combat fields add: 11 per enemy and companion, 12 per elite and boss (one `u32`, four `u16`), 32 per
 /// present player and the queue's 4-byte prefix, the counts read from the state.
 fn combat_bytes(e: &crate::engine::Engine) -> usize {
     let st = match e.run() {
@@ -751,7 +751,7 @@ fn combat_bytes(e: &crate::engine::Engine) -> usize {
     let elites = st.enemies.iter().filter(|a| a.elite.is_some()).count();
     let boss = usize::from(st.boss.is_some());
     let players = st.players.iter().count();
-    9 * agents + 12 * (elites + boss) + 32 * players + 4
+    11 * agents + 12 * (elites + boss) + 32 * players + 4
 }
 
 #[test]
@@ -804,7 +804,16 @@ fn the_state_holds_the_wave_three_fields() {
         (time_limit_case::warmed_up(), 25_167),
     ];
     for (e, base) in cases {
-        let added = wave_three_bytes(&e);
+        let added = wave_three_bytes(&e) + exposed_bytes(&e);
         assert_eq!(crate::savepoint::encode_state(&e).len(), base + added);
     }
+}
+
+/// Format 17 adds `FoeControl::exposed`: 2 bytes per enemy and companion.
+fn exposed_bytes(e: &crate::engine::Engine) -> usize {
+    let st = match e.run() {
+        crate::engine::run::Run::V2 { state, .. } => state,
+        crate::engine::run::Run::V1 { .. } => panic!("the live rules"),
+    };
+    2 * (st.companions.len() + st.enemies.len())
 }

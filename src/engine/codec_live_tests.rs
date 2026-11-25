@@ -369,7 +369,7 @@ fn every_agent_boss_and_status_field_moves_the_encoding() {
     each_field_moves_the_encoding!(failures, base, AgentState, |s| &mut s.enemies[0],
         fields: [id, def, kind, key, at, hp, max_hp, defence, age, rules, statuses, aggro, order, orbit_angle, crowded, burst, stun_immune, control, elite, leave, shrine]);
     each_field_moves_the_encoding!(failures, base, FoeControl, |s| &mut s.enemies[0].control,
-        fields: [flinch, flinch_immune, hard_controls, hard_control_reset, knocked_down]);
+        fields: [flinch, flinch_immune, hard_controls, hard_control_reset, knocked_down, exposed]);
     each_field_moves_the_encoding!(failures, base, ShrineState, |s| s.enemies[0].shrine.as_deref_mut().unwrap(),
         fields: [fight, guardians]);
     each_field_moves_the_encoding!(failures, base, LeaveState, |s| s.enemies[0].leave.as_mut().unwrap(),
@@ -761,6 +761,7 @@ fn the_enemy_combat_fields_are_bounded_at_decode() {
         hard_controls: MAX_CONTROL_REPEATS,
         hard_control_reset: MAX_CONTROL_RESET_TICKS,
         knocked_down: MAX_DOWN_TICKS,
+        exposed: MAX_EXPOSED_TICKS,
     };
     round_trip(&at_cap);
     let refused = |f: &dyn Fn(&mut FoeControl)| {
@@ -776,6 +777,7 @@ fn the_enemy_combat_fields_are_bounded_at_decode() {
     refused(&|c| c.hard_controls += 1);
     refused(&|c| c.hard_control_reset += 1);
     refused(&|c| c.knocked_down += 1);
+    refused(&|c| c.exposed += 1);
 
     let at_cap = Stagger {
         gauge: MAX_STAGGER,
@@ -1325,6 +1327,16 @@ fn bytes_of(s: &State) -> Vec<u8> {
 fn a_knocked_down_enemy_round_trips_with_an_equal_hash() {
     let mut s = base();
     s.enemies[0].control.knocked_down = 17;
+    s.enemies[0].control.exposed = 17;
+    round_trip_hashed(&s.enemies[0]);
+}
+
+/// A foe standing inside its knockdown's window round-trips with the window and an equal hash.
+#[test]
+fn an_exposed_enemy_round_trips_with_an_equal_hash() {
+    let mut s = base();
+    s.enemies[0].control.knocked_down = 3;
+    s.enemies[0].control.exposed = 63;
     round_trip_hashed(&s.enemies[0]);
 }
 
