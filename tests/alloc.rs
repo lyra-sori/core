@@ -241,12 +241,14 @@ pub(crate) const BENCH_TICK_ALLOCS: [(&str, Allocs); 8] = [
 /// player's non-empty swing record (a clone allocates its copy; the rolled-back ticks add one realloc to it): `rollback` 337 -> 340
 /// (reallocs 14 -> 15), `rollback_equip` 451 -> 454, `rollback_combat` 331 -> 332, `rollback_combat_3p` 343 -> 346. The record is state the
 /// run holds, not tick cost: every steady tick stays at 0.
+/// Then up by one each, once: the run's `status_bursts` queue reserves its buffer at load, so a build and a clone allocate it: `rollback` 340 -> 341,
+/// `rollback_equip` 454 -> 455, `rollback_combat` 332 -> 333, `rollback_combat_3p` 346 -> 347; no steady tick or bench tick moves.
 pub(crate) const PARTY_BENCH_ALLOCS: [(&str, Allocs); 5] = [
     ("worst_tick_3p", pin(0, 0, 0)),
-    ("rollback", pin(340, 15, 0)),
-    ("rollback_equip", pin(454, 23, 111)),
-    ("rollback_combat", pin(332, 11, 0)),
-    ("rollback_combat_3p", pin(346, 11, 0)),
+    ("rollback", pin(341, 15, 0)),
+    ("rollback_equip", pin(455, 23, 111)),
+    ("rollback_combat", pin(333, 11, 0)),
+    ("rollback_combat_3p", pin(347, 11, 0)),
 ];
 
 fn party_pinned(case: &str) -> Allocs {
