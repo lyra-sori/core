@@ -329,3 +329,83 @@ fn the_wave_three_views_are_absent_at_zero_and_built_from_the_state() {
     assert_eq!(l[1]["follows_owner"], true);
     assert_eq!(l[1]["at"], serde_json::to_value(owner_at).unwrap());
 }
+
+/// The player's mode-state views (derived each frame, never hashed): with every row zero the
+/// first player's view holds none of their keys; each is built from its rows while they are
+/// non-zero and gone again at zero. The beat's anchor, the harvest extension and the repeat's flag
+/// have no view and change no snapshot byte.
+#[test]
+fn the_mode_state_views_are_absent_at_zero_and_built_from_the_state() {
+    use crate::id::{EntityId, PlayerIdx};
+    use crate::sim::state::StoredStep;
+    const KEYS: [&str; 6] = [
+        "ride",
+        "songs",
+        "stored",
+        "accent_count",
+        "element_cycle",
+        "dragged",
+    ];
+    let mut e = super::live_support::live_bundled_run("normal", 1);
+    let zero = serde_json::to_value(e.snapshot()).unwrap();
+    for key in KEYS {
+        assert!(zero["players"][0].get(key).is_none(), "{key} at zero");
+    }
+
+    // No view of these: not one snapshot byte moves.
+    {
+        let c = &mut e.run.live_mut().players[PlayerIdx::SOLO].combat;
+        c.beat_anchor = 50;
+        c.harvest_extended = 10;
+    }
+    assert_eq!(serde_json::to_value(e.snapshot()).unwrap(), zero);
+
+    {
+        let p = &mut e.run.live_mut().players[PlayerIdx::SOLO];
+        p.combat.ride_left = 100;
+        p.combat.ride_total = 180;
+        p.combat.song_regen_ticks = 40;
+        p.combat.song_regen_source = 1;
+        p.combat.accent_count = 3;
+        p.combat.element_cycle = 2;
+        p.stored = [
+            StoredStep { path: 1, depth: 1, song: 0 },
+            StoredStep { path: 2, depth: 2, song: 1 },
+        ]
+        .into_iter()
+        .collect();
+        p.dragged = [7u32, 9].into_iter().collect();
+    }
+    let v = serde_json::to_value(e.snapshot()).unwrap();
+    let p0 = &v["players"][0];
+    assert_eq!(
+        p0["ride"],
+        serde_json::json!({"ticks_left": 100, "ticks": 180})
+    );
+    assert_eq!(
+        p0["songs"],
+        serde_json::json!({"regen": {"ticks_left": 40, "source": 1}})
+    );
+    assert_eq!(p0["stored"], 2);
+    assert_eq!(p0["accent_count"], 3);
+    assert_eq!(p0["element_cycle"], 2);
+    assert_eq!(
+        p0["dragged"],
+        serde_json::to_value([EntityId(7), EntityId(9)]).unwrap()
+    );
+
+    // Gone again at zero.
+    {
+        let p = &mut e.run.live_mut().players[PlayerIdx::SOLO];
+        p.combat.ride_left = 0;
+        p.combat.song_regen_ticks = 0;
+        p.combat.accent_count = 0;
+        p.combat.element_cycle = 0;
+        p.stored.clear();
+        p.dragged.clear();
+    }
+    let v = serde_json::to_value(e.snapshot()).unwrap();
+    for key in KEYS {
+        assert!(v["players"][0].get(key).is_none(), "{key} back at zero");
+    }
+}

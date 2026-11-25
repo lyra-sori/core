@@ -161,6 +161,7 @@ perturb_through! {
     Streams => spawn,
     PlayerState => at,
     PlayerCombat => perfect_window,
+    StoredStep => path,
     BossState => hp,
     PartState => hp,
     AgentState => hp,
@@ -761,8 +762,28 @@ fn player(p: &mut PlayerState) {
         encore_ticks: 16,
         encore_ready: 1,
         step_flags: 1,
+        ride_left: 100,
+        ride_total: 180,
+        accent_count: 3,
+        song_attack_ticks: 40,
+        song_speed_ticks: 41,
+        song_regen_ticks: 42,
+        song_attack_source: 1,
+        song_speed_source: 2,
+        song_regen_source: 1,
+        beat_anchor: 7,
+        element_cycle: 2,
+        harvest_extended: 11,
     };
     p.sweep_hits = vec![EntityId(3), EntityId(9), EntityId(200)];
+    p.dragged = [4u32, 8].into_iter().collect();
+    p.stored = [StoredStep {
+        path: 0b101,
+        depth: 3,
+        song: 1,
+    }]
+    .into_iter()
+    .collect();
     p.combo = ComboState {
         path: 5,
         depth: 2,
@@ -848,6 +869,7 @@ pub(super) fn live_full_state(e: &Engine) -> State {
         bleed: 0,
         stack_given: 1,
         queued: 2,
+        from_burst: 1,
     }];
     s.lingers = [Linger {
         owner: 0,
@@ -1018,7 +1040,7 @@ fn every_state_field_moves_the_hash_or_is_listed_as_content() {
         not_hashed: [],
         content: []);
     each_field_moves_the_hash!(p, Repeat, |s| &mut s.repeats[0],
-        moves: [owner, due, percent, proc_pct, anchor, attack, phase, damage, width_pct, bleed, stack_given, queued],
+        moves: [owner, due, percent, proc_pct, anchor, attack, phase, damage, width_pct, bleed, stack_given, queued, from_burst],
         not_hashed: [],
         content: []);
     each_field_moves_the_hash!(p, StatusBurst, |s| &mut s.status_bursts[0],
@@ -1070,11 +1092,15 @@ fn every_state_field_moves_the_hash_or_is_listed_as_content() {
         not_hashed: [stats],
         content: []);
     each_field_moves_the_hash!(p, PlayerState, |s| &mut s.players[PlayerIdx::SOLO],
-        moves: [at, hp, max_hp, defence, invulnerable, facing, target, evade_charges, evade_recovering, held, combo, dash, skill, pull, shield, orbits, range_pct, rune_haste_pct, pickup_radius_pct, skill_cooldown_pct, kill_heal, kill_heal_every, kills_counted, crit_chance_pct, crit_damage_pct, echo_hit_pct, burst_pct, burst_radius, burst_depth, burst_depth_extra, type_bonus_pct, runes, aggro, statuses, down_ticks, revive_hold, out, combat, sweep_hits],
+        moves: [at, hp, max_hp, defence, invulnerable, facing, target, evade_charges, evade_recovering, held, combo, dash, skill, pull, shield, orbits, range_pct, rune_haste_pct, pickup_radius_pct, skill_cooldown_pct, kill_heal, kill_heal_every, kills_counted, crit_chance_pct, crit_damage_pct, echo_hit_pct, burst_pct, burst_radius, burst_depth, burst_depth_extra, type_bonus_pct, runes, aggro, statuses, down_ticks, revive_hold, out, combat, sweep_hits, dragged, stored],
         not_hashed: [],
         content: []);
     each_field_moves_the_hash!(p, PlayerCombat, |s| &mut s.players[PlayerIdx::SOLO].combat,
-        moves: [perfect_window, perfect_slow, perfect_cooldown, weapon_gauge, gauge_step_fill, rally, rally_ticks, spirit_level, spirit_decay, counter_window, combo_tempo, giant_trigger, ranged_grace, counter_bonus_step, counter_payout, size_stacks, size_ticks, rune_fire_owed, encore_ticks, encore_ready, step_flags],
+        moves: [perfect_window, perfect_slow, perfect_cooldown, weapon_gauge, gauge_step_fill, rally, rally_ticks, spirit_level, spirit_decay, counter_window, combo_tempo, giant_trigger, ranged_grace, counter_bonus_step, counter_payout, size_stacks, size_ticks, rune_fire_owed, encore_ticks, encore_ready, step_flags, ride_left, ride_total, accent_count, song_attack_ticks, song_speed_ticks, song_regen_ticks, song_attack_source, song_speed_source, song_regen_source, beat_anchor, element_cycle, harvest_extended],
+        not_hashed: [],
+        content: []);
+    each_field_moves_the_hash!(p, StoredStep, |s| &mut s.players[PlayerIdx::SOLO].stored[0],
+        moves: [path, depth, song],
         not_hashed: [],
         content: []);
     each_field_moves_the_hash!(p, ComboState, |s| &mut s.players[PlayerIdx::SOLO].combo,
@@ -1294,4 +1320,50 @@ fn a_lingering_areas_damage_type_moves_the_hash() {
     assert_ne!(hashes[0], hashes[1]);
     assert_ne!(hashes[0], hashes[2]);
     assert_ne!(hashes[1], hashes[2]);
+}
+
+/// Each of the three step-flag bits added with the player's mode state moves the hash alone, and
+/// the lists hash as their live items (ADR-SIM-3).
+#[test]
+fn each_new_step_flag_bit_and_list_item_moves_the_hash() {
+    use crate::hash::{StableHash, StateHasher};
+    fn h<T: StableHash>(v: &T) -> u64 {
+        let mut s = StateHasher::new();
+        v.stable_hash(&mut s);
+        s.finish()
+    }
+    let zero = h(&PlayerCombat::default());
+    for bit in [6u16, 7, 8] {
+        let c = PlayerCombat {
+            step_flags: 1 << bit,
+            ..PlayerCombat::default()
+        };
+        assert_ne!(h(&c), zero, "bit {bit}");
+    }
+    let one = crate::sim::state::StoredStep {
+        path: 1,
+        depth: 1,
+        song: 0,
+    };
+    for (a, b) in [
+        (
+            [3u32].into_iter().collect::<crate::inline::InlineVec<u32, 12>>(),
+            crate::inline::InlineVec::<u32, 12>::new(),
+        ),
+        (
+            [3u32, 4].into_iter().collect(),
+            [3u32].into_iter().collect(),
+        ),
+    ] {
+        assert_ne!(h(&a), h(&b));
+    }
+    let with: crate::inline::InlineVec<_, 2> = [one].into_iter().collect();
+    assert_ne!(h(&with), h(&crate::inline::InlineVec::new()));
+    for other in [
+        crate::sim::state::StoredStep { path: 3, ..one },
+        crate::sim::state::StoredStep { depth: 2, ..one },
+        crate::sim::state::StoredStep { song: 1, ..one },
+    ] {
+        assert_ne!(h(&other), h(&one));
+    }
 }

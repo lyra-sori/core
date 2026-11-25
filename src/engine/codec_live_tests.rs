@@ -695,7 +695,7 @@ fn every_saved_field_of_the_state_moves_the_encoding() {
         // `stars` and each career's `offers` are saved together: perturbed as a pair below.
         skip: [stars]);
     each_field_moves_the_encoding!(failures, base, PlayerState, |s| &mut s.players[PlayerIdx::SOLO],
-        fields: [at, hp, max_hp, defence, invulnerable, facing, target, evade_charges, evade_recovering, held, combo, dash, skill, pull, shield, orbits, range_pct, rune_haste_pct, pickup_radius_pct, skill_cooldown_pct, kill_heal, kill_heal_every, kills_counted, crit_chance_pct, crit_damage_pct, echo_hit_pct, burst_pct, burst_radius, burst_depth, burst_depth_extra, type_bonus_pct, runes, aggro, statuses, down_ticks, revive_hold, out, combat, sweep_hits]);
+        fields: [at, hp, max_hp, defence, invulnerable, facing, target, evade_charges, evade_recovering, held, combo, dash, skill, pull, shield, orbits, range_pct, rune_haste_pct, pickup_radius_pct, skill_cooldown_pct, kill_heal, kill_heal_every, kills_counted, crit_chance_pct, crit_damage_pct, echo_hit_pct, burst_pct, burst_radius, burst_depth, burst_depth_extra, type_bonus_pct, runes, aggro, statuses, down_ticks, revive_hold, out, combat, sweep_hits, dragged, stored]);
     each_field_moves_the_encoding!(failures, base, Career, |s| s.players.career_mut(PlayerIdx::SOLO),
         fields: [progress, offer, expertise, stardust, regen, equipment],
         skip: [offers]);
@@ -880,6 +880,18 @@ fn the_player_combat_fields_are_bounded_at_decode() {
         encore_ticks: MAX_ENCORE_TICKS,
         encore_ready: MAX_ENCORE_READY,
         step_flags: MAX_STEP_FLAGS,
+        ride_left: MAX_RIDE_TICKS,
+        ride_total: MAX_RIDE_TICKS,
+        accent_count: MAX_ACCENT_EVERY,
+        song_attack_ticks: MAX_SONG_TICKS,
+        song_speed_ticks: MAX_SONG_TICKS,
+        song_regen_ticks: MAX_SONG_TICKS,
+        song_attack_source: MAX_PLAYERS - 1,
+        song_speed_source: MAX_PLAYERS - 1,
+        song_regen_source: MAX_PLAYERS - 1,
+        beat_anchor: 0,
+        element_cycle: MAX_CYCLE_LEN - 1,
+        harvest_extended: MAX_HARVEST_EXTEND_TICKS,
     };
     round_trip(&at_cap);
     let refused = |f: &dyn Fn(&mut PlayerCombat)| {
@@ -915,23 +927,29 @@ fn the_player_combat_fields_are_bounded_at_decode() {
     refused(&|c| c.encore_ready += 1);
     refused(&|c| c.encore_ready = 255);
     // A mask, not a cap: any bit outside `MAX_STEP_FLAGS` is refused, a valid bit beside it too.
-    refused(&|c| c.step_flags = 64);
-    refused(&|c| c.step_flags = 65);
-    refused(&|c| c.step_flags = 0x80);
-    refused(&|c| c.step_flags = 0xFF);
-    for ok in 0..=63 {
+    assert_eq!(MAX_STEP_FLAGS, 511);
+    for bad in [512u16, 1 << 9, 513, 0x8000, 0xFFFF] {
+        refused(&|c| c.step_flags = bad);
+    }
+    for ok in 0..=511u16 {
         let mut c = at_cap;
         c.step_flags = ok;
         round_trip(&c);
     }
-    // The flags are the last byte of the block, and only that byte differs.
+    for bit in 0..9 {
+        let mut c = at_cap;
+        c.step_flags = 1 << bit;
+        round_trip_hashed(&c);
+    }
+    // The flags are two bytes; only they differ between a set and a clear block.
     let (mut set, mut clear) = (at_cap, at_cap);
     (set.step_flags, clear.step_flags) = (STEP_FLAG_OUTER_PAID, 0);
     let (a, b) = (to_bytes(&set), to_bytes(&clear));
     assert_eq!(a.len(), b.len());
-    let n = a.len();
-    assert_eq!(a[..n - 1], b[..n - 1]);
-    assert_eq!((a[n - 1], b[n - 1]), (1, 0));
+    let flags_at = a.len() - 21;
+    assert_eq!(a[..flags_at - 2], b[..flags_at - 2]);
+    assert_eq!(a[flags_at..], b[flags_at..]);
+    assert_eq!((a[flags_at - 2], b[flags_at - 2]), (1, 0));
     assert_ne!(hash_of(&set), hash_of(&clear));
     round_trip_hashed(&set);
 
@@ -989,6 +1007,7 @@ fn the_repeat_queue_is_bounded_at_decode() {
         bleed: 3,
         stack_given: MAX_STACK_GIVEN,
         queued: 9,
+        from_burst: MAX_FROM_BURST,
     };
     round_trip_hashed(&place);
     let full = Repeat {
@@ -1018,11 +1037,13 @@ fn the_repeat_queue_is_bounded_at_decode() {
         width_pct: crate::rewards::MAX_RANGE_PCT + 1,
         ..place
     });
-    // `stack_given` and `queued` come after `bleed`: the bleed byte is the sixth from the end.
+    // `stack_given`, `queued` and `from_burst` come after `bleed`: the bleed byte is the seventh
+    // from the end.
     let placed = to_bytes(&place);
-    assert_eq!(placed[placed.len() - 6], 3);
-    assert_eq!(placed[placed.len() - 5], 1);
-    assert_eq!(placed[placed.len() - 4..], 9u32.to_le_bytes());
+    assert_eq!(placed[placed.len() - 7], 3);
+    assert_eq!(placed[placed.len() - 6], 1);
+    assert_eq!(placed[placed.len() - 5..placed.len() - 1], 9u32.to_le_bytes());
+    assert_eq!(placed[placed.len() - 1], 1);
     refused(&Repeat {
         stack_given: MAX_STACK_GIVEN + 1,
         ..place
@@ -1645,4 +1666,142 @@ fn the_status_store_and_the_burst_queue_refuse_what_is_past_their_bounds() {
     let mut s = base();
     s.boss.as_mut().unwrap().parts[0].statuses.aura_cooldown[1][1] = 1;
     assert!(refused(&s), "a cooldown on a boss part");
+}
+
+/// Each scalar row of the player's mode state is held to its cap at decode: the value at the cap
+/// round-trips with an equal hash, one past it is refused ("<field> past its bound").
+#[test]
+fn a_scalar_row_past_its_cap_is_refused() {
+    use crate::limits::*;
+    use crate::sim::state::PlayerCombat;
+    let at_cap = PlayerCombat {
+        ride_left: MAX_RIDE_TICKS,
+        ride_total: MAX_RIDE_TICKS,
+        accent_count: MAX_ACCENT_EVERY,
+        song_attack_ticks: MAX_SONG_TICKS,
+        song_speed_ticks: MAX_SONG_TICKS,
+        song_regen_ticks: MAX_SONG_TICKS,
+        song_attack_source: 2,
+        song_speed_source: 2,
+        song_regen_source: 2,
+        element_cycle: MAX_CYCLE_LEN - 1,
+        harvest_extended: MAX_HARVEST_EXTEND_TICKS,
+        ..PlayerCombat::default()
+    };
+    round_trip_hashed(&at_cap);
+    let refused = |f: &dyn Fn(&mut PlayerCombat), what: &str| {
+        let mut c = at_cap;
+        f(&mut c);
+        match from_bytes::<PlayerCombat>(&to_bytes(&c)) {
+            Err(DecodeError::Invalid(m)) => assert!(m.contains(what), "{m}"),
+            other => panic!("not refused as {what}: {other:?}"),
+        }
+    };
+    refused(&|c| c.ride_left += 1, "ride_left past its bound");
+    refused(&|c| c.ride_total += 1, "ride_total past its bound");
+    refused(&|c| c.accent_count += 1, "accent_count past its bound");
+    refused(&|c| c.song_attack_ticks += 1, "song_attack_ticks past its bound");
+    refused(&|c| c.song_speed_ticks += 1, "song_speed_ticks past its bound");
+    refused(&|c| c.song_regen_ticks += 1, "song_regen_ticks past its bound");
+    refused(&|c| c.harvest_extended += 1, "harvest_extended past its bound");
+    refused(&|c| c.element_cycle = MAX_CYCLE_LEN, "element_cycle past its bound");
+    refused(&|c| c.song_attack_source = 3, "song_attack_source past its bound");
+    refused(&|c| c.song_speed_source = 3, "song_speed_source past its bound");
+    refused(&|c| c.song_regen_source = 3, "song_regen_source past its bound");
+    for field in 0..3 {
+        refused(
+            &|c| match field {
+                0 => c.song_attack_ticks = u16::MAX,
+                1 => c.song_speed_ticks = u16::MAX,
+                _ => c.song_regen_ticks = u16::MAX,
+            },
+            "past its bound",
+        );
+    }
+    // A non-zero source with a zero timer is accepted.
+    let mut idle = at_cap;
+    idle.song_attack_ticks = 0;
+    round_trip_hashed(&idle);
+}
+
+/// The two lists of the player's mode state are refused out of range, as the swing's record is.
+#[test]
+fn a_list_row_is_refused_out_of_range() {
+    use crate::sim::state::StoredStep;
+    let with = |dragged: &[u32], stored: &[StoredStep]| {
+        let mut p = solo(&base()).clone();
+        p.dragged = dragged.iter().copied().collect();
+        p.stored = stored.iter().copied().collect();
+        p
+    };
+    let step = |path: u32, depth: u8, song: u8| StoredStep { path, depth, song };
+    let refused = |dragged: &[u32], stored: &[StoredStep]| {
+        assert!(
+            matches!(
+                from_bytes::<PlayerState>(&to_bytes(&with(dragged, stored))),
+                Err(DecodeError::Invalid(_))
+            ),
+            "{dragged:?} {stored:?}"
+        );
+    };
+    let ok = |dragged: &[u32], stored: &[StoredStep]| round_trip_hashed(&with(dragged, stored));
+    let twelve: Vec<u32> = (3..15).collect();
+    ok(&twelve, &[step(0b100000, 6, 2), step(1, 1, 0)]);
+    ok(&[], &[]);
+    refused(&[5, 4], &[]);
+    refused(&[5, 5], &[]);
+    refused(&[2], &[]);
+    refused(&[1 << 24], &[]);
+    refused(&[], &[step(1, 0, 0)]);
+    refused(&[], &[step(1, 7, 0)]);
+    refused(&[], &[step(0b1000000, 6, 0)]);
+    refused(&[], &[step(1, 1, 3)]);
+    // The lists' capacities are checked on the bytes: 13 entries and 3 stored steps.
+    let mut p = with(&twelve, &[]);
+    let mut bytes = to_bytes(&p);
+    let at = bytes.len() - 8 - 4 * 12;
+    bytes[at..at + 4].copy_from_slice(&13u32.to_le_bytes());
+    bytes.splice(at + 4 + 48..at + 4 + 48, 99u32.to_le_bytes());
+    assert!(matches!(
+        from_bytes::<PlayerState>(&bytes),
+        Err(DecodeError::Invalid(_))
+    ));
+    p.stored = [step(1, 1, 0); 2].into_iter().collect();
+    let mut bytes = to_bytes(&p);
+    let at = bytes.len() - 2 * 6;
+    bytes[at - 4..at].copy_from_slice(&3u32.to_le_bytes());
+    bytes.extend_from_slice(&[1, 0, 0, 0, 1, 0]);
+    assert!(matches!(
+        from_bytes::<PlayerState>(&bytes),
+        Err(DecodeError::Invalid(_))
+    ));
+}
+
+/// `from_burst` is a flag after `queued`: 2 is refused, 0 and 1 round-trip at one length.
+#[test]
+fn a_repeat_from_burst_past_its_bound_is_refused() {
+    use crate::sim::state::{Repeat, RepeatAnchor};
+    let repeat = |from_burst: u8| Repeat {
+        owner: 0,
+        due: 9,
+        percent: 50,
+        proc_pct: None,
+        anchor: RepeatAnchor::HitList(Default::default()),
+        attack: crate::sim::AttackIndex(0),
+        phase: 0,
+        damage: 10,
+        width_pct: 0,
+        bleed: 0,
+        stack_given: 0,
+        queued: 0,
+        from_burst,
+    };
+    assert_eq!(
+        from_bytes::<Repeat>(&to_bytes(&repeat(2))),
+        Err(DecodeError::Invalid("repeat from_burst past its bound"))
+    );
+    round_trip_hashed(&repeat(1));
+    round_trip_hashed(&repeat(0));
+    assert_eq!(to_bytes(&repeat(0)).len(), to_bytes(&repeat(1)).len());
+    assert_ne!(hash_of(&repeat(0)), hash_of(&repeat(1)));
 }

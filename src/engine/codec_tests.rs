@@ -730,7 +730,10 @@ fn the_state_has_no_star_offer_fields() {
     for (e, base, removed) in cases {
         let len = crate::savepoint::encode_state(&e).len();
         assert_eq!(
-            len - combat_bytes(&e) - wave_three_bytes(&e) - status_store_bytes(&e),
+            len - combat_bytes(&e)
+                - wave_three_bytes(&e)
+                - status_store_bytes(&e)
+                - format_19_bytes(&e),
             base - removed
         );
     }
@@ -769,7 +772,7 @@ fn the_state_holds_the_combat_fields() {
         let stores = status_store_bytes(&e);
         assert_eq!(
             crate::savepoint::encode_state(&e).len(),
-            base + added + wave + stores
+            base + added + wave + stores + format_19_bytes(&e)
         );
     }
 }
@@ -805,7 +808,8 @@ fn the_state_holds_the_wave_three_fields() {
         (time_limit_case::warmed_up(), 25_167),
     ];
     for (e, base) in cases {
-        let added = wave_three_bytes(&e) + exposed_bytes(&e) + status_store_bytes(&e);
+        let added =
+            wave_three_bytes(&e) + exposed_bytes(&e) + status_store_bytes(&e) + state_b_bytes(&e);
         assert_eq!(crate::savepoint::encode_state(&e).len(), base + added);
     }
 }
@@ -840,11 +844,58 @@ fn a_player_store_holds_built_ins_only() {
     );
 }
 
-/// Format 17 adds `FoeControl::exposed`: 2 bytes per enemy and companion.
+/// Format 17 adds the knockdown's window, 2 bytes per enemy and companion; from format 19 it sits
+/// in the status store, which the boss and each part carry too: 2 bytes each more.
 fn exposed_bytes(e: &crate::engine::Engine) -> usize {
     let st = match e.run() {
         crate::engine::run::Run::V2 { state, .. } => state,
         crate::engine::run::Run::V1 { .. } => panic!("the live rules"),
     };
-    2 * (st.companions.len() + st.enemies.len())
+    let held = st.boss.as_ref().map_or(0, |b| 1 + b.parts.len());
+    2 * (st.companions.len() + st.enemies.len() + held)
+}
+
+/// Everything format 19 adds to the encoded state: `state_b_bytes` and the window's 2 bytes in the
+/// store of the boss and of each part (an agent's window only moved).
+fn format_19_bytes(e: &crate::engine::Engine) -> usize {
+    let st = match e.run() {
+        crate::engine::run::Run::V2 { state, .. } => state,
+        crate::engine::run::Run::V1 { .. } => panic!("the live rules"),
+    };
+    state_b_bytes(e) + 2 * st.boss.as_ref().map_or(0, |b| 1 + b.parts.len())
+}
+
+/// Format 19 adds 30 bytes to each present player and 1 to each queued repeat.
+fn state_b_bytes(e: &crate::engine::Engine) -> usize {
+    let st = match e.run() {
+        crate::engine::run::Run::V2 { state, .. } => state,
+        crate::engine::run::Run::V1 { .. } => panic!("the live rules"),
+    };
+    30 * st.players.iter().count() + st.repeats.len()
+}
+
+/// The player's mode state, the repeat's flag and the moved knockdown window add to the encoded
+/// state: 30 bytes a present player (22 of scalar rows and a wider `step_flags`, 4 each for the
+/// two empty lists), 1 a queued repeat, and 2 for the boss and each of its parts (the window now
+/// sits in every status store; an enemy and a companion lose it from `FoeControl` and keep their
+/// length). The lengths at the previous format are measured.
+#[test]
+fn the_encoded_state_is_30_bytes_longer_a_player() {
+    use crate::bench_fixtures::{hit_case, time_limit_case, worst_case};
+    let cases = [
+        (worst_case::warmed_up(), 152_710),
+        (hit_case::warmed_up(), 271_258),
+        (time_limit_case::warmed_up(), 29_927),
+    ];
+    for (e, before) in cases {
+        let st = match e.run() {
+            crate::engine::run::Run::V2 { state, .. } => state,
+            crate::engine::run::Run::V1 { .. } => panic!("the live rules"),
+        };
+        assert!(st.repeats.is_empty() || st.players.iter().count() > 0);
+        assert_eq!(
+            crate::savepoint::encode_state(&e).len(),
+            before + format_19_bytes(&e)
+        );
+    }
 }
