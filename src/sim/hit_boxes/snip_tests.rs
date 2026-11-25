@@ -123,10 +123,11 @@ fn the_angle_turns_the_line_toward_the_right() {
 
 // ---- The snip's hit pass ----
 
-use super::swings::{Source, Swing};
-use crate::attack::PhaseVulnerable;
+use super::swings::{Source, Swing, active_swings};
+use crate::attack::{AttackPhase, PhaseVulnerable};
 use crate::bench_fixtures::worst_case;
 use crate::engine::Run;
+use crate::event::DomainEvent;
 use crate::id::EntityId;
 use crate::sim::state::{EliteState, Stagger, State, StatusKind};
 use crate::sim::world::World;
@@ -153,10 +154,13 @@ fn stage(at: &[(i32, i32)]) -> (World, State) {
     p.hp = p.max_hp;
     p.at = ORIGIN;
     p.facing = Dir::UP;
+    // No on-hit rune of the warmed-up run adds a hit of its own.
+    p.runes.clear();
     let mut run = template;
     run.owner = s.players.id(crate::sim::PlayerIdx::SOLO);
     run.slot = crate::sim::player::COMBO_SLOT;
     run.at = None;
+    run.friendly = true;
     run.facing = Dir::UP;
     run.hits = Vec::new();
     run.phase = 0;
@@ -179,6 +183,27 @@ fn stage(at: &[(i32, i32)]) -> (World, State) {
         s.enemies.push(f);
     }
     (w, s)
+}
+
+fn phase_of(v: serde_json::Value) -> AttackPhase {
+    serde_json::from_value(v).expect("a phase")
+}
+
+/// Gives run 0's attack the phases `phases`.
+fn attack_of(w: &mut World, s: &State, phases: Vec<AttackPhase>) {
+    let at = usize::from(s.runs[0].attack.0);
+    w.attacks[at].phases = phases;
+}
+
+/// One pass of the swings of the tick over the run's current phase.
+fn pass(w: &World, s: &mut State) -> Vec<DomainEvent> {
+    s.tick += 1;
+    let mut swings: Vec<Swing> = Vec::new();
+    active_swings(w, s, &mut swings);
+    let mut ev = Vec::new();
+    let (mut bits, mut found) = (Vec::new(), Vec::new());
+    super::land::land(w, s, &mut None, &swings, (&mut bits, &mut found), &mut ev);
+    ev
 }
 
 fn vulnerable_of(s: &State, i: usize) -> Vec<(u16, u16)> {
@@ -296,4 +321,70 @@ fn a_downed_players_combo_swing_puts_none_through_the_hit_pass() {
     s.runs[0].hits.clear();
     land_one(&w, &mut s, &sw);
     assert_eq!(vulnerable_of(&s, 0), vec![(20, 1)]);
+}
+
+/// An inline Arc phase, then a Line phase naming the snip when `snip`, as run 0's attack.
+fn arc_then_line(w: &mut World, s: &State, snip: bool) {
+    let arc = phase_of(
+        serde_json::json!({ "kind": "active", "ticks": 4, "damage": 100,
+        "hit_box": { "type": "arc", "offset": { "forward": 0, "right": 0 },
+                     "radius": Fx::px(96).0, "half_angle": 45 * 256 } }),
+    );
+    let mut line = serde_json::json!({ "kind": "active", "ticks": 4, "damage": 300,
+        "hit_box": { "type": "line", "offset": { "forward": 0, "right": 0 }, "angle": 0,
+                     "length": Fx::px(96).0, "width": Fx::px(24).0 } });
+    if snip {
+        line["vulnerable"] = serde_json::json!({ "pct": 20, "ticks": 120 });
+    }
+    attack_of(w, s, vec![arc, phase_of(line)]);
+}
+
+/// The damages of the `Hit` events on each elite, in order.
+fn hits_on(ev: &[DomainEvent], n: usize) -> Vec<Vec<u32>> {
+    (0..n)
+        .map(|i| {
+            ev.iter()
+                .filter_map(|e| match e {
+                    DomainEvent::Hit { target, damage, .. }
+                        if *target == EntityId(FOE + u32::try_from(i).expect("small")) =>
+                    {
+                        Some(*damage)
+                    }
+                    _ => None,
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Plays the Arc phase, then the Line phase (a fresh hit list), over elites on the axis (60 px
+/// ahead) and 30 px to the right (30 px ahead).
+fn arc_then_line_pass(snip: bool) -> (State, Vec<DomainEvent>) {
+    let (mut w, mut s) = stage(&[(60, 0), (30, 30)]);
+    arc_then_line(&mut w, &s, snip);
+    let mut ev = pass(&w, &mut s);
+    s.runs[0].phase = 1;
+    s.runs[0].hits.clear();
+    ev.extend(pass(&w, &mut s));
+    (s, ev)
+}
+
+/// The hit pass over an inline Arc then Line attack: the elite on the axis is hit by both phases
+/// (two `Hit` events, the second the Line's own damage, with no bonus from the status it puts
+/// on), the one 30 px to the right only by the Arc.
+#[test]
+fn an_arc_then_a_line_hit_the_axis_twice_and_the_side_once() {
+    let (s, ev) = arc_then_line_pass(true);
+    let hits = hits_on(&ev, 2);
+    assert_eq!(hits[0].len(), 2, "the axis: both phases");
+    assert_eq!(hits[1].len(), 1, "30 px right: the Arc only");
+    assert!(hits[0][1] > hits[0][0], "the Line's damage is its own");
+    let (plain, pev) = arc_then_line_pass(false);
+    assert_eq!(hits_on(&pev, 2), hits, "the field changes no hit's damage");
+    assert!(vulnerable_of(&plain, 0).is_empty());
+    assert_eq!(vulnerable_of(&s, 0), vec![(20, 1)], "the snip put it once");
+    assert!(
+        vulnerable_of(&s, 1).is_empty(),
+        "the Arc's target is not snipped"
+    );
 }
