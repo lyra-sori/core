@@ -2,10 +2,12 @@
 //! that names the bound, never text from the file.
 
 use super::{
-    BUILTIN_IDS, Control, MAX_APPLY_COOLDOWN_TICKS, MAX_ROW_STACK_CAP, MAX_ROW_TICKS,
-    MAX_SPREAD_COUNT, MAX_STATUS_RADIUS_PX, MAX_STATUS_ROWS, OnDeath, SpreadStacks, StatusRow,
-    StatusTarget, StatusesFile,
+    BUILTIN_IDS, Control, MAX_APPLY_COOLDOWN_TICKS, MAX_REACTION_EFFECTS,
+    MAX_REACTION_KNOCKBACK_PX, MAX_REACTION_PAIRS, MAX_ROW_STACK_CAP, MAX_ROW_TICKS,
+    MAX_SPREAD_COUNT, MAX_STATUS_RADIUS_PX, MAX_STATUS_ROWS, OnDeath, ReactionEffect, ReactionRow,
+    SpreadStacks, StatusRow, StatusTarget, StatusesFile,
 };
+use crate::attack::DamageType;
 use crate::limits::MAX_PCT;
 use crate::registry;
 use crate::validate::{Error, Issue};
@@ -20,6 +22,7 @@ fn issue(path: impl Into<String>, message: impl Into<String>) -> Issue {
 pub(super) fn validate(file: &StatusesFile) -> Result<(), Error> {
     let mut issues = Vec::new();
     rows(file, &mut issues);
+    reactions(file, &mut issues);
     if issues.is_empty() {
         Ok(())
     } else {
@@ -258,5 +261,120 @@ fn aura(a: &super::AuraRow, at: &str, issues: &mut Vec<Issue>) {
             u32::from(MAX_APPLY_COOLDOWN_TICKS),
             issues,
         );
+    }
+}
+
+fn reactions(file: &StatusesFile, issues: &mut Vec<Issue>) {
+    let ordered: usize = file
+        .reactions
+        .iter()
+        .map(|r| if r.either_order { 2 } else { 1 })
+        .sum();
+    if file.reactions.len() > MAX_REACTION_PAIRS || ordered > MAX_REACTION_PAIRS {
+        issues.push(issue(
+            "$.reactions",
+            format!("at most {MAX_REACTION_PAIRS} ordered pairs"),
+        ));
+    }
+    let mut seen: Vec<(DamageType, DamageType)> = Vec::new();
+    for (i, r) in file.reactions.iter().enumerate() {
+        let at = format!("$.reactions[{i}]");
+        reaction_id(file, i, r, &at, issues);
+        let element_ok = |e: DamageType, name: &str, issues: &mut Vec<Issue>| {
+            let ok = !e.is_physical();
+            if !ok {
+                issues.push(issue(
+                    format!("{at}.{name}"),
+                    "an element, not an attack type",
+                ));
+            }
+            ok
+        };
+        let held_ok = element_ok(r.held, "held", issues);
+        let hit_ok = element_ok(r.hit, "hit", issues);
+        if held_ok && hit_ok {
+            if r.held == r.hit {
+                issues.push(issue(&at, "held and hit are two different elements"));
+            } else {
+                let mut pairs = vec![(r.held, r.hit)];
+                if r.either_order {
+                    pairs.push((r.hit, r.held));
+                }
+                if pairs.iter().any(|p| seen.contains(p)) {
+                    issues.push(issue(&at, "an ordered pair has one reaction"));
+                }
+                seen.extend(pairs);
+            }
+        }
+        effects(file, r, &at, issues);
+    }
+}
+
+fn reaction_id(file: &StatusesFile, i: usize, r: &ReactionRow, at: &str, issues: &mut Vec<Issue>) {
+    if !registry::is_well_formed(r.id.as_str()) {
+        issues.push(issue(
+            format!("{at}.id"),
+            "lowercase snake_case, 1 to 32 characters",
+        ));
+    } else if file.reactions[..i].iter().any(|o| o.id == r.id) {
+        issues.push(issue(format!("{at}.id"), "ids are unique"));
+    }
+}
+
+fn effects(file: &StatusesFile, r: &ReactionRow, at: &str, issues: &mut Vec<Issue>) {
+    if r.effects.len() > MAX_REACTION_EFFECTS {
+        issues.push(issue(
+            format!("{at}.effects"),
+            format!("at most {MAX_REACTION_EFFECTS} effects"),
+        ));
+    } else if r.effects.is_empty() && !r.keeps_held {
+        issues.push(issue(
+            format!("{at}.effects"),
+            "no effect only with keeps_held",
+        ));
+    }
+    for (j, e) in r.effects.iter().enumerate() {
+        let p = format!("{at}.effects[{j}]");
+        match e {
+            ReactionEffect::Burst { radius, damage_pct } => {
+                range(
+                    format!("{p}.radius"),
+                    *radius,
+                    0,
+                    MAX_STATUS_RADIUS_PX,
+                    issues,
+                );
+                range(format!("{p}.damage_pct"), *damage_pct, 1, MAX_PCT, issues);
+            }
+            ReactionEffect::Status {
+                which,
+                ticks,
+                value_pct,
+            } => {
+                let known = file
+                    .rows
+                    .iter()
+                    .any(|row| row.id == *which && row.aura.is_none());
+                if !known {
+                    issues.push(issue(
+                        format!("{p}.which"),
+                        "a row of the table other than the aura row",
+                    ));
+                }
+                range(format!("{p}.ticks"), *ticks, 1, MAX_ROW_TICKS, issues);
+                if let Some(v) = value_pct {
+                    range(format!("{p}.value_pct"), *v, 1, MAX_PCT, issues);
+                }
+            }
+            ReactionEffect::Knockback { distance } => {
+                range(
+                    format!("{p}.distance"),
+                    *distance,
+                    1,
+                    MAX_REACTION_KNOCKBACK_PX,
+                    issues,
+                );
+            }
+        }
     }
 }
