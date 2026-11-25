@@ -341,7 +341,11 @@ fn poised(setup: &Setup, n: u32, elite: bool, poise: u32) -> Rig {
 }
 
 fn flinched(r: &Rig) -> bool {
-    r.log.iter().any(|(_, e)| {
+    flinched_in(&r.log.iter().map(|(_, e)| e.clone()).collect::<Vec<_>>())
+}
+
+fn flinched_in(log: &[DomainEvent]) -> bool {
+    log.iter().any(|e| {
         matches!(e, DomainEvent::StatusApplied { status, .. }
             if *status == crate::sim::snapshot::FLINCH_ID.clone())
     })
@@ -564,4 +568,39 @@ fn the_boss_and_a_boss_part_take_no_flinch_from_a_repeat() {
         assert!(r.hurt > 0, "(part {part})");
         assert!(!flinched(&r), "part {part}");
     }
+}
+
+/// The event log and final hash of a repeat-heavy run (a hit-list and a place repeat on the
+/// smash, a foe whose poise 100 any flinch would show on) of `setup`.
+fn repeat_run(setup: &Setup) -> (bool, Vec<DomainEvent>, u64) {
+    let mut r = poised(setup, 2, true, 100);
+    play(&mut r);
+    r.idle(30);
+    let Run::V2 { world, .. } = r.e.run() else {
+        panic!("the live rules")
+    };
+    let flag = world.has_repeat_poise;
+    (
+        flag,
+        r.log.iter().map(|(_, e)| e.clone()).collect(),
+        r.e.state_hash(),
+    )
+}
+
+#[test]
+fn a_style_with_no_repeat_poise_plays_as_before() {
+    let both = || vec![repeat_kind(), place_repeat_kind()];
+    let (flag, log, hash) = repeat_run(&repeating(both()));
+    assert!(!flag, "no kind, no grant");
+    assert!(log.len() > 10 && !flinched_in(&log), "a repeat-heavy run");
+    // The same run twice is the same run.
+    let again = repeat_run(&repeating(both()));
+    assert_eq!((&log, hash), (&again.1, again.2));
+    // The kind named where the run never takes it (the first upgrade, no place taken) turns the
+    // flag on and changes nothing the run does: the same log and the same hash.
+    let named = repeating(both()).level(0, vec![poise_kind(100)]);
+    let (flag, named_log, named_hash) = repeat_run(&named);
+    assert!(flag, "the kind is in the pack");
+    assert_eq!(named_log, log, "the same events");
+    assert_eq!(named_hash, hash, "the same final hash");
 }
