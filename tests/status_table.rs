@@ -716,3 +716,30 @@ fn the_content_hash_covers_a_table_that_is_not_the_bundled_one() {
         content_sha256_with("trial", &derived)
     );
 }
+
+// ---- Text keys ----
+
+#[test]
+fn every_status_row_has_a_text_in_both_languages() {
+    use stella_rain_core::pack::Pack;
+    use stella_rain_core::text::{TextSet, TextTable};
+    let pack = Pack::bundled();
+    let keys = TextTable::shown_keys(pack);
+    let set = TextSet::bundled();
+    for row in pack.content().statuses().rows() {
+        let key = format!("statuses/{}", row.id.as_str());
+        assert!(keys.contains(&key), "{key} is not a shown key");
+        for locale in ["en", "ko"] {
+            let entry = set
+                .table(locale)
+                .and_then(|t| t.get(&key))
+                .unwrap_or_else(|| panic!("{locale}: no text for {key}"));
+            assert!(
+                (1..=32).contains(&entry.title.chars().count()),
+                "{locale} {key}"
+            );
+            assert!(entry.description.chars().count() <= 160, "{locale} {key}");
+        }
+    }
+    assert_eq!(set.check_pack(pack), Ok(()));
+}

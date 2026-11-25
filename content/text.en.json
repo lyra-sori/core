@@ -894,5 +894,37 @@
   "stage_skills/war_cry": {
     "description": "Your attacks hit harder for 5 seconds",
     "title": "War Cry"
+  },
+  "statuses/atk_up": {
+    "description": "Deals more damage",
+    "title": "Attack Up"
+  },
+  "statuses/bleed": {
+    "description": "Takes damage over time, and stacks",
+    "title": "Bleed"
+  },
+  "statuses/burn": {
+    "description": "Takes fire damage over time, and stacks",
+    "title": "Burn"
+  },
+  "statuses/poison": {
+    "description": "Takes poison damage over time, and stacks",
+    "title": "Poison"
+  },
+  "statuses/repeat_bleed": {
+    "description": "Bleeding left by repeated hits",
+    "title": "Repeat Bleed"
+  },
+  "statuses/slow": {
+    "description": "Moves slower",
+    "title": "Slow"
+  },
+  "statuses/stun": {
+    "description": "Cannot act for a short time",
+    "title": "Stun"
+  },
+  "statuses/vulnerable": {
+    "description": "Takes more damage",
+    "title": "Vulnerable"
   }
 }

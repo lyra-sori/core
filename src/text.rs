@@ -224,6 +224,12 @@ impl TextTable {
             }
         }
 
+        // 7. statuses: every row of the table, the eight built-ins included
+        for r in pack.content().statuses().rows() {
+            let key = format!("statuses/{}", r.id.as_str());
+            keys.push(key);
+        }
+
         keys.sort();
         keys.dedup();
         keys

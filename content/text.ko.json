@@ -894,5 +894,37 @@
   "stage_skills/war_cry": {
     "description": "5초 동안 공격이 더 강해져요",
     "title": "함성"
+  },
+  "statuses/atk_up": {
+    "description": "주는 피해가 늘어나요",
+    "title": "공격력 증가"
+  },
+  "statuses/bleed": {
+    "description": "시간이 지날수록 피해를 입고, 겹쳐 쌓여요",
+    "title": "출혈"
+  },
+  "statuses/burn": {
+    "description": "시간이 지날수록 불 피해를 입고, 겹쳐 쌓여요",
+    "title": "화상"
+  },
+  "statuses/poison": {
+    "description": "시간이 지날수록 독 피해를 입고, 겹쳐 쌓여요",
+    "title": "중독"
+  },
+  "statuses/repeat_bleed": {
+    "description": "반복되는 타격이 남기는 출혈이에요",
+    "title": "연속 출혈"
+  },
+  "statuses/slow": {
+    "description": "움직임이 느려져요",
+    "title": "둔화"
+  },
+  "statuses/stun": {
+    "description": "잠시 아무것도 할 수 없어요",
+    "title": "기절"
+  },
+  "statuses/vulnerable": {
+    "description": "받는 피해가 늘어나요",
+    "title": "취약"
   }
 }
