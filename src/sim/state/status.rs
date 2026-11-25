@@ -17,10 +17,24 @@ pub(crate) type Builtins = InlineVec<StatusState, { StatusKind::COUNT }>;
 ///
 /// It is not `Copy`: `clone_from` copies the live entries only, so a state copy of an enemy
 /// with no status writes a length byte, not the whole store.
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 #[cfg_attr(test, derive(PartialEq))]
 pub(crate) struct StatusStore {
     pub builtin: Builtins,
+}
+
+impl Clone for StatusStore {
+    fn clone(&self) -> StatusStore {
+        let StatusStore { builtin } = self;
+        StatusStore { builtin: *builtin }
+    }
+
+    /// The live entries only: a store with no status writes a length byte.
+    fn clone_from(&mut self, source: &StatusStore) {
+        let StatusStore { builtin } = self;
+        let StatusStore { builtin: s_builtin } = source;
+        builtin.clone_live_from(s_builtin);
+    }
 }
 
 /// A deliberate shortcut: the store derefs to its built-in list, so every reader and writer of
