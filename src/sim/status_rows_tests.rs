@@ -245,6 +245,11 @@ fn the_bundled_rows_equal_the_ceilings_the_code_applied() {
 fn the_built_in_ids_are_the_status_kinds_in_order() {
     let names: Vec<&str> = StatusKind::ALL.iter().map(|k| k.name()).collect();
     assert_eq!(names, BUILTIN_IDS);
+    // The engine reads `status_rows[kind as usize]`: a kind's number is its row.
+    for (i, kind) in StatusKind::ALL.iter().enumerate() {
+        assert_eq!(*kind as usize, i, "{kind:?}");
+    }
+    assert_eq!(BUILTIN_IDS[STUN], "stun");
 }
 
 #[test]

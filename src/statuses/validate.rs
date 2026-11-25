@@ -88,7 +88,7 @@ fn row_numbers(i: usize, row: &StatusRow, at: &str, issues: &mut Vec<Issue>) {
             format!("{at}.stack_cap"),
             format!("1 to {MAX_ROW_STACK_CAP}"),
         ));
-    } else if i == 6 && row.stack_cap != 1 {
+    } else if BUILTIN_IDS.get(i) == Some(&"stun") && row.stack_cap != 1 {
         issues.push(issue(format!("{at}.stack_cap"), "a stun never stacks: 1"));
     }
     if !(1..=MAX_ROW_TICKS).contains(&row.ticks) {
