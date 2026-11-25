@@ -462,6 +462,7 @@ const PINS: &[(&str, &str)] = &[
     ("runs/time_limit_overtime", "9ff2b4c440aeecf9"),
     ("runs/trial", "5c8d5dfff42eb832"),
     ("runs/trial_kinds", "c2b9c38d39faba59"),
+    ("runs/tuna_down_specialist", "9aaf5577315c07db"),
     ("runs/tuna_encore", "6441f57752e0a267"),
     ("runs/tuna_spring_tide", "f2cf8bee86a67b57"),
     ("runs/tutorial", "42412d224d5d49e5"),
