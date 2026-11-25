@@ -9,7 +9,7 @@ use crate::id::EntityId;
 use crate::rewards::MAX_TYPE_BONUS_PCT;
 use crate::rune::Rune;
 use crate::sim::state::PlayerIdx;
-use crate::sim::state::{DotState, State, StatusKind, StatusState, StatusStore};
+use crate::sim::state::{Builtins, DotState, State, StatusKind, StatusState};
 
 use super::{MAX_AGGRO, Shot};
 
@@ -159,7 +159,7 @@ impl State {
         }
     }
 
-    pub(super) fn statuses_mut(&mut self, who: Who) -> &mut StatusStore {
+    pub(super) fn statuses_mut(&mut self, who: Who) -> &mut Builtins {
         match who {
             Who::Player(i) => &mut self.players[i].statuses,
             Who::Boss => &mut self.boss.as_mut().expect("a boss").statuses,
@@ -526,7 +526,7 @@ pub(super) fn tick_statuses_and_aggro(
     control: ControlTick,
     events: &mut Vec<DomainEvent>,
 ) -> bool {
-    fn age(list: &mut StatusStore) -> bool {
+    fn age(list: &mut Builtins) -> bool {
         let mut dots = false;
         for st in list.iter_mut() {
             if st.dot.is_some() {

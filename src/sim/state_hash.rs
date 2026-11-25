@@ -448,6 +448,13 @@ impl StableHash for StatusStore {
     }
 }
 
+impl StableHash for BuiltinStore {
+    /// The built-ins as the bare list: a player has no content slots or cooldowns to write.
+    fn stable_hash(&self, h: &mut StateHasher) {
+        self.builtin.stable_hash(h);
+    }
+}
+
 impl StableHash for StatusBurst {
     fn stable_hash(&self, h: &mut StateHasher) {
         let StatusBurst {

@@ -80,6 +80,12 @@ impl Perturb for StatusStore {
     }
 }
 
+impl Perturb for BuiltinStore {
+    fn perturb(&mut self) {
+        self.builtin.perturb();
+    }
+}
+
 impl<T: Perturb> Perturb for Box<T> {
     fn perturb(&mut self) {
         (**self).perturb();
@@ -806,7 +812,9 @@ fn player(p: &mut PlayerState) {
         rune: Rune::Thunder,
         cooldown_left: 6,
     }];
-    p.statuses = statuses();
+    p.statuses = BuiltinStore {
+        builtin: statuses().builtin,
+    };
 }
 
 /// A state with every list non-empty and every `Option` `Some`, to perturb field by field.

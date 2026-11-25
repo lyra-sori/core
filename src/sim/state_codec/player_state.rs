@@ -188,7 +188,7 @@ impl Decode for PlayerState {
             type_bonus_pct: Decode::decode(r)?,
             runes: decode_vec(r, cap_u32(crate::rune::MAX_RUNES))?,
             aggro: Decode::decode(r)?,
-            statuses: StatusStore::decode(r)?.builtins_only()?,
+            statuses: Decode::decode(r)?,
             down_ticks: Decode::decode(r)?,
             revive_hold: Decode::decode(r)?,
             out: Decode::decode(r)?,

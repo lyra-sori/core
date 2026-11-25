@@ -28,6 +28,41 @@ pub(crate) struct StatusStore {
     pub aura_cooldown: [[u8; AURA_SOURCES]; crate::id::MAX_PLAYERS as usize],
 }
 
+/// The statuses of a player: the built-ins and nothing else (ADR-SIM-5). A player holds no
+/// content slots and no aura cooldowns, so the type has none to carry, copy or hash; the three
+/// players sit inline in the engine.
+#[derive(Debug, Default)]
+#[cfg_attr(test, derive(PartialEq))]
+pub(crate) struct BuiltinStore {
+    pub builtin: Builtins,
+}
+
+impl Clone for BuiltinStore {
+    fn clone(&self) -> BuiltinStore {
+        BuiltinStore {
+            builtin: self.builtin,
+        }
+    }
+
+    /// The live entries only.
+    fn clone_from(&mut self, source: &BuiltinStore) {
+        self.builtin.clone_live_from(&source.builtin);
+    }
+}
+
+impl std::ops::Deref for BuiltinStore {
+    type Target = Builtins;
+    fn deref(&self) -> &Builtins {
+        &self.builtin
+    }
+}
+
+impl std::ops::DerefMut for BuiltinStore {
+    fn deref_mut(&mut self) -> &mut Builtins {
+        &mut self.builtin
+    }
+}
+
 /// The sources an aura's cooldown is kept for: normals, smashes, rune, area.
 pub(crate) const AURA_SOURCES: usize = 4;
 

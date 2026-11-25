@@ -129,6 +129,21 @@ impl Decode for StatusStore {
     }
 }
 
+impl Encode for BuiltinStore {
+    fn encode(&self, w: &mut Writer) {
+        self.builtin.encode(w);
+    }
+}
+
+impl Decode for BuiltinStore {
+    /// The list held to its cap; a player holds no content slot or cooldown, by type.
+    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        Ok(BuiltinStore {
+            builtin: Decode::decode(r)?,
+        })
+    }
+}
+
 impl StatusStore {
     /// Refuses a store with a content slot or an aura cooldown: a player, a boss part and a
     /// companion hold built-ins only.

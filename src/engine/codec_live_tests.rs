@@ -1501,15 +1501,7 @@ fn the_status_store_and_the_burst_queue_refuse_what_is_past_their_bounds() {
     let mut s = base();
     s.companions[0].statuses.aura_cooldown[0][0] = 1;
     assert!(refused(&s), "a cooldown on a companion");
-    let mut s = base();
-    s.players[PlayerIdx::SOLO]
-        .statuses
-        .content
-        .push(ContentStatus { row: 9, ..content });
-    assert!(refused(&s), "content on a player");
-    let mut s = base();
-    s.players[PlayerIdx::SOLO].statuses.aura_cooldown[2][3] = 1;
-    assert!(refused(&s), "a cooldown on a player");
+    // A player holds neither, by type (`BuiltinStore`): there is nothing to refuse.
     let mut s = base();
     s.boss.as_mut().unwrap().parts[0]
         .statuses

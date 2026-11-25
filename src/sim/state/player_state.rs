@@ -5,7 +5,7 @@ use crate::fixed::Point;
 use crate::id::EntityId;
 use crate::rune::Rune;
 
-use super::{Dir, StatusStore};
+use super::{BuiltinStore, Dir};
 
 #[derive(Debug)]
 #[cfg_attr(test, derive(PartialEq))]
@@ -85,7 +85,7 @@ pub(crate) struct PlayerState {
     ///.
     pub runes: Vec<HeldRune>,
     pub aggro: u32,
-    pub statuses: StatusStore,
+    pub statuses: BuiltinStore,
     /// Ticks elapsed since downed (0 while up or out, ADR-SIM-7).
     pub down_ticks: u32,
     /// Ticks accumulated toward revive while interact is held in range (0 while up or out, ADR-SIM-7).
