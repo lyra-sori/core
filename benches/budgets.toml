@@ -106,16 +106,3 @@ x86_64 = 37_900_000
 [rollback_session]
 arm64 = 10_800_000
 x86_64 = 12_500_000
-
-# worst_tick_status: the three-player worst_tick_3p crowd with 7 built-in statuses and 6 content
-# slots on every enemy and the burst queue at its cap of 500, one tick (ADR-SIM-5, ADR-SIM-6;
-# `bench_fixtures/status_case.rs`), and two CloneRing saves of the full store (all 8 built-ins):
-# a first fill (status_save_full, Engine::clone) and a reused slot (status_resave_full,
-# clone_from). Counts measured on x86_64: worst_tick_status 6,414,391 (worst_tick_3p 6,201,828),
-# status_save_full 454,451, status_resave_full 308,085; the largest is the tick, under the
-# 12.4 M frame ceiling. The x86_64 budget is the margin rule ceil(count * 1.1 / 100_000) * 100_000.
-# arm64 is set equal to x86_64: no arm64 run yet, and the earlier tables show arm64 at or below
-# x86_64 for these cases; CI's first run may lower it.
-[worst_tick_status]
-arm64 = 7_100_000
-x86_64 = 7_100_000

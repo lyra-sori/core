@@ -7,8 +7,9 @@
 //! of a ring that has filled (`Engine::clone_from`: live entries only). A save must cost less than
 //! a whole copy, so the second is below the first (ADR-NET-1 point 5).
 //!
-//! Counted under Valgrind, so the number is the same on every run of a build; its budget is the key
-//! `worst_tick_status` of `budgets.toml`. Run it with `cargo bench --bench worst_tick_status`; it
+//! Counted under Valgrind, so the number is the same on every run of a build; its budget key
+//! `worst_tick_status` of `budgets.toml` comes in its own change (until then it is `UNBUDGETED` in
+//! `tests/bench_teardown.rs`). Run it with `cargo bench --bench worst_tick_status`; it
 //! needs `valgrind` and `iai-callgrind-runner` 0.16.1.
 
 use iai_callgrind::{library_benchmark, library_benchmark_group, main};
