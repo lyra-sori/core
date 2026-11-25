@@ -235,7 +235,11 @@ fn a_fifth_snip_leaves_the_stacks_at_the_cap_of_five() {
         }
         let got = statuses(&mut r, 0);
         assert_eq!(got.len(), 1);
-        assert_eq!((got[0].0, got[0].1), (SNIP as u16, 5), "5 stacks at most");
+        assert_eq!(
+            (got[0].0, got[0].1),
+            (u16::try_from(SNIP).unwrap(), 5),
+            "5 stacks at most"
+        );
     }
 }
 
