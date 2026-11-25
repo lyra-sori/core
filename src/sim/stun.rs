@@ -10,9 +10,10 @@
 //! it was given (`Stagger::total`) until it ends; the status bar reads it.
 
 use super::World;
+use crate::attack::{MAX_PHASE_VULNERABLE_TICKS, PhaseVulnerable};
 use crate::event::DomainEvent;
 use crate::id::EntityId;
-use crate::limits::MAX_STAGGER_BREAKS;
+use crate::limits::{MAX_PCT, MAX_STAGGER_BREAKS};
 use crate::sim::PlayerIdx;
 use crate::sim::state::{AgentState, Stagger, State, StatusKind, StatusState};
 use crate::sim::world::{AttackIndex, Tuning};
@@ -219,6 +220,34 @@ fn end_flinch(stage: &World, s: &mut State, i: usize, events: &mut Vec<DomainEve
         e.control.flinch_immune = stage.tuning.flinch_immune_ticks;
         events.push(DomainEvent::FlinchEnded { target: e.id });
     }
+}
+
+/// The snip: a combo hit of `me`'s whose phase names `vulnerable` puts that status on enemy `i`
+/// if it is an elite and still standing, by the one call every `vulnerable` takes (a second one
+/// stacks). Nothing for a downed or out player, a regular enemy or a dead one. Numbers clamp
+/// again here (ADR-SVC-1). No rng, no state of its own.
+pub(super) fn snip_vulnerable(
+    s: &mut State,
+    me: PlayerIdx,
+    i: usize,
+    v: PhaseVulnerable,
+    events: &mut Vec<DomainEvent>,
+) {
+    let e = &s.enemies[i];
+    if e.hp == 0 || e.elite.is_none() || !s.players[me].is_up() {
+        return;
+    }
+    let pct = u16::try_from(v.pct.clamp(1, MAX_PCT)).unwrap_or(u16::MAX);
+    let ticks = v.ticks.clamp(1, MAX_PHASE_VULNERABLE_TICKS);
+    let source = s.players.id(me);
+    s.add_status(
+        Who::Enemy(i),
+        StatusKind::Vulnerable,
+        source,
+        pct,
+        ticks,
+        events,
+    );
 }
 
 /// Makes enemy `i` flinch when a hit of `poise_damage` reaches its poise (C02): it must name

@@ -341,8 +341,10 @@ fn spirit_entry<'a>(
 /// `max(1, damage * percent / 100)` (0 stays 0) through the vulnerability, the match-up of the
 /// phase's damage type and the defence, then `damage::land`, so the party damage percent, the
 /// kill credit and the aggro are any hit's. A repeat carries nothing else: no smash effect, no
-/// expertise, no crit, echo, repeat or flinch; its side effects are the on-hit runes, at its
-/// own factor, and, when the owner's style names `repeat_breaks_orbs`, the breakable enemy orbs
+/// expertise, no crit, echo or repeat, and no flinch unless the owner's style names
+/// `repeat_poise` (`World::repeat_poise_of`, read at the deal: a flat poise damage to an enemy or
+/// an elite the hit leaves standing, through `stun::flinch`); its side effects are the on-hit
+/// runes, at its own factor, and, when the owner's style names `repeat_breaks_orbs`, the breakable enemy orbs
 /// round what it strikes (`break_orbs_round`, before the hits; the grant is read at the deal, so
 /// a repeat queued before a pick and dealt after reads the new grant) and, when the entry carries
 /// a bleed row (`Repeat.bleed`, fixed when it was queued: a style change in the delay changes
@@ -593,6 +595,16 @@ fn repeat_hit(
     if e.bleed != 0 && !landed.dead {
         if let Some(row) = stage.repeat_bleeds.get(usize::from(e.bleed) - 1) {
             super::runes::apply_repeat_bleed(s, me, target, row, events);
+        }
+    }
+    // The owner's `repeat_poise`: a flat poise damage (no breaker factor) to an enemy or an elite
+    // the repeat left standing, through the one flinch (C02). The boss and its parts have no poise.
+    if let (true, Who::Enemy(i), false) = (stage.has_repeat_poise, target, landed.dead) {
+        if s.players[me].is_up() {
+            if let Some(p) = stage.repeat_poise_of(s, me) {
+                let source = s.players.id(me);
+                super::stun::flinch(stage, s, i, p, source, events);
+            }
         }
     }
     if !s.players[me].runes.is_empty() {

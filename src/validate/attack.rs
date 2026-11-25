@@ -146,6 +146,34 @@ impl<'a> Ctx<'a> {
                 ),
             }
         }
+        if let Some(v) = p.vulnerable {
+            let refusal = if p.kind != PhaseKind::Active || p.hit_box.is_none() {
+                Some("only an active phase with a hit box puts vulnerable on an elite")
+            } else if self.foe != Foe::Other {
+                Some("a main character's or an ally's attack only")
+            } else if self.sim_version < 2 {
+                Some("needs sim_version 2")
+            } else {
+                None
+            };
+            match refusal {
+                Some(why) => self.key("vulnerable", |c| c.fail(why)),
+                None => self.key("vulnerable", |c| {
+                    c.within(
+                        "pct",
+                        i64::from(v.pct),
+                        1,
+                        i64::from(crate::limits::MAX_PCT),
+                    );
+                    c.within(
+                        "ticks",
+                        i64::from(v.ticks),
+                        1,
+                        i64::from(crate::attack::MAX_PHASE_VULNERABLE_TICKS),
+                    );
+                }),
+            }
+        }
         if let Some(a) = p.advance {
             self.key("advance", |c| c.advance(a));
         }

@@ -151,6 +151,9 @@ fn the_world_reads_the_grant_of_the_style() {
     }
 }
 
+#[path = "snip_tests.rs"]
+mod snip_tests;
+
 #[path = "cull_tests.rs"]
 mod cull_tests;
 

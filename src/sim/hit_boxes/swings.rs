@@ -1,6 +1,6 @@
 //! The swings of a tick, in their order.
 
-use crate::attack::{Anchor, DamageType, HitBox, Offset, PhaseKind, ZoneShape};
+use crate::attack::{Anchor, DamageType, HitBox, Offset, PhaseKind, PhaseVulnerable, ZoneShape};
 use crate::fixed::Point;
 use crate::id::EntityId;
 use crate::rune::Rune;
@@ -36,6 +36,8 @@ pub(in crate::sim) struct Swing {
     pub(super) poise_damage: Option<u32>,
     /// The stagger the hit phase names, if any (`AttackPhase::stagger`).
     pub(super) stagger: Option<u32>,
+    /// The `vulnerable` the hit phase puts on an elite, if any (`AttackPhase::vulnerable`).
+    pub(super) vulnerable: Option<PhaseVulnerable>,
     pub(super) rune: Option<Rune>,
     /// A homing missile's: one hit, then nothing.
     pub(super) once: bool,
@@ -87,6 +89,7 @@ pub(super) fn active_swings(stage: &World, s: &State, swings: &mut Vec<Swing>) {
             combo: super::attacks::is_combo(s, r),
             poise_damage: p.poise_damage,
             stagger: p.stagger,
+            vulnerable: p.vulnerable,
             rune: super::runes::of_run(r),
             once: r.homing.is_some(),
         });
@@ -187,6 +190,7 @@ pub(super) fn zone_swings(s: &State, swings: &mut Vec<Swing>) {
             combo: false,
             poise_damage: None,
             stagger: None,
+            vulnerable: None,
             rune: None,
             once: false,
         });
