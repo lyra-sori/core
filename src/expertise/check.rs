@@ -324,6 +324,15 @@ fn check_level(
                     );
                 }
             }
+            StyleKind::RepeatPoise { poise_damage } => {
+                let max = crate::validate::limits::MAX_POISE_DAMAGE;
+                if !(1..=max).contains(poise_damage) {
+                    issue(
+                        format!("{at}.poise_damage"),
+                        format!("1 to {max} (found {poise_damage})"),
+                    );
+                }
+            }
             StyleKind::RepeatRangePct { pct } => {
                 if !(1..=MAX_RANGE_PCT).contains(pct) {
                     issue(

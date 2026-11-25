@@ -1867,3 +1867,55 @@ fn a_downed_owners_repeat_deals_and_adds_no_stack() {
     assert!(hit, "the repeat dealt");
     assert_eq!(most, 0, "and added no stack");
 }
+
+// ---- repeat_poise on the spirit's repeat ----
+
+/// A repeat kind on a step the test never presses: it only lets `repeat_poise` close.
+fn idle_repeat() -> Value {
+    json!({ "type": "repeat", "step": "normals", "after_ticks": 10, "repeat_pct": 50,
+            "anchor": "hit_list" })
+}
+
+/// How many flinches the spirit's smash repeat (level 3, 60 percent after 20 ticks, on the
+/// foe's spot) makes on a foe of poise 150 when the style also names `extra`: the smash's own
+/// hit deals the rules' 100 poise, so only a repeat's `repeat_poise` can reach 150.
+fn spirit_flinches(extra: &[Value]) -> usize {
+    let mut r = rig(pack_full(one_repeat(), true, None, None, extra), 1);
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let def = state.enemies[0].def;
+    let w = std::sync::Arc::make_mut(world);
+    w.tuning.flinch_ticks = 20;
+    w.tuning.flinch_immune_ticks = 0;
+    w.defs.agent_mut(def).poise = Some(150);
+    r.level(3);
+    let q = r.smash_queue(0, 0, 1, false, &[FAR], 60).expect("queued");
+    assert!(matches!(q.entries[0].anchor, RepeatAnchor::Place { .. }));
+    let mut flinches = 0;
+    for _ in 0..40 {
+        r.place(&[INNER]);
+        r.e.step(&[Input::default(); 3]);
+        flinches +=
+            r.e.events()
+                .iter()
+                .filter(|e| {
+                    matches!(e, crate::event::DomainEvent::StatusApplied { status, .. }
+                    if *status == crate::sim::snapshot::FLINCH_ID.clone())
+                })
+                .count();
+    }
+    flinches
+}
+
+/// A spirit `smash_repeat` entry carries the owner's `repeat_poise` like a style's repeat.
+#[test]
+fn a_spirit_smash_repeat_entry_deals_the_poise() {
+    let poise = json!({ "type": "repeat_poise", "poise_damage": 200 });
+    assert_eq!(
+        spirit_flinches(&[idle_repeat()]),
+        0,
+        "control: no kind, no flinch"
+    );
+    assert_eq!(spirit_flinches(&[idle_repeat(), poise]), 1);
+}

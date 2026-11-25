@@ -297,6 +297,12 @@ pub(crate) struct World {
     grant_repeat_breaks: Vec<Option<OrbBreakGrant>>,
     /// Some style names the kind: the deal of a repeat looks for the grant only then.
     pub has_repeat_break: bool,
+    /// The poise damage each of those copies gives its repeats (the first `repeat_poise` kind of
+    /// the style's own level and the path levels taken), at the same index; empty when no style
+    /// names one.
+    grant_repeat_poises: Vec<Option<u32>>,
+    /// Some style names the kind: the deal of a repeat looks for the grant only then.
+    pub has_repeat_poise: bool,
     /// Whether each of those copies names `repeat_size_stack`, at the same index; empty when no
     /// style does.
     grant_repeat_size_stacks: Vec<bool>,
@@ -558,6 +564,19 @@ impl World {
         self.grant_repeat_breaks
             .get(self.grant_slot(s, me)?)?
             .as_ref()
+    }
+
+    /// The poise damage player `me`'s style gives its repeats, read from the same slot as
+    /// `weapon_of` at the deal (as `repeat_break_of`); none after one bool test for a run that
+    /// names no such kind.
+    pub(crate) fn repeat_poise_of(&self, s: &super::state::State, me: PlayerIdx) -> Option<u32> {
+        if !self.has_repeat_poise {
+            return None;
+        }
+        self.grant_repeat_poises
+            .get(self.grant_slot(s, me)?)
+            .copied()
+            .flatten()
     }
 
     /// Whether player `me`'s style lets its repeats add a size stack, read from the same slot as

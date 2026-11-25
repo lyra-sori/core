@@ -23,6 +23,7 @@ use crate::limits::MAX_TRIGGER_TICKS;
 use crate::limits::MAX_WEAPON_GAUGE;
 use crate::run_content::RunContent;
 use crate::run_stats::MAX_ATTACK_SPEED_PCT;
+use crate::validate::limits::MAX_POISE_DAMAGE;
 use crate::weapon::RepeatBleed;
 use crate::weapon::Weapon;
 use crate::weapon::WeaponRef;
@@ -669,6 +670,47 @@ pub(super) fn grant_repeat_breaks(
                             .unwrap_or(1),
                     ),
                 }),
+                _ => None,
+            })
+    };
+    let mut out = Vec::new();
+    for style in &expertise.styles {
+        for taken in 0..PATH_PLACES {
+            out.push(grant_of(style, taken));
+        }
+    }
+    if out.iter().all(Option::is_none) {
+        out.clear();
+    }
+    out
+}
+
+/// The poise damage of each style and number of places of its path taken (the same index as
+/// `grant_weapons`): the `repeat_poise` kind of the style's own level or of a place taken (one
+/// per path), clamped again (ADR-SVC-1). Empty when no style of the weapon names one.
+pub(super) fn grant_repeat_poises(
+    main: &WeaponRef<Weapon>,
+    base: Option<&Weapon>,
+    content: &RunContent,
+) -> Vec<Option<u32>> {
+    let (WeaponRef::Preset { id, .. }, Some(_)) = (main, base) else {
+        return Vec::new();
+    };
+    let Some(expertise) = content.expertise().weapon(id) else {
+        return Vec::new();
+    };
+    let grant_of = |s: &crate::expertise::Style, taken: usize| {
+        let places = crate::expertise::style_levels(s)
+            .into_iter()
+            .take(taken)
+            .filter_map(|(_, o)| o.map(|o| o.kinds.as_slice()));
+        std::iter::once(s.kinds.as_slice())
+            .chain(places)
+            .flatten()
+            .find_map(|kind| match kind {
+                StyleKind::RepeatPoise { poise_damage } => {
+                    Some((*poise_damage).clamp(1, MAX_POISE_DAMAGE))
+                }
                 _ => None,
             })
     };

@@ -50,6 +50,7 @@ fn swing(at: Point, radius: i32, friendly: bool, owner: EntityId) -> Swing {
         combo: false,
         poise_damage: None,
         stagger: None,
+        vulnerable: None,
         rune: None,
         once: false,
     }

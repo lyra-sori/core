@@ -392,6 +392,16 @@ pub enum StyleKind {
     /// one, an effect it lists replaces the same effect, one it does not list stays, and the flags
     /// stay on once any level names them. One per level. `sim_version` 2 only.
     Cull(Cull),
+    /// From the level that names it on, every repeat the style queues deals `poise_damage` poise
+    /// to the regular enemy or elite it leaves standing, through the one flinch (C02): the
+    /// exception to "a repeat deals no poise damage". Flat, no breaker factor. `poise_damage` 1
+    /// to `MAX_POISE_DAMAGE`. One per style path; the pack check refuses it where the style names
+    /// no `repeat` at or before its level. Read at the deal from the owner's grant
+    /// (`World::repeat_poise_of`); no step changes, no state. `sim_version` 2 only.
+    RepeatPoise {
+        #[schemars(range(min = 1, max = crate::validate::limits::MAX_POISE_DAMAGE))]
+        poise_damage: u32,
+    },
 }
 
 /// The cull's numbers, every one bounded by the validator and clamped again when the world is
@@ -590,11 +600,12 @@ pub enum StyleKindName {
     SmashDamagePct,
     AreaBonus,
     Cull,
+    RepeatPoise,
 }
 
 impl StyleKindName {
     /// Every kind, in `StyleKind`'s declaration order (a test keeps it equal to the schema's).
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::ReplaceStep,
         Self::SmashEffect,
         Self::Repeat,
@@ -617,6 +628,7 @@ impl StyleKindName {
         Self::SmashDamagePct,
         Self::AreaBonus,
         Self::Cull,
+        Self::RepeatPoise,
     ];
 
     /// The kind's `type` tag in the JSON.
@@ -644,6 +656,7 @@ impl StyleKindName {
             Self::SmashDamagePct => "smash_damage_pct",
             Self::AreaBonus => "area_bonus",
             Self::Cull => "cull",
+            Self::RepeatPoise => "repeat_poise",
         }
     }
 }
@@ -674,6 +687,7 @@ impl StyleKind {
             Self::SmashDamagePct { .. } => StyleKindName::SmashDamagePct,
             Self::AreaBonus(_) => StyleKindName::AreaBonus,
             Self::Cull(_) => StyleKindName::Cull,
+            Self::RepeatPoise { .. } => StyleKindName::RepeatPoise,
         }
     }
 }

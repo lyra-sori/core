@@ -332,6 +332,11 @@ pub(super) fn hit_enemy_side(
             if let Some(p) = plan {
                 crate::sim::player::cull_after(stage, s, me, p, i, events);
             }
+            // The snip: an elite the hit left standing takes the phase's `vulnerable`, after the
+            // hit's own damage and before the steps below, so a later one sees it.
+            if let (true, Some(v)) = (w.combo, w.vulnerable) {
+                crate::sim::stun::snip_vulnerable(s, me, i, v, events);
+            }
             if let Some(pct) = second {
                 if first_landing && was_down && s.enemies[i].hp > 0 {
                     second_hit(stage, s, me, w, i, pct, events);

@@ -702,6 +702,9 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                 chance_pct: *chance_pct,
                 radius_px: *radius_px,
             },
+            StyleKind::RepeatPoise { poise_damage } => StyleKindView::RepeatPoise {
+                poise_damage: *poise_damage,
+            },
             StyleKind::RepeatBleed {
                 stacks,
                 duration_ticks,

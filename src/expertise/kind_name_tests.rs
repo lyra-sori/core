@@ -45,3 +45,17 @@ fn the_spirit_slots_cover_every_effect() {
         super::kind_checks::SPIRIT_EFFECT_KINDS
     );
 }
+
+/// 23 kinds, the newest `repeat_poise` last (22 before it; the order is the declaration's).
+#[test]
+fn there_are_twenty_three_kinds_and_the_newest_is_repeat_poise() {
+    assert_eq!(StyleKindName::ALL.len(), 23);
+    assert_eq!(
+        StyleKindName::ALL.last().map(|n| n.tag()),
+        Some("repeat_poise")
+    );
+    assert_eq!(
+        StyleKindName::ALL[StyleKindName::ALL.len() - 2].tag(),
+        "cull"
+    );
+}

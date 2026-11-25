@@ -349,6 +349,8 @@ pub enum StyleKindView {
     /// Each repeat of the style breaks the enemy orbs within `radius_px` of what it strikes, each
     /// with `chance_pct` percent.
     RepeatBreaksOrbs { chance_pct: u32, radius_px: u32 },
+    /// Each repeat of the style deals `poise_damage` poise to what it hits and leaves standing.
+    RepeatPoise { poise_damage: u32 },
     /// Each repeat of the style adds `stacks` stacks of the repeat bleed to what it hits and
     /// leaves standing: `damage` a stack tick for `duration_ticks`, up to `max_stacks`.
     RepeatBleed {
