@@ -2001,6 +2001,172 @@
       ],
       "type": "object"
     },
+    "CullEffect": {
+      "description": "What a cull adds: a closed list built into `core`, one variant per effect, each bounded alone.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A selected hit on an elite below `below_pct` percent of its maximum takes `bonus_pct`\npercent more damage. `below_pct` 1 to 100, `bonus_pct` 1 to `MAX_PCT`.",
+          "properties": {
+            "below_pct": {
+              "format": "uint32",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "bonus_pct": {
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "elite_bonus",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "below_pct",
+            "bonus_pct"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The full-gauge attack's hit on an elite with a vulnerable status takes `pct` percent more,\nadded to `elite_bonus`'s. 1 to `MAX_PCT`. Needs a gauge.",
+          "properties": {
+            "pct": {
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "x_elite_pct",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "pct"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A culled kill adds this percent of the gauge's bar to the killer's weapon gauge, never past\nthe bar. 1 to 100. Needs a gauge.",
+          "properties": {
+            "pct": {
+              "format": "uint32",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "gauge_fill_pct",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "pct"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The full-gauge attack culls a vulnerable regular enemy below this share when it is larger\nthan the threshold's; never lowers it. 1 to `MAX_CULL_PCT`. Needs a gauge.",
+          "properties": {
+            "pct": {
+              "format": "uint32",
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "x_vulnerable_pct",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "pct"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A culled kill makes every other enemy within `radius_px` of it vulnerable for `ticks`, at\n`pct` percent. `radius_px` 1 to `MAX_BURST_RADIUS_PX`, `pct` 1 to `MAX_PCT`, `ticks` 1 to\n`MAX_CULL_VULNERABLE_TICKS`.",
+          "properties": {
+            "pct": {
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "radius_px": {
+              "format": "uint32",
+              "maximum": 240,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "ticks": {
+              "format": "uint32",
+              "maximum": 300,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "kill_vulnerable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "radius_px",
+            "pct",
+            "ticks"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CullThreshold": {
+      "description": "The cull's share, read before the hit: 1 to `MAX_CULL_PCT` percent.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "This percent of maximum hit points times the player's live weapon gauge share (the\nfull-gauge attack reads the bar as full): 1 to `MAX_CULL_PCT`. Needs a gauge.",
+          "properties": {
+            "max_pct": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "max_pct"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "This percent of maximum hit points, fixed: 1 to `MAX_CULL_PCT`.",
+          "properties": {
+            "pct": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "pct"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "DamageOverTimeRune": {
       "additionalProperties": false,
       "description": "A damage-over-time rune's numbers: the status a combo step's hit puts on\nthe enemy hit.",
@@ -3922,6 +4088,41 @@
             },
             "type": {
               "const": "CounterBonusTaken",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "`player`'s combo hit culled the regular enemy `target` (the style's `cull`), standing at\n`at`; pushed once per culled enemy, after its `Hit` and `Died`.",
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "at": {
+                  "$ref": "#/$defs/Point"
+                },
+                "player": {
+                  "$ref": "#/$defs/PlayerIdx"
+                },
+                "target": {
+                  "$ref": "#/$defs/EntityId"
+                }
+              },
+              "required": [
+                "player",
+                "target",
+                "at"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "Culled",
               "type": "string"
             }
           },
@@ -13036,6 +13237,54 @@
             "type"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The style's cull: a hit of a player's own combo swing that a selector names (`steps`: the\nlive combo step; `full_gauge`: the full-gauge attack) finishes a regular enemy whose hit\npoints, read before the hit, are below the `threshold` share of its maximum, as a normal\nkill credited to that player (an elite, the boss and its parts are never culled). A path\nmay name it at every level: a later level's `threshold` or selector replaces the earlier\none, an effect it lists replaces the same effect, one it does not list stays, and the flags\nstay on once any level names them. One per level. `sim_version` 2 only.",
+          "properties": {
+            "effects": {
+              "description": "What else a cull does, each variant at most once; 0 to `MAX_CULL_EFFECTS` entries.",
+              "items": {
+                "$ref": "#/$defs/CullEffect"
+              },
+              "type": "array"
+            },
+            "full_gauge": {
+              "description": "Whether the full-gauge attack's hits cull too; the key is absent when false. Needs a gauge\nwith a full-smash spend.",
+              "type": "boolean"
+            },
+            "steps": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/StepRef"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The combo steps whose hits cull (a path of presses or the group `smashes`): a step ending\nin a smash press. Absent: no step selector."
+            },
+            "threshold": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CullThreshold"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The share of maximum hit points below which a regular enemy is culled. Required at the\nfirst naming, optional at a later level of the path (which then replaces it)."
+            },
+            "type": {
+              "const": "cull",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "effects"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -13400,6 +13649,50 @@
           },
           "required": [
             "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A smash, or the full-gauge attack, finishes a regular enemy below a share of its maximum\nhit points (`threshold`, read before the hit), with the effects listed.",
+          "properties": {
+            "effects": {
+              "items": {
+                "$ref": "#/$defs/CullEffect"
+              },
+              "type": "array"
+            },
+            "full_gauge": {
+              "type": "boolean"
+            },
+            "steps": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/StepRef"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "threshold": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CullThreshold"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "const": "cull",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "effects"
           ],
           "type": "object"
         },
