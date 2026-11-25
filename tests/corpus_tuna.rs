@@ -1,4 +1,5 @@
-//! The two Giant Tuna run cases, `tuna_spring_tide` and `tuna_encore` (ADR-SIM-7, ADR-SIM-9): the
+//! The three Giant Tuna run cases, `tuna_spring_tide`, `tuna_encore` and `tuna_down_specialist`
+//! (ADR-SIM-7, ADR-SIM-9): the
 //! solo run corpus plays `giant_tuna` with one style locked in the setup, and these promises read
 //! the picks and the style's visible effect from the replay and its re-simulated events and
 //! snapshots, never from the seed. The promise is `tuna_miss`: the first predicate a run misses, as
@@ -9,6 +10,12 @@
 //! capstone's top spirit level, so it shows as two repeat-hit ticks `gap` apart inside one release.
 //! Encore's deeper start is a first combo step deeper than 1 after a reset, and its speed shows
 //! only as the window that carries it (`EncoreView`).
+//!
+//! Down Specialist's knockdown and the window the `vulnerable_after` timer opens are read through
+//! the outputs that exist: `StatusApplied` of `knocked_down`, the `vulnerable` status the same call
+//! puts on the same target the same tick, `KnockdownEnded`, and the target's snapshot status
+//! `vulnerable`. The capstone's second hit is not promised: it lands on no foe on the current
+//! numbers.
 
 use crate::common;
 use crate::common::run::TUNA_TICKS;
@@ -209,7 +216,7 @@ pub(crate) fn bundled_numbers() -> Numbers {
 }
 
 /// The first predicate the case in `case` misses of the promise of the Tuna style `style`
-/// (`spring_tide` or `encore`), or `None`. Each predicate reads the replay and the re-simulated
+/// (`spring_tide`, `encore` or `down_specialist`), or `None`. Each predicate reads the replay and the re-simulated
 /// state, never the seed; the weapon is the first.
 pub(crate) fn tuna_miss(case: &Path, style: &str) -> Option<String> {
     let bytes = fs::read(case.join("run.replay")).unwrap();
@@ -248,6 +255,10 @@ pub(crate) fn tuna_miss(case: &Path, style: &str) -> Option<String> {
     picks_miss(&r, style).or_else(|| match style {
         "spring_tide" => spring_tide_miss(&r, &bundled_numbers()),
         "encore" => encore_miss(&r, &bundled_numbers()),
+        "down_specialist" => {
+            let d = down_reach_of(&replay, &content);
+            down_miss(&d, &down_numbers())
+        }
         other => panic!("no Tuna promise for the style `{other}`"),
     })
 }
@@ -402,6 +413,256 @@ fn encore_miss(r: &TunaReach, n: &Numbers) -> Option<String> {
         .map(|&(t, d, _)| format!("a combo starts at depth {d} at tick {t} with no ready window"))
 }
 
+/// One fresh knockdown of a living regular enemy, read from the events of the tick it landed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DownKnock {
+    pub tick: u32,
+    pub target: u32,
+    /// The depth of the last `ComboStep` at that tick.
+    pub depth: u8,
+    /// The `knocked_down` status's duration.
+    pub down_ticks: u32,
+    /// The duration of the `vulnerable` status the same call put on the same target the same tick.
+    pub vulnerable_ticks: Option<u32>,
+    /// When `KnockdownEnded` came: its tick and the target's snapshot `vulnerable` `remaining` on
+    /// that tick (`None` if the snapshot showed none).
+    pub ended: Option<(u32, Option<u32>)>,
+}
+
+/// What a Down Specialist run did: its picks and its fresh knockdowns.
+#[derive(Default, Clone)]
+pub(crate) struct DownReach {
+    pub picks: Vec<(ExpertiseOfferKind, String, u32)>,
+    pub knocks: Vec<DownKnock>,
+}
+
+/// Re-simulates `replay` (a verified run) with its `content` and reads its picks and knockdowns. A
+/// knockdown counts only when its target is not already open; an open one is closed when its target
+/// leaves the snapshot.
+pub(crate) fn down_reach_of(replay: &RunReplay, content: &RunContent) -> DownReach {
+    let mut engine = run_steps::start(replay, content);
+    let mut r = DownReach::default();
+    let mut depth = 0u8;
+    // Index into `r.knocks` of the open knockdown of a target.
+    let mut open: Vec<(u32, usize)> = Vec::new();
+    for step in RunSteps::of(replay).steps() {
+        if let Step::Actions(actions) = step
+            && let Some(EquipAction::TreePick { option }) = actions[0]
+        {
+            let ready = engine.snapshot().players[0]
+                .tree_ready
+                .clone()
+                .expect("a tree pick is made at an offer");
+            let id = ready.options[option as usize].as_str().to_string();
+            r.picks.push((ready.kind, id, engine.tick()));
+        }
+        run_steps::apply(&mut engine, step);
+        if !matches!(step, Step::Tick(_)) {
+            continue;
+        }
+        let tick = engine.tick();
+        let s = engine.snapshot();
+        let events = engine.events();
+        for e in events {
+            match e {
+                DomainEvent::ComboReset => depth = 0,
+                DomainEvent::ComboStep { depth: d, .. } => depth = *d,
+                DomainEvent::StatusApplied {
+                    target,
+                    status,
+                    duration_ticks,
+                    ..
+                } if status.as_str() == "knocked_down" => {
+                    let id = target.0;
+                    if open.iter().any(|&(t, _)| t == id) {
+                        continue;
+                    }
+                    let vulnerable_ticks = paired_vulnerable(events, *target);
+                    open.push((id, r.knocks.len()));
+                    r.knocks.push(DownKnock {
+                        tick,
+                        target: id,
+                        depth,
+                        down_ticks: *duration_ticks,
+                        vulnerable_ticks,
+                        ended: None,
+                    });
+                }
+                DomainEvent::KnockdownEnded { target } => {
+                    if let Some(i) = open.iter().position(|&(t, _)| t == target.0) {
+                        let (_, k) = open.remove(i);
+                        let remaining = s
+                            .entities
+                            .iter()
+                            .find(|x| x.id == *target)
+                            .and_then(|x| {
+                                x.statuses.iter().find(|st| st.id.as_str() == "vulnerable")
+                            })
+                            .map(|st| st.remaining);
+                        r.knocks[k].ended = Some((tick, remaining));
+                    }
+                }
+                _ => {}
+            }
+        }
+        open.retain(|&(t, _)| s.entities.iter().any(|x| x.id.0 == t));
+    }
+    r
+}
+
+/// The duration of the `vulnerable` `StatusApplied` of `target` among the events of one tick: the
+/// one the knockdown's own call put on it. One of another target is not it.
+fn paired_vulnerable(
+    events: &[DomainEvent],
+    target: stella_rain_core::id::EntityId,
+) -> Option<u32> {
+    events.iter().find_map(|v| match v {
+        DomainEvent::StatusApplied {
+            target: t,
+            status,
+            duration_ticks,
+            ..
+        } if *t == target && status.as_str() == "vulnerable" => Some(*duration_ticks),
+        _ => None,
+    })
+}
+
+/// The Down Specialist numbers in the bundled pack the promise compares with.
+#[derive(Clone, Debug)]
+pub(crate) struct DownNumbers {
+    /// The rules' `down_ticks`.
+    pub down_ticks: u32,
+    /// The lengths of the base style's knockdown steps.
+    pub base_steps: Vec<usize>,
+    /// The lengths of `down_specialist_up_1`'s knockdown steps.
+    pub up_1_steps: Vec<usize>,
+    /// `down_specialist_up_2`'s `vulnerable_after`.
+    pub vulnerable_after: u32,
+}
+
+/// Reads `DownNumbers` from the bundled expertise and rules files.
+pub(crate) fn down_numbers() -> DownNumbers {
+    let file: Value = serde_json::from_slice(common::bundled_file("expertise")).unwrap();
+    let weapon = file["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["weapon"] == WEAPON)
+        .expect("the Tuna is in the bundled expertise");
+    let style = weapon["styles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "down_specialist")
+        .expect("down_specialist is in the bundled pack");
+    let steps = |v: &Value| -> Vec<usize> {
+        let kind = v["kinds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|k| k["type"] == "knockdown_steps")
+            .expect("a knockdown_steps kind");
+        kind["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s.as_array().unwrap().len())
+            .collect()
+    };
+    let up_2 = style["upgrade_2"][0]["kinds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["type"] == "knockdown_steps")
+        .expect("up_2's knockdown_steps kind")["vulnerable_after"]
+        .clone();
+    let rules: Value = serde_json::from_slice(common::bundled_file("rules")).unwrap();
+    DownNumbers {
+        down_ticks: num(&rules["down_ticks"]),
+        base_steps: steps(style),
+        up_1_steps: steps(&style["upgrade_1"][0]),
+        vulnerable_after: num(&up_2),
+    }
+}
+
+/// Down Specialist: in each phase a full knockdown that ran its course; every knockdown at the
+/// depth of a step the style holds at that tick; before `up_2` a knockdown whose `vulnerable` lasts
+/// exactly its own ticks and none longer; from `up_2` on, in each phase, one whose `vulnerable`
+/// lasts `down_ticks + vulnerable_after` and one whose window the snapshot still shows with
+/// `vulnerable_after` left on the tick the fall ends.
+fn down_miss(r: &DownReach, n: &DownNumbers) -> Option<String> {
+    if let Some(m) = picks_miss_of(&r.picks, "down_specialist") {
+        return Some(m);
+    }
+    let [_, t_up1, t_up2, _] = [r.picks[0].2, r.picks[1].2, r.picks[2].2, r.picks[3].2];
+    let ph = [
+        (r.picks[0].2, r.picks[1].2),
+        (r.picks[1].2, r.picks[2].2),
+        (r.picks[2].2, r.picks[3].2),
+        (r.picks[3].2, u32::MAX),
+    ];
+    let in_phase = |i: usize| {
+        let (from, to) = ph[i];
+        r.knocks
+            .iter()
+            .filter(move |k| k.tick >= from && k.tick < to)
+    };
+    for i in 0..4 {
+        let (from, to) = ph[i];
+        if !in_phase(i).any(|k| k.down_ticks == n.down_ticks && k.ended.is_some()) {
+            return Some(format!(
+                "no knockdown of {} ticks that ran to its end in phase {i} ({from}..{to})",
+                n.down_ticks
+            ));
+        }
+    }
+    for k in &r.knocks {
+        let held = n.base_steps.contains(&usize::from(k.depth))
+            || (k.tick >= t_up1 && n.up_1_steps.contains(&usize::from(k.depth)));
+        if !held {
+            return Some(format!(
+                "a knockdown at tick {} is at depth {}, not the length of a step the style holds",
+                k.tick, k.depth
+            ));
+        }
+    }
+    let before = || r.knocks.iter().filter(|k| k.tick < t_up2);
+    if before().any(|k| k.vulnerable_ticks.is_some_and(|v| v > k.down_ticks)) {
+        return Some("a knockdown before up_2 has a vulnerable longer than its fall".into());
+    }
+    if !before().any(|k| k.vulnerable_ticks == Some(k.down_ticks)) {
+        return Some("no knockdown before up_2 has a vulnerable of exactly its fall".into());
+    }
+    for i in [2, 3] {
+        let (from, to) = ph[i];
+        let want = n.down_ticks + n.vulnerable_after;
+        if !in_phase(i).any(|k| k.vulnerable_ticks == Some(want)) {
+            return Some(format!(
+                "no knockdown with a vulnerable of {want} ticks in phase {i} ({from}..{to})"
+            ));
+        }
+        let shown = |k: &&DownKnock| k.ended.is_some_and(|(_, w)| w == Some(n.vulnerable_after));
+        if !in_phase(i).filter(|k| k.ended.is_some()).any(|k| shown(&k)) {
+            return Some(format!(
+                "no knockdown ends with {} ticks of vulnerable left in the snapshot in phase {i} ({from}..{to})",
+                n.vulnerable_after
+            ));
+        }
+    }
+    None
+}
+
+/// The four picks of a style, as `picks_miss` reads them from a reach.
+fn picks_miss_of(picks: &[(ExpertiseOfferKind, String, u32)], style: &str) -> Option<String> {
+    picks_miss(
+        &TunaReach {
+            picks: picks.to_vec(),
+            ..TunaReach::default()
+        },
+        style,
+    )
+}
+
 /// The promise as a panic, for the corpus tests and the seed search.
 pub(crate) fn assert_tuna_spring_tide(case: &Path) {
     if let Some(miss) = tuna_miss(case, "spring_tide") {
@@ -415,15 +676,22 @@ pub(crate) fn assert_tuna_encore(case: &Path) {
     }
 }
 
+pub(crate) fn assert_tuna_down_specialist(case: &Path) {
+    if let Some(miss) = tuna_miss(case, "down_specialist") {
+        panic!("{miss}");
+    }
+}
+
 fn case(name: &str) -> std::path::PathBuf {
     let dir = runs_dir().join(name);
     assert!(dir.is_dir(), "the case `{name}` is not in the corpus");
     dir
 }
 
-const STYLES: [(&str, &str); 2] = [
+const STYLES: [(&str, &str); 3] = [
     ("tuna_spring_tide", "spring_tide"),
     ("tuna_encore", "encore"),
+    ("tuna_down_specialist", "down_specialist"),
 ];
 
 #[test]
@@ -600,4 +868,122 @@ fn the_encore_promise_names_each_missed_predicate() {
     let mut r = encore_kept();
     r.starts.push((460, 3, false));
     miss_of(encore_miss(&r, &n), "with no ready window");
+}
+
+/// A Down Specialist run that keeps the promise: picks at 100, 200, 300 and 400; per phase a full
+/// knockdown that ended, at a depth the style holds; before `up_2` the vulnerable is the fall; from
+/// it on `down_ticks + vulnerable_after`, ended with the window showing.
+fn down_kept() -> DownReach {
+    let n = down_numbers();
+    let p = |kind, id: &str, t| (kind, id.to_string(), t);
+    let deep = u8::try_from(n.base_steps[0]).unwrap();
+    let knock = |tick, vulnerable, window| DownKnock {
+        tick,
+        target: tick,
+        depth: deep,
+        down_ticks: n.down_ticks,
+        vulnerable_ticks: Some(vulnerable),
+        ended: Some((tick + n.down_ticks, window)),
+    };
+    let long = n.down_ticks + n.vulnerable_after;
+    DownReach {
+        picks: vec![
+            p(ExpertiseOfferKind::Style, "down_specialist", 100),
+            p(ExpertiseOfferKind::Upgrade, "down_specialist_up_1", 200),
+            p(ExpertiseOfferKind::Upgrade, "down_specialist_up_2", 300),
+            p(ExpertiseOfferKind::Capstone, "down_specialist_cap", 400),
+        ],
+        knocks: vec![
+            knock(120, n.down_ticks, None),
+            knock(220, n.down_ticks, None),
+            knock(320, long, Some(n.vulnerable_after)),
+            knock(420, long, Some(n.vulnerable_after)),
+        ],
+    }
+}
+
+#[test]
+fn the_down_specialist_promise_names_each_missed_predicate() {
+    let n = down_numbers();
+    let long = n.down_ticks + n.vulnerable_after;
+    assert_eq!(down_miss(&down_kept(), &n), None);
+    let mut r = down_kept();
+    r.picks.pop();
+    miss_of(down_miss(&r, &n), "the picks are");
+    for i in 0..4 {
+        let mut r = down_kept();
+        r.knocks.remove(i);
+        let want = format!("in phase {i}");
+        // Removing a knockdown leaves the phase without one, or the later predicates unmet.
+        assert!(down_miss(&r, &n).is_some(), "{want}");
+    }
+    let mut r = down_kept();
+    r.knocks.remove(1);
+    miss_of(down_miss(&r, &n), "that ran to its end in phase 1");
+    let mut r = down_kept();
+    r.knocks[0].down_ticks = n.down_ticks / 2;
+    miss_of(down_miss(&r, &n), "that ran to its end in phase 0");
+    let mut r = down_kept();
+    r.knocks[1].ended = None;
+    miss_of(down_miss(&r, &n), "that ran to its end in phase 1");
+    let mut r = down_kept();
+    r.knocks[3].depth = 1;
+    miss_of(down_miss(&r, &n), "not the length of a step");
+    // `up_1`'s step length is held only from `up_1` on.
+    let up_1_only: Vec<usize> = n
+        .up_1_steps
+        .iter()
+        .copied()
+        .filter(|l| !n.base_steps.contains(l))
+        .collect();
+    assert!(!up_1_only.is_empty(), "up_1 adds a step length");
+    let mut r = down_kept();
+    r.knocks[0].depth = u8::try_from(up_1_only[0]).unwrap();
+    miss_of(down_miss(&r, &n), "not the length of a step");
+    let mut r = down_kept();
+    r.knocks[1].depth = u8::try_from(up_1_only[0]).unwrap();
+    assert_eq!(down_miss(&r, &n), None);
+    let mut r = down_kept();
+    r.knocks[0].vulnerable_ticks = Some(n.down_ticks + 1);
+    miss_of(down_miss(&r, &n), "longer than its fall");
+    let mut r = down_kept();
+    r.knocks[0].vulnerable_ticks = None;
+    r.knocks[1].vulnerable_ticks = None;
+    miss_of(down_miss(&r, &n), "of exactly its fall");
+    let mut r = down_kept();
+    r.knocks[3].vulnerable_ticks = Some(long - 1);
+    miss_of(down_miss(&r, &n), "in phase 3");
+    let mut r = down_kept();
+    r.knocks[2].vulnerable_ticks = Some(n.down_ticks);
+    miss_of(down_miss(&r, &n), "in phase 2");
+    let mut r = down_kept();
+    r.knocks[2].ended = Some((360, Some(n.vulnerable_after - 1)));
+    miss_of(down_miss(&r, &n), "in the snapshot in phase 2");
+    let mut r = down_kept();
+    r.knocks[3].ended = Some((460, None));
+    miss_of(down_miss(&r, &n), "in the snapshot in phase 3");
+}
+
+#[test]
+fn a_knockdown_is_paired_with_the_vulnerable_of_its_own_tick_and_target() {
+    use stella_rain_core::id::{ContentId, EntityId};
+    let status = |target, id: &str, ticks| DomainEvent::StatusApplied {
+        target: EntityId(target),
+        status: ContentId::from(id),
+        stacks: 1,
+        duration_ticks: ticks,
+        source: None,
+    };
+    // Another target's `vulnerable` on the same tick is not the knockdown's.
+    let tick = [status(1, "knocked_down", 40), status(2, "vulnerable", 100)];
+    assert_eq!(paired_vulnerable(&tick, EntityId(1)), None);
+    // The same target's, from the same call, is.
+    let tick = [
+        status(1, "knocked_down", 40),
+        status(2, "vulnerable", 20),
+        status(1, "vulnerable", 100),
+    ];
+    assert_eq!(paired_vulnerable(&tick, EntityId(1)), Some(100));
+    // The reader looks at one tick's events only, so a `vulnerable` of another tick is not seen.
+    assert_eq!(paired_vulnerable(&[], EntityId(1)), None);
 }
