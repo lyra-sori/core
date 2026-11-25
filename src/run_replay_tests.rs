@@ -35,6 +35,7 @@ fn hash(mode: &str, file: &[u8], attack_presets: &[u8; 32]) -> [u8; 32] {
         &RULES_SHA,
         None,
         attack_presets,
+        None,
     )
 }
 
@@ -59,6 +60,7 @@ fn files(
         &RULES_SHA,
         None,
         &ATTACK_PRESETS_SHA,
+        None,
     )
 }
 
@@ -114,6 +116,7 @@ fn the_content_hash_covers_the_mode_the_content_files_and_the_attack_presets() {
             &RULES_SHA,
             None,
             &ATTACK_PRESETS_SHA,
+            None,
         ),
         "the match-ups"
     );
@@ -134,6 +137,7 @@ fn the_content_hash_covers_the_mode_the_content_files_and_the_attack_presets() {
             &RULES_SHA,
             None,
             &ATTACK_PRESETS_SHA,
+            None,
         ),
         "the runes"
     );
@@ -154,6 +158,7 @@ fn the_content_hash_covers_the_mode_the_content_files_and_the_attack_presets() {
             &RULES_SHA,
             None,
             &ATTACK_PRESETS_SHA,
+            None,
         ),
         "the perk sets"
     );
@@ -174,6 +179,7 @@ fn the_content_hash_covers_the_mode_the_content_files_and_the_attack_presets() {
             &RULES_SHA,
             None,
             &ATTACK_PRESETS_SHA,
+            None,
         ),
         "the difficulties"
     );
@@ -194,6 +200,7 @@ fn the_content_hash_covers_the_mode_the_content_files_and_the_attack_presets() {
             &RULES_SHA,
             None,
             &ATTACK_PRESETS_SHA,
+            None,
         ),
         "the weapons"
     );
@@ -214,6 +221,7 @@ fn the_content_hash_covers_the_mode_the_content_files_and_the_attack_presets() {
             &[13; 32],
             None,
             &ATTACK_PRESETS_SHA,
+            None,
         ),
         "the rules"
     );
@@ -234,6 +242,7 @@ fn the_content_hash_covers_the_mode_the_content_files_and_the_attack_presets() {
             &RULES_SHA,
             sets,
             &ATTACK_PRESETS_SHA,
+            None,
         )
     };
     assert_eq!(base, with(None));

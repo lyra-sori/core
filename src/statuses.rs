@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 use crate::attack::DamageType;
 use crate::id::ContentId;
 use crate::limits;
+use crate::pack::Pack;
 use crate::validate::Error;
 use crate::version::{self, Versions};
 
@@ -298,6 +299,11 @@ pub struct Statuses {
 }
 
 impl Statuses {
+    /// The bundled file.
+    pub fn bundled() -> &'static Statuses {
+        Pack::bundled().content().statuses()
+    }
+
     /// Checks the size and the versions given (the pack's), parses strictly and validates.
     pub fn parse(bytes: &[u8], versions: Versions) -> Result<Statuses, Error> {
         let file: StatusesFile = version::read_member(bytes, MAX_STATUSES_BYTES, versions)?;
