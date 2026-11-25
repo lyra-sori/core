@@ -395,7 +395,7 @@ pub(super) fn fill(
     hit: u32,
     events: &mut Vec<DomainEvent>,
 ) {
-    if !stage.has_stagger || value == 0 {
+    if !stage.has_stagger || value == 0 || !s.players[me].is_up() {
         return;
     }
     let target = if let Who::BossPart(_) = target {
