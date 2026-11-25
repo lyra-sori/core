@@ -822,6 +822,24 @@ fn status_store_bytes(e: &crate::engine::Engine) -> usize {
     16 * (st.players.len() + boss + st.companions.len() + st.enemies.len()) + 4
 }
 
+/// A present player's statuses are built-ins only: no content slots, no aura cooldowns, so the
+/// type is no larger than the built-in list and its encoding is that list alone.
+#[test]
+fn a_player_store_holds_built_ins_only() {
+    use crate::bench_fixtures::worst_case;
+    let e = worst_case::warmed_up();
+    let st = match e.run() {
+        crate::engine::run::Run::V2 { state, .. } => state,
+        crate::engine::run::Run::V1 { .. } => panic!("the live rules"),
+    };
+    let store = &st.players[crate::id::PlayerIdx::SOLO].statuses;
+    assert_eq!(
+        std::mem::size_of_val(store),
+        std::mem::size_of::<crate::sim::state::Builtins>(),
+        "a player's store is the built-in list and nothing else"
+    );
+}
+
 /// Format 17 adds `FoeControl::exposed`: 2 bytes per enemy and companion.
 fn exposed_bytes(e: &crate::engine::Engine) -> usize {
     let st = match e.run() {
