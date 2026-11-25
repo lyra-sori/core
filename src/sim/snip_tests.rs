@@ -442,20 +442,54 @@ fn a_repeat_that_kills_flinches_nothing() {
 
 #[test]
 fn flinch_refuses_what_it_refuses_for_a_repeat_too() {
-    for which in 0..2 {
+    // Control: untouched, the same run flinches.
+    let mut r = poised(
+        &repeating(vec![repeat_kind(), poise_kind(100)]),
+        1,
+        true,
+        100,
+    );
+    play(&mut r);
+    assert!(flinched(&r), "control");
+    // Control for the staggered case: stagger armed, nothing staggered, still flinches.
+    let mut r = poised(
+        &repeating(vec![repeat_kind(), poise_kind(100)]),
+        1,
+        true,
+        100,
+    );
+    super::arm_stagger(&mut r.e, 1_000_000);
+    play(&mut r);
+    assert!(flinched(&r), "control with stagger armed");
+    for which in 0..4 {
         let mut r = poised(
             &repeating(vec![repeat_kind(), poise_kind(100)]),
             1,
             true,
             100,
         );
+        if which == 2 {
+            super::arm_stagger(&mut r.e, 1_000_000);
+        }
         r.walk("B", 1);
         r.idle(3);
-        let c = &mut st(&mut r.e).enemies[0].control;
-        if which == 0 {
-            c.knocked_down = 1_000;
-        } else {
-            c.flinch_immune = 1_000;
+        let me = st(&mut r.e).players.id(ME);
+        let e = &mut st(&mut r.e).enemies[0];
+        match which {
+            0 => e.control.knocked_down = 1_000,
+            1 => e.control.flinch_immune = 1_000,
+            // A staggered elite.
+            2 => e.elite.as_mut().expect("an elite").stagger.staggered = 1_000,
+            // A stunned enemy.
+            _ => e.statuses.push(crate::sim::state::StatusState {
+                kind: StatusKind::Stun,
+                source: me,
+                remaining: 1_000,
+                total: 1_000,
+                stacks: 1,
+                value_pct: 0,
+                dot: None,
+            }),
         }
         r.idle(30);
         assert!(!flinched(&r), "case {which}");
