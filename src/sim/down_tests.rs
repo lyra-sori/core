@@ -1976,7 +1976,7 @@ fn a_knockdown_opens_a_window_that_counts_down_with_its_status() {
         r.tick(Input::default());
         let (down, window) = (r.down_of(0), r.exposed_of(0));
         assert!(window >= down, "tick {t}");
-        assert_eq!(window, 90u32.saturating_sub(t) as u16, "tick {t}");
+        assert_eq!(u32::from(window), 90u32.saturating_sub(t), "tick {t}");
         assert_eq!(
             window > 0,
             !r.vulnerable_of(0).is_empty(),
