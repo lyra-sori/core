@@ -394,6 +394,17 @@ pub enum StyleKindView {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         proc_pct: Option<u32>,
     },
+    /// A smash, or the full-gauge attack, finishes a regular enemy below a share of its maximum
+    /// hit points (`threshold`, read before the hit), with the effects listed.
+    Cull {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        threshold: Option<crate::expertise::CullThreshold>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        steps: Option<crate::expertise::StepRef>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        full_gauge: bool,
+        effects: Vec<crate::expertise::CullEffect>,
+    },
     /// Each hit of the step fires a ready on-hit rune only at `proc_pct` percent.
     ProcFactor {
         step: crate::expertise::StepRef,
