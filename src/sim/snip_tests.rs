@@ -329,7 +329,7 @@ fn a_repeat_flinches_a_foe_whose_poise_it_reaches() {
 
 #[test]
 fn the_same_style_without_the_kind_never_flinches_from_a_repeat() {
-    let mut r = poised(&repeating(vec![repeat_kind()]), 1, true, 1);
+    let mut r = poised(&repeating(vec![repeat_kind()]), 1, true, 100);
     let Run::V2 { world, .. } = &r.e.run() else {
         panic!("the live rules")
     };
