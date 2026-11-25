@@ -34,33 +34,29 @@ Sources: ADR-REPL-5, ADR-REPL-6, ADR-BRDG-3, ADR-CONT-6, ADR-SVC-7, ADR-SIM-3, A
   (the pack's rules equal what the code was tested with) and `tests/weapon_tree.rs`. A test replays a run case through
   `common::run_steps` (`tests/common/run_steps.rs`; `step-log.md`), never the solo views, which refuse a log with an
   equipment action, a join or a leave.
-- `tests/corpus/current/` is the blessed tree: `stages/<case>/` holds `stage.json`, `run.replay`,
-  `hashes.bin` (the state hash after every tick) and `case.json` (the pack it pins); `runs/<case>/`
-  holds a run's `run.replay` (`checkpoints` every 60th tick, ADR-REPL-5) and `case.json`: every solo run case (22; ls it), each
-  an equipment run (ACTIONS steps) but `tutorial_opening`, the tutorial cut at 240 ticks. The per-weapon cases lock one style in
-  the setup, each with its promise read from the replay and its re-simulated events: `hammer_titan`, `hammer_momentum`,
-  `hammer_breaker` (`tests/corpus_hammer.rs`), `yo_yo_big_top`, `yo_yo_counter_snap`, `yo_yo_echo_string` (`corpus_yoyo.rs`),
-  `umbrella_rune_bloom`, `umbrella_parry_plunge`, `umbrella_rain_dance` (`corpus_umbrella.rs`), `tuna_spring_tide`, `tuna_encore`
-  (`corpus_tuna.rs`). The seeds are searched by `search_corpus_run_seeds` (`tests/corpus_seeds.rs`, `#[ignore]`: world and bot
-  seeds 1 to 20, the first pair whose promise holds) and kept in `tests/common/run.rs`; `tests/steer_bot.rs` holds the steering
-  the shared run bot lacks: `counter_input` (Counter Snap, Parry Plunge), `combo_input`, `charge_input`;
-  `parties/<case>/` holds a party run's `run.replay` and `case.json` only (no `hashes.bin`, no
-  `stage.json`): 19 cases, all of `sim_version` 2: `two_time_limit` (2 players), `three_time_limit`,
-  `three_tutorial` (3), `join_two` (a solo run that takes slot 1 at tick 600), `leave_hole` (3 players;
-  slot 1 leaves at tick 900, slot 2 leaves, then rejoins), `two_revive` and `three_revive` (a downed
-  player revived), the nine equipment cases `equipment_solo`, `_two`, `_party_1` to `_party_3`, `_equip`,
-  `_craft`, `_levels` and `_lumine` (actions, drops, Starlight, levels; `equipment.md`) and the building
-  rig `equipment_rig_1` to `_3` (`party-play.md`); bless writes them, `tests/party_run.rs` pins the table,
-  and the solo guards (`runs/` only) skip them. The party bot hunts the boss once no enemy is left on the field.
-  `packs/<sha256>.json` the pinned packs besides the bundled one. `tests/corpus/v<N>/`
-  (N >= 1) is a frozen version of the same shape (no `parties/`: `sim_version` 1 has one player)
-  plus `manifest.sha256`: never edited (CI `frozen
-  corpus unchanged`, `corpus::the_frozen_corpus_is_unchanged`); `v1/` is recorded by `cargo xtask
-  bless --freeze v1`. `corpus.rs` checks it all (ADR-SIM-3). The `app` repo reads one file,
-  `tests/corpus/current/runs/stage_skill/run.replay`; it is not renamed without the app's bump
-  (`tests/corpus_contract.rs`). CI readers use `.github/scripts/corpus_paths.py`. An intended
-  change: `cargo xtask bless` (it also regenerates `tests/golden/`, `tests/pack_pins.toml`, `tests/bench_pins.toml` and the fuzz regression);
-  CI runs `cargo xtask bless --check`. `cargo insta test --features record --review` reviews one.
+- `tests/corpus/current/` is the blessed tree: `stages/<case>/` holds `stage.json`, `run.replay`, `hashes.bin` (the state hash after
+  every tick) and `case.json` (the pack it pins); `runs/<case>/` holds a run's `run.replay` (`checkpoints` every 60th tick,
+  ADR-REPL-5) and `case.json`: every solo run case (23; ls it), each an equipment run (ACTIONS steps) but `tutorial_opening`, the
+  tutorial cut at 240 ticks. The per-weapon cases lock one style in the setup, each with its promise read from the replay and its
+  re-simulated events: `hammer_titan`, `hammer_momentum`, `hammer_breaker` (`tests/corpus_hammer.rs`), `yo_yo_big_top`,
+  `yo_yo_counter_snap`, `yo_yo_echo_string` (`corpus_yoyo.rs`), `umbrella_rune_bloom`, `umbrella_parry_plunge`,
+  `umbrella_rain_dance` (`corpus_umbrella.rs`), `tuna_spring_tide`, `tuna_encore`, `tuna_down_specialist` (`corpus_tuna.rs`). The
+  seeds are searched by `search_corpus_run_seeds` (`tests/corpus_seeds.rs`, `#[ignore]`: world and bot seeds 1 to 20, the first pair
+  whose promise holds) and kept in `tests/common/run.rs`; `tests/steer_bot.rs` holds the steering the shared run bot lacks:
+  `counter_input` (Counter Snap, Parry Plunge), `combo_input`, `charge_input`; `parties/<case>/` holds a party run's `run.replay`
+  and `case.json` only (no `hashes.bin`, no `stage.json`): 19 cases, all of `sim_version` 2: `two_time_limit` (2 players),
+  `three_time_limit`, `three_tutorial` (3), `join_two` (a solo run that takes slot 1 at tick 600), `leave_hole` (3 players; slot 1
+  leaves at tick 900, slot 2 leaves, then rejoins), `two_revive` and `three_revive` (a downed player revived), the nine equipment
+  cases `equipment_solo`, `_two`, `_party_1` to `_party_3`, `_equip`, `_craft`, `_levels` and `_lumine` (actions, drops, Starlight,
+  levels; `equipment.md`) and the building rig `equipment_rig_1` to `_3` (`party-play.md`); bless writes them, `tests/party_run.rs`
+  pins the table, and the solo guards (`runs/` only) skip them. The party bot hunts the boss once no enemy is left on the field.
+  `packs/<sha256>.json` the pinned packs besides the bundled one. `tests/corpus/v<N>/` (N >= 1) is a frozen version of the same
+  shape (no `parties/`: `sim_version` 1 has one player) plus `manifest.sha256`: never edited (CI `frozen corpus unchanged`,
+  `corpus::the_frozen_corpus_is_unchanged`); `v1/` is recorded by `cargo xtask bless --freeze v1`. `corpus.rs` checks it all
+  (ADR-SIM-3). The `app` repo reads one file, `tests/corpus/current/runs/stage_skill/run.replay`; it is not renamed without the
+  app's bump (`tests/corpus_contract.rs`). CI readers use `.github/scripts/corpus_paths.py`. An intended change: `cargo xtask bless`
+  (it also regenerates `tests/golden/`, `tests/pack_pins.toml`, `tests/bench_pins.toml` and the fuzz regression); CI runs `cargo
+  xtask bless --check`. `cargo insta test --features record --review` reviews one.
 - `tests/savepoint_proof.rs`: for every solo run case (every current and frozen `v1/` case; the counts are `FLOOR` in the test) a savepoint
   restored mid-run gives the uninterrupted run's hashes (ADR-SAVE-4); the party round trips are
   in `tests/party_run.rs`. `savepoint_load` in `fuzz/` fuzzes it, with a party run among its seeds.

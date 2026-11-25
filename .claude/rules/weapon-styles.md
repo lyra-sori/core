@@ -42,8 +42,8 @@ Sources: ADR-SIM-9, ADR-SIM-3, ADR-SAVE-4. The weapon, its levels and the tree: 
     test when no style names the kind, no state or input added; a style change empties the old style's gauge, spirit, counter,
     tempo and trigger state (`tree_pick`). Mechanics: `combat.md`.
 - Single kinds: `smash_effect`, `gauge`, `repeat_breaks_orbs`, `repeat_bleed`, `repeat_range_pct`, `repeat_proc_pct`,
-  `repeat_size_stack` and `down_bonus_pct` once per style path (the repeat ones need a `repeat` at or before their
-  level); `replace_step` once per step per style (distinct steps), `proc_factor` once per step per path,
+  `repeat_size_stack`, `down_bonus_pct` and `smash_damage_pct` (1 to `MAX_PCT`, `sim_version` 2 only, no pack prerequisite)
+  once per style path (the repeat ones need a `repeat` at or before their level); `replace_step` once per step per style (distinct steps), `proc_factor` once per step per path,
   `repeat` up to `MAX_STEP_REPEATS` (4) per step per path; `charge_sooner` once per step per path, after the grant that gives the
   step a charge. `charge_sooner` is applied when the world builds the style's weapon (`weapon_with_style`): no state, no hash
   field. `repeat_bleed` is stamped on each queued repeat by the same function and does move state: the repeat's hashed, saved
@@ -55,7 +55,7 @@ Sources: ADR-SIM-9, ADR-SIM-3, ADR-SAVE-4. The weapon, its levels and the tree: 
 - The kinds with a pack check each (`check.rs`, `kind_checks.rs`): `repeat_range_pct` (a `place` repeat is widened, 1 to
   `MAX_RANGE_PCT`), `repeat_proc_pct` (the factor of the repeats granted at or before its level), `repeat_size_stack` (needs the base
   tree's `size_stacks`); `encore` (needs the rules' `sweep_min_enemies`); `knockdown_steps` with `vulnerable_after` and
-  `second_hit` (need the rules' `down_ticks`, `vulnerable_after` also `vulnerable_pcts.knockdown`; a second-hit step is one of the
+  `second_hit` (lands on a foe down or inside its knockdown's window; need the rules' `down_ticks`, `vulnerable_after` also `vulnerable_pcts.knockdown`; a second-hit step is one of the
   style's knockdown steps); `down_bonus_pct` (needs `down_ticks`); `area_bonus` (at least one field; the weapon must name a
   lingering area; no number takes an area past `MAX_LINGER_TICKS` or the widest shape). All `sim_version` 2 only
   (`Weapon::named_fields`). Effect names only: `gauge` also `per_rune`, `outer_half_pct` (needs `per_step`) and `per_smash_hit`
