@@ -181,6 +181,24 @@ fn the_full_gauge_attack_reads_the_bar_as_full() {
     assert!(!culls_at(&setup, permille(190), 50, "B"));
 }
 
+/// A cull on the path AB only, so a lone B swing is not selected; `extra` kinds ride beside it.
+fn on_ab(extra: Vec<Value>) -> Setup {
+    let mut kinds = vec![
+        gauge(),
+        cull(json!({ "max_pct": 20 }), Some(path("AB")), false, vec![]),
+    ];
+    kinds.extend(extra);
+    Setup::new(kinds).smash_effect(Value::Null)
+}
+
+/// A lone B over one foe at 1 percent, a tick of its swing that the cull does not select, and
+/// `ticks` more.
+fn unselected(setup: &Setup, ticks: u32) -> Rig {
+    let mut r = crowd(setup, 1, &[permille(10)], 99);
+    r.walk("B", ticks);
+    r
+}
+
 #[test]
 fn only_a_selected_smash_hit_culls() {
     let setup = on_smashes(20, vec![]);
@@ -198,6 +216,92 @@ fn only_a_selected_smash_hit_culls() {
     ));
     assert!(!culls_at(&one, permille(10), 99, "B"));
     assert!(culls_at(&one, permille(10), 99, "AB"));
+
+    // A hit of another source on an enemy below the share, while the swing itself is not
+    // selected: none of them culls.
+    let r = {
+        let mut r = crowd(&on_ab(vec![]), 1, &[permille(10)], 99);
+        st(&mut r.e).players[ME]
+            .runes
+            .push(crate::sim::state::HeldRune {
+                rune: crate::rune::Rune::Explosion,
+                cooldown_left: 0,
+            });
+        r.walk("B", 60);
+        r
+    };
+    assert!(
+        r.log
+            .iter()
+            .any(|(_, e)| matches!(e, DomainEvent::Hit { rune: Some(_), .. })),
+        "a rune hit landed"
+    );
+    assert!(culled(&r).is_empty(), "a rune's hit");
+
+    let repeat = json!({ "type": "repeat", "step": smashes(), "after_ticks": 10,
+        "repeat_pct": 50, "anchor": "hit_list" });
+    let r = unselected(&on_ab(vec![repeat]), 60);
+    let swing = unselected(&on_ab(vec![]), 60);
+    assert!(
+        hit_on(&r, r.foes[0]).len() > hit_on(&swing, swing.foes[0]).len(),
+        "a repeat landed"
+    );
+    assert!(culled(&r).is_empty(), "a repeat's hit");
+
+    let linger = json!({ "inline": [
+        { "kind": "wind_up", "ticks": 1 },
+        { "kind": "active", "ticks": 2, "type": "slash", "damage": 9000,
+          "linger": { "anchor": "place", "ticks": 30, "rate_ticks": 5,
+                      "shape": { "type": "circle", "radius": 38_400 }, "damage_pct": 50 },
+          "hit_box": { "type": "circle", "radius": 12000,
+                       "offset": { "forward": 0, "right": 0 } } },
+        { "kind": "recovery", "ticks": 6 }] });
+    let r = unselected(&on_ab(vec![]).attack("B", linger.clone()), 60);
+    assert!(
+        hit_on(&r, r.foes[0]).len() >= 3,
+        "the area pulsed over the swing"
+    );
+    assert!(culled(&r).is_empty(), "a lingering area's hit");
+    // The same attack on a selected step is the control: the swing culls.
+    let sel = on_smashes(20, vec![]).attack("B", linger);
+    assert!(culls_at(&sel, permille(10), 99, "B"));
+
+    // A companion's swing and a downed player's: the selected swing, its owner changed after it
+    // began.
+    for who in ["companion", "downed"] {
+        let mut r = crowd(&setup, 1, &[permille(10)], 99);
+        r.walk("B", 0);
+        if who == "companion" {
+            // A companion of the stage: an agent of its own that owns the swing.
+            let s = st(&mut r.e);
+            let mut c = s.enemies[0].clone();
+            c.id = EntityId(s.next_id);
+            s.next_id += 1;
+            s.runs[0].owner = c.id;
+            s.companions.push(c);
+        } else {
+            st(&mut r.e).players[ME].hp = 0;
+        }
+        r.idle(40);
+        assert!(culled(&r).is_empty(), "{who} culls none");
+        if who == "companion" {
+            assert!(!hit_on(&r, r.foes[0]).is_empty(), "the swing still hit");
+        }
+    }
+}
+
+/// A boss, or its part, at 1 percent of its hit points in reach of a selected smash.
+fn boss_at_one_percent(part: bool) -> Rig {
+    let mut r = boss_rig(&on_smashes(20, vec![]), 24, 1, 0, 0);
+    r.boss.as_mut().expect("a boss").part = part;
+    st(&mut r.e).players[ME].combat.weapon_gauge = 99;
+    // One tick puts it in reach; the rig then stops refilling it.
+    r.tick(Input::default());
+    r.boss = None;
+    let b = st(&mut r.e).boss.as_mut().expect("a boss");
+    b.hp = BIG / 100;
+    b.parts[0].hp = BIG / 100;
+    r
 }
 
 #[test]
@@ -209,14 +313,88 @@ fn only_a_regular_enemy_is_culled() {
     assert!(culled(&r).is_empty(), "an elite is never culled");
     assert_eq!(died(&r, r.foes[0]), None, "and loses the hit's damage only");
     assert!(!hit_on(&r, r.foes[0]).is_empty());
+
+    for part in [false, true] {
+        let mut r = boss_at_one_percent(part);
+        r.walk("B", 20);
+        assert!(culled(&r).is_empty(), "the boss or its part (part {part})");
+        let b = st(&mut r.e).boss.as_ref().expect("a boss");
+        let hp = if part { b.parts[0].hp } else { b.hp };
+        assert!(
+            hp > 0 && hp < BIG / 100,
+            "it lost the hit's damage only: {hp}"
+        );
+    }
+
+    for what in ["shrine", "mimic"] {
+        let mut r = crowd(&setup, 1, &[permille(1)], 99);
+        make_elite(&mut r, 0);
+        let e = &mut st(&mut r.e).enemies[0];
+        if what == "shrine" {
+            e.shrine = Some(Box::new(crate::sim::state::ShrineState {
+                fight: None,
+                guardians: vec![],
+            }));
+        } else {
+            e.elite.as_mut().expect("an elite").disguised = true;
+        }
+        r.walk("B", 10);
+        assert!(culled(&r).is_empty(), "a {what} is never culled");
+        assert!(
+            hit_on(&r, r.foes[0]).is_empty(),
+            "the hit passes through a {what}"
+        );
+    }
+}
+
+/// What a kill leaves behind, apart from the hit's own damage and the cull's mark: the events,
+/// the loot stream, the orbs, the experience, and each present player's kills counted.
+fn kill_footprint(r: &mut Rig, players: u8) -> String {
+    let events: Vec<String> = r
+        .log
+        .iter()
+        .filter(|(_, e)| !matches!(e, DomainEvent::Hit { .. } | DomainEvent::Culled { .. }))
+        .map(|(t, e)| format!("{t} {e:?}"))
+        .collect();
+    let s = st(&mut r.e);
+    let progress: Vec<_> = (0..players)
+        .map(|i| {
+            s.players
+                .career(slot(i))
+                .progress
+                .as_ref()
+                .map(|p| (p.level, p.xp))
+        })
+        .collect();
+    let counted: Vec<u32> = (0..players)
+        .map(|i| s.players[slot(i)].kills_counted)
+        .collect();
+    format!(
+        "{events:?} {:?} {:?} {progress:?} {counted:?}",
+        s.rng.loot, s.orbs
+    )
 }
 
 #[test]
 fn a_culled_kill_is_a_normal_kill() {
     let setup = on_smashes(20, vec![]);
-    let mut r = crowd(&setup, 2, &[permille(10), permille(500)], 99);
-    r.at = vec![REACH, REACH];
-    r.walk("B", 10);
+    let none = plain(
+        json!({ "type": "combo_tempo_pct", "max_stacks": 2, "effects": [
+        { "type": "speed_pct", "pct": 5 }] }),
+    );
+    // Player 0 culls enemy a; the plain run kills a with a hit that leaves nothing below zero.
+    let play = |setup: &Setup, hp_a: u32| {
+        let mut r = crowd(setup, 2, &[hp_a, permille(500)], 99);
+        r.at = vec![REACH, REACH];
+        for i in 0..2 {
+            let p = &mut st(&mut r.e).players[slot(i)];
+            p.kill_heal_every = 1000;
+            p.kill_heal = 1;
+        }
+        r.walk("B", 10);
+        r
+    };
+    let mut r = play(&setup, permille(10));
     let (a, b) = (r.foes[0], r.foes[1]);
     assert_eq!(culled(&r), vec![a]);
     let me = st(&mut r.e).players.id(ME);
@@ -227,6 +405,20 @@ fn a_culled_kill_is_a_normal_kill() {
         "gone at the tick's end"
     );
     assert_eq!(st(&mut r.e).players[slot(1)].combat.weapon_gauge, 0);
+    // The kill counts for the culling player only.
+    let counted: Vec<u32> = (0..2)
+        .map(|i| st(&mut r.e).players[slot(i)].kills_counted)
+        .collect();
+    assert_eq!(counted, [1, 0]);
+
+    let mut plain_kill = play(&none, 1);
+    assert!(culled(&plain_kill).is_empty());
+    assert_eq!(plain_kill.foes[0], a);
+    assert_eq!(
+        kill_footprint(&mut r, 2),
+        kill_footprint(&mut plain_kill, 2),
+        "drops, experience and credit are those of a plain kill"
+    );
 }
 
 /// A hit that itself kills an enemy below the share is a cull too: one `Culled`, one `Died`, the
@@ -608,4 +800,43 @@ fn the_cull_follows_the_places_taken() {
         };
         assert_eq!(world.cull_of(state, ME).is_some(), named, "{taken} places");
     }
+}
+
+#[test]
+fn a_style_with_no_cull_plays_as_before() {
+    let harmless = json!({ "type": "combo_tempo_pct", "max_stacks": 2, "effects": [
+        { "type": "speed_pct", "pct": 5 }] });
+    let without = Setup::new(vec![gauge(), harmless]).smash_effect(Value::Null);
+    let mut with = without.clone();
+    // Another style of the weapon, which the player does not take, names the kind.
+    with.second = Some(vec![
+        gauge(),
+        cull(json!({ "max_pct": 20 }), Some(smashes()), false, vec![]),
+    ]);
+    let play = |setup: &Setup| {
+        let mut r = crowd(setup, 1, &[permille(10), permille(10), permille(15)], 99);
+        {
+            let Run::V2 { world, state } = r.e.run_mut() else {
+                panic!("the live rules");
+            };
+            assert_eq!(world.has_cull, setup.second.is_some());
+            assert!(world.cull_of(state, ME).is_none());
+        }
+        let mut hashes = Vec::new();
+        for t in 0..600u32 {
+            r.tick(match t % 20 {
+                2 => press(false),
+                12 => press(true),
+                _ => Input::default(),
+            });
+            hashes.push(r.e.state_hash());
+        }
+        let events: Vec<String> = r.log.iter().map(|e| format!("{e:?}")).collect();
+        (hashes, events)
+    };
+    let (h_with, e_with) = play(&with);
+    let (h_without, e_without) = play(&without);
+    assert!(e_with.iter().any(|e| e.contains("Hit")), "the run fought");
+    assert_eq!(e_with, e_without);
+    assert_eq!(h_with, h_without);
 }

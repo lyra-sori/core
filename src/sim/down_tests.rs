@@ -199,6 +199,8 @@ struct Setup {
     steps: Vec<(String, String, Value)>,
     /// The weapon's base smash effect: `None` keeps the tree's, `Some(Null)` removes it.
     smash: Option<Value>,
+    /// The kinds of the Sword's second style, which the rig's player never takes.
+    second: Option<Vec<Value>>,
 }
 
 impl Setup {
@@ -324,6 +326,9 @@ impl Setup {
                 level.as_object_mut().unwrap().remove("amount");
                 level["kinds"] = json!(kinds);
             }
+        }
+        if let Some(kinds) = &self.second {
+            w["styles"][1]["kinds"] = json!(kinds);
         }
         v
     }
