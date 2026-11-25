@@ -274,8 +274,8 @@ fn a_default_setup_runs_in_equipment_mode() {
     for _ in 0..600 {
         engine.step(&Default::default());
     }
-    // The state hash of this run at tick 600; re-pinned when the combat fields joined the hash, then for the counter-bonus mark, then for the shipped ranged grace, then for the stagger length, then for the Wave 3 fields, then for the swing's hit record in place of `sweep_count`, then for `step_flags`, then for `FoeControl::exposed`.
-    assert_eq!(format!("{:016x}", engine.state_hash()), "622f1f2a3833a3b9");
+    // The state hash of this run at tick 600; re-pinned when the combat fields joined the hash, then for the counter-bonus mark, then for the shipped ranged grace, then for the stagger length, then for the Wave 3 fields, then for the swing's hit record in place of `sweep_count`, then for `step_flags`, then for `FoeControl::exposed`, then for the status store's new parts and the burst queue.
+    assert_eq!(format!("{:016x}", engine.state_hash()), "aee1a6c2da0ec169");
 
     let frozen = RunSetup {
         schema_version: 1,

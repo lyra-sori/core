@@ -25,7 +25,7 @@ mod status_kind_tests {
     #[test]
     fn every_status_kind_is_listed() {
         // An exhaustive match: a kind added without a number here does not compile, and one
-        // without a place in `ALL` fails the assert below, so `Statuses` is sized for all.
+        // without a place in `ALL` fails the assert below, so `Builtins` is sized for all.
         let number = |k: StatusKind| match k {
             StatusKind::AtkUp => 0,
             StatusKind::Vulnerable => 1,

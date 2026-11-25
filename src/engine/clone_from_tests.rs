@@ -279,3 +279,47 @@ fn the_swing_record_is_copied_and_its_buffer_kept() {
         assert!(dst.players[i].sweep_hits.capacity() >= 500);
     }
 }
+
+/// The burst queue's buffer is reserved at load, filling it to the engine's ceiling never
+/// reallocates (so a full queue costs no allocation: the pointer and capacity stay), and a
+/// `clone_from` into a slot keeps the slot's buffer (ADR-SIM-5 point 4, ADR-SIM-6).
+#[test]
+fn the_burst_queue_is_reserved_fills_without_allocating_and_keeps_its_buffer_on_clone_from() {
+    use crate::limits::MAX_PENDING_BURSTS;
+    use crate::sim::state::StatusBurst;
+    for (name, engine) in cases() {
+        let live = |e: &Engine| {
+            let q = &e.run.live().status_bursts;
+            (q.capacity(), q.as_ptr())
+        };
+        assert!(
+            live(&engine).0 >= MAX_PENDING_BURSTS,
+            "{name}: reserved at setup"
+        );
+
+        let mut slot = engine.clone();
+        let (capacity, buffer) = live(&slot);
+        assert!(
+            capacity >= MAX_PENDING_BURSTS,
+            "{name}: reserved after a clone"
+        );
+        let burst = StatusBurst::default();
+        slot.run
+            .live_mut()
+            .status_bursts
+            .extend(std::iter::repeat_n(burst, MAX_PENDING_BURSTS));
+        assert_eq!(
+            live(&slot),
+            (capacity, buffer),
+            "{name}: filling {MAX_PENDING_BURSTS} entries reallocated"
+        );
+        // A copy from a state with an empty queue empties it and keeps the buffer.
+        slot.clone_from(&engine);
+        assert!(slot.run.live().status_bursts.is_empty(), "{name}");
+        assert_eq!(
+            live(&slot),
+            (capacity, buffer),
+            "{name}: clone_from kept the buffer"
+        );
+    }
+}

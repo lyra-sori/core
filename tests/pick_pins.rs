@@ -30,39 +30,39 @@ fn after_commands(name: &str, take: usize) -> Vec<Pin> {
 
 /// The first six equipment actions of three run cases: the state hash, the events and the tick
 /// after each. The hash column was re-pinned when the swing's hit record replaced `sweep_count`, and again for `step_flags`, and again
-/// when the bundled rules named `sweep_min_enemies` (`easy` and `rainy` move, `elites` does not), and again for `FoeControl::exposed` (all three move); the events and ticks are as they were.
+/// when the bundled rules named `sweep_min_enemies` (`easy` and `rainy` move, `elites` does not), and again for `FoeControl::exposed` (all three move), and again for a player's store dropping the content slots (all three move); the events and ticks are as they were.
 const PINS: [(&str, [Pin; 6]); 3] = [
     (
         "easy",
         [
-            (10686568826628503194, 0, 142),
-            (1656746496200779617, 3, 202),
-            (14152612359129602409, 0, 262),
-            (5747245612220749941, 0, 292),
-            (4811720717486388338, 3, 322),
-            (473545616473031510, 0, 352),
+            (15890990749426861082, 0, 142),
+            (2252314230111500385, 3, 202),
+            (8264404709021827385, 0, 262),
+            (13087334750822956533, 0, 292),
+            (2737906153169337522, 3, 322),
+            (15618392007113018998, 0, 352),
         ],
     ),
     (
         "elites",
         [
-            (5251023732913532508, 0, 4042),
-            (1185541538940567168, 0, 4072),
-            (1181943369182739137, 0, 4102),
-            (7983772112898647995, 0, 4132),
-            (12052036327657059039, 0, 23122),
-            (6747328467731142608, 0, 23152),
+            (6573151568157482716, 0, 4042),
+            (4233335928965166192, 0, 4072),
+            (13482374410804580705, 0, 4102),
+            (12564134749522425739, 0, 4132),
+            (12756148732812590719, 0, 23122),
+            (13155840595862901632, 0, 23152),
         ],
     ),
     (
         "rainy",
         [
-            (16717392786410709987, 3, 202),
-            (11131947114578685819, 0, 262),
-            (5226638509303734005, 3, 322),
-            (5781536596627330262, 0, 352),
-            (12670787339694642597, 0, 382),
-            (6935290886658016300, 0, 412),
+            (12979935815263807763, 3, 202),
+            (3022968440829891675, 0, 262),
+            (7029359809791193093, 3, 322),
+            (8419865323220676662, 0, 352),
+            (14064683110577962901, 0, 382),
+            (16271776459224294332, 0, 412),
         ],
     ),
 ];

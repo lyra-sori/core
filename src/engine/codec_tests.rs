@@ -730,7 +730,7 @@ fn the_state_has_no_star_offer_fields() {
     for (e, base, removed) in cases {
         let len = crate::savepoint::encode_state(&e).len();
         assert_eq!(
-            len - combat_bytes(&e) - wave_three_bytes(&e),
+            len - combat_bytes(&e) - wave_three_bytes(&e) - status_store_bytes(&e),
             base - removed
         );
     }
@@ -766,9 +766,10 @@ fn the_state_holds_the_combat_fields() {
     for (e, base) in cases {
         let added = combat_bytes(&e);
         let wave = wave_three_bytes(&e);
+        let stores = status_store_bytes(&e);
         assert_eq!(
             crate::savepoint::encode_state(&e).len(),
-            base + added + wave
+            base + added + wave + stores
         );
     }
 }
@@ -804,9 +805,39 @@ fn the_state_holds_the_wave_three_fields() {
         (time_limit_case::warmed_up(), 25_167),
     ];
     for (e, base) in cases {
-        let added = wave_three_bytes(&e) + exposed_bytes(&e);
+        let added = wave_three_bytes(&e) + exposed_bytes(&e) + status_store_bytes(&e);
         assert_eq!(crate::savepoint::encode_state(&e).len(), base + added);
     }
+}
+
+/// Format 18 adds to every status store (the boss, each of its parts, each companion and each
+/// enemy; a present player's is the built-in list alone) an empty content list (a `u32` length) and 12 cooldown bytes: 16
+/// bytes; and the run's empty `status_bursts` (a `u32` length): 4 bytes.
+fn status_store_bytes(e: &crate::engine::Engine) -> usize {
+    let st = match e.run() {
+        crate::engine::run::Run::V2 { state, .. } => state,
+        crate::engine::run::Run::V1 { .. } => panic!("the live rules"),
+    };
+    let boss = st.boss.as_ref().map_or(0, |b| 1 + b.parts.len());
+    16 * (boss + st.companions.len() + st.enemies.len()) + 4
+}
+
+/// A present player's statuses are built-ins only: no content slots, no aura cooldowns, so the
+/// type is no larger than the built-in list and its encoding is that list alone.
+#[test]
+fn a_player_store_holds_built_ins_only() {
+    use crate::bench_fixtures::worst_case;
+    let e = worst_case::warmed_up();
+    let st = match e.run() {
+        crate::engine::run::Run::V2 { state, .. } => state,
+        crate::engine::run::Run::V1 { .. } => panic!("the live rules"),
+    };
+    let store = &st.players[crate::id::PlayerIdx::SOLO].statuses;
+    assert_eq!(
+        std::mem::size_of_val(store),
+        std::mem::size_of::<crate::sim::state::Builtins>(),
+        "a player's store is the built-in list and nothing else"
+    );
 }
 
 /// Format 17 adds `FoeControl::exposed`: 2 bytes per enemy and companion.

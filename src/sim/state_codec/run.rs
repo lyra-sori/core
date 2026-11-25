@@ -63,6 +63,55 @@ impl Encode for Repeat {
     }
 }
 
+impl Encode for StatusBurst {
+    fn encode(&self, w: &mut Writer) {
+        let StatusBurst {
+            applier,
+            row,
+            at,
+            power,
+            radius,
+            damage_pct,
+            spread_count,
+            spread_radius,
+            spread_stacks,
+        } = self;
+        applier.encode(w);
+        row.encode(w);
+        at.encode(w);
+        power.encode(w);
+        radius.encode(w);
+        damage_pct.encode(w);
+        spread_count.encode(w);
+        spread_radius.encode(w);
+        spread_stacks.encode(w);
+    }
+}
+
+/// Whether a decoded position is inside the widest map and the margin an entity may stand
+/// outside it, plus one hit box's offset (the decode has no map, so this is wide on purpose).
+fn in_field(at: crate::fixed::Point) -> bool {
+    let reach = crate::validate::limits::FIELD_MARGIN + crate::validate::limits::MAX_RADIUS;
+    let (least, most) = (-reach, crate::validate::limits::MAX_MAP_SIDE + reach);
+    [at.x.0, at.y.0].iter().all(|v| (least..=most).contains(v))
+}
+
+impl Decode for StatusBurst {
+    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        Ok(StatusBurst {
+            applier: Decode::decode(r)?,
+            row: Decode::decode(r)?,
+            at: Decode::decode(r)?,
+            power: Decode::decode(r)?,
+            radius: Decode::decode(r)?,
+            damage_pct: Decode::decode(r)?,
+            spread_count: Decode::decode(r)?,
+            spread_radius: Decode::decode(r)?,
+            spread_stacks: Decode::decode(r)?,
+        })
+    }
+}
+
 impl Encode for Linger {
     fn encode(&self, w: &mut Writer) {
         let Linger {
@@ -178,11 +227,7 @@ impl Decode for Linger {
                 // The widest map, the margin an enemy may stand outside it and one hit box's
                 // offset: no decoded position of any other list is bounded, and the decode has no
                 // map, so this bound is wide on purpose.
-                let reach =
-                    crate::validate::limits::FIELD_MARGIN + crate::validate::limits::MAX_RADIUS;
-                let least = -reach;
-                let most = crate::validate::limits::MAX_MAP_SIDE + reach;
-                if ![at.x.0, at.y.0].iter().all(|v| (least..=most).contains(v)) {
+                if !in_field(*at) {
                     return Err(DecodeError::Invalid("linger anchor past its bound"));
                 }
                 let scale = crate::trig::SCALE.unsigned_abs();
@@ -402,6 +447,7 @@ impl State {
             echoes,
             repeats,
             lingers,
+            status_bursts,
         } = self;
         tick.encode(w);
         encode_streams(rng, w);
@@ -429,6 +475,7 @@ impl State {
         echoes.encode(w);
         repeats.encode(w);
         lingers.encode(w);
+        status_bursts.encode(w);
         // The presence byte, then the block of each present player in slot order, as the hash.
         w.u8(players.mask());
         for g in players.generations() {
@@ -495,7 +542,13 @@ impl State {
             // The party comes last in the bytes; `fresh`'s stands in until then.
             players: fresh.players.clone(),
             boss: Decode::decode(r)?,
-            companions: decode_vec(r, companions_cap)?,
+            companions: {
+                let companions: Vec<AgentState> = decode_vec(r, companions_cap)?;
+                for c in &companions {
+                    c.statuses.check_builtins_only()?;
+                }
+                companions
+            },
             enemies: decode_vec(r, enemies_cap)?,
             tasks: decode_vec(r, crate::limits::MAX_ATTACK_TASKS)?,
             runs: decode_vec(r, (enemies_cap + companions_cap + 1) * MAX_RUN_SLOTS)?,
@@ -528,7 +581,50 @@ impl State {
             echoes: decode_vec(r, cap_u32(crate::limits::MAX_ECHOES_PER_TICK))?,
             repeats: decode_vec(r, cap_u32(crate::limits::MAX_REPEATS_QUEUED))?,
             lingers: Decode::decode(r)?,
+            status_bursts: decode_vec(r, cap_u32(crate::limits::MAX_PENDING_BURSTS))?,
         };
+        for b in &state.status_bursts {
+            use super::foes::within;
+            within(
+                u32::from(b.radius),
+                crate::rewards::MAX_BURST_RADIUS_PX,
+                "burst radius past its bound",
+            )?;
+            within(
+                u32::from(b.damage_pct),
+                crate::limits::MAX_PCT,
+                "burst damage_pct past its bound",
+            )?;
+            // The row names a content status: past the built-ins, inside the table.
+            if usize::from(b.row) < crate::limits::MAX_BUILTIN_SLOTS
+                || usize::from(b.row) >= crate::limits::MAX_STATUS_TABLE_ROWS
+            {
+                return Err(DecodeError::Invalid("burst row past its bound"));
+            }
+            within(
+                b.spread_count,
+                crate::limits::MAX_BURST_SPREAD_COUNT,
+                "burst spread_count past its bound",
+            )?;
+            within(
+                u32::from(b.spread_radius),
+                crate::rewards::MAX_BURST_RADIUS_PX,
+                "burst spread_radius past its bound",
+            )?;
+            within(
+                b.spread_stacks,
+                crate::limits::MAX_STATUS_STACKS,
+                "burst spread_stacks past its bound",
+            )?;
+            within(
+                b.power,
+                crate::limits::MAX_STATUS_POWER,
+                "burst power past its bound",
+            )?;
+            if !in_field(b.at) {
+                return Err(DecodeError::Invalid("burst position past its bound"));
+            }
+        }
         let mut held = [0usize; crate::id::MAX_PLAYERS as usize];
         for l in &state.lingers {
             let n = &mut held[usize::from(l.owner)];

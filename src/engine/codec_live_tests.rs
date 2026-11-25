@@ -252,6 +252,8 @@ fn the_agent_boss_and_status_types_of_the_full_state_round_trip() {
     round_trip_hashed(&s.echoes[0]);
     round_trip_hashed(&s.repeats[0]);
     round_trip_hashed(&s.lingers[0]);
+    round_trip_hashed(&s.status_bursts[0]);
+    round_trip_hashed(&s.enemies[0].statuses.content[0]);
     for kind in StatusKind::ALL {
         round_trip_hashed(&kind);
     }
@@ -339,7 +341,7 @@ fn the_longest_legal_lists_round_trip_and_one_more_is_refused() {
     let rules: Rules = std::iter::repeat_n(rule, 8).collect();
     round_trip(&rules);
     let status = solo(&s).statuses[0];
-    let statuses: Statuses = std::iter::repeat_n(status, StatusKind::COUNT).collect();
+    let statuses: Builtins = std::iter::repeat_n(status, StatusKind::COUNT).collect();
     round_trip(&statuses);
     let frame = s.tasks[0].frames[0];
     let frames: Frames = std::iter::repeat_n(frame, 8).collect();
@@ -384,10 +386,16 @@ fn every_agent_boss_and_status_field_moves_the_encoding() {
         fields: [cooldown_left, charges_left, fired]);
     each_field_moves_the_encoding!(failures, base, StatusState, |s| &mut s.players[PlayerIdx::SOLO].statuses[0],
         fields: [kind, source, remaining, total, stacks, value_pct, dot]);
+    each_field_moves_the_encoding!(failures, base, StatusStore, |s| &mut s.enemies[0].statuses,
+        fields: [builtin, content, aura_cooldown]);
+    each_field_moves_the_encoding!(failures, base, ContentStatus, |s| &mut s.enemies[0].statuses.content[0],
+        fields: [row, stacks, variant, source, ticks_left, total, value_pct, next_pulse, power]);
     each_field_moves_the_encoding!(failures, base, DotState, |s| s.players[PlayerIdx::SOLO].statuses[0].dot.as_mut().unwrap(),
         fields: [damage, damage_type, atk_up_pct, type_bonus_pct, interval, next_in]);
     each_field_moves_the_encoding!(failures, base, Repeat, |s| &mut s.repeats[0],
         fields: [owner, due, percent, proc_pct, anchor, attack, phase, damage, width_pct, bleed, stack_given, queued]);
+    each_field_moves_the_encoding!(failures, base, StatusBurst, |s| &mut s.status_bursts[0],
+        fields: [applier, row, at, power, radius, damage_pct, spread_count, spread_radius, spread_stacks]);
     each_field_moves_the_encoding!(failures, base, Linger, |s| &mut s.lingers[0],
         fields: [owner, anchor, ticks_left, ticks, next_pulse, rate_ticks, damage, damage_pct, shape, pull, cuts_orbs, proc_pct, damage_type]);
     each_field_moves_the_encoding!(failures, base, Echo, |s| &mut s.echoes[0],
@@ -682,7 +690,7 @@ fn every_saved_field_of_the_state_moves_the_encoding() {
     let base = base();
     let mut failures: Vec<String> = Vec::new();
     each_field_moves_the_encoding!(failures, base, State, |s| s,
-        fields: [tick, rng, outcome, players, boss, companions, enemies, tasks, runs, ranged_cooling, orbs, zones, spawned, next_id, next_orb_group, heal_pickups, max_attack_speed_pct, enemy_attack_damage, max_rune_haste_pct, horde, hp_pct, damage_pct, crit_seed, echoes, repeats, lingers],
+        fields: [tick, rng, outcome, players, boss, companions, enemies, tasks, runs, ranged_cooling, orbs, zones, spawned, next_id, next_orb_group, heal_pickups, max_attack_speed_pct, enemy_attack_damage, max_rune_haste_pct, horde, hp_pct, damage_pct, crit_seed, echoes, repeats, lingers, status_bursts],
         rebuilt: [scratch, kinds, move_index, match_ups, runes, stun],
         // `stars` and each career's `offers` are saved together: perturbed as a pair below.
         skip: [stars]);
@@ -1453,4 +1461,188 @@ fn a_lingering_areas_damage_type_round_trips_over_the_closed_list_and_refuses_th
         from_bytes::<crate::sim::state::Linger>(&b),
         Err(DecodeError::Invalid(_))
     ));
+}
+
+/// The bounds of a burst's and a content status's fields (ADR-SVC-1, ADR-SIM-5 point 9): each is
+/// held at its cap and refused one past it; a content row is refused below the built-ins, at the
+/// table's size, and twice in one store; `ticks_left` past `total` is refused. The boss's own
+/// store holds content by design (a part's hit puts its rows there), so it is not refused.
+#[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "each value is a cap or one past it, which fits its field"
+)]
+fn a_burst_and_a_content_status_are_held_to_their_caps() {
+    use crate::limits::*;
+    let fresh = engine();
+    let live = fresh.run.live();
+    let refused = |s: &State| decoded(&bytes_of(s), live).is_err();
+
+    // Each burst field: (name, the cap, how to set it).
+    type Set = fn(&mut StatusBurst, u64);
+    let burst_caps: [(&str, u64, Set); 7] = [
+        ("row", (MAX_STATUS_TABLE_ROWS - 1) as u64, |b, v| {
+            b.row = v as u8
+        }),
+        ("spread_count", u64::from(MAX_BURST_SPREAD_COUNT), |b, v| {
+            b.spread_count = v as u8
+        }),
+        (
+            "spread_radius",
+            u64::from(crate::rewards::MAX_BURST_RADIUS_PX),
+            |b, v| b.spread_radius = v as u16,
+        ),
+        ("spread_stacks", u64::from(MAX_STATUS_STACKS), |b, v| {
+            b.spread_stacks = v as u8
+        }),
+        ("power", u64::from(MAX_STATUS_POWER), |b, v| {
+            b.power = v as u32
+        }),
+        (
+            "at.x",
+            crate::validate::limits::MAX_MAP_SIDE as u64
+                + (crate::validate::limits::FIELD_MARGIN + crate::validate::limits::MAX_RADIUS)
+                    as u64,
+            |b, v| b.at.x = crate::fixed::Fx(v as i32),
+        ),
+        (
+            "at.y",
+            crate::validate::limits::MAX_MAP_SIDE as u64
+                + (crate::validate::limits::FIELD_MARGIN + crate::validate::limits::MAX_RADIUS)
+                    as u64,
+            |b, v| b.at.y = crate::fixed::Fx(v as i32),
+        ),
+    ];
+    for (name, cap, set) in burst_caps {
+        let mut s = base();
+        set(&mut s.status_bursts[0], cap);
+        assert!(!refused(&s), "burst {name} at its cap {cap}");
+        set(&mut s.status_bursts[0], cap + 1);
+        assert!(refused(&s), "burst {name} one past its cap");
+    }
+    // A burst row below the built-ins.
+    let mut s = base();
+    s.status_bursts[0].row = u8::try_from(MAX_BUILTIN_SLOTS - 1).unwrap();
+    assert!(refused(&s), "burst row below the built-ins");
+    s.status_bursts[0].row = u8::try_from(MAX_BUILTIN_SLOTS).unwrap();
+    assert!(!refused(&s), "burst row on the first content row");
+
+    // A content status: each field at its cap, then one past.
+    type SetC = fn(&mut ContentStatus, u64);
+    let content_caps: [(&str, u64, SetC); 5] = [
+        ("row", (MAX_STATUS_TABLE_ROWS - 1) as u64, |c, v| {
+            c.row = v as u8
+        }),
+        ("stacks", u64::from(MAX_STATUS_STACKS), |c, v| {
+            c.stacks = v as u8
+        }),
+        ("value_pct", u64::from(MAX_PCT), |c, v| {
+            c.value_pct = v as u16
+        }),
+        ("total", u64::from(MAX_STATUS_TICKS), |c, v| {
+            c.total = v as u32
+        }),
+        ("ticks_left", u64::from(MAX_STATUS_TICKS), |c, v| {
+            c.ticks_left = v as u32
+        }),
+    ];
+    for (name, cap, set) in content_caps {
+        let mut s = base();
+        s.enemies[0].statuses.content[0].total = MAX_STATUS_TICKS;
+        set(&mut s.enemies[0].statuses.content[0], cap);
+        assert!(!refused(&s), "content {name} at its cap {cap}");
+        set(&mut s.enemies[0].statuses.content[0], cap + 1);
+        assert!(refused(&s), "content {name} one past its cap");
+    }
+    // Ticks left past the total; equal is held.
+    let mut s = base();
+    let c = &mut s.enemies[0].statuses.content[0];
+    c.total = 6;
+    c.ticks_left = 6;
+    assert!(!refused(&s), "ticks_left equal to total");
+    s.enemies[0].statuses.content[0].ticks_left = 7;
+    assert!(refused(&s), "ticks_left past total");
+    // A duplicate row in one store; a second row is held.
+    let mut s = base();
+    let first = s.enemies[0].statuses.content[0];
+    s.enemies[0].statuses.content.push(ContentStatus {
+        row: first.row + 1,
+        ..first
+    });
+    assert!(!refused(&s), "two content statuses on two rows");
+    s.enemies[0].statuses.content[1].row = first.row;
+    assert!(refused(&s), "a duplicate content row");
+    // The boss's own store holds content by design.
+    let mut s = base();
+    let first = s.enemies[0].statuses.content[0];
+    s.boss.as_mut().unwrap().statuses.content.push(first);
+    assert!(!refused(&s), "content on the boss's own store");
+}
+
+/// The refusals of the status store and the burst queue (ADR-SIM-5 point 9, ADR-SAVE-4).
+#[test]
+fn the_status_store_and_the_burst_queue_refuse_what_is_past_their_bounds() {
+    let fresh = engine();
+    let live = fresh.run.live();
+    let refused = |s: &State| decoded(&bytes_of(s), live).is_err();
+    assert!(!refused(&base()), "the base state decodes");
+
+    // A queue of 501 bursts, a radius or a percent one past its bound.
+    let mut s = base();
+    let burst = s.status_bursts[0];
+    s.status_bursts = vec![burst; crate::limits::MAX_PENDING_BURSTS];
+    assert!(!refused(&s));
+    s.status_bursts.push(burst);
+    assert!(refused(&s), "501 bursts");
+    let mut s = base();
+    s.status_bursts[0].radius = u16::try_from(crate::rewards::MAX_BURST_RADIUS_PX + 1).unwrap();
+    assert!(refused(&s), "burst radius one past");
+    let mut s = base();
+    s.status_bursts[0].damage_pct = u16::try_from(crate::limits::MAX_PCT + 1).unwrap();
+    assert!(refused(&s), "burst damage_pct one past");
+
+    // The content list: the cap of entries decodes, one past it (the length prefix says 7 and
+    // a seventh entry follows) is refused as a list too long.
+    let entry = base().enemies[0].statuses.content[0];
+    let cap = crate::limits::MAX_CONTENT_SLOTS;
+    let list: crate::inline::InlineVec<ContentStatus, { crate::limits::MAX_CONTENT_SLOTS }> =
+        std::iter::repeat_n(entry, cap).collect();
+    round_trip(&list);
+    let mut seven = to_bytes(&list);
+    seven[0] = u8::try_from(cap + 1).unwrap();
+    seven.extend(to_bytes(&entry));
+    assert_eq!(
+        from_bytes::<crate::inline::InlineVec<ContentStatus, { crate::limits::MAX_CONTENT_SLOTS }>>(
+            &seven
+        ),
+        Err(DecodeError::Invalid("list too long")),
+        "7 content entries, one past the cap of 6"
+    );
+
+    // A content row below the built-ins.
+    let mut s = base();
+    s.enemies[0].statuses.content[0].row = 7;
+    assert!(refused(&s), "content row of 7");
+    // Content on a player, a companion and a boss part; a cooldown on each.
+    let content = s.enemies[0].statuses.content[0];
+    let mut s = base();
+    s.enemies[0].statuses.content[0].row = 9;
+    s.companions[0]
+        .statuses
+        .content
+        .push(ContentStatus { row: 9, ..content });
+    assert!(refused(&s), "content on a companion");
+    let mut s = base();
+    s.companions[0].statuses.aura_cooldown[0][0] = 1;
+    assert!(refused(&s), "a cooldown on a companion");
+    // A player holds neither, by type (`BuiltinStore`): there is nothing to refuse.
+    let mut s = base();
+    s.boss.as_mut().unwrap().parts[0]
+        .statuses
+        .content
+        .push(ContentStatus { row: 9, ..content });
+    assert!(refused(&s), "content on a boss part");
+    let mut s = base();
+    s.boss.as_mut().unwrap().parts[0].statuses.aura_cooldown[1][1] = 1;
+    assert!(refused(&s), "a cooldown on a boss part");
 }

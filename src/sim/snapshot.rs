@@ -624,7 +624,7 @@ fn pool_held(world: &World, content: &RunContent, s: &State, me: PlayerIdx) -> V
 }
 
 /// The damage-over-time statuses of `statuses`, for the snapshot.
-fn dot_views(statuses: &[StatusState]) -> Vec<DamageOverTimeView> {
+pub(super) fn dot_views(statuses: &[StatusState]) -> Vec<DamageOverTimeView> {
     statuses
         .iter()
         .filter_map(|st| {

@@ -202,6 +202,27 @@ pub const MAX_LINGER_PULL_PX: i32 = VIEW_HALF_WIDTH;
 /// bounds a pulse.
 pub const MAX_LINGER_TARGETS: usize = 32;
 const _: () = assert!(MAX_LINGERS_ALIVE <= MAX_ZONES_ALIVE as usize);
+/// The built-in statuses an entity holds: one a kind (`StatusKind::COUNT`).
+pub const MAX_BUILTIN_SLOTS: usize = 8;
+/// The content statuses an entity holds beside the built-ins, in the order applied.
+pub const MAX_CONTENT_SLOTS: usize = 6;
+/// Every status slot of one entity: the built-ins and the content ones.
+pub const MAX_STATUS_SLOTS: usize = MAX_BUILTIN_SLOTS + MAX_CONTENT_SLOTS;
+/// Status bursts waiting in the run's queue: the engine ceiling, not the enemy cap.
+pub const MAX_PENDING_BURSTS: usize = 500;
+/// Rows of the status table: a content status or a burst names a row below this and not below
+/// `MAX_BUILTIN_SLOTS`.
+pub const MAX_STATUS_TABLE_ROWS: usize = 64;
+/// Stacks of one content status, and of a burst's spread.
+pub const MAX_STATUS_STACKS: u8 = 20;
+/// Ticks a content status lasts, total or left: ten minutes at 60 ticks a second.
+pub const MAX_STATUS_TICKS: u32 = 36_000;
+/// A content status's or a burst's power, in the units of a hit's damage.
+pub const MAX_STATUS_POWER: u32 = 1_000_000;
+/// Foes one burst spreads to.
+pub const MAX_BURST_SPREAD_COUNT: u8 = 16;
+const _: () = assert!(MAX_STATUS_SLOTS == 14);
+const _: () = assert!(MAX_STATUS_TABLE_ROWS <= 256 && MAX_STATUS_TABLE_ROWS > MAX_BUILTIN_SLOTS);
 pub const MAX_REPEATS_QUEUED: usize = 64;
 pub const MAX_REPEAT_TARGETS: usize = 16;
 
@@ -349,6 +370,15 @@ pub const LIMITS: &[LimitEntry] = &[
     LimitEntry::new("MAX_LINGER_TICKS", "1800", "ticks", "ADR-SIM-5"),
     LimitEntry::new("MAX_LINGER_PULL_PX", "420", "px", "ADR-SIM-5"),
     LimitEntry::new("MAX_LINGER_TARGETS", "32", "targets", "ADR-SIM-5"),
+    LimitEntry::new("MAX_BUILTIN_SLOTS", "8", "entries", "ADR-SIM-5"),
+    LimitEntry::new("MAX_CONTENT_SLOTS", "6", "entries", "ADR-SIM-5"),
+    LimitEntry::new("MAX_STATUS_SLOTS", "14", "entries", "ADR-SIM-5"),
+    LimitEntry::new("MAX_PENDING_BURSTS", "500", "entries", "ADR-SIM-5"),
+    LimitEntry::new("MAX_STATUS_TABLE_ROWS", "64", "rows", "ADR-SIM-5"),
+    LimitEntry::new("MAX_STATUS_STACKS", "20", "stacks", "ADR-SIM-5"),
+    LimitEntry::new("MAX_STATUS_TICKS", "36000", "ticks", "ADR-SIM-5"),
+    LimitEntry::new("MAX_STATUS_POWER", "1000000", "power", "ADR-SIM-5"),
+    LimitEntry::new("MAX_BURST_SPREAD_COUNT", "16", "foes", "ADR-SIM-5"),
     LimitEntry::new("MAX_REPEATS_QUEUED", "64", "entries", "ADR-SIM-5"),
     LimitEntry::new("MAX_REPEAT_TARGETS", "16", "targets", "ADR-SIM-5"),
     LimitEntry::new("MAX_TIME_LIMIT_BYTES", "131072", "bytes", "ADR-SVC-1"),
@@ -572,6 +602,15 @@ mod tests {
             ("MAX_LINGER_TICKS", "1800", "ticks"),
             ("MAX_LINGER_PULL_PX", "420", "px"),
             ("MAX_LINGER_TARGETS", "32", "targets"),
+            ("MAX_BUILTIN_SLOTS", "8", "entries"),
+            ("MAX_CONTENT_SLOTS", "6", "entries"),
+            ("MAX_STATUS_SLOTS", "14", "entries"),
+            ("MAX_PENDING_BURSTS", "500", "entries"),
+            ("MAX_STATUS_TABLE_ROWS", "64", "rows"),
+            ("MAX_STATUS_STACKS", "20", "stacks"),
+            ("MAX_STATUS_TICKS", "36000", "ticks"),
+            ("MAX_STATUS_POWER", "1000000", "power"),
+            ("MAX_BURST_SPREAD_COUNT", "16", "foes"),
         ];
         for (name, value, unit) in rows {
             let row = LIMITS

@@ -104,6 +104,15 @@
 | `MAX_LINGER_TICKS` | 1800 | ticks | ADR-SIM-5 |
 | `MAX_LINGER_PULL_PX` | 420 | px | ADR-SIM-5 |
 | `MAX_LINGER_TARGETS` | 32 | targets | ADR-SIM-5 |
+| `MAX_BUILTIN_SLOTS` | 8 | entries | ADR-SIM-5 |
+| `MAX_CONTENT_SLOTS` | 6 | entries | ADR-SIM-5 |
+| `MAX_STATUS_SLOTS` | 14 | entries | ADR-SIM-5 |
+| `MAX_PENDING_BURSTS` | 500 | entries | ADR-SIM-5 |
+| `MAX_STATUS_TABLE_ROWS` | 64 | rows | ADR-SIM-5 |
+| `MAX_STATUS_STACKS` | 20 | stacks | ADR-SIM-5 |
+| `MAX_STATUS_TICKS` | 36000 | ticks | ADR-SIM-5 |
+| `MAX_STATUS_POWER` | 1000000 | power | ADR-SIM-5 |
+| `MAX_BURST_SPREAD_COUNT` | 16 | foes | ADR-SIM-5 |
 | `MAX_REPEATS_QUEUED` | 64 | entries | ADR-SIM-5 |
 | `MAX_REPEAT_TARGETS` | 16 | targets | ADR-SIM-5 |
 | `MAX_TIME_LIMIT_BYTES` | 131072 | bytes | ADR-SVC-1 |

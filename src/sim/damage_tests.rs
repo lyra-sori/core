@@ -639,3 +639,105 @@ fn the_rating_reads_the_rules_formula_and_keeps_no_copy() {
         assert!(!code.contains(copy), "{copy}");
     }
 }
+
+/// A one-stack damage-over-time status of `kind`, 6 damage, due on the next tick.
+fn dot_status(kind: super::state::StatusKind, by: u8) -> super::state::StatusState {
+    use super::state::{DotState, StatusState};
+    StatusState {
+        kind,
+        source: slot(by).id(),
+        remaining: 10,
+        total: 10,
+        stacks: 1,
+        value_pct: 0,
+        dot: Some(DotState {
+            damage: 6,
+            damage_type: None,
+            atk_up_pct: 0,
+            type_bonus_pct: 0,
+            interval: 1,
+            next_in: 1,
+        }),
+    }
+}
+
+#[test]
+fn damage_over_time_statuses_tick_in_the_order_applied() {
+    use super::state::StatusKind::{Bleed, Poison};
+    // 10 hit points, two statuses each strong enough to kill alone, due at once: the first
+    // applied hits and the target dies; the second never ticks, so its `remaining` and
+    // `next_in` stay as they were. Applied the other way round, the other one hits.
+    for (first, second) in [(Poison, Bleed), (Bleed, Poison)] {
+        let (w, mut s) = bare(3);
+        s.enemies[0].hp = 10;
+        s.enemies[0].defence = 0;
+        while !s.enemies[0].statuses.is_empty() {
+            s.enemies[0].statuses.pop();
+        }
+        let strong = |kind, by| {
+            let mut st = dot_status(kind, by);
+            st.dot.as_mut().expect("a dot").damage = 10;
+            st
+        };
+        s.enemies[0].statuses.push(strong(first, 1));
+        s.enemies[0].statuses.push(strong(second, 2));
+        // The snapshot's list is the applied order, not kind order.
+        let listed: Vec<_> = super::snapshot::dot_views(&s.enemies[0].statuses)
+            .into_iter()
+            .map(|v| v.status)
+            .collect();
+        assert_eq!(
+            listed,
+            vec![first.id(), second.id()],
+            "{first:?} then {second:?}"
+        );
+        let mut ev = Vec::new();
+        super::entity::tick_dots(&w, &mut s, &mut ev);
+        let ev = only(ev, s.enemies[0].id);
+        assert_eq!(s.enemies[0].hp, 0);
+        assert_eq!(
+            hits(&ev),
+            vec![(10, false, false, Some(slot(1).id()), None)],
+            "{first:?} then {second:?}"
+        );
+        // The second never ticked, and the death cleared it with the rest: a dead target holds
+        // no damage-over-time status (`tick_dots`), so its clock cannot be read after the fact.
+        assert!(
+            s.enemies[0].statuses.iter().all(|st| st.dot.is_none()),
+            "{first:?} then {second:?}"
+        );
+    }
+}
+
+#[test]
+fn damage_over_time_hits_land_in_the_order_applied_while_the_target_lives() {
+    use super::state::StatusKind::{Bleed, Poison};
+    for (first, second, by) in [(Poison, Bleed, (1, 2)), (Bleed, Poison, (2, 1))] {
+        let (w, mut s) = bare(3);
+        s.enemies[0].hp = 1_000;
+        s.enemies[0].defence = 0;
+        while !s.enemies[0].statuses.is_empty() {
+            s.enemies[0].statuses.pop();
+        }
+        s.enemies[0].statuses.push(dot_status(first, by.0));
+        s.enemies[0].statuses.push(dot_status(second, by.1));
+        let mut ev = Vec::new();
+        super::entity::tick_dots(&w, &mut s, &mut ev);
+        let ev = only(ev, s.enemies[0].id);
+        assert_eq!(
+            hits(&ev),
+            vec![
+                (6, false, false, Some(slot(by.0).id()), None),
+                (6, false, false, Some(slot(by.1).id()), None)
+            ],
+            "{first:?} then {second:?}"
+        );
+        // Both clocks ran one tick, and the list kept the applied order.
+        let kinds: Vec<_> = s.enemies[0]
+            .statuses
+            .iter()
+            .map(|st| (st.kind, st.remaining))
+            .collect();
+        assert_eq!(kinds, vec![(first, 9), (second, 9)]);
+    }
+}

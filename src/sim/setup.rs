@@ -90,6 +90,7 @@ pub(crate) fn reserve(stage: &World, s: &mut State) {
     scratch::reserve_to(&mut s.ranged_cooling, MAX_RANGED_ATTACKERS as usize);
     scratch::reserve_to(&mut s.orbs, MAX_ORBS_ALIVE as usize);
     scratch::reserve_to(&mut s.zones, MAX_ZONES_ALIVE as usize);
+    scratch::reserve_to(&mut s.status_bursts, crate::limits::MAX_PENDING_BURSTS);
     if let (Some(cfg), Some(f)) = (&stage.stars, s.stars.as_mut()) {
         let stars = usize::from(cfg.cap.min(crate::validate::limits::MAX_STARS_ON_MAP));
         scratch::reserve_to(&mut f.on_map, stars);
@@ -314,6 +315,7 @@ fn unreserved_state(
         crit_seed: seed,
         echoes: Vec::new(),
         lingers: InlineVec::new(),
+        status_bursts: Vec::new(),
         // A run whose styles name no repeat never queues one: no memory is held for it.
         repeats: if stage.has_repeat {
             Vec::with_capacity(crate::limits::MAX_REPEATS_QUEUED)

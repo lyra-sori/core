@@ -8,9 +8,128 @@ use std::sync::LazyLock;
 
 /// The rule states of an agent or a boss: at most `MAX_RULES`, which the validator holds.
 pub(crate) type Rules = InlineVec<RuleState, { validate::limits::MAX_RULES }>;
-/// The statuses on one entity: one of each kind at most (`add_status`, `add_stun`, `add_dot` add
-/// a stack to the one there), so no more than there are kinds.
-pub(crate) type Statuses = InlineVec<StatusState, { StatusKind::COUNT }>;
+/// The built-in statuses on one entity: one of each kind at most (`add_status`, `add_stun`,
+/// `add_dot` add a stack to the one there), so no more than there are kinds.
+pub(crate) type Builtins = InlineVec<StatusState, { StatusKind::COUNT }>;
+
+/// Every status an entity holds (ADR-SIM-3, ADR-SIM-5). The built-ins are the list in the order
+/// applied, which the damage-over-time pass and the hash read.
+///
+/// It is not `Copy`: `clone_from` copies the live entries only, so a state copy of an enemy
+/// with no status writes a length byte, not the whole store.
+#[derive(Debug, Default)]
+#[cfg_attr(test, derive(PartialEq))]
+pub(crate) struct StatusStore {
+    pub builtin: Builtins,
+    /// Content statuses beside the built-ins, in the order applied, closing up when one empties.
+    /// Always empty on a player, a boss part and a companion (decode refuses otherwise).
+    pub content: InlineVec<ContentStatus, { crate::limits::MAX_CONTENT_SLOTS }>,
+    /// The aura's cooldowns, per player slot and source (normals, smashes, rune, area).
+    pub aura_cooldown: [[u8; AURA_SOURCES]; crate::id::MAX_PLAYERS as usize],
+}
+
+/// The statuses of a player: the built-ins and nothing else (ADR-SIM-5). A player holds no
+/// content slots and no aura cooldowns, so the type has none to carry, copy or hash; the three
+/// players sit inline in the engine.
+#[derive(Debug, Default)]
+#[cfg_attr(test, derive(PartialEq))]
+pub(crate) struct BuiltinStore {
+    pub builtin: Builtins,
+}
+
+impl Clone for BuiltinStore {
+    fn clone(&self) -> BuiltinStore {
+        BuiltinStore {
+            builtin: self.builtin,
+        }
+    }
+
+    /// The live entries only.
+    fn clone_from(&mut self, source: &BuiltinStore) {
+        self.builtin.clone_live_from(&source.builtin);
+    }
+}
+
+impl std::ops::Deref for BuiltinStore {
+    type Target = Builtins;
+    fn deref(&self) -> &Builtins {
+        &self.builtin
+    }
+}
+
+impl std::ops::DerefMut for BuiltinStore {
+    fn deref_mut(&mut self) -> &mut Builtins {
+        &mut self.builtin
+    }
+}
+
+/// The sources an aura's cooldown is kept for: normals, smashes, rune, area.
+pub(crate) const AURA_SOURCES: usize = 4;
+
+/// One content status on one entity (ADR-SIM-9). No rule reads or writes it yet.
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(test, derive(PartialEq))]
+pub(crate) struct ContentStatus {
+    /// The row of the status table (never below `MAX_BUILTIN_SLOTS`).
+    pub row: u8,
+    pub stacks: u8,
+    pub variant: u8,
+    pub source: EntityId,
+    pub ticks_left: u32,
+    pub total: u32,
+    pub value_pct: u16,
+    pub next_pulse: u16,
+    pub power: u32,
+}
+
+impl Clone for StatusStore {
+    fn clone(&self) -> StatusStore {
+        let StatusStore {
+            builtin,
+            content,
+            aura_cooldown,
+        } = self;
+        StatusStore {
+            builtin: *builtin,
+            content: *content,
+            aura_cooldown: *aura_cooldown,
+        }
+    }
+
+    /// The live entries only: a store with no status writes a length byte.
+    fn clone_from(&mut self, source: &StatusStore) {
+        let StatusStore {
+            builtin,
+            content,
+            aura_cooldown,
+        } = self;
+        let StatusStore {
+            builtin: s_builtin,
+            content: s_content,
+            aura_cooldown: s_aura_cooldown,
+        } = source;
+        builtin.clone_live_from(s_builtin);
+        content.clone_live_from(s_content);
+        *aura_cooldown = *s_aura_cooldown;
+    }
+}
+
+/// A deliberate shortcut: the store derefs to its built-in list, so every reader and writer of
+/// the built-ins stays as it was. The other parts are reached by field.
+impl std::ops::Deref for StatusStore {
+    type Target = Builtins;
+    fn deref(&self) -> &Builtins {
+        &self.builtin
+    }
+}
+
+impl std::ops::DerefMut for StatusStore {
+    fn deref_mut(&mut self) -> &mut Builtins {
+        &mut self.builtin
+    }
+}
+
+const _: () = assert!(crate::limits::MAX_BUILTIN_SLOTS == StatusKind::COUNT);
 
 #[derive(Clone, Copy, Debug, Default)]
 #[cfg_attr(test, derive(PartialEq))]
@@ -130,6 +249,23 @@ impl Default for StatusState {
     }
 }
 
+/// The filler of the unused places of the content list; never read.
+impl Default for ContentStatus {
+    fn default() -> Self {
+        ContentStatus {
+            row: 0,
+            stacks: 0,
+            variant: 0,
+            source: EntityId(0),
+            ticks_left: 0,
+            total: 0,
+            value_pct: 0,
+            next_pulse: 0,
+            power: 0,
+        }
+    }
+}
+
 /// What a damage-over-time status deals and when: its damage a stack
 /// and its type, from the content that applied it; the atk-up and type bonus of its source,
 /// fixed when it was last applied, as an attack's are when it starts; its interval,
@@ -143,4 +279,81 @@ pub(crate) struct DotState {
     pub type_bonus_pct: u32,
     pub interval: u32,
     pub next_in: u32,
+}
+
+#[cfg(test)]
+mod store_tests {
+    use super::*;
+
+    fn status(kind: StatusKind) -> StatusState {
+        StatusState {
+            kind,
+            remaining: 5,
+            total: 5,
+            stacks: 1,
+            ..StatusState::default()
+        }
+    }
+
+    #[test]
+    fn a_store_copy_moves_the_live_statuses_only() {
+        let mut dst = StatusStore::default();
+        for kind in [
+            StatusKind::Bleed,
+            StatusKind::Poison,
+            StatusKind::Burn,
+            StatusKind::Stun,
+            StatusKind::AtkUp,
+        ] {
+            dst.builtin.push(status(kind));
+        }
+        dst.builtin.clear();
+        let mut src = StatusStore::default();
+        src.builtin.push(status(StatusKind::Slow));
+        src.builtin.push(status(StatusKind::Stun));
+        dst.clone_from(&src);
+        assert!(dst.iter().eq(src.iter()));
+        // The places past the live ones were not written.
+        let dead = dst.builtin.dead_slots();
+        assert_eq!(
+            dead[..3].iter().map(|d| d.kind).collect::<Vec<_>>(),
+            [StatusKind::Burn, StatusKind::Stun, StatusKind::AtkUp,]
+        );
+    }
+
+    fn content(row: u8, power: u32) -> ContentStatus {
+        ContentStatus {
+            row,
+            stacks: 2,
+            ticks_left: 30,
+            total: 60,
+            power,
+            ..ContentStatus::default()
+        }
+    }
+
+    #[test]
+    fn a_store_copy_moves_the_content_and_the_cooldowns_too() {
+        let mut dst = StatusStore::default();
+        for row in [8, 9, 10, 11] {
+            dst.content.push(content(row, 7));
+        }
+        dst.content.clear();
+        dst.aura_cooldown = [[9; AURA_SOURCES]; crate::id::MAX_PLAYERS as usize];
+        let mut src = StatusStore::default();
+        src.content.push(content(12, 100));
+        src.content.push(content(13, 200));
+        src.aura_cooldown = [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]];
+        dst.clone_from(&src);
+        assert!(dst.content.iter().eq(src.content.iter()));
+        assert_eq!(dst.aura_cooldown, src.aura_cooldown);
+        // The content places past the live ones were not written.
+        assert_eq!(
+            dst.content.dead_slots()[..2]
+                .iter()
+                .map(|c| c.row)
+                .collect::<Vec<_>>(),
+            [10, 11]
+        );
+    }
 }

@@ -7,7 +7,7 @@ use crate::kinds::KindIndex;
 use crate::sim::{BossIndex, DefIndex};
 use crate::snapshot::EntityKind;
 
-use super::{Rules, Statuses};
+use super::{Rules, StatusStore};
 
 #[derive(Debug)]
 #[cfg_attr(test, derive(PartialEq))]
@@ -28,7 +28,7 @@ pub(crate) struct BossState {
     pub max_hp: u32,
     /// Copied from the stage when it appears.
     pub defence: u32,
-    pub statuses: Statuses,
+    pub statuses: StatusStore,
     /// The phase being carried out, 0-based (ADR-SIM-4 tier 2).
     pub phase: u32,
     /// Ticks since the phase began.
@@ -88,7 +88,7 @@ impl Clone for BossState {
             hp: *hp,
             max_hp: *max_hp,
             defence: *defence,
-            statuses: *statuses,
+            statuses: statuses.clone(),
             phase: *phase,
             phase_age: *phase_age,
             invulnerable: *invulnerable,
@@ -160,7 +160,7 @@ impl Clone for BossState {
         *hp = *s_hp;
         *max_hp = *s_max_hp;
         *defence = *s_defence;
-        *statuses = *s_statuses;
+        statuses.clone_from(s_statuses);
         *phase = *s_phase;
         *phase_age = *s_phase_age;
         *invulnerable = *s_invulnerable;
@@ -191,7 +191,7 @@ pub(crate) struct PartState {
     /// From the boss's centre, and the hurt circle's radius: both from the stage.
     pub offset: Point,
     pub radius: i32,
-    pub statuses: Statuses,
+    pub statuses: StatusStore,
 }
 
 /// Which definition an agent runs: its `Agent` in the stage.
@@ -273,7 +273,7 @@ pub(crate) struct AgentState {
     pub age: u32,
     /// One per rule of its agent, in order.
     pub rules: Rules,
-    pub statuses: Statuses,
+    pub statuses: StatusStore,
     /// Companions only; enemies stay at 0.
     pub aggro: u32,
     /// A `move_to` in progress, which replaces its movement.
@@ -337,7 +337,7 @@ impl Clone for AgentState {
             defence: *defence,
             age: *age,
             rules: *rules,
-            statuses: *statuses,
+            statuses: statuses.clone(),
             aggro: *aggro,
             order: *order,
             orbit_angle: *orbit_angle,
@@ -409,7 +409,7 @@ impl Clone for AgentState {
         *defence = *s_defence;
         *age = *s_age;
         *rules = *s_rules;
-        *statuses = *s_statuses;
+        statuses.clone_from(s_statuses);
         *aggro = *s_aggro;
         *order = *s_order;
         *orbit_angle = *s_orbit_angle;

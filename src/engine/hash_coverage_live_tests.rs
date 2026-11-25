@@ -74,6 +74,18 @@ impl<T: Copy + Default, const N: usize> Perturb for crate::inline::InlineVec<T, 
     }
 }
 
+impl Perturb for StatusStore {
+    fn perturb(&mut self) {
+        self.builtin.perturb();
+    }
+}
+
+impl Perturb for BuiltinStore {
+    fn perturb(&mut self) {
+        self.builtin.perturb();
+    }
+}
+
 impl<T: Perturb> Perturb for Box<T> {
     fn perturb(&mut self) {
         (**self).perturb();
@@ -130,6 +142,8 @@ perturb_through! {
     MoveOrder => ticks_left,
     RuleState => cooldown_left,
     StatusState => remaining,
+    ContentStatus => ticks_left,
+    StatusBurst => power,
     DotState => damage,
     Echo => damage,
     Repeat => due,
@@ -373,8 +387,43 @@ fn rules() -> Rules {
     .collect()
 }
 
-fn statuses() -> Statuses {
-    [status()].into_iter().collect()
+/// A store of a player, a boss, a part or a companion: built-ins only (decode refuses more).
+fn statuses() -> StatusStore {
+    StatusStore {
+        builtin: [status()].into_iter().collect(),
+        ..StatusStore::default()
+    }
+}
+
+fn content_status() -> ContentStatus {
+    ContentStatus {
+        row: 9,
+        stacks: 2,
+        variant: 3,
+        source: EntityId(4),
+        ticks_left: 5,
+        total: 6,
+        value_pct: 7,
+        next_pulse: 8,
+        power: 9,
+    }
+}
+
+/// An enemy's store: a content slot and non-zero aura cooldowns beside the built-in.
+fn foe_statuses() -> StatusStore {
+    StatusStore {
+        content: [content_status()].into_iter().collect(),
+        aura_cooldown: [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]],
+        ..statuses()
+    }
+}
+
+/// A companion: the agent of `agent()` with a store that holds built-ins only.
+fn companion() -> AgentState {
+    AgentState {
+        statuses: statuses(),
+        ..agent()
+    }
 }
 
 fn smash() -> Smash {
@@ -400,7 +449,7 @@ fn agent() -> AgentState {
         defence: 7,
         age: 8,
         rules: rules(),
-        statuses: statuses(),
+        statuses: foe_statuses(),
         aggro: 9,
         order: Some(MoveOrder {
             to: pt(2),
@@ -763,7 +812,9 @@ fn player(p: &mut PlayerState) {
         rune: Rune::Thunder,
         cooldown_left: 6,
     }];
-    p.statuses = statuses();
+    p.statuses = BuiltinStore {
+        builtin: statuses().builtin,
+    };
 }
 
 /// A state with every list non-empty and every `Option` `Some`, to perturb field by field.
@@ -771,7 +822,7 @@ pub(super) fn live_full_state(e: &Engine) -> State {
     let mut s = e.run.live().clone();
     player(&mut s.players[PlayerIdx::SOLO]);
     s.boss = Some(boss());
-    s.companions = vec![agent()];
+    s.companions = vec![companion()];
     s.enemies = vec![agent()];
     s.tasks = vec![task()];
     s.runs = vec![run()];
@@ -818,6 +869,17 @@ pub(super) fn live_full_state(e: &Engine) -> State {
     }]
     .into_iter()
     .collect();
+    s.status_bursts = vec![StatusBurst {
+        applier: EntityId(1),
+        row: 9,
+        at: pt(3),
+        power: 4,
+        radius: 5,
+        damage_pct: 6,
+        spread_count: 7,
+        spread_radius: 8,
+        spread_stacks: 9,
+    }];
     s.echoes = vec![Echo {
         source: EntityId(1),
         target: EntityId(2),
@@ -946,7 +1008,7 @@ fn every_state_field_moves_the_hash_or_is_listed_as_content() {
     let mut p = Probe::new();
 
     each_field_moves_the_hash!(p, State, |s| s,
-        moves: [tick, rng, outcome, players, boss, companions, enemies, tasks, runs, ranged_cooling, orbs, zones, spawned, next_id, next_orb_group, heal_pickups, max_attack_speed_pct, enemy_attack_damage, max_rune_haste_pct, horde, hp_pct, damage_pct, crit_seed, echoes, repeats, lingers],
+        moves: [tick, rng, outcome, players, boss, companions, enemies, tasks, runs, ranged_cooling, orbs, zones, spawned, next_id, next_orb_group, heal_pickups, max_attack_speed_pct, enemy_attack_damage, max_rune_haste_pct, horde, hp_pct, damage_pct, crit_seed, echoes, repeats, lingers, status_bursts],
         not_hashed: [move_index],
         // `stars` and each career's `offers` are `Some` together (`hash_fields` asserts it):
         // they are perturbed as a pair below.
@@ -957,6 +1019,10 @@ fn every_state_field_moves_the_hash_or_is_listed_as_content() {
         content: []);
     each_field_moves_the_hash!(p, Repeat, |s| &mut s.repeats[0],
         moves: [owner, due, percent, proc_pct, anchor, attack, phase, damage, width_pct, bleed, stack_given, queued],
+        not_hashed: [],
+        content: []);
+    each_field_moves_the_hash!(p, StatusBurst, |s| &mut s.status_bursts[0],
+        moves: [applier, row, at, power, radius, damage_pct, spread_count, spread_radius, spread_stacks],
         not_hashed: [],
         content: []);
     each_field_moves_the_hash!(p, Linger, |s| &mut s.lingers[0],
@@ -1091,6 +1157,32 @@ fn every_state_field_moves_the_hash_or_is_listed_as_content() {
         moves: [kind, source, remaining, total, stacks, value_pct, dot],
         not_hashed: [],
         content: []);
+    each_field_moves_the_hash!(p, StatusStore, |s| &mut s.enemies[0].statuses,
+        moves: [builtin, content, aura_cooldown],
+        not_hashed: [],
+        content: []);
+    each_field_moves_the_hash!(p, ContentStatus, |s| &mut s.enemies[0].statuses.content[0],
+        moves: [row, stacks, variant, source, ticks_left, total, value_pct, next_pulse, power],
+        not_hashed: [],
+        content: []);
+    for (slot, cell) in (0..3).flat_map(|a| (0..4).map(move |b| (a, b))) {
+        let moved = p.moves(|s| s.enemies[0].statuses.aura_cooldown[slot][cell] += 1);
+        if !moved {
+            p.failures.push(format!(
+                "aura_cooldown[{slot}][{cell}] does not move the hash"
+            ));
+        }
+    }
+    // An empty queue and a one-entry queue hash differently (the base holds one entry), and a
+    // second entry moves it again.
+    if !p.moves(|s| s.status_bursts.clear()) {
+        p.failures
+            .push("an empty status_bursts hashes as a one-entry queue".into());
+    }
+    if !p.moves(|s| s.status_bursts.push(s.status_bursts[0])) {
+        p.failures
+            .push("a second status_bursts entry does not move the hash".into());
+    }
     each_field_moves_the_hash!(p, DotState, |s| s.players[PlayerIdx::SOLO].statuses[0].dot.as_mut().unwrap(),
         moves: [damage, damage_type, atk_up_pct, type_bonus_pct, interval, next_in],
         not_hashed: [],

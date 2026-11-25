@@ -11,7 +11,7 @@ use crate::fixed::{Fx, Point};
 use crate::id::EntityId;
 use crate::sim::state::{
     AgentKey, AgentSource, AgentState, EliteState, FoeControl, LeaveState, MoveOrder, RuleState,
-    Rules, ShrineState, Stagger, State, Statuses, UNLIMITED,
+    Rules, ShrineState, Stagger, State, StatusStore, UNLIMITED,
 };
 use crate::trig;
 
@@ -42,7 +42,7 @@ pub(super) fn new_agent(
         defence: def.defence,
         age: 0,
         rules: new_rule_states(&def.rules),
-        statuses: Statuses::default(),
+        statuses: StatusStore::default(),
         aggro: 0,
         order: None,
         orbit_angle: angle,
