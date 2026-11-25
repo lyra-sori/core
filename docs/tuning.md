@@ -59,6 +59,7 @@
 | `MAX_CONTROL_REPEATS` | 8 | hard controls | ADR-SIM-5 |
 | `MAX_CONTROL_RESET_TICKS` | 600 | ticks | ADR-SIM-5 |
 | `MAX_DOWN_TICKS` | 180 | ticks | ADR-SIM-5 |
+| `MAX_EXPOSED_TICKS` | 480 | ticks | ADR-SIM-5 |
 | `MAX_STAGGER` | 10000 | stagger | ADR-SIM-5 |
 | `MAX_STAGGER_BREAKS` | 1000 | breaks | ADR-SIM-5 |
 | `MAX_STAGGER_REFILLS` | 8 | bars | ADR-SIM-5 |
