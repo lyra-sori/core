@@ -313,6 +313,7 @@ const CURRENT_ONLY: &[&str] = &[
     "yo_yo_big_top",
     "yo_yo_counter_snap",
     "yo_yo_echo_string",
+    "tuna_down_specialist",
     "tuna_encore",
     "tuna_spring_tide",
 ];
@@ -408,6 +409,7 @@ run_cases!(
     time_limit_overtime,
     trial,
     trial_kinds,
+    tuna_down_specialist,
     tuna_encore,
     tuna_spring_tide,
     tutorial,
@@ -424,7 +426,7 @@ run_cases!(
 /// somewhere in the uninterrupted run. A re-bless that moves one fails the guard below. Every
 /// current case is an equipment run (no offer opens), so the open offer is covered by the frozen
 /// `v1/` runs: `tutorial()` below reads one.
-const FEATURES: [(&str, bool, bool, bool); 22] = [
+const FEATURES: [(&str, bool, bool, bool); 23] = [
     ("easy", false, true, true),
     ("elites", false, true, true),
     ("hammer_breaker", false, true, true),
@@ -437,6 +439,7 @@ const FEATURES: [(&str, bool, bool, bool); 22] = [
     ("time_limit_overtime", false, false, true),
     ("trial", false, true, true),
     ("trial_kinds", false, true, true),
+    ("tuna_down_specialist", false, true, true),
     ("tuna_encore", false, true, true),
     ("tuna_spring_tide", false, true, true),
     ("tutorial", false, true, true),
@@ -474,7 +477,7 @@ fn the_case_lists_are_the_directories() {
 
 /// The floor of the proof per tree: (tree, proved at least, skipped at most). `current` proves
 /// every case, and so does the frozen `v1/` (nine cases), counted from `prove`'s own verdicts.
-const FLOOR: [(&str, usize, usize); 2] = [("current", 22, 0), ("v1", 9, 0)];
+const FLOOR: [(&str, usize, usize); 2] = [("current", 23, 0), ("v1", 9, 0)];
 
 fn check_floor(tree: &str, proved: &[String], skipped: &[String]) -> Result<(), String> {
     let (min, max) = floor_of(tree);
@@ -505,11 +508,11 @@ fn floor_of(tree: &str) -> (usize, usize) {
 
 #[test]
 fn a_proof_that_proves_nothing_fails() {
-    assert_eq!(floor_of("current"), (22, 0));
+    assert_eq!(floor_of("current"), (23, 0));
     let err = check_floor("current", &[], &names_of(RUN_CASES)).unwrap_err();
     assert!(err.contains("savepoint proof, current"), "{err}");
     assert!(err.contains("0 proved"), "{err}");
-    assert!(err.contains("22 skipped"), "{err}");
+    assert!(err.contains("23 skipped"), "{err}");
     assert!(err.contains("raise the floor"), "{err}");
 }
 

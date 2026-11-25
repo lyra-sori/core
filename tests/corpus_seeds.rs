@@ -50,6 +50,7 @@ fn promise(name: &str, case: &Path) {
         "umbrella_rain_dance" => crate::corpus_umbrella::assert_umbrella_rain_dance(case),
         "tuna_spring_tide" => crate::corpus_tuna::assert_tuna_spring_tide(case),
         "tuna_encore" => crate::corpus_tuna::assert_tuna_encore(case),
+        "tuna_down_specialist" => crate::corpus_tuna::assert_tuna_down_specialist(case),
         "yo_yo_big_top" => crate::corpus_yoyo::assert_yoyo_big_top(case),
         "yo_yo_counter_snap" => crate::corpus_yoyo::assert_yoyo_counter_snap(case),
         "yo_yo_echo_string" => crate::corpus_yoyo::assert_yoyo_echo_string(case),
@@ -165,6 +166,7 @@ fn search_corpus_run_seeds() {
         "umbrella_rain_dance",
         "tuna_spring_tide",
         "tuna_encore",
+        "tuna_down_specialist",
     ] {
         if search(&tree, name).is_none() {
             missing.push(name);

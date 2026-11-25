@@ -1388,7 +1388,7 @@ pub(crate) fn definitions() -> Vec<Definition> {
 /// overtime, the elites run, the Hammer's three styles (`hammer_titan`, `hammer_momentum`,
 /// `hammer_breaker`) and the Yo-Yo's three (`yo_yo_big_top`, `yo_yo_counter_snap`,
 /// `yo_yo_echo_string`) and the Umbrella's three (`umbrella_rune_bloom`, `umbrella_parry_plunge`,
-/// `umbrella_rain_dance`) and the Tuna's two (`tuna_spring_tide`, `tuna_encore`).
+/// `umbrella_rain_dance`) and the Tuna's three (`tuna_spring_tide`, `tuna_encore`, `tuna_down_specialist`).
 /// A run case: its name, setup, the derived pack it plays on (the bundled pack for `None`) and its commands.
 pub(crate) type RunDefinition = (&'static str, RunSetup, Option<Vec<u8>>, Vec<Command>);
 
@@ -1402,12 +1402,12 @@ fn run_definitions() -> Vec<RunDefinition> {
         HAMMER_MOMENTUM_BOT_SEED, HAMMER_MOMENTUM_SEED, HAMMER_TITAN_BOT_SEED, HAMMER_TITAN_SEED,
         KEPT_BOT_SEED, KILL_BOT_SEED, KILL_SEED, STAGE_SKILL_BOT_SEED, STAGE_SKILL_SEED,
         TIME_LIMIT_BOT_SEED, TIME_LIMIT_SEED, TRIAL_BOT_SEED, TRIAL_KINDS_BOT_SEED,
-        TRIAL_KINDS_SEED, TRIAL_SEED, TUNA_ENCORE_BOT_SEED, TUNA_ENCORE_SEED,
-        TUNA_SPRING_TIDE_BOT_SEED, TUNA_SPRING_TIDE_SEED, UMBRELLA_PARRY_PLUNGE_BOT_SEED,
-        UMBRELLA_PARRY_PLUNGE_SEED, UMBRELLA_RAIN_DANCE_BOT_SEED, UMBRELLA_RAIN_DANCE_SEED,
-        UMBRELLA_RUNE_BLOOM_BOT_SEED, UMBRELLA_RUNE_BLOOM_SEED, YO_YO_BIG_TOP_BOT_SEED,
-        YO_YO_BIG_TOP_SEED, YO_YO_COUNTER_SNAP_BOT_SEED, YO_YO_COUNTER_SNAP_SEED,
-        YO_YO_ECHO_STRING_BOT_SEED, YO_YO_ECHO_STRING_SEED, trial_setup,
+        TRIAL_KINDS_SEED, TRIAL_SEED, TUNA_DOWN_SPECIALIST_BOT_SEED, TUNA_DOWN_SPECIALIST_SEED,
+        TUNA_ENCORE_BOT_SEED, TUNA_ENCORE_SEED, TUNA_SPRING_TIDE_BOT_SEED, TUNA_SPRING_TIDE_SEED,
+        UMBRELLA_PARRY_PLUNGE_BOT_SEED, UMBRELLA_PARRY_PLUNGE_SEED, UMBRELLA_RAIN_DANCE_BOT_SEED,
+        UMBRELLA_RAIN_DANCE_SEED, UMBRELLA_RUNE_BLOOM_BOT_SEED, UMBRELLA_RUNE_BLOOM_SEED,
+        YO_YO_BIG_TOP_BOT_SEED, YO_YO_BIG_TOP_SEED, YO_YO_COUNTER_SNAP_BOT_SEED,
+        YO_YO_COUNTER_SNAP_SEED, YO_YO_ECHO_STRING_BOT_SEED, YO_YO_ECHO_STRING_SEED, trial_setup,
     };
     // The cases that keep the world seed they had play it with the bot's first seed.
     let kept = trial_setup().seed;
@@ -1495,6 +1495,14 @@ fn run_definitions() -> Vec<RunDefinition> {
             TUNA_SPRING_TIDE_BOT_SEED,
         ),
         equipment_run_definition("tuna_encore", TUNA_ENCORE_SEED, TUNA_ENCORE_BOT_SEED),
+        // The Giant Tuna with Down Specialist locked, played 4 minutes: its smash knocks a living
+        // enemy down, steered to depth 5 so the knocking step is the six-press one, and the
+        // window the `vulnerable_after` timer opens once the second upgrade is taken.
+        equipment_run_definition(
+            "tuna_down_specialist",
+            TUNA_DOWN_SPECIALIST_SEED,
+            TUNA_DOWN_SPECIALIST_BOT_SEED,
+        ),
     ]
 }
 
@@ -1698,6 +1706,18 @@ pub(crate) fn equipment_run_definition(name: &str, seed: u64, bot_seed: u64) -> 
                 }
             };
             (case, setup, None, commands)
+        }
+        "tuna_down_specialist" => {
+            // Down Specialist locked in the setup, played with the combo steering: the shared
+            // bot's smash lands at depth 4 and never reaches the capstone in every world.
+            let setup = equipment_setup(RunSetup {
+                weapon: "giant_tuna".into(),
+                unlocked_styles: Some(vec!["down_specialist".into()]),
+                ..limited
+            });
+            let input = crate::steer_bot::combo_input;
+            let commands = play_equipment_run_with(&setup, bundled, TUNA_TICKS, input, &bot);
+            ("tuna_down_specialist", setup, None, commands)
         }
         "easy" | "rainy" => {
             let difficulty = RunSetup {
