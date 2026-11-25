@@ -62,6 +62,12 @@ x86_64 = 5_400_000
 arm64 = 5_500_000
 x86_64 = 6_000_000
 
+# worst_tick_status: one tick of the full status store (7 built-ins, a stun on every enemy; `bench_fixtures`;
+# CI counts it in its own run). Budget 7,100,000 on both architectures; the tick costs 6.41 M (#817).
+[worst_tick_status]
+arm64 = 7_100_000
+x86_64 = 7_100_000
+
 [rollback]
 arm64 = 4_500_000
 x86_64 = 5_000_000
