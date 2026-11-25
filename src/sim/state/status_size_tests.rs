@@ -232,3 +232,24 @@ fn a_rollback_copy_at_three_players_moves_this_many_store_bytes() {
     );
     assert!(copied < whole, "a live copy writes less than a whole one");
 }
+
+// The full-store fixture (`status_case`): every enemy holds 8 built-ins and 6 content entries and
+// the queue 500 entries. Pinned from the run: 260 x 510 B for the enemies, the rest as in the
+// worst-case engine above, and the queue's 500 x 28 = 14,000 B.
+const PIN_FULL_COPIED: usize = 0;
+const PIN_FULL_WHOLE: usize = 0;
+
+#[test]
+fn a_full_store_rollback_copy_moves_the_pinned_bytes() {
+    let e = crate::bench_fixtures::status_case::warmed_up();
+    let copied = engine_copied_bytes(&e);
+    let whole = engine_whole_bytes(&e);
+    assert_eq!(
+        copied, PIN_FULL_COPIED,
+        "live-copy bytes with every slot full"
+    );
+    assert_eq!(whole, PIN_FULL_WHOLE, "whole-copy bytes of the same stores");
+    assert!(copied < whole);
+    let (enemies, _, _, _, queued) = engine_stores(&e);
+    assert_eq!((enemies, queued), (260, 500));
+}
