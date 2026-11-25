@@ -184,6 +184,7 @@ mod stardust_file;
 mod stardust_tiers;
 mod stars;
 mod starting_unlocks;
+mod status_table;
 mod statuses;
 mod steer_bot;
 mod step_three;

@@ -70,10 +70,7 @@ use crate::fixed::{Fx, Point};
 use crate::id::EntityId;
 use crate::rewards::{MAX_TYPE_BONUS_PCT, rune_haste_ticks};
 use crate::rune::{Rune, RuneKind};
-use crate::runes::{
-    MAX_DOT_DURATION_TICKS, MAX_DOT_INTERVAL_TICKS, MAX_DOT_STACKS, MAX_HOMING_MISSILES,
-    MAX_RUNE_COOLDOWN_TICKS,
-};
+use crate::runes::{MAX_DOT_INTERVAL_TICKS, MAX_HOMING_MISSILES, MAX_RUNE_COOLDOWN_TICKS};
 use crate::sim::state::{DotState, HeldRune, State, StatusKind};
 use crate::validate::limits::{MAX_ASSIST_RANGE, MAX_DAMAGE};
 
@@ -336,9 +333,9 @@ pub(super) fn apply_repeat_bleed(
         interval,
         next_in: interval,
     };
-    let duration = u32::from(row.duration_ticks).clamp(1, MAX_DOT_DURATION_TICKS);
-    let max_stacks =
-        u16::from(row.max_stacks).clamp(1, u16::try_from(MAX_DOT_STACKS).unwrap_or(u16::MAX));
+    let status = s.status_rows[StatusKind::RepeatBleed as usize];
+    let duration = u32::from(row.duration_ticks).clamp(1, status.ticks);
+    let max_stacks = u16::from(row.max_stacks).clamp(1, u16::from(status.stack_cap));
     let source = s.id_of(Who::Player(me));
     for _ in 0..row
         .stacks
@@ -444,8 +441,10 @@ fn apply_dot(s: &mut State, me: PlayerIdx, target: Who, rune: Rune, events: &mut
         entry.interval_ticks.clamp(1, MAX_DOT_INTERVAL_TICKS),
         s.players[me].rune_haste_pct.min(s.max_rune_haste_pct),
     );
-    let duration = entry.duration_ticks.clamp(1, MAX_DOT_DURATION_TICKS);
-    let max_stacks = u16::try_from(entry.max_stacks.clamp(1, MAX_DOT_STACKS)).unwrap_or(1);
+    let status = s.status_rows[kind as usize];
+    let duration = entry.duration_ticks.clamp(1, status.ticks);
+    let max_stacks =
+        u16::try_from(entry.max_stacks.clamp(1, u32::from(status.stack_cap))).unwrap_or(1);
     let limit = s.match_ups.max_type_bonus_pct().min(MAX_TYPE_BONUS_PCT);
     let dot = DotState {
         damage: entry.damage.min(MAX_DAMAGE),

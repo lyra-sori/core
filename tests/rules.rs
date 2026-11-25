@@ -162,8 +162,8 @@ fn unknown_fields_other_versions_and_big_files_are_refused() {
 }
 
 #[test]
-fn the_pack_has_nineteen_slots_and_rules_is_required() {
-    assert_eq!(ContentFiles::LAYOUT.len(), 19);
+fn the_pack_has_twenty_slots_and_rules_is_required() {
+    assert_eq!(ContentFiles::LAYOUT.len(), 20);
     let slot = ContentFiles::LAYOUT
         .iter()
         .find(|s| s.name == "rules")

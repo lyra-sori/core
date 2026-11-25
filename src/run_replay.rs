@@ -519,6 +519,11 @@ pub fn content_sha256_with(mode: &str, content: &RunContent) -> Option<[u8; 32]>
         &content.rules().sha256(),
         content.constellations().sha256().as_ref(),
         &content.attack_presets().sha256(),
+        // Only a table that differs from the bundled one: content with the bundled table hashes
+        // as it did before the engine read it.
+        Some(content.statuses().sha256())
+            .filter(|sha| *sha != crate::statuses::Statuses::bundled().sha256())
+            .as_ref(),
     ))
 }
 
@@ -538,6 +543,7 @@ fn hash_content(
     rules_sha256: &[u8; 32],
     constellations_sha256: Option<&[u8; 32]>,
     attack_presets_sha256: &[u8; 32],
+    statuses_sha256: Option<&[u8; 32]>,
 ) -> [u8; 32] {
     fn part(sha: &mut Sha256, kind: u8, id: &[u8], body: &[u8]) {
         let len = |b: &[u8]| u32::try_from(b.len()).unwrap_or(u32::MAX).to_le_bytes();
@@ -566,6 +572,10 @@ fn hash_content(
         part(&mut sha, b'c', b"constellations", constellations);
     }
     part(&mut sha, b'a', b"attack_presets", attack_presets_sha256);
+    // The engine reads the status rows, so a replay's hash covers a table that is not the bundled one.
+    if let Some(statuses) = statuses_sha256 {
+        part(&mut sha, b't', b"statuses", statuses);
+    }
     sha.finalize().into()
 }
 

@@ -1,0 +1,85 @@
+{
+  "rows": [
+    {
+      "id": "atk_up",
+      "targets": [
+        "regular",
+        "elite",
+        "boss"
+      ],
+      "stack_cap": 5,
+      "ticks": 18000
+    },
+    {
+      "id": "vulnerable",
+      "targets": [
+        "regular",
+        "elite",
+        "boss"
+      ],
+      "stack_cap": 5,
+      "ticks": 18000
+    },
+    {
+      "id": "slow",
+      "targets": [
+        "regular",
+        "elite",
+        "boss"
+      ],
+      "stack_cap": 5,
+      "ticks": 18000
+    },
+    {
+      "id": "bleed",
+      "targets": [
+        "regular",
+        "elite",
+        "boss"
+      ],
+      "stack_cap": 10,
+      "ticks": 3600
+    },
+    {
+      "id": "poison",
+      "targets": [
+        "regular",
+        "elite",
+        "boss"
+      ],
+      "stack_cap": 10,
+      "ticks": 3600
+    },
+    {
+      "id": "burn",
+      "targets": [
+        "regular",
+        "elite",
+        "boss"
+      ],
+      "stack_cap": 10,
+      "ticks": 3600
+    },
+    {
+      "id": "stun",
+      "targets": [
+        "regular",
+        "elite",
+        "boss"
+      ],
+      "stack_cap": 1,
+      "ticks": 120
+    },
+    {
+      "id": "repeat_bleed",
+      "targets": [
+        "regular",
+        "elite",
+        "boss"
+      ],
+      "stack_cap": 10,
+      "ticks": 3600
+    }
+  ],
+  "reactions": []
+}

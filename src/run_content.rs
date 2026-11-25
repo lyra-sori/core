@@ -21,6 +21,7 @@ use crate::stage_skill::StageSkills;
 use crate::star_chart::StarChart;
 use crate::stardust::Stardust;
 use crate::starting_unlocks::StartingUnlocks;
+use crate::statuses::Statuses;
 use crate::threat_colours::ThreatColours;
 use crate::time_limit::TimeLimit;
 use crate::weapons::Weapons;
@@ -42,6 +43,9 @@ pub struct RunContent {
     /// The numbers of the simulation that live in the pack (DIR1): the crowd target and the cap's
     /// headroom. Read by the rules, so the derived content hash covers the file.
     rules: Rules,
+    /// The status rows the engine reads each built-in status's cap and ticks from, and the
+    /// reactions: the pack's file (the bundled one for a version 1 pack), covered by the content hash.
+    statuses: Statuses,
     /// What a new save begins with, if the pack holds the file (a pack released before it does
     /// not). Not part of any run: nothing in the simulation reads it, and the pack's hash covers
     /// it with the rest of the pack.
@@ -87,6 +91,7 @@ impl RunContent {
             attack_presets: bundled.attack_presets.clone(),
             weapons: bundled.weapons.clone(),
             rules: bundled.rules.clone(),
+            statuses: bundled.statuses.clone(),
             starting_unlocks: bundled.starting_unlocks.clone(),
             stardust: bundled.stardust.clone(),
             star_chart: bundled.star_chart.clone(),
@@ -113,6 +118,7 @@ impl RunContent {
         attack_presets: AttackPresets,
         weapons: Weapons,
         rules: Rules,
+        statuses: Statuses,
         starting_unlocks: Option<StartingUnlocks>,
         stardust: Stardust,
         star_chart: Option<StarChart>,
@@ -135,6 +141,7 @@ impl RunContent {
             attack_presets,
             weapons,
             rules,
+            statuses,
             starting_unlocks,
             stardust,
             star_chart,
@@ -224,6 +231,15 @@ impl RunContent {
     pub fn with_rules(self, rules: Rules) -> RunContent {
         RunContent {
             rules,
+            pack_sha256: None,
+            ..self
+        }
+    }
+
+    /// The same content with `statuses` in place of its statuses file.
+    pub fn with_statuses(self, statuses: Statuses) -> RunContent {
+        RunContent {
+            statuses,
             pack_sha256: None,
             ..self
         }
@@ -324,6 +340,11 @@ impl RunContent {
     /// unknown, never a guessed list.
     pub fn starting_unlocks(&self) -> Option<&StartingUnlocks> {
         self.starting_unlocks.as_ref()
+    }
+
+    /// The status rows and the reactions: the pack's file, or the bundled one for a version 1 pack.
+    pub fn statuses(&self) -> &Statuses {
+        &self.statuses
     }
 
     /// The Stardust rules: the pack's file, or the bundled one for content

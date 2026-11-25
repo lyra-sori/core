@@ -27,6 +27,7 @@ use crate::stage_skill::StageSkills;
 use crate::star_chart::StarChart;
 use crate::stardust::Stardust;
 use crate::starting_unlocks::StartingUnlocks;
+use crate::statuses::Statuses;
 use crate::threat_colours::ThreatColours;
 use crate::time_limit::TimeLimit;
 use crate::validate;
@@ -74,7 +75,7 @@ pub struct ContentFiles {
 
 impl ContentFiles {
     /// Every file, in the order the pack lists them.
-    pub const LAYOUT: [FileSlot; 19] = [
+    pub const LAYOUT: [FileSlot; 20] = [
         slot("run_stats", false, false),
         slot("rewards", false, false),
         slot("stage_skills", false, false),
@@ -86,6 +87,7 @@ impl ContentFiles {
         slot("attack_presets", false, false),
         slot("weapons", false, false),
         slot("rules", false, false),
+        slot("statuses", false, false),
         slot("starting_unlocks", false, true),
         slot("constellations", false, true),
         slot("stardust", false, true),
@@ -152,6 +154,7 @@ impl ContentFiles {
                 ("attack_presets", Some(pack.attack_presets)),
                 ("weapons", Some(pack.weapons)),
                 ("rules", Some(pack.rules)),
+                ("statuses", pack.statuses),
                 ("starting_unlocks", pack.starting_unlocks),
                 ("constellations", pack.constellations),
                 ("stardust", pack.stardust),
@@ -269,6 +272,8 @@ impl ContentFiles {
         check_style_grants(&expertise, &weapons, &attack_presets)?;
         let rules =
             Rules::parse(get("rules")?, Versions::CURRENT).map_err(PackError::in_file("rules"))?;
+        let statuses = Statuses::parse(get("statuses")?, Versions::CURRENT)
+            .map_err(PackError::in_file("statuses"))?;
         let starting_unlocks = optional("starting_unlocks")
             .map(|bytes| {
                 StartingUnlocks::parse_with(
@@ -323,6 +328,7 @@ impl ContentFiles {
             attack_presets,
             weapons,
             rules,
+            statuses,
             starting_unlocks,
             stardust,
             star_chart,
@@ -379,6 +385,7 @@ fn members(pack: &PackFile) -> Vec<(&'static str, &RawValue)> {
         ("rules", &pack.rules),
     ];
     for (name, raw) in [
+        ("statuses", &pack.statuses),
         ("starting_unlocks", &pack.starting_unlocks),
         ("constellations", &pack.constellations),
         ("stardust", &pack.stardust),

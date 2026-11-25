@@ -112,6 +112,9 @@ pub(crate) struct State {
     pub runes: Arc<Runes>,
     /// The stun rules: content, as the match-ups are.
     pub stun: crate::run_stats::StunRules,
+    /// The stack cap and the longest ticks of each built-in status, from the statuses file's
+    /// first eight rows: content, as the stun rules are.
+    pub status_rows: crate::statuses::BuiltinRows,
     /// The cap of the attack speed total (app#298): content, as the stun rules are.
     pub max_attack_speed_pct: u32,
     /// The damage an attack does when an enemy or the boss makes it and the attack names none:
@@ -168,6 +171,7 @@ impl Clone for State {
             match_ups,
             runes,
             stun,
+            status_rows,
             max_attack_speed_pct,
             enemy_attack_damage,
             max_rune_haste_pct,
@@ -204,6 +208,7 @@ impl Clone for State {
             match_ups: *match_ups,
             runes: runes.clone(),
             stun: *stun,
+            status_rows: *status_rows,
             max_attack_speed_pct: *max_attack_speed_pct,
             enemy_attack_damage: *enemy_attack_damage,
             max_rune_haste_pct: *max_rune_haste_pct,
@@ -244,6 +249,7 @@ impl Clone for State {
             match_ups,
             runes,
             stun,
+            status_rows,
             max_attack_speed_pct,
             enemy_attack_damage,
             max_rune_haste_pct,
@@ -280,6 +286,7 @@ impl Clone for State {
             match_ups: s_match_ups,
             runes: s_runes,
             stun: s_stun,
+            status_rows: s_status_rows,
             max_attack_speed_pct: s_max_attack_speed_pct,
             enemy_attack_damage: s_enemy_attack_damage,
             max_rune_haste_pct: s_max_rune_haste_pct,
@@ -315,6 +322,7 @@ impl Clone for State {
         *match_ups = *s_match_ups;
         runes.clone_from(s_runes);
         *stun = *s_stun;
+        *status_rows = *s_status_rows;
         *max_attack_speed_pct = *s_max_attack_speed_pct;
         *enemy_attack_damage = *s_enemy_attack_damage;
         *max_rune_haste_pct = *s_max_rune_haste_pct;

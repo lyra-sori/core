@@ -58,6 +58,7 @@ pub mod stage_skill;
 pub mod star_chart;
 pub mod stardust;
 pub mod starting_unlocks;
+pub mod statuses;
 pub(crate) mod step_log;
 pub mod text;
 pub mod threat_colours;

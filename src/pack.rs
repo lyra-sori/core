@@ -74,6 +74,7 @@ use crate::stage_skill::{StageSkills, StageSkillsFile};
 use crate::star_chart::{StarChart, StarChartFile};
 use crate::stardust::{Stardust, StardustFile};
 use crate::starting_unlocks::{StartingUnlocks, StartingUnlocksFile};
+use crate::statuses::{Statuses, StatusesFile};
 use crate::threat_colours::{ThreatColours, ThreatColoursFile};
 use crate::time_limit::{TimeLimit, TimeLimitFile};
 use crate::validate::{self, Error, Issue};
@@ -159,6 +160,8 @@ struct BorrowedPack<'a> {
     #[serde(borrow)]
     rules: &'a RawValue,
     #[serde(borrow, default)]
+    statuses: Option<&'a RawValue>,
+    #[serde(borrow, default)]
     starting_unlocks: Option<&'a RawValue>,
     #[serde(borrow, default)]
     constellations: Option<&'a RawValue>,
@@ -217,6 +220,12 @@ pub struct PackFile {
     /// The crowd target and the cap's headroom (DIR1). Required: the simulation reads it.
     #[schemars(with = "RulesFile")]
     pub rules: Box<RawValue>,
+    /// The status rows and the reactions between elements. Required at `sim_version` 2, where the
+    /// simulation reads it, and refused at 1 (the member is optional in the type so that a
+    /// version 1 pack still parses).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<StatusesFile>")]
+    pub statuses: Option<Box<RawValue>>,
     /// What a new save begins with (DS5 Q10). Optional: a pack released before it has none, and
     /// reports the starting unlocks as unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -499,6 +508,15 @@ impl Pack {
         let rules = rules.map_err(PackError::in_file("rules"))?;
         check_down_ticks(&expertise, &rules)?;
         check_encore_sweep(&expertise, &rules)?;
+        let statuses = match pack.statuses.as_deref() {
+            Some(raw) => Statuses::parse(&file_bytes(raw), versions)
+                .map_err(PackError::in_file("statuses"))?,
+            None if pack.sim_version >= 2 => {
+                return Err(PackError::Missing { file: "statuses" });
+            }
+            // Never re-entered: the bundled pack is version 2 and carries the member.
+            None => Statuses::bundled().clone(),
+        };
         let starting_unlocks = pack
             .starting_unlocks
             .as_deref()
@@ -599,6 +617,7 @@ impl Pack {
             attack_presets,
             weapons,
             rules,
+            statuses,
             starting_unlocks,
             stardust,
             star_chart,

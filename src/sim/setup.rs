@@ -308,6 +308,7 @@ fn unreserved_state(
         match_ups: *content.match_ups(),
         runes: std::sync::Arc::new(content.runes().clone()),
         stun: run_stats.stun(),
+        status_rows: content.statuses().builtin_rows(),
         max_attack_speed_pct: run_stats.max_attack_speed_pct(),
         enemy_attack_damage: run_stats.enemy_attack_damage(),
         max_rune_haste_pct: content.rewards().max_rune_haste_pct(),
