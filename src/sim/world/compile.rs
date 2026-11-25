@@ -2,8 +2,8 @@
 
 use super::grants::{
     any_step, collect_bleeds, grant_areas, grant_breakers, grant_counters, grant_culls,
-    grant_downs, grant_encores, grant_gauges, grant_repeat_breaks, grant_repeat_size_stacks,
-    grant_spirits, grant_tempos, grant_triggers, grant_weapons,
+    grant_downs, grant_encores, grant_gauges, grant_repeat_breaks, grant_repeat_poises,
+    grant_repeat_size_stacks, grant_spirits, grant_tempos, grant_triggers, grant_weapons,
 };
 use super::{
     AgentDefs, BossDef, BossIndex, HordeDefs, HordeSpec, ProgramIndex, RangedPool, Tuning, World,
@@ -167,6 +167,7 @@ impl World {
         let grant_triggers = grant_triggers(main, weapon.as_ref(), content);
         let grant_breakers = grant_breakers(main, weapon.as_ref(), content);
         let grant_repeat_breaks = grant_repeat_breaks(main, weapon.as_ref(), content);
+        let grant_repeat_poises = grant_repeat_poises(main, weapon.as_ref(), content);
         let grant_repeat_size_stacks = grant_repeat_size_stacks(main, weapon.as_ref(), content);
         // A stage's own weapon is judged by the content that runs it (ADR-CONT-3 point 6): the
         // held-step checks that read a preset's phases cannot run before the presets are known.
@@ -252,6 +253,8 @@ impl World {
             grant_breakers,
             has_repeat_break: grant_repeat_breaks.iter().any(Option::is_some),
             grant_repeat_breaks,
+            has_repeat_poise: grant_repeat_poises.iter().any(Option::is_some),
+            grant_repeat_poises,
             has_repeat_size_stack: !grant_repeat_size_stacks.is_empty(),
             grant_repeat_size_stacks,
             weapon,
