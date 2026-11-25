@@ -468,3 +468,96 @@ fn a_downed_owner_s_repeat_deals_no_poise() {
     r.idle(30);
     assert!(!flinched(&r));
 }
+
+// ---- repeat_poise: the anchors, the grant read at the deal, the boss ----
+
+fn place_repeat_kind() -> Value {
+    json!({ "type": "repeat", "step": "smashes", "after_ticks": 10, "repeat_pct": 50,
+            "anchor": "place" })
+}
+
+/// Plays the smash until its repeat is queued, and no further.
+fn until_queued(r: &mut Rig) {
+    r.walk("B", 0);
+    for _ in 0..30 {
+        if !st(&mut r.e).repeats.is_empty() {
+            return;
+        }
+        r.idle(1);
+    }
+    panic!("no repeat was queued");
+}
+
+#[test]
+fn a_place_anchored_repeat_and_a_hit_list_one_each_deal_the_poise() {
+    for (anchor, kind) in [("hit_list", repeat_kind()), ("place", place_repeat_kind())] {
+        let mut r = poised(&repeating(vec![kind, poise_kind(100)]), 1, true, 100);
+        play(&mut r);
+        assert!(r.damages_of(0).len() >= 2, "{anchor}: the repeat hit it");
+        assert!(flinched(&r), "{anchor}");
+        let mut r = poised(&repeating(vec![place_repeat_kind()]), 1, true, 100);
+        play(&mut r);
+        assert!(!flinched(&r), "{anchor}: without the kind, none");
+    }
+}
+
+#[test]
+fn the_grant_is_read_at_the_deal() {
+    // The kind sits in the style's first upgrade: no place taken, no grant.
+    let setup = repeating(vec![repeat_kind()]).level(0, vec![poise_kind(100)]);
+    // Queued without the grant, a pick before the deal gives it.
+    let mut r = poised(&setup, 1, true, 100);
+    until_queued(&mut r);
+    assert!(!flinched(&r));
+    let g = st(&mut r.e)
+        .players
+        .career_mut(ME)
+        .expertise
+        .as_mut()
+        .expect("expertise");
+    g.path = vec![1u8].into_iter().collect();
+    r.idle(30);
+    assert!(flinched(&r), "a pick between queue and deal is honoured");
+    // Queued with the grant, a path that no longer holds it takes it away at the deal.
+    let mut r = poised(&setup, 1, true, 100);
+    st(&mut r.e)
+        .players
+        .career_mut(ME)
+        .expertise
+        .as_mut()
+        .expect("expertise")
+        .path = vec![1u8].into_iter().collect();
+    until_queued(&mut r);
+    st(&mut r.e)
+        .players
+        .career_mut(ME)
+        .expertise
+        .as_mut()
+        .expect("expertise")
+        .path
+        .clear();
+    r.idle(30);
+    assert!(!flinched(&r), "the grant is gone at the deal");
+}
+
+#[test]
+fn the_boss_and_a_boss_part_take_no_flinch_from_a_repeat() {
+    for part in [false, true] {
+        let setup = repeating(vec![repeat_kind(), poise_kind(100)]);
+        let mut r = boss_rig(&setup, 24, 1, 0, 0);
+        r.boss.as_mut().unwrap().part = part;
+        let id = st(&mut r.e).boss.as_ref().expect("a boss").id;
+        play(&mut r);
+        let hits = r
+            .log
+            .iter()
+            .filter(|(_, e)| matches!(e, DomainEvent::Hit { target, .. } if *target == id))
+            .count();
+        assert!(
+            hits >= 2 || part,
+            "the repeat hit the boss (part {part}): {hits}"
+        );
+        assert!(r.hurt > 0, "(part {part})");
+        assert!(!flinched(&r), "part {part}");
+    }
+}
