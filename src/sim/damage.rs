@@ -71,6 +71,55 @@ pub(super) fn land(
             record_kill(s, i, me);
         }
     }
+    report(stage, s, me, target, shown, (how, before), events);
+    Landed { dead }
+}
+
+/// The cull's finish: enemy `i` is taken to 0 hit points whatever the party's damage percent (a
+/// kill removes hit points, it is not damage: ADR-SIM-8 scales damage), credited to `me` like any
+/// kill. The `Hit` carries the hit points that were left, with no type, rune, crit, echo or repeat.
+/// The caller has checked the enemy stands.
+pub(super) fn cull_kill(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    i: usize,
+    events: &mut Vec<DomainEvent>,
+) {
+    let before = s.enemies[i].hp;
+    if before == 0 {
+        return;
+    }
+    s.enemies[i].hp = 0;
+    record_kill(s, i, me);
+    let how = Landing {
+        id: s.enemies[i].id,
+        source: s.players.id(me),
+        damage_type: None,
+        match_up: MatchUp::None,
+        rune: None,
+        crit: false,
+        echo: false,
+        repeat: false,
+        buffed_by: None,
+    };
+    report(stage, s, me, Who::Enemy(i), before, (how, before), events);
+}
+
+/// The `Hit` and, when `target` is at 0 hit points, the `Died` of a landed hit, and the source's
+/// aggro. `before` is the target's hit points before the hit, which tells a kill from a corpse.
+#[inline(always)]
+fn report(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    target: Who,
+    shown: u32,
+    (how, before): (Landing, u32),
+    events: &mut Vec<DomainEvent>,
+) {
+    let foe = !State::is_ally(target);
+    let dead = s.hp(target) == 0;
     events.push(DomainEvent::Hit {
         source: how.source,
         target: how.id,
@@ -93,5 +142,4 @@ pub(super) fn land(
         how.source,
         shown.saturating_mul(stage.tuning.aggro_per_damage),
     );
-    Landed { dead }
 }

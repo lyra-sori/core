@@ -37,12 +37,13 @@ pub(crate) use defs::{AgentDef, AgentDefs, BossDef, HordeDefs, HordeSpec};
 #[cfg(test)]
 use defs::{leash_eligible, roams};
 pub(crate) use grants::{
-    AreaGrant, BreakerGrant, BurstGrant, CounterGrant, DownGrant, EncoreGrant, OrbBreakGrant,
-    SpiritGrant, TempoGrant, TriggerGrant,
+    AreaGrant, BreakerGrant, BurstGrant, CounterGrant, CullGrant, DownGrant, EncoreGrant,
+    OrbBreakGrant, SpiritGrant, TempoGrant, TriggerGrant,
 };
 #[cfg(test)]
 pub(super) use grants::{
-    area_fold, counter_fold, down_fold, encore_fold, spirit_fold, tempo_fold, trigger_fold,
+    area_fold, counter_fold, cull_fold, down_fold, encore_fold, spirit_fold, tempo_fold,
+    trigger_fold,
 };
 pub(crate) use tuning::Tuning;
 
@@ -267,6 +268,11 @@ pub(crate) struct World {
     /// Some style names knockdown steps, a down bonus or a smash percent: the hit and the swing
     /// look for one only then.
     pub has_down_grant: bool,
+    /// The cull each of those copies has (the `cull` kinds along the style's own level and the
+    /// path levels taken, folded), at the same index; empty when no style names one.
+    grant_culls: Vec<Option<CullGrant>>,
+    /// Some style names a cull: a combo hit on an enemy looks for one only then.
+    pub has_cull: bool,
     /// The area bonus each of those copies has (the `area_bonus` kinds along the style's own level
     /// and the path levels taken, folded), at the same index; empty when no style names one.
     grant_areas: Vec<Option<AreaGrant>>,
@@ -455,6 +461,15 @@ impl World {
             return None;
         }
         self.grant_downs.get(self.grant_slot(s, me)?)?.as_ref()
+    }
+
+    /// The cull player `me`'s style gives, read from the same slot as `weapon_of`; none after one
+    /// bool test for a run that names none.
+    pub(crate) fn cull_of(&self, s: &super::state::State, me: PlayerIdx) -> Option<&CullGrant> {
+        if !self.has_cull {
+            return None;
+        }
+        self.grant_culls.get(self.grant_slot(s, me)?)?.as_ref()
     }
 
     /// The area bonus player `me`'s style gives, read from the same slot as `weapon_of`; none

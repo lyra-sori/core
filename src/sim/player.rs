@@ -146,7 +146,9 @@ mod rally;
 pub(super) use rally::{rally_clamp, rally_from_hit, rally_win_back};
 use rally::{rally_lapse, rally_tick};
 mod gauge;
-pub(super) use gauge::{Hits, gauge_from_damage, gauge_from_hits, spirit_bleed_stacks};
+pub(super) use gauge::{
+    CullPlan, Hits, cull_after, cull_plan, gauge_from_damage, gauge_from_hits, spirit_bleed_stacks,
+};
 use gauge::{
     gauge_filled, spend_gauge, spirit_restart, spirit_tick, trigger_armoured, trigger_end,
     trigger_hold_pct, trigger_tick,
