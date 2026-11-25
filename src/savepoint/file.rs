@@ -70,8 +70,10 @@ use super::{decode_state, encode_state};
 /// adds `PlayerCombat::step_flags`, the step's flags, a bitset held to `MAX_STEP_FLAGS` (bits 0 to 5, mask
 /// `MAX_STEP_FLAGS` 63: the outer-half bonus paid, the size stack given, the normal pull stamped, the
 /// encore's boss clause (bit 3), the knockdown step (bit 4) and the second-hit step (bit 5); a bit is
-/// no layout or format step); formats 1 to 15 are refused.
-pub const SAVEPOINT_FORMAT: u32 = 16;
+/// no layout or format step); format 17 adds `FoeControl::exposed`, per agent, a `u16` after
+/// `knocked_down`, the ticks left of the window a knockdown opens, bounded by `MAX_EXPOSED_TICKS`
+/// and never below `knocked_down`; formats 1 to 16 are refused.
+pub const SAVEPOINT_FORMAT: u32 = 17;
 /// The length of the header, in bytes.
 pub const HEADER_LEN: usize = 128;
 /// The most bytes a savepoint file may have; a larger one is `Damaged` without being read.
@@ -424,7 +426,7 @@ mod tests {
         let bytes = sample().to_bytes();
         assert_eq!(bytes.len(), HEADER_LEN + 3);
         assert_eq!(&bytes[0..4], b"SRSV");
-        assert_eq!(&bytes[4..8], &16u32.to_le_bytes());
+        assert_eq!(&bytes[4..8], &17u32.to_le_bytes());
         assert_eq!(&bytes[8..12], &SIM_VERSION.to_le_bytes());
         assert_eq!(&bytes[12..16], &SCHEMA_VERSION.to_le_bytes());
         assert_eq!(&bytes[16..48], &[0xA1; 32]);
