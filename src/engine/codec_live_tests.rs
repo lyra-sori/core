@@ -1463,6 +1463,84 @@ fn a_lingering_areas_damage_type_round_trips_over_the_closed_list_and_refuses_th
     ));
 }
 
+/// The bounds of a burst's and a content status's fields (ADR-SVC-1, ADR-SIM-5 point 9): each is
+/// held at its cap and refused one past it; a content row is refused below the built-ins, at the
+/// table's size, and twice in one store; `ticks_left` past `total` is refused. The boss's own
+/// store holds content by design (a part's hit puts its rows there), so it is not refused.
+#[test]
+fn a_burst_and_a_content_status_are_held_to_their_caps() {
+    use crate::limits::*;
+    let fresh = engine();
+    let live = fresh.run.live();
+    let refused = |s: &State| decoded(&bytes_of(s), live).is_err();
+
+    // Each burst field: (name, the cap, how to set it).
+    type Set = fn(&mut StatusBurst, u64);
+    let burst_caps: [(&str, u64, Set); 7] = [
+        ("row", (MAX_STATUS_TABLE_ROWS - 1) as u64, |b, v| b.row = v as u8),
+        ("spread_count", u64::from(MAX_BURST_SPREAD_COUNT), |b, v| b.spread_count = v as u8),
+        ("spread_radius", u64::from(crate::rewards::MAX_BURST_RADIUS_PX), |b, v| b.spread_radius = v as u16),
+        ("spread_stacks", u64::from(MAX_STATUS_STACKS), |b, v| b.spread_stacks = v as u8),
+        ("power", u64::from(MAX_STATUS_POWER), |b, v| b.power = v as u32),
+        ("at.x", crate::validate::limits::MAX_MAP_SIDE as u64 + (crate::validate::limits::FIELD_MARGIN + crate::validate::limits::MAX_RADIUS) as u64, |b, v| b.at.x = crate::fixed::Fx(v as i32)),
+        ("at.y", crate::validate::limits::MAX_MAP_SIDE as u64 + (crate::validate::limits::FIELD_MARGIN + crate::validate::limits::MAX_RADIUS) as u64, |b, v| b.at.y = crate::fixed::Fx(v as i32)),
+    ];
+    for (name, cap, set) in burst_caps {
+        let mut s = base();
+        set(&mut s.status_bursts[0], cap);
+        assert!(!refused(&s), "burst {name} at its cap {cap}");
+        set(&mut s.status_bursts[0], cap + 1);
+        assert!(refused(&s), "burst {name} one past its cap");
+    }
+    // A burst row below the built-ins.
+    let mut s = base();
+    s.status_bursts[0].row = u8::try_from(MAX_BUILTIN_SLOTS - 1).unwrap();
+    assert!(refused(&s), "burst row below the built-ins");
+    s.status_bursts[0].row = u8::try_from(MAX_BUILTIN_SLOTS).unwrap();
+    assert!(!refused(&s), "burst row on the first content row");
+
+    // A content status: each field at its cap, then one past.
+    type SetC = fn(&mut ContentStatus, u64);
+    let content_caps: [(&str, u64, SetC); 5] = [
+        ("row", (MAX_STATUS_TABLE_ROWS - 1) as u64, |c, v| c.row = v as u8),
+        ("stacks", u64::from(MAX_STATUS_STACKS), |c, v| c.stacks = v as u8),
+        ("value_pct", u64::from(MAX_PCT), |c, v| c.value_pct = v as u16),
+        ("total", u64::from(MAX_STATUS_TICKS), |c, v| c.total = v as u32),
+        ("ticks_left", u64::from(MAX_STATUS_TICKS), |c, v| {
+            c.ticks_left = v as u32;
+            c.total = c.total.max(v as u32 + 1);
+        }),
+    ];
+    for (name, cap, set) in content_caps {
+        let mut s = base();
+        s.enemies[0].statuses.content[0].total = MAX_STATUS_TICKS;
+        set(&mut s.enemies[0].statuses.content[0], cap);
+        assert!(!refused(&s), "content {name} at its cap {cap}");
+        set(&mut s.enemies[0].statuses.content[0], cap + 1);
+        assert!(refused(&s), "content {name} one past its cap");
+    }
+    // Ticks left past the total; equal is held.
+    let mut s = base();
+    let c = &mut s.enemies[0].statuses.content[0];
+    c.total = 6;
+    c.ticks_left = 6;
+    assert!(!refused(&s), "ticks_left equal to total");
+    s.enemies[0].statuses.content[0].ticks_left = 7;
+    assert!(refused(&s), "ticks_left past total");
+    // A duplicate row in one store; a second row is held.
+    let mut s = base();
+    let first = s.enemies[0].statuses.content[0];
+    s.enemies[0].statuses.content.push(ContentStatus { row: first.row + 1, ..first });
+    assert!(!refused(&s), "two content statuses on two rows");
+    s.enemies[0].statuses.content[1].row = first.row;
+    assert!(refused(&s), "a duplicate content row");
+    // The boss's own store holds content by design.
+    let mut s = base();
+    let first = s.enemies[0].statuses.content[0];
+    s.boss.as_mut().unwrap().statuses.content.push(first);
+    assert!(!refused(&s), "content on the boss's own store");
+}
+
 /// The refusals of the status store and the burst queue (ADR-SIM-5 point 9, ADR-SAVE-4).
 #[test]
 fn the_status_store_and_the_burst_queue_refuse_what_is_past_their_bounds() {
