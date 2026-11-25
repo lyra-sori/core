@@ -678,3 +678,41 @@ fn effects_are_bounded() {
     }
     let _ = issues;
 }
+
+// ---- The bundled table and the content hash ----
+
+#[test]
+fn the_bundled_table_is_the_file_on_disk_parsed() {
+    let bytes = stella_rain_core::pack::ContentFiles::bundled_file("statuses");
+    let parsed = Statuses::parse(bytes, Versions::CURRENT).expect("the bundled file loads");
+    assert_eq!(Statuses::bundled(), &parsed);
+    assert_eq!(Statuses::bundled().rows().len(), 8);
+    assert!(Statuses::bundled().reactions().is_empty());
+}
+
+#[test]
+fn the_content_hash_covers_a_table_that_is_not_the_bundled_one() {
+    use stella_rain_core::run_content::RunContent;
+    use stella_rain_core::run_replay::content_sha256_with;
+    let bundled = RunContent::bundled();
+    // Replacing the rules file with itself makes the hash derived instead of the pack's.
+    let derived = bundled.clone().with_rules(bundled.rules().clone());
+    assert_ne!(
+        content_sha256_with("trial", &derived),
+        content_sha256_with("trial", bundled),
+        "a derived hash is not the pack's"
+    );
+    let same = bundled.clone().with_statuses(Statuses::bundled().clone());
+    assert_eq!(
+        content_sha256_with("trial", &same),
+        content_sha256_with("trial", &derived),
+        "the bundled table adds nothing to a derived hash"
+    );
+    let mut v = base();
+    v["rows"][0]["ticks"] = json!(17_000);
+    let changed = bundled.clone().with_statuses(accepted(&v));
+    assert_ne!(
+        content_sha256_with("trial", &changed),
+        content_sha256_with("trial", &derived)
+    );
+}

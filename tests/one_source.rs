@@ -27,6 +27,7 @@ use stella_rain_core::stage_skill::{MAX_STAGE_SKILLS_BYTES, StageSkills};
 use stella_rain_core::star_chart::{MAX_STAR_CHART_BYTES, StarChart};
 use stella_rain_core::stardust::{MAX_STARDUST_BYTES, Stardust};
 use stella_rain_core::starting_unlocks::{MAX_STARTING_UNLOCKS_BYTES, StartingUnlocks};
+use stella_rain_core::statuses::{MAX_STATUSES_BYTES, Statuses};
 use stella_rain_core::time_limit::{MAX_TIME_LIMIT_BYTES, TimeLimit};
 use stella_rain_core::validate::{self, Error, limits::MAX_STAGE_BYTES};
 use stella_rain_core::weapons::{MAX_WEAPONS_BYTES, Weapons};
@@ -321,7 +322,7 @@ type Reader = fn(&[u8], Versions) -> Result<(), Error>;
 fn every_versioned_file_refuses_another_game_the_same_way() {
     let content = RunContent::bundled();
     let file = |name: &str| bundled(name);
-    let rows: [(&str, usize, Reader); 12] = [
+    let rows: [(&str, usize, Reader); 13] = [
         ("run_stats", MAX_RUN_STATS_BYTES, |b, v| {
             RunStats::parse(b, v).map(|_| ())
         }),
@@ -354,6 +355,9 @@ fn every_versioned_file_refuses_another_game_the_same_way() {
         }),
         ("rules", MAX_RULES_BYTES, |b, v| {
             Rules::parse(b, v).map(|_| ())
+        }),
+        ("statuses", MAX_STATUSES_BYTES, |b, v| {
+            Statuses::parse(b, v).map(|_| ())
         }),
         ("stardust", MAX_STARDUST_BYTES, |b, v| {
             Stardust::parse(b, v).map(|_| ())

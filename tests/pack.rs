@@ -792,6 +792,7 @@ fn a_file_is_found_whatever_the_pack_s_layout() {
         "attack_presets",
         "weapons",
         "rules",
+        "statuses",
         "expertise",
         "match_ups",
         "stage_skills",
