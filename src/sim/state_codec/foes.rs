@@ -49,32 +49,44 @@ impl Encode for FoeControl {
             hard_controls,
             hard_control_reset,
             knocked_down,
+            exposed,
         } = self;
         flinch.encode(w);
         flinch_immune.encode(w);
         hard_controls.encode(w);
         hard_control_reset.encode(w);
         knocked_down.encode(w);
+        exposed.encode(w);
     }
 }
 
 impl Decode for FoeControl {
     fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         use crate::limits::*;
+        let flinch = within(r.u16()?, MAX_FLINCH_TICKS, "flinch past its bound")?;
+        let flinch_immune = within(
+            r.u16()?,
+            MAX_FLINCH_IMMUNE_TICKS,
+            "flinch_immune past its bound",
+        )?;
+        let hard_controls = within(r.u8()?, MAX_CONTROL_REPEATS, "hard_controls past its bound")?;
+        let hard_control_reset = within(
+            r.u16()?,
+            MAX_CONTROL_RESET_TICKS,
+            "hard_control_reset past its bound",
+        )?;
+        let knocked_down = within(r.u16()?, MAX_DOWN_TICKS, "knocked_down past its bound")?;
+        let exposed = within(r.u16()?, MAX_EXPOSED_TICKS, "exposed past its bound")?;
+        if exposed < knocked_down {
+            return Err(DecodeError::Invalid("exposed below knocked_down"));
+        }
         Ok(FoeControl {
-            flinch: within(r.u16()?, MAX_FLINCH_TICKS, "flinch past its bound")?,
-            flinch_immune: within(
-                r.u16()?,
-                MAX_FLINCH_IMMUNE_TICKS,
-                "flinch_immune past its bound",
-            )?,
-            hard_controls: within(r.u8()?, MAX_CONTROL_REPEATS, "hard_controls past its bound")?,
-            hard_control_reset: within(
-                r.u16()?,
-                MAX_CONTROL_RESET_TICKS,
-                "hard_control_reset past its bound",
-            )?,
-            knocked_down: within(r.u16()?, MAX_DOWN_TICKS, "knocked_down past its bound")?,
+            flinch,
+            flinch_immune,
+            hard_controls,
+            hard_control_reset,
+            knocked_down,
+            exposed,
         })
     }
 }

@@ -108,6 +108,9 @@ pub const MAX_FLINCH_IMMUNE_TICKS: u16 = 120;
 pub const MAX_CONTROL_REPEATS: u8 = 8;
 pub const MAX_CONTROL_RESET_TICKS: u16 = 600;
 pub const MAX_DOWN_TICKS: u16 = 180;
+/// A knockdown's window: the fall and the longest `vulnerable_after` that outlasts it
+/// (`MAX_DOWN_TICKS` + `MAX_VULNERABLE_AFTER_TICKS`).
+pub const MAX_EXPOSED_TICKS: u16 = 480;
 pub const MAX_STAGGER: u32 = 10_000;
 pub const MAX_STAGGER_BREAKS: u16 = 1_000;
 /// The most entries of the rules' `stagger_refill_pcts`: how many bars fill at their own rate.
@@ -301,6 +304,7 @@ pub const LIMITS: &[LimitEntry] = &[
     LimitEntry::new("MAX_CONTROL_REPEATS", "8", "hard controls", "ADR-SIM-5"),
     LimitEntry::new("MAX_CONTROL_RESET_TICKS", "600", "ticks", "ADR-SIM-5"),
     LimitEntry::new("MAX_DOWN_TICKS", "180", "ticks", "ADR-SIM-5"),
+    LimitEntry::new("MAX_EXPOSED_TICKS", "480", "ticks", "ADR-SIM-5"),
     LimitEntry::new("MAX_STAGGER", "10000", "stagger", "ADR-SIM-5"),
     LimitEntry::new("MAX_STAGGER_BREAKS", "1000", "breaks", "ADR-SIM-5"),
     LimitEntry::new("MAX_STAGGER_REFILLS", "8", "bars", "ADR-SIM-5"),
@@ -378,6 +382,14 @@ mod tests {
     #[allow(dead_code, reason = "shared with tests/, which uses more of it")]
     mod data_root {
         include!("../tests/data_root.rs");
+    }
+
+    #[test]
+    fn the_exposed_bound_is_the_longest_fall_and_the_longest_window_after_it() {
+        assert_eq!(
+            u32::from(MAX_EXPOSED_TICKS),
+            u32::from(MAX_DOWN_TICKS) + crate::expertise::MAX_VULNERABLE_AFTER_TICKS
+        );
     }
 
     #[test]
@@ -491,6 +503,7 @@ mod tests {
             ("MAX_CONTROL_REPEATS", "8", "hard controls"),
             ("MAX_CONTROL_RESET_TICKS", "600", "ticks"),
             ("MAX_DOWN_TICKS", "180", "ticks"),
+            ("MAX_EXPOSED_TICKS", "480", "ticks"),
             ("MAX_STAGGER", "10000", "stagger"),
             ("MAX_STAGGER_BREAKS", "1000", "breaks"),
             ("MAX_STAGGER_REFILLS", "8", "bars"),
@@ -521,7 +534,7 @@ mod tests {
             ("MAX_ADVANCE_DISTANCE", "240", "px"),
             ("MAX_ADVANCE_PER_TICK", "12", "px"),
         ];
-        assert_eq!(rows.len(), 30);
+        assert_eq!(rows.len(), 31);
         assert_eq!(MAX_RALLY, crate::validate::limits::MAX_PLAYER_HP);
         for (name, value, unit) in rows {
             let row = LIMITS

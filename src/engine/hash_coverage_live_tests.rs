@@ -416,6 +416,7 @@ fn agent() -> AgentState {
             hard_controls: 3,
             hard_control_reset: 4,
             knocked_down: 5,
+            exposed: 6,
         },
         elite: Some(EliteState {
             home: pt(3),
@@ -1059,7 +1060,7 @@ fn every_state_field_moves_the_hash_or_is_listed_as_content() {
         not_hashed: [],
         content: [def, kind]);
     each_field_moves_the_hash!(p, FoeControl, |s| &mut s.enemies[0].control,
-        moves: [flinch, flinch_immune, hard_controls, hard_control_reset, knocked_down],
+        moves: [flinch, flinch_immune, hard_controls, hard_control_reset, knocked_down, exposed],
         not_hashed: [],
         content: []);
     each_field_moves_the_hash!(p, ShrineState, |s| s.enemies[0].shrine.as_deref_mut().unwrap(),
