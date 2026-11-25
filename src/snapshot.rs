@@ -847,6 +847,39 @@ pub struct EncoreView {
     pub ticks: u32,
 }
 
+/// A player's ride: the ticks it has left and its whole length, for a bar. Not state, built each
+/// frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RideView {
+    /// The ticks before the ride ends.
+    pub ticks_left: u32,
+    /// The ride's whole length in ticks.
+    pub ticks: u32,
+}
+
+/// One running song: the ticks it has left and the slot of the player singing it. Not state,
+/// built each frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SongView {
+    pub ticks_left: u32,
+    /// The slot of the player the song comes from.
+    pub source: u8,
+}
+
+/// The songs running on a player, each present while its timer runs. Not state, built each frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SongsView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attack: Option<SongView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<SongView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regen: Option<SongView>,
+}
+
 /// A lingering area (Wave 3), friendly: where it stands, how long it has left and the whole
 /// length to draw a fill against. Not state, built each frame.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -876,6 +909,10 @@ pub struct PerfectEvadeView {
     pub cooldown_left: u32,
     /// The slow's reach around the player, in 1/256 px.
     pub reach: Fx,
+}
+
+fn is_zero_u8(v: &u8) -> bool {
+    *v == 0
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -924,6 +961,25 @@ pub struct PlayerView {
     /// The encore window, while it runs (Wave 3); absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub encore: Option<EncoreView>,
+    /// The ride, while it runs; absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ride: Option<RideView>,
+    /// The songs, while any timer runs; absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub songs: Option<SongsView>,
+    /// How many stored steps it holds; absent at zero.
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub stored: u8,
+    /// The accent counter, raw; absent at zero.
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub accent_count: u8,
+    /// The element cycle's index, raw (the frontend maps it through the Staff's list); absent at
+    /// zero.
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub element_cycle: u8,
+    /// The foes a ride, evade attack or smash carries, to mark; absent when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dragged: Vec<EntityId>,
     /// The perfect evade's slow and cooldown, while either runs and the run's rules name the
     /// perfect evade (ADR-SIM-8); absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
