@@ -369,8 +369,16 @@ fn the_mode_state_views_are_absent_at_zero_and_built_from_the_state() {
         p.combat.accent_count = 3;
         p.combat.element_cycle = 2;
         p.stored = [
-            StoredStep { path: 1, depth: 1, song: 0 },
-            StoredStep { path: 2, depth: 2, song: 1 },
+            StoredStep {
+                path: 1,
+                depth: 1,
+                song: 0,
+            },
+            StoredStep {
+                path: 2,
+                depth: 2,
+                song: 1,
+            },
         ]
         .into_iter()
         .collect();

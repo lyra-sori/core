@@ -274,7 +274,7 @@ struct Rig {
     /// The boss the rig keeps in reach, when a test has one.
     boss: Option<BossMode>,
     /// The lead's `step_flags` after every tick.
-    flags: Vec<u8>,
+    flags: Vec<u16>,
     /// Ticks after which the boss, or its part, had lost hit points (the rig refills them).
     hurt: u32,
     /// The combo steps taken, in order: the press and the depth the event reports.
@@ -889,7 +889,7 @@ fn each_players_window_is_their_own() {
 // ---- The boss clause ----
 
 /// `STEP_FLAG_BOSS_STAGGERED`'s bit, as the tests read it.
-const BOSS_STAGGERED: u8 = 1 << 3;
+const BOSS_STAGGERED: u16 = 1 << 3;
 const _: () = assert!(BOSS_STAGGERED == crate::limits::STEP_FLAG_BOSS_STAGGERED);
 
 use super::state::PartState;
@@ -1021,7 +1021,7 @@ fn a_hit_on_a_part_of_a_staggered_boss_opens_the_window() {
 
 /// A swing's step flags after each tick, with `perturb` applied to the state the tick the step
 /// has been taken.
-fn flags_after(perturb: impl FnOnce(&mut State)) -> Vec<u8> {
+fn flags_after(perturb: impl FnOnce(&mut State)) -> Vec<u16> {
     let mut r = boss_rig(&on_b(), 24, 600, false, false);
     r.walk("B", 0);
     perturb(st(&mut r.e));
@@ -1047,7 +1047,7 @@ fn the_boss_flag_follows_the_step() {
         "cleared at the next step's start"
     );
 
-    let set = |f: &[u8]| f.iter().any(|f| f & BOSS_STAGGERED != 0);
+    let set = |f: &[u16]| f.iter().any(|f| f & BOSS_STAGGERED != 0);
     assert!(
         set(&flags_after(|_| {})),
         "control: the player's own swing sets it"

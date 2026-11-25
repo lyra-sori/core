@@ -215,6 +215,7 @@ pub(super) fn queue_repeats(world: &World, s: &mut State, i: usize) {
             bleed: world.repeat_bleed_index(repeat.bleed),
             stack_given: 0,
             queued: s.tick,
+            from_burst: 0,
         });
     }
     // The spirit's smash repeats follow the step's own, in order: the same `place` entry a style's
@@ -247,6 +248,7 @@ pub(super) fn queue_repeats(world: &World, s: &mut State, i: usize) {
             bleed: 0,
             stack_given: 0,
             queued: s.tick,
+            from_burst: 0,
         });
     }
 }

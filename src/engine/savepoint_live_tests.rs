@@ -31,6 +31,8 @@ fn saved() -> Engine {
     // stat set (the set's hit points live in the totals), and a rune the main character fires
     // with no rune slot filled (`runes_match_slots`)
     full.players[PlayerIdx::SOLO].runes.clear();
+    // ... and a beat anchor past the engine's tick (a run has not had that tick).
+    full.players[PlayerIdx::SOLO].combat.beat_anchor = 0;
     // ... the fixture's expertise gauge has taken more of the tree than its level earned (the
     // engine's own is a legal one) ...
     full.players.career_mut(PlayerIdx::SOLO).expertise = e

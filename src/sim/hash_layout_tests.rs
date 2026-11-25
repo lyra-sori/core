@@ -202,7 +202,10 @@ fn an_agent_is_all_its_fields_with_a_tag_for_each_option() {
         defence: 10,
         age: 11,
         rules: Default::default(),
-        statuses: Default::default(),
+        statuses: crate::sim::state::StatusStore {
+            exposed: 20,
+            ..Default::default()
+        },
         aggro: 12,
         order: None,
         orbit_angle: -13,
@@ -215,7 +218,6 @@ fn an_agent_is_all_its_fields_with_a_tag_for_each_option() {
             hard_controls: 17,
             hard_control_reset: 18,
             knocked_down: 19,
-            exposed: 20,
         },
         elite: None,
         leave: None,
@@ -235,6 +237,7 @@ fn an_agent_is_all_its_fields_with_a_tag_for_each_option() {
     live.extend(0u32.to_le_bytes()); // statuses: none
     live.extend(0u32.to_le_bytes()); // status content: none
     live.extend([0u8; 12]); // aura cooldowns
+    live.extend(20u16.to_le_bytes()); // statuses.exposed
     live.extend(12u32.to_le_bytes()); // aggro
     live.push(0); // order: none
     live.extend((-13i32).to_le_bytes()); // orbit_angle
@@ -249,7 +252,6 @@ fn an_agent_is_all_its_fields_with_a_tag_for_each_option() {
     live.push(17); // control.hard_controls
     live.extend(18u16.to_le_bytes()); // control.hard_control_reset
     live.extend(19u16.to_le_bytes()); // control.knocked_down
-    live.extend(20u16.to_le_bytes()); // control.exposed
     assert_eq!(hash_of(&a), fnv1a64(&live));
 }
 

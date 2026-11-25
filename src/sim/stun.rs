@@ -315,12 +315,12 @@ pub(super) fn raised(stage: &World, s: &State, target: Who, vulnerable: u32) -> 
 }
 
 /// Whether a second-hit step may land its second hit on `e`: a regular enemy that is down or
-/// still inside the window its knockdown opened (`FoeControl::exposed`, ADR-SIM-9). A stun's, a
+/// still inside the window its knockdown opened (`StatusStore::exposed`, ADR-SIM-9). A stun's, a
 /// stagger's or a skill's `vulnerable` opens nothing. The first test is implied by the window's
 /// invariant (`exposed >= knocked_down`, an elite never gets either); it keeps a hand-set state
 /// reading right.
 pub(super) fn exposed(e: &AgentState) -> bool {
-    e.elite.is_none() && (e.control.knocked_down > 0 || e.control.exposed > 0)
+    e.elite.is_none() && (e.control.knocked_down > 0 || e.statuses.exposed > 0)
 }
 
 /// The percent `vulnerable` and the down bonus make together, in place of `vulnerable` alone, for
@@ -576,8 +576,8 @@ pub(super) fn land_knock_down(
     let window = u32::from(e.control.knocked_down)
         .saturating_add(after)
         .min(u32::from(crate::limits::MAX_EXPOSED_TICKS));
-    e.control.exposed = e
-        .control
+    e.statuses.exposed = e
+        .statuses
         .exposed
         .max(u16::try_from(window).unwrap_or(crate::limits::MAX_EXPOSED_TICKS));
     if fresh {
@@ -635,7 +635,7 @@ pub(super) fn down_tick(stage: &World, s: &mut State, events: &mut Vec<DomainEve
                 events.push(DomainEvent::KnockdownEnded { target: e.id });
             }
         }
-        e.control.exposed = e.control.exposed.saturating_sub(1);
+        e.statuses.exposed = e.statuses.exposed.saturating_sub(1);
     }
 }
 

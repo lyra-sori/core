@@ -593,6 +593,11 @@ macro_rules! state_codec_v2 {
             // The one place the macro reads the players: the accessor each version passes.
             let players: fn(&State) -> Vec<&crate::$sim::state::PlayerState> = $get;
             for p in players(s) {
+                // The beat counts from a run tick: an anchor past the state's own tick is no tick
+                // this run has had (the decode of one player cannot see the run's tick).
+                if p.combat.beat_anchor > s.tick {
+                    return Err(DecodeError::Invalid("beat_anchor past the run's tick"));
+                }
                 for o in &p.orbits {
                     // The key of an orbit is its reward's place, or `ORBIT_SET_BASE` and a set's place.
                     let in_range = match o.reward.checked_sub(ORBIT_SET_BASE) {

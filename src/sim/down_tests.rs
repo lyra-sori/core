@@ -367,7 +367,7 @@ struct Rig {
     /// The boss the rig keeps in reach, when a test has one.
     boss: Option<BossMode>,
     /// The lead's `step_flags` after every tick.
-    flags: Vec<u8>,
+    flags: Vec<u16>,
     /// Ticks after which the boss, or its part, had lost hit points (the rig refills them).
     hurt: u32,
     /// The combo steps taken, in order: the press and the depth the event reports.
@@ -683,9 +683,9 @@ impl Rig {
 }
 
 /// The bit a listed step stamps (`limits.rs` names it once the rule lands).
-const KNOCKDOWN: u8 = 1 << 4;
+const KNOCKDOWN: u16 = 1 << 4;
 /// The bit a second-hit step stamps.
-const SECOND_HIT: u8 = 1 << 5;
+const SECOND_HIT: u16 = 1 << 5;
 
 fn ended(r: &Rig) -> Vec<(u32, DomainEvent)> {
     r.events_where(|e| matches!(e, DomainEvent::KnockdownEnded { .. }))
@@ -1994,7 +1994,7 @@ fn a_savepoint_inside_the_window_restores_it() {
 
 impl Rig {
     fn exposed_of(&mut self, i: usize) -> u16 {
-        st(&mut self.e).enemies[i].control.exposed
+        st(&mut self.e).enemies[i].statuses.exposed
     }
 }
 
@@ -2029,7 +2029,7 @@ fn a_lengthening_knockdown_raises_the_window_and_another_leaves_it() {
     {
         let s = st(&mut r.e);
         s.enemies[0].control.knocked_down = 29;
-        s.enemies[0].control.exposed = 29;
+        s.enemies[0].statuses.exposed = 29;
     }
     r.tick(Input::default());
     r.tick(press(true));
@@ -2046,7 +2046,7 @@ fn a_lengthening_knockdown_raises_the_window_and_another_leaves_it() {
     {
         let s = st(&mut r.e);
         s.enemies[0].control.knocked_down = 30;
-        s.enemies[0].control.exposed = 200;
+        s.enemies[0].statuses.exposed = 200;
     }
     r.tick(Input::default());
     r.tick(press(true));
@@ -2088,11 +2088,11 @@ fn only_the_window_or_the_fall_makes_a_foe_exposed() {
         &mut Vec::new(),
     );
     assert!(!super::stun::exposed(&s.enemies[0]));
-    s.enemies[0].control.exposed = 1;
+    s.enemies[0].statuses.exposed = 1;
     assert!(super::stun::exposed(&s.enemies[0]));
-    s.enemies[0].control.exposed = 0;
+    s.enemies[0].statuses.exposed = 0;
     s.enemies[0].control.knocked_down = 1;
-    s.enemies[0].control.exposed = 1;
+    s.enemies[0].statuses.exposed = 1;
     assert!(super::stun::exposed(&s.enemies[0]));
 }
 

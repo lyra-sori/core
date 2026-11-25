@@ -415,6 +415,7 @@ fn foe_statuses() -> StatusStore {
     StatusStore {
         content: [content_status()].into_iter().collect(),
         aura_cooldown: [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]],
+        exposed: 6,
         ..statuses()
     }
 }
@@ -422,7 +423,10 @@ fn foe_statuses() -> StatusStore {
 /// A companion: the agent of `agent()` with a store that holds built-ins only.
 fn companion() -> AgentState {
     AgentState {
-        statuses: statuses(),
+        statuses: StatusStore {
+            exposed: 6,
+            ..statuses()
+        },
         ..agent()
     }
 }
@@ -466,7 +470,6 @@ fn agent() -> AgentState {
             hard_controls: 3,
             hard_control_reset: 4,
             knocked_down: 5,
-            exposed: 6,
         },
         elite: Some(EliteState {
             home: pt(3),
@@ -771,7 +774,7 @@ fn player(p: &mut PlayerState) {
         song_attack_source: 1,
         song_speed_source: 2,
         song_regen_source: 1,
-        beat_anchor: 7,
+        beat_anchor: 1,
         element_cycle: 2,
         harvest_extended: 11,
     };
@@ -1152,7 +1155,7 @@ fn every_state_field_moves_the_hash_or_is_listed_as_content() {
         not_hashed: [],
         content: [def, kind]);
     each_field_moves_the_hash!(p, FoeControl, |s| &mut s.enemies[0].control,
-        moves: [flinch, flinch_immune, hard_controls, hard_control_reset, knocked_down, exposed],
+        moves: [flinch, flinch_immune, hard_controls, hard_control_reset, knocked_down],
         not_hashed: [],
         content: []);
     each_field_moves_the_hash!(p, ShrineState, |s| s.enemies[0].shrine.as_deref_mut().unwrap(),
@@ -1184,7 +1187,7 @@ fn every_state_field_moves_the_hash_or_is_listed_as_content() {
         not_hashed: [],
         content: []);
     each_field_moves_the_hash!(p, StatusStore, |s| &mut s.enemies[0].statuses,
-        moves: [builtin, content, aura_cooldown],
+        moves: [builtin, content, aura_cooldown, exposed],
         not_hashed: [],
         content: []);
     each_field_moves_the_hash!(p, ContentStatus, |s| &mut s.enemies[0].statuses.content[0],
@@ -1347,7 +1350,9 @@ fn each_new_step_flag_bit_and_list_item_moves_the_hash() {
     };
     for (a, b) in [
         (
-            [3u32].into_iter().collect::<crate::inline::InlineVec<u32, 12>>(),
+            [3u32]
+                .into_iter()
+                .collect::<crate::inline::InlineVec<u32, 12>>(),
             crate::inline::InlineVec::<u32, 12>::new(),
         ),
         (
@@ -1358,7 +1363,10 @@ fn each_new_step_flag_bit_and_list_item_moves_the_hash() {
         assert_ne!(h(&a), h(&b));
     }
     let with: crate::inline::InlineVec<_, 2> = [one].into_iter().collect();
-    assert_ne!(h(&with), h(&crate::inline::InlineVec::new()));
+    assert_ne!(
+        h(&with),
+        h(&crate::inline::InlineVec::<crate::sim::state::StoredStep, 2>::new())
+    );
     for other in [
         crate::sim::state::StoredStep { path: 3, ..one },
         crate::sim::state::StoredStep { depth: 2, ..one },
