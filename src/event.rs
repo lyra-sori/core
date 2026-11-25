@@ -374,6 +374,13 @@ pub enum DomainEvent {
     CounterBonusTaken {
         player: PlayerIdx,
     },
+    /// `player`'s combo hit culled the regular enemy `target` (the style's `cull`), standing at
+    /// `at`; pushed once per culled enemy, after its `Hit` and `Died`.
+    Culled {
+        player: PlayerIdx,
+        target: EntityId,
+        at: Point,
+    },
     /// A taken counter's payout gave `player` a spent evade charge back. `ready` is the charges
     /// ready after (at most `MAX_EVADE_CHARGES`). Never pushed when no charge was recovering.
     EvadeRefunded {

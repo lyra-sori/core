@@ -730,6 +730,12 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                 vulnerable_after: k.vulnerable_after,
                 second_hit: k.second_hit.clone(),
             },
+            StyleKind::Cull(c) => StyleKindView::Cull {
+                threshold: c.threshold,
+                steps: c.steps.clone(),
+                full_gauge: c.full_gauge,
+                effects: c.effects.clone(),
+            },
             StyleKind::DownBonusPct { pct } => StyleKindView::DownBonusPct { pct: *pct },
             StyleKind::SmashDamagePct { pct } => StyleKindView::SmashDamagePct { pct: *pct },
             StyleKind::AreaBonus(a) => StyleKindView::AreaBonus {

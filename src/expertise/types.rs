@@ -5,9 +5,10 @@ use serde::{Deserialize, Serialize};
 
 use super::style::step_ref;
 use super::{
-    MAX_CHARGE_SOONER_PCT, MAX_COUNTED_PRESSES, MAX_HOLD_MOVE_PCT, MAX_ORB_BREAK_PCT, MAX_PROC_PCT,
-    MAX_REPEAT_AFTER_TICKS, MAX_REPEAT_BLEED_STACKS, MAX_RUNE_SURGE_STEPS, MAX_SMASH_REPEATS,
-    MAX_SPIRIT_BLEED_STACKS, MAX_VULNERABLE_AFTER_TICKS, REPEAT_BLEED_INTERVAL_TICKS,
+    MAX_CHARGE_SOONER_PCT, MAX_COUNTED_PRESSES, MAX_CULL_PCT, MAX_CULL_VULNERABLE_TICKS,
+    MAX_HOLD_MOVE_PCT, MAX_ORB_BREAK_PCT, MAX_PROC_PCT, MAX_REPEAT_AFTER_TICKS,
+    MAX_REPEAT_BLEED_STACKS, MAX_RUNE_SURGE_STEPS, MAX_SMASH_REPEATS, MAX_SPIRIT_BLEED_STACKS,
+    MAX_VULNERABLE_AFTER_TICKS, REPEAT_BLEED_INTERVAL_TICKS,
 };
 use crate::attack::AttackRef;
 use crate::event::Press;
@@ -383,6 +384,105 @@ pub enum StyleKind {
     /// level; at least one field is named. The pack check refuses it where the weapon names no
     /// lingering area and where a number would take one past its cap.
     AreaBonus(AreaBonus),
+    /// The style's cull: a hit of a player's own combo swing that a selector names (`steps`: the
+    /// live combo step; `full_gauge`: the full-gauge attack) finishes a regular enemy whose hit
+    /// points, read before the hit, are below the `threshold` share of its maximum, as a normal
+    /// kill credited to that player (an elite, the boss and its parts are never culled). A path
+    /// may name it at every level: a later level's `threshold` or selector replaces the earlier
+    /// one, an effect it lists replaces the same effect, one it does not list stays, and the flags
+    /// stay on once any level names them. One per level. `sim_version` 2 only.
+    Cull(Cull),
+}
+
+/// The cull's numbers, every one bounded by the validator and clamped again when the world is
+/// built (ADR-SVC-1, ADR-SIM-5).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Cull {
+    /// The share of maximum hit points below which a regular enemy is culled. Required at the
+    /// first naming, optional at a later level of the path (which then replaces it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threshold: Option<CullThreshold>,
+    /// The combo steps whose hits cull (a path of presses or the group `smashes`): a step ending
+    /// in a smash press. Absent: no step selector.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steps: Option<StepRef>,
+    /// Whether the full-gauge attack's hits cull too; the key is absent when false. Needs a gauge
+    /// with a full-smash spend.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub full_gauge: bool,
+    /// What else a cull does, each variant at most once; 0 to `MAX_CULL_EFFECTS` entries.
+    pub effects: Vec<CullEffect>,
+}
+
+/// The cull's share, read before the hit: 1 to `MAX_CULL_PCT` percent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum CullThreshold {
+    /// This percent of maximum hit points times the player's live weapon gauge share (the
+    /// full-gauge attack reads the bar as full): 1 to `MAX_CULL_PCT`. Needs a gauge.
+    MaxPct(u32),
+    /// This percent of maximum hit points, fixed: 1 to `MAX_CULL_PCT`.
+    Pct(u32),
+}
+
+/// What a cull adds: a closed list built into `core`, one variant per effect, each bounded alone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum CullEffect {
+    /// A selected hit on an elite below `below_pct` percent of its maximum takes `bonus_pct`
+    /// percent more damage. `below_pct` 1 to 100, `bonus_pct` 1 to `MAX_PCT`.
+    EliteBonus {
+        #[schemars(range(min = 1, max = 100))]
+        below_pct: u32,
+        #[schemars(range(min = 1, max = MAX_PCT))]
+        bonus_pct: u32,
+    },
+    /// The full-gauge attack's hit on an elite with a vulnerable status takes `pct` percent more,
+    /// added to `elite_bonus`'s. 1 to `MAX_PCT`. Needs a gauge.
+    XElitePct {
+        #[schemars(range(min = 1, max = MAX_PCT))]
+        pct: u32,
+    },
+    /// A culled kill adds this percent of the gauge's bar to the killer's weapon gauge, never past
+    /// the bar. 1 to 100. Needs a gauge.
+    GaugeFillPct {
+        #[schemars(range(min = 1, max = 100))]
+        pct: u32,
+    },
+    /// The full-gauge attack culls a vulnerable regular enemy below this share when it is larger
+    /// than the threshold's; never lowers it. 1 to `MAX_CULL_PCT`. Needs a gauge.
+    XVulnerablePct {
+        #[schemars(range(min = 1, max = MAX_CULL_PCT))]
+        pct: u32,
+    },
+    /// A culled kill makes every other enemy within `radius_px` of it vulnerable for `ticks`, at
+    /// `pct` percent. `radius_px` 1 to `MAX_BURST_RADIUS_PX`, `pct` 1 to `MAX_PCT`, `ticks` 1 to
+    /// `MAX_CULL_VULNERABLE_TICKS`.
+    KillVulnerable {
+        #[schemars(range(min = 1, max = MAX_BURST_RADIUS_PX))]
+        radius_px: u32,
+        #[schemars(range(min = 1, max = MAX_PCT))]
+        pct: u32,
+        #[schemars(range(min = 1, max = MAX_CULL_VULNERABLE_TICKS))]
+        ticks: u32,
+    },
+}
+
+impl CullEffect {
+    pub(super) fn name(&self) -> usize {
+        match self {
+            CullEffect::EliteBonus { .. } => 0,
+            CullEffect::XElitePct { .. } => 1,
+            CullEffect::GaugeFillPct { .. } => 2,
+            CullEffect::XVulnerablePct { .. } => 3,
+            CullEffect::KillVulnerable { .. } => 4,
+        }
+    }
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
 }
 
 /// The encore's numbers, every one bounded by the validator (ADR-SVC-1).
@@ -489,11 +589,12 @@ pub enum StyleKindName {
     DownBonusPct,
     SmashDamagePct,
     AreaBonus,
+    Cull,
 }
 
 impl StyleKindName {
     /// Every kind, in `StyleKind`'s declaration order (a test keeps it equal to the schema's).
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::ReplaceStep,
         Self::SmashEffect,
         Self::Repeat,
@@ -515,6 +616,7 @@ impl StyleKindName {
         Self::DownBonusPct,
         Self::SmashDamagePct,
         Self::AreaBonus,
+        Self::Cull,
     ];
 
     /// The kind's `type` tag in the JSON.
@@ -541,6 +643,7 @@ impl StyleKindName {
             Self::DownBonusPct => "down_bonus_pct",
             Self::SmashDamagePct => "smash_damage_pct",
             Self::AreaBonus => "area_bonus",
+            Self::Cull => "cull",
         }
     }
 }
@@ -570,6 +673,7 @@ impl StyleKind {
             Self::DownBonusPct { .. } => StyleKindName::DownBonusPct,
             Self::SmashDamagePct { .. } => StyleKindName::SmashDamagePct,
             Self::AreaBonus(_) => StyleKindName::AreaBonus,
+            Self::Cull(_) => StyleKindName::Cull,
         }
     }
 }

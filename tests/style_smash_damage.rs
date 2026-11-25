@@ -224,3 +224,74 @@ fn the_kind_needs_no_rule_of_the_pack() {
     assert_eq!(hammer_issues(&pack), []);
     assert!(pack["rules"].get("down_ticks").is_none());
 }
+
+const LEVELS: [&str; 4] = ["kinds", "upgrade_1", "upgrade_2", "capstone"];
+
+/// The style's four levels: those in `named` name the kind, the rest name nothing.
+fn naming(named: &[usize]) -> Value {
+    let mut file: Value = crate::before::expertise_file();
+    let style = &mut file["weapons"][0]["styles"][0];
+    for (i, field) in LEVELS.iter().enumerate() {
+        let kinds = if named.contains(&i) {
+            json!([smash(6 + u32::try_from(i).unwrap())])
+        } else {
+            json!([])
+        };
+        if i == 0 {
+            style["kinds"] = kinds;
+            continue;
+        }
+        let level = &mut style[field][0];
+        if named.contains(&i) {
+            level["effect"] = json!("none");
+            level.as_object_mut().unwrap().remove("amount");
+        } else {
+            level["effect"] = json!("attack_pct");
+            level["amount"] = json!(10);
+        }
+        level["kinds"] = kinds;
+    }
+    file
+}
+
+/// The path of the kind a level names.
+fn path_of(level: usize) -> String {
+    match level {
+        0 => format!("{K0}[0]"),
+        i => format!("$.weapons[0].styles[0].{}[0].kinds[0]", LEVELS[i]),
+    }
+}
+
+const TWICE: &str = "the style already sets the smash damage";
+
+#[test]
+fn one_level_alone_may_name_it() {
+    assert_eq!(issues_of(&naming(&[]), 2), []);
+    for level in 0..4 {
+        assert_eq!(issues_of(&naming(&[level]), 2), [], "level {level}");
+    }
+}
+
+#[test]
+fn any_two_levels_of_a_path_are_refused_at_the_later_one() {
+    for (first, later) in [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)] {
+        assert_eq!(
+            issues_of(&naming(&[first, later]), 2),
+            [(path_of(later), TWICE.to_string())],
+            "levels {first} and {later}"
+        );
+    }
+}
+
+#[test]
+fn every_level_after_the_first_naming_is_refused() {
+    let want: Vec<(String, String)> = (1..4).map(|l| (path_of(l), TWICE.to_string())).collect();
+    assert_eq!(issues_of(&naming(&[0, 1, 2, 3]), 2), want);
+}
+
+#[test]
+fn another_style_of_the_weapon_names_its_own() {
+    let mut file = naming(&[0]);
+    file["weapons"][0]["styles"][1]["kinds"] = json!([smash(9)]);
+    assert_eq!(issues_of(&file, 2), []);
+}

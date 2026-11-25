@@ -1,9 +1,9 @@
 //! The validator: the file's own checks, the level and option checks, and the ID and set checks.
 
 use super::kind_checks::{
-    check_area_bonus, check_breaker, check_combo_tempo, check_counter_bonus, check_down_bonus,
-    check_encore, check_gauge, check_giant_trigger, check_knockdown, check_proc_pct,
-    check_smash_damage, check_spirit, check_step_len, check_step_once,
+    check_area_bonus, check_breaker, check_combo_tempo, check_counter_bonus, check_cull,
+    check_down_bonus, check_encore, check_gauge, check_giant_trigger, check_knockdown,
+    check_proc_pct, check_smash_damage, check_spirit, check_step_len, check_step_once,
 };
 use super::types::set_stat_most;
 use super::{
@@ -173,6 +173,7 @@ struct Earlier {
     tempo: bool,
     trigger: bool,
     knockdown: bool,
+    cull: bool,
 }
 
 impl Earlier {
@@ -185,6 +186,7 @@ impl Earlier {
                 StyleKind::ComboTempoPct(_) => self.tempo = true,
                 StyleKind::GiantTrigger(_) => self.trigger = true,
                 StyleKind::KnockdownSteps(_) => self.knockdown = true,
+                StyleKind::Cull(_) => self.cull = true,
                 _ => {}
             }
         }
@@ -392,6 +394,7 @@ fn check_level(
             StyleKind::DownBonusPct { pct } => check_down_bonus(issue, &at, *pct),
             StyleKind::SmashDamagePct { pct } => check_smash_damage(issue, &at, *pct),
             StyleKind::AreaBonus(a) => check_area_bonus(issue, &at, a),
+            StyleKind::Cull(c) => check_cull(issue, &at, c, earlier.cull),
         }
     }
 }

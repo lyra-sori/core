@@ -649,6 +649,18 @@ pub(super) fn check_style_grants(
                             }
                             continue;
                         }
+                        // Each step a cull selects must reach a step of the tree.
+                        StyleKind::Cull(c) => {
+                            if let Some(step) = &c.steps {
+                                if step.members_in(&tree.combo).is_empty() {
+                                    issues.push(validate::Issue {
+                                        path: format!("{at}.steps"),
+                                        message: "no such step in the weapon's base tree".into(),
+                                    });
+                                }
+                            }
+                            continue;
+                        }
                         // The down bonus changes no step.
                         StyleKind::DownBonusPct { .. } => continue,
                         // Nor does the smash damage percent.
