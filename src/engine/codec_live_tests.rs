@@ -1601,6 +1601,24 @@ fn the_status_store_and_the_burst_queue_refuse_what_is_past_their_bounds() {
     s.status_bursts[0].damage_pct = u16::try_from(crate::limits::MAX_PCT + 1).unwrap();
     assert!(refused(&s), "burst damage_pct one past");
 
+    // The content list: the cap of entries decodes, one past it (the length prefix says 7 and
+    // a seventh entry follows) is refused as a list too long.
+    let entry = base().enemies[0].statuses.content[0];
+    let cap = crate::limits::MAX_CONTENT_SLOTS;
+    let list: crate::inline::InlineVec<ContentStatus, { crate::limits::MAX_CONTENT_SLOTS }> =
+        std::iter::repeat_n(entry, cap).collect();
+    round_trip(&list);
+    let mut seven = to_bytes(&list);
+    seven[0] = u8::try_from(cap + 1).unwrap();
+    seven.extend(to_bytes(&entry));
+    assert_eq!(
+        from_bytes::<crate::inline::InlineVec<ContentStatus, { crate::limits::MAX_CONTENT_SLOTS }>>(
+            &seven
+        ),
+        Err(DecodeError::Invalid("list too long")),
+        "7 content entries, one past the cap of 6"
+    );
+
     // A content row below the built-ins.
     let mut s = base();
     s.enemies[0].statuses.content[0].row = 7;
