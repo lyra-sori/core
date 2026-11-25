@@ -75,7 +75,7 @@ fn a_slot_is_where_the_layout_puts_it() {
         .map(|s| s.path(dir).to_string_lossy().replace('\\', "/"))
         .collect();
     assert_eq!(paths[0], "c/content/run_stats.json");
-    assert_eq!(paths[16], "c/content/../modes/trial.json");
+    assert_eq!(paths[17], "c/content/../modes/trial.json");
 }
 
 /// The files read out of the pack are the files in the tree: `content/` and `modes/`, byte for
@@ -1306,10 +1306,61 @@ mod offer_effects {
 
 #[test]
 fn the_layout_has_the_catalogue_after_stardust() {
-    assert_eq!(ContentFiles::LAYOUT.len(), 19);
+    assert_eq!(ContentFiles::LAYOUT.len(), 20);
     let names: Vec<&str> = ContentFiles::LAYOUT.iter().map(|s| s.name).collect();
     let at = |n: &str| names.iter().position(|x| *x == n).unwrap();
     assert_eq!(at("star_chart"), at("stardust") + 1);
+}
+
+#[test]
+fn the_layout_has_the_statuses_right_after_the_rules() {
+    let names: Vec<&str> = ContentFiles::LAYOUT.iter().map(|s| s.name).collect();
+    let at = |n: &str| names.iter().position(|x| *x == n).unwrap();
+    assert_eq!(at("statuses"), at("rules") + 1);
+    let slot = ContentFiles::LAYOUT[at("statuses")];
+    assert!(!slot.optional, "the simulation reads it: required");
+}
+
+/// The eight built-in rows of the statuses file, as JSON.
+fn built_in_statuses() -> Value {
+    let rows: Vec<Value> = [
+        ("atk_up", 5, 18000),
+        ("vulnerable", 5, 18000),
+        ("slow", 5, 18000),
+        ("bleed", 10, 3600),
+        ("poison", 10, 3600),
+        ("burn", 10, 3600),
+        ("stun", 1, 120),
+        ("repeat_bleed", 10, 3600),
+    ]
+    .iter()
+    .map(|(id, cap, ticks)| {
+        json!({"id": id, "targets": ["regular", "elite", "boss"], "stack_cap": cap, "ticks": ticks})
+    })
+    .collect();
+    json!({"rows": rows, "reactions": []})
+}
+
+#[test]
+fn a_sim_version_2_pack_without_statuses_is_missing_it() {
+    let mut v = value();
+    v.as_object_mut().unwrap().remove("statuses");
+    assert!(matches!(
+        load(&v),
+        Err(PackError::Missing { file: "statuses" })
+    ));
+}
+
+#[test]
+fn a_sim_version_1_pack_holding_statuses_is_refused() {
+    let dir = crate::data_root::data_root().join("tests/corpus/v1/packs");
+    let entry = fs::read_dir(dir).expect("the v1 packs").next().unwrap();
+    let mut v: Value = serde_json::from_slice(&fs::read(entry.unwrap().path()).unwrap()).unwrap();
+    assert!(load(&v).is_ok(), "the v1 pack loads without the member");
+    v["statuses"] = built_in_statuses();
+    let issue = one_issue(load(&v), "statuses");
+    assert_eq!(issue.path, "$");
+    assert_eq!(issue.message, "needs sim_version 2");
 }
 
 /// A hold: an inline loop of one active phase and an inline release.
