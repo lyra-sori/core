@@ -245,6 +245,37 @@
         }
       ]
     },
+    "ApplyCooldowns": {
+      "additionalProperties": false,
+      "description": "The ticks between two applications of the aura, by what applies it.",
+      "properties": {
+        "area": {
+          "format": "uint16",
+          "maximum": 255,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "normals": {
+          "description": "1 to `MAX_APPLY_COOLDOWN_TICKS`.",
+          "format": "uint16",
+          "maximum": 255,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "smashes": {
+          "format": "uint16",
+          "maximum": 255,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "normals",
+        "smashes",
+        "area"
+      ],
+      "type": "object"
+    },
     "ArgSpec": {
       "additionalProperties": false,
       "description": "One argument of a preset.",
@@ -705,6 +736,27 @@
       "required": [
         "radius",
         "damage_percent"
+      ],
+      "type": "object"
+    },
+    "AuraRow": {
+      "additionalProperties": false,
+      "description": "The row that holds an element: at most one in the table.",
+      "properties": {
+        "apply_cooldowns": {
+          "$ref": "#/$defs/ApplyCooldowns"
+        },
+        "elements": {
+          "description": "Non-empty, no repeats, elements only.",
+          "items": {
+            "$ref": "#/$defs/DamageType"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "elements",
+        "apply_cooldowns"
       ],
       "type": "object"
     },
@@ -1198,6 +1250,13 @@
       ],
       "type": "object"
     },
+    "Carry": {
+      "description": "The word `\"carry\"`: the spread passes on the holder's own stacks.",
+      "enum": [
+        "carry"
+      ],
+      "type": "string"
+    },
     "ChannelFile": {
       "additionalProperties": false,
       "description": "One channel as it sits in the file.",
@@ -1677,6 +1736,27 @@
     "ContentId2": {
       "description": "A content ID from the registry (ADR-CONT-2): asset, palette, part, preset, status or pattern.\nLowercase `snake_case`, at most 32 characters; the validator checks the format and that the\nID exists.",
       "type": "string"
+    },
+    "Control": {
+      "description": "A control the row puts on its holder; a closed list of one.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "breaks_on_hit": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "sleep",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Countdown": {
       "additionalProperties": false,
@@ -2286,6 +2366,85 @@
         "distance"
       ],
       "type": "object"
+    },
+    "DeathBurst": {
+      "additionalProperties": false,
+      "properties": {
+        "damage_pct": {
+          "description": "1 to `limits::MAX_PCT`.",
+          "format": "uint32",
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "damage_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DamageType"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "radius": {
+          "description": "1 px to `MAX_STATUS_RADIUS_PX`.",
+          "format": "uint32",
+          "maximum": 128,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "radius",
+        "damage_pct"
+      ],
+      "type": "object"
+    },
+    "Detonate": {
+      "additionalProperties": false,
+      "properties": {
+        "boss_pct": {
+          "description": "1 to `limits::MAX_PCT`.",
+          "format": "uint32",
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "by": {
+          "$ref": "#/$defs/DetonateBy"
+        },
+        "pct_per_stack": {
+          "description": "1 to `limits::MAX_PCT`.",
+          "format": "uint32",
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "radius": {
+          "description": "0 to `MAX_STATUS_RADIUS_PX`.",
+          "format": "uint32",
+          "maximum": 128,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "by",
+        "pct_per_stack",
+        "boss_pct"
+      ],
+      "type": "object"
+    },
+    "DetonateBy": {
+      "description": "What sets off a detonation.",
+      "enum": [
+        "smash_hit"
+      ],
+      "type": "string"
     },
     "DifficultiesFile": {
       "additionalProperties": false,
@@ -7270,6 +7429,35 @@
       },
       "type": "object"
     },
+    "OnDeath": {
+      "additionalProperties": false,
+      "description": "What a row's `on_death` hook does when its holder dies.",
+      "properties": {
+        "burst": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeathBurst"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A burst around the holder."
+        },
+        "spread": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Spread"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The row spreads to nearby enemies."
+        }
+      },
+      "type": "object"
+    },
     "OnHitRune": {
       "additionalProperties": false,
       "description": "An on-hit rune's numbers.",
@@ -7556,6 +7744,17 @@
             }
           ],
           "description": "What a new save begins with (DS5 Q10). Optional: a pack released before it has none, and\nreports the starting unlocks as unknown."
+        },
+        "statuses": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatusesFile"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The status rows and the reactions between elements. Required at `sim_version` 2, where the\nsimulation reads it, and refused at 1 (the member is optional in the type so that a\nversion 1 pack still parses)."
         },
         "threat_colours": {
           "anyOf": [
@@ -8497,6 +8696,38 @@
       ],
       "type": "object"
     },
+    "Pulse": {
+      "additionalProperties": false,
+      "properties": {
+        "damage_pct": {
+          "description": "1 to `limits::MAX_PCT`.",
+          "format": "uint32",
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "every_ticks": {
+          "description": "1 to `MAX_ROW_TICKS`.",
+          "format": "uint32",
+          "maximum": 18000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "targets": {
+          "description": "A non-empty subset of the row's `targets`.",
+          "items": {
+            "$ref": "#/$defs/StatusTarget"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "every_ticks",
+        "damage_pct",
+        "targets"
+      ],
+      "type": "object"
+    },
     "RallyView": {
       "additionalProperties": false,
       "description": "A player's rally (ADR-SIM-9): the hit points a hit took that its own combo hits can win back,\nthe grey part of the hit points bar. Not state, built each frame.",
@@ -8629,6 +8860,132 @@
           "type": "integer"
         }
       },
+      "type": "object"
+    },
+    "ReactionEffect": {
+      "description": "What a reaction does when it fires.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "damage_pct": {
+              "description": "1 to `limits::MAX_PCT`.",
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "radius": {
+              "description": "0 to `MAX_STATUS_RADIUS_PX`.",
+              "format": "uint32",
+              "maximum": 128,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "burst",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "radius",
+            "damage_pct"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "ticks": {
+              "description": "1 to `MAX_ROW_TICKS`.",
+              "format": "uint32",
+              "maximum": 18000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "status",
+              "type": "string"
+            },
+            "value_pct": {
+              "description": "1 to `limits::MAX_PCT`.",
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "which": {
+              "$ref": "#/$defs/ContentId",
+              "description": "A row of the table other than the aura row."
+            }
+          },
+          "required": [
+            "type",
+            "which",
+            "ticks"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "distance": {
+              "description": "1 to `MAX_REACTION_KNOCKBACK_PX`.",
+              "format": "uint32",
+              "maximum": 64,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "knockback",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "distance"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ReactionRow": {
+      "additionalProperties": false,
+      "description": "A held element met by a hit element.",
+      "properties": {
+        "effects": {
+          "description": "At most `MAX_REACTION_EFFECTS`; none only with `keeps_held`.",
+          "items": {
+            "$ref": "#/$defs/ReactionEffect"
+          },
+          "type": "array"
+        },
+        "either_order": {
+          "type": "boolean"
+        },
+        "held": {
+          "$ref": "#/$defs/DamageType"
+        },
+        "hit": {
+          "$ref": "#/$defs/DamageType"
+        },
+        "id": {
+          "$ref": "#/$defs/ContentId"
+        },
+        "keeps_held": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "held",
+        "hit",
+        "effects"
+      ],
       "type": "object"
     },
     "RepeatAnchorKind": {
@@ -11440,6 +11797,48 @@
       ],
       "type": "object"
     },
+    "Spread": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "description": "1 to `MAX_SPREAD_COUNT`.",
+          "format": "uint8",
+          "maximum": 4,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "radius": {
+          "description": "1 px to `MAX_STATUS_RADIUS_PX`.",
+          "format": "uint32",
+          "maximum": 128,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "stacks": {
+          "$ref": "#/$defs/SpreadStacks"
+        }
+      },
+      "required": [
+        "count",
+        "radius",
+        "stacks"
+      ],
+      "type": "object"
+    },
+    "SpreadStacks": {
+      "anyOf": [
+        {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "$ref": "#/$defs/Carry"
+        }
+      ],
+      "description": "The stacks a spread applies: a number `1..=MAX_ROW_STACK_CAP`, or `\"carry\"`."
+    },
     "Stage": {
       "additionalProperties": false,
       "properties": {
@@ -12241,6 +12640,112 @@
       ],
       "type": "object"
     },
+    "StatusRow": {
+      "additionalProperties": false,
+      "description": "One row of the table.",
+      "properties": {
+        "aura": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AuraRow"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "control": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Control"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "detonate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Detonate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/ContentId"
+        },
+        "on_death": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OnDeath"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pulse": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Pulse"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stack_cap": {
+          "description": "The most stacks one entity holds: 1 to `MAX_ROW_STACK_CAP`.",
+          "format": "uint8",
+          "maximum": 10,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "targets": {
+          "description": "Non-empty, no repeats. Binds a content row; a built-in stands wherever it stands today.",
+          "items": {
+            "$ref": "#/$defs/StatusTarget"
+          },
+          "type": "array"
+        },
+        "ticks": {
+          "description": "The longest one application sets: 1 to `MAX_ROW_TICKS`.",
+          "format": "uint32",
+          "maximum": 18000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "vulnerable_pct": {
+          "description": "1 to `limits::MAX_PCT`.",
+          "format": "uint32",
+          "maximum": 1000,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "targets",
+        "stack_cap",
+        "ticks"
+      ],
+      "type": "object"
+    },
+    "StatusTarget": {
+      "description": "Who a row may stand on.",
+      "enum": [
+        "regular",
+        "elite",
+        "boss"
+      ],
+      "type": "string"
+    },
     "StatusView": {
       "additionalProperties": false,
       "description": "A status on an entity, or a pack leader's aura: what the app shows as\nan icon with a count-down, or as a row while it lasts.",
@@ -12266,6 +12771,31 @@
         "id",
         "remaining",
         "total"
+      ],
+      "type": "object"
+    },
+    "StatusesFile": {
+      "additionalProperties": false,
+      "description": "The file.",
+      "properties": {
+        "reactions": {
+          "description": "At most `MAX_REACTION_PAIRS` ordered pairs.",
+          "items": {
+            "$ref": "#/$defs/ReactionRow"
+          },
+          "type": "array"
+        },
+        "rows": {
+          "description": "The eight built-ins first, then the content rows: at most `MAX_STATUS_ROWS`.",
+          "items": {
+            "$ref": "#/$defs/StatusRow"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "rows",
+        "reactions"
       ],
       "type": "object"
     },

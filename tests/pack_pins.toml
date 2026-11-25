@@ -1,5 +1,5 @@
 # Test pins that follow the bundled pack: they move with every pack bless, so `cargo xtask bless`
 # writes them (`UPDATE_PACK_PINS=1 cargo test --test integration pack_pins::`) and `--check`
 # reads them. Never edit by hand; a pin that does not move with the pack stays in its test.
-pack_sha256 = "49565a6c6047dacf5ad12fac42747d919bd5bb6241b4abd840d14a95e16a949a"
-savepoint_v2_trial_300 = "1ba1d120da5595c1a89ca6cfe48245ea7311b5fb7e45fa00d6a7c64e20593b9f"
+pack_sha256 = "ea43bb4abba78c041f9b85deaaa3cf43b4de06b49e18af40d806df79b745ea88"
+savepoint_v2_trial_300 = "ffdfa630af4399cfc8fee6d7f630ac3d37046e7bcc7d8d2370e9c957813ba80e"
