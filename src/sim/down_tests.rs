@@ -192,6 +192,8 @@ struct Setup {
     attacks: Vec<(String, Value)>,
     /// Steps taken out of the base tree: the presses ("AAB").
     removed: Vec<String>,
+    /// Keys laid over steps of the base tree (a `charge`, a `hold`): the presses, the key, its JSON.
+    steps: Vec<(String, String, Value)>,
     /// The weapon's base smash effect: `None` keeps the tree's, `Some(Null)` removes it.
     smash: Option<Value>,
 }
@@ -212,6 +214,12 @@ impl Setup {
 
     fn attack(mut self, presses: &str, attack: Value) -> Setup {
         self.attacks.push((presses.to_owned(), attack));
+        self
+    }
+
+    /// A key of the base tree's step at `presses`, set to `value`.
+    fn with(mut self, presses: &str, key: &str, value: Value) -> Setup {
+        self.steps.push((presses.to_owned(), key.to_owned(), value));
         self
     }
 
@@ -263,6 +271,16 @@ impl Setup {
                 at = &mut at[if p == 'B' { "smash" } else { "main" }];
             }
             at["attack"] = attack.clone();
+        }
+        for (presses, key, value) in &self.steps {
+            let mut at = &mut w["trees"][0]["weapon"]["combo"];
+            for (i, p) in presses.chars().enumerate() {
+                if i > 0 {
+                    at = &mut at["next"];
+                }
+                at = &mut at[if p == 'B' { "smash" } else { "main" }];
+            }
+            at[key] = value.clone();
         }
         for presses in &self.removed {
             let w = v["weapons"]["weapons"]
@@ -2210,6 +2228,235 @@ fn a_savepoint_keeps_the_swings_smash_percent() {
         b.tick(Input::default());
         assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
     }
+}
+
+// ---- The smash percent on every shape of a smash press ----
+
+/// The ways a smash press starts its swing.
+#[derive(Clone, Copy, Debug)]
+enum Shape {
+    Plain,
+    Charged,
+    Held,
+    FullGauge,
+    /// A charge on the normal press: the control, no smash.
+    ChargedNormal,
+}
+
+const SMASH_SHAPES: [Shape; 4] = [Shape::Plain, Shape::Charged, Shape::Held, Shape::FullGauge];
+
+fn charge_of() -> Value {
+    json!({ "levels": [{ "at_ticks": 10, "attack": ring() }], "max_ticks": 40 })
+}
+
+fn hold_of() -> Value {
+    json!({ "loop": { "inline": [{ "kind": "active", "ticks": 4, "damage": 16_000,
+              "hit_box": { "type": "circle", "radius": 20_000,
+                           "offset": { "forward": 0, "right": 0 } } }] },
+           "release": ring(), "max_ticks": 30 })
+}
+
+fn full_gauge_kind() -> Value {
+    json!({ "type": "gauge", "max": 1000, "per_step": 10, "step_cap": 20,
+        "spend": { "type": "full_smash", "attack": { "inline": [
+            { "kind": "wind_up", "ticks": 1 },
+            { "kind": "active", "ticks": 2, "type": "slash", "damage": 9000,
+              "hit_box": { "type": "circle", "radius": 12000,
+                           "offset": { "forward": 0, "right": 0 } } },
+            { "kind": "recovery", "ticks": 6 }] } } })
+}
+
+/// The Sword's tree with `own` kinds and the shape laid on the press at `presses`.
+fn shaped(shape: Shape, presses: &str, own: Vec<Value>) -> Setup {
+    let mut own = own;
+    if matches!(shape, Shape::FullGauge) {
+        own.push(full_gauge_kind());
+    }
+    let s = tuna_like(own).attack(presses, ring());
+    match shape {
+        Shape::Plain | Shape::FullGauge => s,
+        Shape::Charged | Shape::ChargedNormal => s.with(presses, "charge", charge_of()),
+        Shape::Held => s.with(presses, "hold", hold_of()),
+    }
+}
+
+struct Shot {
+    dealt: u64,
+    /// Every damage percent a swing of the player carried, over all ticks.
+    own_pcts: std::collections::BTreeSet<u32>,
+    gauge: u32,
+}
+
+/// Presses the last key of `presses` after walking the earlier ones, holding it `ticks` ticks
+/// (the shape's own way), then idles until the swings are done.
+fn play(shape: Shape, setup: &Setup, presses: &str, ticks: u32) -> Shot {
+    let mut r = rig(setup, 1);
+    let (head, last) = presses.split_at(presses.len() - 1);
+    r.walk(head, 0);
+    let before = r.dealt;
+    if matches!(shape, Shape::FullGauge) {
+        st(&mut r.e).players[ME].combat.weapon_gauge = 1000;
+    }
+    let me = st(&mut r.e).players.id(ME);
+    let mut own_pcts = std::collections::BTreeSet::new();
+    let mut sample = |r: &mut Rig, input: Input| {
+        r.tick(input);
+        let id = me;
+        own_pcts.extend(
+            st(&mut r.e)
+                .runs
+                .iter()
+                .filter(|run| run.owner == id)
+                .map(|run| run.damage_pct),
+        );
+    };
+    sample(&mut r, Input::default());
+    for _ in 0..ticks {
+        sample(&mut r, press(last == "B"));
+    }
+    for _ in 0..80 {
+        sample(&mut r, Input::default());
+    }
+    let gauge = st(&mut r.e).players[ME].combat.weapon_gauge;
+    Shot {
+        dealt: r.dealt - before,
+        own_pcts,
+        gauge,
+    }
+}
+
+fn pcts(v: &[u32]) -> std::collections::BTreeSet<u32> {
+    v.iter().copied().collect()
+}
+
+/// A charged smash takes the percent at both levels of the charge.
+#[test]
+fn a_charged_smash_takes_the_percent() {
+    let with = shaped(Shape::Charged, "B", vec![smash_pct(25)]);
+    let without = shaped(Shape::Charged, "B", vec![]);
+    for (ticks, level) in [(15, 1), (2, 0)] {
+        let s = play(Shape::Charged, &with, "B", ticks);
+        let p = play(Shape::Charged, &without, "B", ticks);
+        assert_eq!(s.dealt, 4_000, "level {level}");
+        assert_eq!(p.dealt, 16_000, "level {level}, no kind");
+        assert_eq!(s.own_pcts, pcts(&[25]), "level {level}");
+        assert_eq!(p.own_pcts, pcts(&[100]), "level {level}, no kind");
+    }
+    // A deeper smash: the charged swing is the plain one scaled, whatever the press bonus adds.
+    let with = shaped(Shape::Charged, "AAAAAB", vec![smash_pct(25)]);
+    let without = shaped(Shape::Charged, "AAAAAB", vec![]);
+    let (s, p) = (
+        play(Shape::Charged, &with, "AAAAAB", 15),
+        play(Shape::Charged, &without, "AAAAAB", 15),
+    );
+    // The normals' hits still landing when B is pressed count in both runs: measure them alone.
+    let rest = play(Shape::Charged, &without, "AAAAAB", 0).dealt;
+    assert!(p.dealt > rest);
+    assert_eq!(s.dealt - rest, (p.dealt - rest) * 25 / 100);
+    // The five normals before it run at 100; the smash's own swings at 25.
+    assert_eq!(s.own_pcts, pcts(&[25, 100]));
+}
+
+/// A held smash scales every loop and the release.
+#[test]
+fn a_held_smash_takes_the_percent_on_every_loop_and_the_release() {
+    let s = play(
+        Shape::Held,
+        &shaped(Shape::Held, "B", vec![smash_pct(25)]),
+        "B",
+        12,
+    );
+    let p = play(Shape::Held, &shaped(Shape::Held, "B", vec![]), "B", 12);
+    assert_eq!(p.dealt, 64_000);
+    assert_eq!(s.dealt, 16_000);
+    assert_eq!(s.own_pcts, pcts(&[25]));
+    assert_eq!(p.own_pcts, pcts(&[100]));
+}
+
+/// The full-gauge attack of a smash press takes it too, and spends the gauge either way.
+#[test]
+fn the_full_gauge_smash_takes_the_percent() {
+    let s = play(
+        Shape::FullGauge,
+        &shaped(Shape::FullGauge, "B", vec![smash_pct(25)]),
+        "B",
+        1,
+    );
+    let p = play(
+        Shape::FullGauge,
+        &shaped(Shape::FullGauge, "B", vec![]),
+        "B",
+        1,
+    );
+    assert_eq!(p.dealt, 10_800);
+    assert_eq!(s.dealt, 2_700);
+    assert_eq!(s.own_pcts, pcts(&[25]));
+    assert_eq!(p.own_pcts, pcts(&[100]));
+    assert_eq!((s.gauge, p.gauge), (0, 0), "spent");
+}
+
+/// A charge on a normal press is no smash: the percent stays out.
+#[test]
+fn a_charged_normal_step_keeps_the_plain_damage() {
+    for ticks in [15, 2] {
+        let s = play(
+            Shape::ChargedNormal,
+            &shaped(Shape::ChargedNormal, "A", vec![smash_pct(25)]),
+            "A",
+            ticks,
+        );
+        let p = play(
+            Shape::ChargedNormal,
+            &shaped(Shape::ChargedNormal, "A", vec![]),
+            "A",
+            ticks,
+        );
+        assert_eq!(s.dealt, p.dealt, "{ticks} ticks");
+        assert!(s.dealt > 0);
+        assert_eq!(s.own_pcts, pcts(&[100]), "{ticks} ticks");
+    }
+}
+
+/// Every smash shape deals the plain damage times the percent over 100, and every swing of the
+/// player carries the percent.
+#[test]
+fn every_smash_shape_scales_exactly_by_the_percent() {
+    for shape in SMASH_SHAPES {
+        let ticks = match shape {
+            Shape::Charged => 15,
+            Shape::Held => 12,
+            _ => 1,
+        };
+        let plain = play(shape, &shaped(shape, "B", vec![]), "B", ticks).dealt;
+        assert!(plain > 0, "{shape:?}");
+        for pct in [1, 25, 100] {
+            let s = play(shape, &shaped(shape, "B", vec![smash_pct(pct)]), "B", ticks);
+            assert_eq!(s.dealt, plain * u64::from(pct) / 100, "{shape:?} at {pct}");
+            assert_eq!(s.own_pcts, pcts(&[pct]), "{shape:?} at {pct}");
+        }
+    }
+}
+
+/// A percent named at a later level applies from the places that level takes, not before.
+#[test]
+fn the_percent_of_a_later_level_applies_from_its_places() {
+    let dealt = |setup: &Setup, taken: usize| {
+        let mut r = rig(setup, 1);
+        places(&mut r, taken);
+        r.walk("B", 40);
+        r.dealt
+    };
+    let upgrade_2 = tuna_like(vec![]).level(1, vec![smash_pct(25)]);
+    for (taken, want) in [(0, 16_000), (1, 16_000), (2, 4_000)] {
+        assert_eq!(dealt(&upgrade_2, taken), want, "upgrade_2, {taken} places");
+    }
+    let capstone = tuna_like(vec![]).level(2, vec![smash_pct(25)]);
+    for (taken, want) in [(0, 16_000), (1, 16_000), (2, 16_000), (3, 4_000)] {
+        assert_eq!(dealt(&capstone, taken), want, "capstone, {taken} places");
+    }
+    // The style's own percent stays when a later level names only another kind.
+    let kept = tuna_like(vec![smash_pct(25)]).level(0, vec![bonus(25)]);
+    assert_eq!(dealt(&kept, 1), 4_000);
 }
 
 // ---- Dormancy ----
