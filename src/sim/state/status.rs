@@ -320,4 +320,40 @@ mod store_tests {
             [StatusKind::Burn, StatusKind::Stun, StatusKind::AtkUp,]
         );
     }
+
+    fn content(row: u8, power: u32) -> ContentStatus {
+        ContentStatus {
+            row,
+            stacks: 2,
+            ticks_left: 30,
+            total: 60,
+            power,
+            ..ContentStatus::default()
+        }
+    }
+
+    #[test]
+    fn a_store_copy_moves_the_content_and_the_cooldowns_too() {
+        let mut dst = StatusStore::default();
+        for row in [8, 9, 10, 11] {
+            dst.content.push(content(row, 7));
+        }
+        dst.content.clear();
+        dst.aura_cooldown = [[9; AURA_SOURCES]; crate::id::MAX_PLAYERS as usize];
+        let mut src = StatusStore::default();
+        src.content.push(content(12, 100));
+        src.content.push(content(13, 200));
+        src.aura_cooldown = [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]];
+        dst.clone_from(&src);
+        assert!(dst.content.iter().eq(src.content.iter()));
+        assert_eq!(dst.aura_cooldown, src.aura_cooldown);
+        // The content places past the live ones were not written.
+        assert_eq!(
+            dst.content.dead_slots()[..2]
+                .iter()
+                .map(|c| c.row)
+                .collect::<Vec<_>>(),
+            [10, 11]
+        );
+    }
 }
