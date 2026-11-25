@@ -807,6 +807,41 @@ fn the_enemy_combat_fields_are_bounded_at_decode() {
     }
 }
 
+/// The bytes of one `FoeControl` block: five fields and the exposed window (format 17).
+fn foe_control_block(knocked_down: u16, exposed: u16) -> Vec<u8> {
+    let mut b = Vec::new();
+    b.extend(0u16.to_le_bytes()); // flinch
+    b.extend(0u16.to_le_bytes()); // flinch_immune
+    b.push(0); // hard_controls
+    b.extend(0u16.to_le_bytes()); // hard_control_reset
+    b.extend(knocked_down.to_le_bytes());
+    b.extend(exposed.to_le_bytes());
+    b
+}
+
+/// A foe's control block is 11 bytes: the exposed window follows `knocked_down` (ADR-SAVE-4).
+#[test]
+fn an_encoded_default_foe_control_is_eleven_bytes() {
+    use crate::sim::state::FoeControl;
+    assert_eq!(to_bytes(&FoeControl::default()).len(), 11);
+    assert_eq!(to_bytes(&FoeControl::default()), foe_control_block(0, 0));
+}
+
+/// The window is held to `MAX_EXPOSED_TICKS` and never below the knockdown it extends
+/// (ADR-SIM-5 point 9).
+#[test]
+fn a_foe_control_block_with_a_bad_exposed_window_is_refused() {
+    use crate::sim::state::FoeControl;
+    let refused = |bytes: Vec<u8>, what: &str| match from_bytes::<FoeControl>(&bytes) {
+        Err(DecodeError::Invalid(m)) => assert!(m.contains(what), "{m}"),
+        other => panic!("not refused as {what}: {other:?}"),
+    };
+    refused(foe_control_block(0, 481), "exposed past its bound");
+    refused(foe_control_block(5, 4), "exposed below knocked_down");
+    assert!(from_bytes::<FoeControl>(&foe_control_block(5, 5)).is_ok());
+    assert!(from_bytes::<FoeControl>(&foe_control_block(0, 480)).is_ok());
+}
+
 /// Each cap of the player combat fields: the value at the cap decodes and round-trips, one past
 /// it is refused; a rally above the player's own maximum is refused too.
 #[test]
