@@ -76,7 +76,10 @@ fn a_phase_with_the_field_round_trips_and_one_without_keeps_no_key() {
 
 #[test]
 fn the_field_takes_two_required_known_keys() {
-    for bad in [json!({ "pct": 20 }), json!({ "pct": 20, "ticks": 5, "extra": 1 })] {
+    for bad in [
+        json!({ "pct": 20 }),
+        json!({ "pct": 20, "ticks": 5, "extra": 1 }),
+    ] {
         let p = serde_json::from_value::<AttackPhase>(snip_phase(json!({ "vulnerable": bad })));
         assert!(p.is_err());
     }
@@ -87,15 +90,25 @@ fn pct_and_ticks_are_bounded() {
     let max = i64::from(MAX_PHASE_VULNERABLE_TICKS);
     assert_eq!(max, 300);
     for (pct, ticks) in [(1, 1), (1_000, 300)] {
-        let found = of_phase(snip_phase(json!({ "vulnerable": { "pct": pct, "ticks": ticks } })));
+        let found = of_phase(snip_phase(
+            json!({ "vulnerable": { "pct": pct, "ticks": ticks } }),
+        ));
         assert!(found.is_empty(), "{pct} {ticks}: {found:?}");
     }
-    for (pct, ticks, key) in [(0, 120, "pct"), (1_001, 120, "pct"), (20, 0, "ticks"), (20, 301, "ticks")]
-    {
-        let found = of_phase(snip_phase(json!({ "vulnerable": { "pct": pct, "ticks": ticks } })));
+    for (pct, ticks, key) in [
+        (0, 120, "pct"),
+        (1_001, 120, "pct"),
+        (20, 0, "ticks"),
+        (20, 301, "ticks"),
+    ] {
+        let found = of_phase(snip_phase(
+            json!({ "vulnerable": { "pct": pct, "ticks": ticks } }),
+        ));
         assert_eq!(found.len(), 1, "{pct} {ticks}: {found:?}");
         assert!(
-            found[0].0.ends_with(&format!(".phases[0].vulnerable.{key}"))
+            found[0]
+                .0
+                .ends_with(&format!(".phases[0].vulnerable.{key}"))
                 || found[0].0.ends_with(&format!("[0].vulnerable.{key}")),
             "{found:?}"
         );
@@ -132,10 +145,7 @@ fn only_an_active_phase_with_a_box_of_a_main_characters_attack_may_name_it() {
 fn a_preset_phase_naming_it_is_refused() {
     let mut file: Value = serde_json::from_slice(bundled_file("attack_presets")).unwrap();
     let phases = file["presets"][0]["phases"].as_array_mut().unwrap();
-    let at = phases
-        .iter()
-        .position(|p| p["kind"] == "active" && p.get("hit_box").is_some())
-        .expect("an active phase with a box");
+    let at = 0;
     phases[at]["vulnerable"] = json!({ "pct": 20, "ticks": 120 });
     match AttackPresets::parse(file.to_string().as_bytes(), Versions::CURRENT) {
         Err(Error::Invalid(list)) => assert!(

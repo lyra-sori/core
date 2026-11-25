@@ -31,6 +31,21 @@ pub enum AttackRef {
     ),
 }
 
+/// The most ticks a phase's `vulnerable` may last (a placeholder: the knockdown window's cap).
+pub const MAX_PHASE_VULNERABLE_TICKS: u32 = 300;
+
+/// What a phase's combo hits put on an elite: the `vulnerable` status of `pct` percent for `ticks`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PhaseVulnerable {
+    /// The extra damage the elite takes, in percent, 1 to `limits::MAX_PCT` (1,000).
+    #[schemars(range(min = 1, max = crate::limits::MAX_PCT))]
+    pub pct: u32,
+    /// How long it lasts, 1 to `MAX_PHASE_VULNERABLE_TICKS`.
+    #[schemars(range(min = 1, max = MAX_PHASE_VULNERABLE_TICKS))]
+    pub ticks: u32,
+}
+
 /// One phase of an attack.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -65,6 +80,11 @@ pub struct AttackPhase {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 0, max = crate::limits::MAX_STAGGER))]
     pub stagger: Option<u32>,
+    /// The same kind of phase only: the `vulnerable` status its combo hits put on an elite they
+    /// leave standing (a regular enemy, the boss and a boss part take none); `sim_version` 2 only.
+    /// Absent: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vulnerable: Option<PhaseVulnerable>,
     /// An active phase only: a target already hit may be hit again after this many ticks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = crate::validate::limits::MAX_PHASE_TICKS))]

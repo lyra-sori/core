@@ -21,6 +21,7 @@ fn phase(move_pct: u8) -> AttackPhase {
         stagger: None,
         advance: None,
         linger: None,
+        vulnerable: None,
     }
 }
 

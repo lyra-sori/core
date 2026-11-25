@@ -48,7 +48,7 @@ fn snip() -> Option<(u32, u32)> {
 }
 
 /// The foe `i`'s `vulnerable` status: `(value_pct, stacks, remaining, source)`.
-fn statuses(r: &mut Rig, i: usize) -> Vec<(u16, u8, u32, EntityId)> {
+fn statuses(r: &mut Rig, i: usize) -> Vec<(u16, u16, u32, EntityId)> {
     st(&mut r.e).enemies[i]
         .statuses
         .iter()
@@ -84,7 +84,10 @@ fn an_elite_the_snip_leaves_standing_is_vulnerable() {
     assert_eq!(got.len(), 1, "{got:?}");
     let (pct, stacks, remaining, source) = got[0];
     assert_eq!((pct, stacks, source), (20, 1, me));
-    assert!(remaining <= SNIP_TICKS && remaining + 20 >= SNIP_TICKS, "{remaining}");
+    assert!(
+        remaining <= SNIP_TICKS && remaining + 20 >= SNIP_TICKS,
+        "{remaining}"
+    );
     assert_eq!(applied(&r), 1);
 }
 
@@ -94,7 +97,10 @@ fn the_snips_own_hit_carries_no_bonus_and_the_next_one_does() {
     let mut r = elites(&with, 1);
     r.walk("B", 2);
     let d = r.damages_of(0);
-    let mut p = elites(&setup(vec![phase(300, None, false), phase(300, None, false)]), 1);
+    let mut p = elites(
+        &setup(vec![phase(300, None, false), phase(300, None, false)]),
+        1,
+    );
     p.walk("B", 2);
     let plain = p.damages_of(0);
     assert_eq!(d.len(), 2);
@@ -128,7 +134,11 @@ fn an_elite_the_hit_kills_gets_none() {
     let mut r = elites(&setup(vec![phase(300, snip(), false)]), 1);
     r.hps = vec![1];
     r.walk("B", 2);
-    assert!(r.log.iter().any(|(_, e)| matches!(e, DomainEvent::Died { .. })));
+    assert!(
+        r.log
+            .iter()
+            .any(|(_, e)| matches!(e, DomainEvent::Died { .. }))
+    );
     assert_eq!(applied(&r), 0);
 }
 
@@ -144,13 +154,20 @@ fn a_downed_player_s_swing_puts_none() {
 
 #[test]
 fn a_second_snip_stacks_like_any_vulnerable() {
-    let two = setup(vec![phase(300, snip(), false), phase(300, Some((30, 60)), false)]);
+    let two = setup(vec![
+        phase(300, snip(), false),
+        phase(300, Some((30, 60)), false),
+    ]);
     let mut r = elites(&two, 1);
     r.walk("B", 2);
     let got = statuses(&mut r, 0);
     assert_eq!(got.len(), 1);
     let (pct, stacks, remaining, _) = got[0];
-    assert_eq!((pct, stacks), (30, 2), "the new percent replaces, a stack is added");
+    assert_eq!(
+        (pct, stacks),
+        (30, 2),
+        "the new percent replaces, a stack is added"
+    );
     assert!(remaining > 60, "the longer duration stays: {remaining}");
     assert_eq!(applied(&r), 2);
 }
