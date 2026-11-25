@@ -431,7 +431,12 @@ impl StableHash for DotState {
 
 impl StableHash for StatusStore {
     fn stable_hash(&self, h: &mut StateHasher) {
-        let StatusStore { builtin } = self;
+        let StatusStore {
+            builtin,
+            // not hashed: no rule writes them yet (hashed with the encoding next commit)
+            content: _,
+            aura_cooldown: _,
+        } = self;
         builtin.stable_hash(h);
     }
 }

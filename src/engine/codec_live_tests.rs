@@ -384,6 +384,10 @@ fn every_agent_boss_and_status_field_moves_the_encoding() {
         fields: [cooldown_left, charges_left, fired]);
     each_field_moves_the_encoding!(failures, base, StatusState, |s| &mut s.players[PlayerIdx::SOLO].statuses[0],
         fields: [kind, source, remaining, total, stacks, value_pct, dot]);
+    each_field_moves_the_encoding!(failures, base, StatusStore, |s| &mut s.enemies[0].statuses,
+        fields: [builtin, content, aura_cooldown]);
+    each_field_moves_the_encoding!(failures, base, ContentStatus, |s| &mut s.enemies[0].statuses.content[0],
+        fields: [row, stacks, variant, source, ticks_left, total, value_pct, next_pulse, power]);
     each_field_moves_the_encoding!(failures, base, DotState, |s| s.players[PlayerIdx::SOLO].statuses[0].dot.as_mut().unwrap(),
         fields: [damage, damage_type, atk_up_pct, type_bonus_pct, interval, next_in]);
     each_field_moves_the_encoding!(failures, base, Repeat, |s| &mut s.repeats[0],

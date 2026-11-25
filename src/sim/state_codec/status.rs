@@ -91,7 +91,12 @@ impl Decode for DotState {
 
 impl Encode for StatusStore {
     fn encode(&self, w: &mut Writer) {
-        let StatusStore { builtin } = self;
+        let StatusStore {
+            builtin,
+            // not hashed: no rule writes them yet (hashed with the encoding next commit)
+            content: _,
+            aura_cooldown: _,
+        } = self;
         builtin.encode(w);
     }
 }
@@ -100,6 +105,7 @@ impl Decode for StatusStore {
     fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         Ok(StatusStore {
             builtin: Decode::decode(r)?,
+            ..StatusStore::default()
         })
     }
 }

@@ -136,6 +136,7 @@ perturb_through! {
     MoveOrder => ticks_left,
     RuleState => cooldown_left,
     StatusState => remaining,
+    ContentStatus => ticks_left,
     DotState => damage,
     Echo => damage,
     Repeat => due,
@@ -379,9 +380,42 @@ fn rules() -> Rules {
     .collect()
 }
 
+/// A store of a player, a boss, a part or a companion: built-ins only (decode refuses more).
 fn statuses() -> StatusStore {
     StatusStore {
         builtin: [status()].into_iter().collect(),
+        ..StatusStore::default()
+    }
+}
+
+fn content_status() -> ContentStatus {
+    ContentStatus {
+        row: 9,
+        stacks: 2,
+        variant: 3,
+        source: EntityId(4),
+        ticks_left: 5,
+        total: 6,
+        value_pct: 7,
+        next_pulse: 8,
+        power: 9,
+    }
+}
+
+/// An enemy's store: a content slot and non-zero aura cooldowns beside the built-in.
+fn foe_statuses() -> StatusStore {
+    StatusStore {
+        content: [content_status()].into_iter().collect(),
+        aura_cooldown: [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]],
+        ..statuses()
+    }
+}
+
+/// A companion: the agent of `agent()` with a store that holds built-ins only.
+fn companion() -> AgentState {
+    AgentState {
+        statuses: statuses(),
+        ..agent()
     }
 }
 
@@ -408,7 +442,7 @@ fn agent() -> AgentState {
         defence: 7,
         age: 8,
         rules: rules(),
-        statuses: statuses(),
+        statuses: foe_statuses(),
         aggro: 9,
         order: Some(MoveOrder {
             to: pt(2),
@@ -779,7 +813,7 @@ pub(super) fn live_full_state(e: &Engine) -> State {
     let mut s = e.run.live().clone();
     player(&mut s.players[PlayerIdx::SOLO]);
     s.boss = Some(boss());
-    s.companions = vec![agent()];
+    s.companions = vec![companion()];
     s.enemies = vec![agent()];
     s.tasks = vec![task()];
     s.runs = vec![run()];
@@ -1099,6 +1133,22 @@ fn every_state_field_moves_the_hash_or_is_listed_as_content() {
         moves: [kind, source, remaining, total, stacks, value_pct, dot],
         not_hashed: [],
         content: []);
+    each_field_moves_the_hash!(p, StatusStore, |s| &mut s.enemies[0].statuses,
+        moves: [builtin, content, aura_cooldown],
+        not_hashed: [],
+        content: []);
+    each_field_moves_the_hash!(p, ContentStatus, |s| &mut s.enemies[0].statuses.content[0],
+        moves: [row, stacks, variant, source, ticks_left, total, value_pct, next_pulse, power],
+        not_hashed: [],
+        content: []);
+    for (slot, cell) in (0..3).flat_map(|a| (0..4).map(move |b| (a, b))) {
+        let moved = p.moves(|s| s.enemies[0].statuses.aura_cooldown[slot][cell] += 1);
+        if !moved {
+            p.failures.push(format!(
+                "aura_cooldown[{slot}][{cell}] does not move the hash"
+            ));
+        }
+    }
     each_field_moves_the_hash!(p, DotState, |s| s.players[PlayerIdx::SOLO].statuses[0].dot.as_mut().unwrap(),
         moves: [damage, damage_type, atk_up_pct, type_bonus_pct, interval, next_in],
         not_hashed: [],

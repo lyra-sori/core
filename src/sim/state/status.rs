@@ -21,19 +21,61 @@ pub(crate) type Builtins = InlineVec<StatusState, { StatusKind::COUNT }>;
 #[cfg_attr(test, derive(PartialEq))]
 pub(crate) struct StatusStore {
     pub builtin: Builtins,
+    /// Content statuses beside the built-ins, in the order applied, closing up when one empties.
+    /// Always empty on a player, a boss part and a companion (decode refuses otherwise).
+    pub content: InlineVec<ContentStatus, { crate::limits::MAX_CONTENT_SLOTS }>,
+    /// The aura's cooldowns, per player slot and source (normals, smashes, rune, area).
+    pub aura_cooldown: [[u8; AURA_SOURCES]; crate::id::MAX_PLAYERS as usize],
+}
+
+/// The sources an aura's cooldown is kept for: normals, smashes, rune, area.
+pub(crate) const AURA_SOURCES: usize = 4;
+
+/// One content status on one entity (ADR-SIM-9). No rule reads or writes it yet.
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(test, derive(PartialEq))]
+pub(crate) struct ContentStatus {
+    /// The row of the status table (never below `MAX_BUILTIN_SLOTS`).
+    pub row: u8,
+    pub stacks: u8,
+    pub variant: u8,
+    pub source: EntityId,
+    pub ticks_left: u32,
+    pub total: u32,
+    pub value_pct: u16,
+    pub next_pulse: u16,
+    pub power: u32,
 }
 
 impl Clone for StatusStore {
     fn clone(&self) -> StatusStore {
-        let StatusStore { builtin } = self;
-        StatusStore { builtin: *builtin }
+        let StatusStore {
+            builtin,
+            content,
+            aura_cooldown,
+        } = self;
+        StatusStore {
+            builtin: *builtin,
+            content: *content,
+            aura_cooldown: *aura_cooldown,
+        }
     }
 
     /// The live entries only: a store with no status writes a length byte.
     fn clone_from(&mut self, source: &StatusStore) {
-        let StatusStore { builtin } = self;
-        let StatusStore { builtin: s_builtin } = source;
+        let StatusStore {
+            builtin,
+            content,
+            aura_cooldown,
+        } = self;
+        let StatusStore {
+            builtin: s_builtin,
+            content: s_content,
+            aura_cooldown: s_aura_cooldown,
+        } = source;
         builtin.clone_live_from(s_builtin);
+        content.clone_live_from(s_content);
+        *aura_cooldown = *s_aura_cooldown;
     }
 }
 
@@ -168,6 +210,23 @@ impl Default for StatusState {
             stacks: 0,
             value_pct: 0,
             dot: None,
+        }
+    }
+}
+
+/// The filler of the unused places of the content list; never read.
+impl Default for ContentStatus {
+    fn default() -> Self {
+        ContentStatus {
+            row: 0,
+            stacks: 0,
+            variant: 0,
+            source: EntityId(0),
+            ticks_left: 0,
+            total: 0,
+            value_pct: 0,
+            next_pulse: 0,
+            power: 0,
         }
     }
 }
