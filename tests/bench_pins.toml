@@ -63,6 +63,27 @@ after = "ac19e312dc626a5e"
 stage = "e1873bbf55f85c49"
 input = "ce2422ff60f961b0"
 
+[worst_tick_status]
+bench = "worst_tick_status"
+before = "5bbd0d02fe83845f"
+after = "bfc1ec6b518b1e73"
+stage = "e1873bbf55f85c49"
+input = "ce2422ff60f961b0"
+
+[status_save_full]
+bench = "worst_tick_status"
+before = "4704c51b76a87513"
+after = "4704c51b76a87513"
+stage = "dc4e497c9ac101f5"
+input = "b2f0be51fe04c841"
+
+[status_resave_full]
+bench = "worst_tick_status"
+before = "4704c51b76a87513"
+after = "4704c51b76a87513"
+stage = "dc4e497c9ac101f5"
+input = "2d0f124f0b36cf46"
+
 [worst_tick_combat]
 bench = "worst_tick_combat"
 before = "70523003e66d62b9"
