@@ -172,3 +172,30 @@ base = 362463
 count = 371000
 reason = "dormant flinch and control rules: the per-enemy status step and the act step read the new combat counters every tick (+2.01%); x86_64 +0.95% is within budget"
 pr = 688
+
+[[accepted]]
+bench = "rollback_session"
+case = "clone_ring_save"
+arch = "x86_64"
+base = 188735
+count = 210000
+reason = "player mode state and the knockdown window in the store: Vec<AgentState>::clone copies the 520 B store through a stack temp, +90 Ir an agent (DS-0830, core#820); an in-place AgentState::clone follow-up removes this entry"
+pr = 820
+
+[[accepted]]
+bench = "rollback_session"
+case = "clone_ring_resave"
+arch = "x86_64"
+base = 57239
+count = 60000
+reason = "player mode state and the knockdown window in the store: the players' added bytes and two list copies per player (DS-0830, core#820); an in-place AgentState::clone follow-up removes this entry"
+pr = 820
+
+[[accepted]]
+bench = "worst_tick_status"
+case = "status_save_full"
+arch = "x86_64"
+base = 454990
+count = 484000
+reason = "the knockdown window in the store: Vec<AgentState>::clone copies the 520 B store through a stack temp, +90 Ir an agent over 260 slots (DS-0830, core#820); an in-place AgentState::clone follow-up removes this entry"
+pr = 820
