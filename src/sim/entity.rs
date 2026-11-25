@@ -1,5 +1,5 @@
 //! Reading and changing the entities of a run by `Who`: the main character, the boss, a
-//! companion or an enemy. StatusStore and aggro live here too, since every kind of entity has
+//! companion or an enemy. Statuses and aggro live here too, since every kind of entity has
 //! them.
 
 use super::World;
@@ -517,7 +517,7 @@ impl ControlTick {
     }
 }
 
-/// StatusStore run out and aggro fades, once per tick. Damage-over-time statuses run out as they
+/// Statuses run out and aggro fades, once per tick. Damage-over-time statuses run out as they
 /// tick instead (`tick_dots`); whether there is one on anyone is returned, so a tick without
 /// one skips that pass.
 pub(super) fn tick_statuses_and_aggro(
