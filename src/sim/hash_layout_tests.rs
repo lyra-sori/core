@@ -233,6 +233,8 @@ fn an_agent_is_all_its_fields_with_a_tag_for_each_option() {
     }
     live.extend(0u32.to_le_bytes()); // rules: none
     live.extend(0u32.to_le_bytes()); // statuses: none
+    live.extend(0u32.to_le_bytes()); // status content: none
+    live.extend([0u8; 12]); // aura cooldowns
     live.extend(12u32.to_le_bytes()); // aggro
     live.push(0); // order: none
     live.extend((-13i32).to_le_bytes()); // orbit_angle
@@ -314,6 +316,16 @@ fn a_store_hashes_as_its_list_does() {
         }),
     ));
     // Applied order, not kind order: Slow, AtkUp, Bleed.
-    assert_eq!(hash_of(&store), hash_of(&store.builtin));
-    assert_eq!(to_bytes(&store), to_bytes(&store.builtin));
+    // The list's bytes, then an empty `content` (a zero length) and twelve zero
+    // cooldown bytes (3 players x 4 sources).
+    let tail = [0u8; 4 + 12];
+    let mut with_tail = to_bytes(&store.builtin);
+    with_tail.extend(tail);
+    assert_eq!(to_bytes(&store), with_tail);
+    let mut h = StateHasher::new();
+    store.builtin.stable_hash(&mut h);
+    for b in tail {
+        b.stable_hash(&mut h);
+    }
+    assert_eq!(hash_of(&store), h.finish());
 }
