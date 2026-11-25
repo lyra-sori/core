@@ -2,9 +2,11 @@
 //! that names the bound, never text from the file.
 
 use super::{
-    BUILTIN_IDS, MAX_ROW_STACK_CAP, MAX_ROW_TICKS, MAX_STATUS_ROWS, StatusRow, StatusTarget,
-    StatusesFile,
+    BUILTIN_IDS, Control, MAX_APPLY_COOLDOWN_TICKS, MAX_ROW_STACK_CAP, MAX_ROW_TICKS,
+    MAX_SPREAD_COUNT, MAX_STATUS_RADIUS_PX, MAX_STATUS_ROWS, OnDeath, SpreadStacks, StatusRow,
+    StatusTarget, StatusesFile,
 };
+use crate::limits::MAX_PCT;
 use crate::registry;
 use crate::validate::{Error, Issue};
 
@@ -39,7 +41,17 @@ fn rows(file: &StatusesFile, issues: &mut Vec<Issue>) {
         row_numbers(i, row, &at, issues);
         if i < BUILTIN_IDS.len() {
             built_in_has_no_hooks(row, &at, issues);
+        } else {
+            hooks(row, &at, issues);
         }
+    }
+    let mut auras = file
+        .rows
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.aura.is_some());
+    for (i, _) in auras.by_ref().skip(1) {
+        issues.push(issue(format!("$.rows[{i}].aura"), "at most one aura row"));
     }
 }
 
@@ -107,5 +119,144 @@ fn built_in_has_no_hooks(row: &StatusRow, at: &str, issues: &mut Vec<Issue>) {
                 "a built-in's hooks are code: absent",
             ));
         }
+    }
+}
+
+/// `value` is in `min..=max`, else an issue at `path` naming the range.
+fn range(path: String, value: u32, min: u32, max: u32, issues: &mut Vec<Issue>) {
+    if !(min..=max).contains(&value) {
+        issues.push(issue(path, format!("{min} to {max}")));
+    }
+}
+
+fn hooks(row: &StatusRow, at: &str, issues: &mut Vec<Issue>) {
+    if let Some(d) = &row.on_death {
+        on_death(d, &format!("{at}.on_death"), issues);
+    }
+    if let Some(d) = &row.detonate {
+        let p = format!("{at}.detonate");
+        range(
+            format!("{p}.pct_per_stack"),
+            d.pct_per_stack,
+            1,
+            MAX_PCT,
+            issues,
+        );
+        range(format!("{p}.boss_pct"), d.boss_pct, 1, MAX_PCT, issues);
+        if let Some(r) = d.radius {
+            range(format!("{p}.radius"), r, 0, MAX_STATUS_RADIUS_PX, issues);
+        }
+    }
+    if let Some(p) = &row.pulse {
+        let at = format!("{at}.pulse");
+        range(
+            format!("{at}.every_ticks"),
+            p.every_ticks,
+            1,
+            MAX_ROW_TICKS,
+            issues,
+        );
+        range(format!("{at}.damage_pct"), p.damage_pct, 1, MAX_PCT, issues);
+        if p.targets.is_empty() {
+            issues.push(issue(format!("{at}.targets"), "at least one target"));
+        } else if !p.targets.iter().all(|t| row.targets.contains(t)) {
+            issues.push(issue(
+                format!("{at}.targets"),
+                "a subset of the row's targets",
+            ));
+        }
+    }
+    if let Some(pct) = row.vulnerable_pct {
+        range(format!("{at}.vulnerable_pct"), pct, 1, MAX_PCT, issues);
+    }
+    if let Some(Control::Sleep { .. }) = row.control
+        && row.targets != [StatusTarget::Regular]
+    {
+        issues.push(issue(
+            format!("{at}.control"),
+            "sleep needs targets of regular alone",
+        ));
+    }
+    if let Some(a) = &row.aura {
+        aura(a, &format!("{at}.aura"), issues);
+    }
+}
+
+fn on_death(d: &OnDeath, at: &str, issues: &mut Vec<Issue>) {
+    if d.burst.is_none() && d.spread.is_none() {
+        issues.push(issue(at, "at least one of burst or spread"));
+    }
+    if let Some(b) = &d.burst {
+        range(
+            format!("{at}.burst.radius"),
+            b.radius,
+            1,
+            MAX_STATUS_RADIUS_PX,
+            issues,
+        );
+        range(
+            format!("{at}.burst.damage_pct"),
+            b.damage_pct,
+            1,
+            MAX_PCT,
+            issues,
+        );
+    }
+    if let Some(s) = &d.spread {
+        range(
+            format!("{at}.spread.count"),
+            u32::from(s.count),
+            1,
+            u32::from(MAX_SPREAD_COUNT),
+            issues,
+        );
+        range(
+            format!("{at}.spread.radius"),
+            s.radius,
+            1,
+            MAX_STATUS_RADIUS_PX,
+            issues,
+        );
+        if let SpreadStacks::Count(n) = s.stacks {
+            range(
+                format!("{at}.spread.stacks"),
+                u32::from(n),
+                1,
+                u32::from(MAX_ROW_STACK_CAP),
+                issues,
+            );
+        }
+    }
+}
+
+fn aura(a: &super::AuraRow, at: &str, issues: &mut Vec<Issue>) {
+    if a.elements.is_empty() {
+        issues.push(issue(format!("{at}.elements"), "at least one element"));
+    } else if a.elements.iter().any(|e| e.is_physical()) {
+        issues.push(issue(
+            format!("{at}.elements"),
+            "elements only, not attack types",
+        ));
+    } else if a
+        .elements
+        .iter()
+        .enumerate()
+        .any(|(i, e)| a.elements[..i].contains(e))
+    {
+        issues.push(issue(format!("{at}.elements"), "elements do not repeat"));
+    }
+    let c = &a.apply_cooldowns;
+    for (name, v) in [
+        ("normals", c.normals),
+        ("smashes", c.smashes),
+        ("area", c.area),
+    ] {
+        range(
+            format!("{at}.apply_cooldowns.{name}"),
+            u32::from(v),
+            1,
+            u32::from(MAX_APPLY_COOLDOWN_TICKS),
+            issues,
+        );
     }
 }
