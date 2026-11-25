@@ -244,9 +244,9 @@ pub(crate) const BENCH_TICK_ALLOCS: [(&str, Allocs); 8] = [
 /// Then up by one each, once: the run's `status_bursts` queue reserves its buffer at load, so a build and a clone allocate it: `rollback` 340 -> 341,
 /// `rollback_equip` 454 -> 455, `rollback_combat` 332 -> 333, `rollback_combat_3p` 346 -> 347; no steady tick or bench tick moves.
 /// `worst_tick_status`, `status_save_full` and `status_resave_full` (`benches/worst_tick_status.rs`) are new
-/// rows: the tick is (0, 0, 0), as a tick with the stores
-/// and the queue full leaves the buffers alone; `status_save_full` is one `Engine::clone` into an empty ring, 345 allocs
-/// and 8 reallocs (the queue is one of them: `Vec::clone` allocates exactly its 500 x 28 = 14,000 B); `status_resave_full` is
+/// rows. The tick is (0, 0, 0): a tick with the stores and the queue full leaves the buffers alone.
+/// `status_save_full` is one `Engine::clone` into an empty ring, 345 allocs and 8 reallocs; the queue
+/// is one of the allocs (`Vec::clone` allocates exactly its 500 x 28 = 14,000 B). `status_resave_full` is
 /// (0, 0, 0): a reused slot keeps every buffer, the queue's included.
 pub(crate) const PARTY_BENCH_ALLOCS: [(&str, Allocs); 8] = [
     ("worst_tick_3p", pin(0, 0, 0)),

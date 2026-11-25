@@ -158,8 +158,9 @@ pub fn step(engine: &mut Engine, tick: u32) {
     engine.step(&input(tick));
 }
 
-/// An engine `WARMUP_TICKS - 1` ticks into the run with slots 1 and 2 joined and the stores written
-/// for the next tick, which is the measured one (tick `WARMUP_TICKS`... see `input`).
+/// An engine that has played tick `WARMUP_TICKS` (the worst-case warm-up, the joiners' first press),
+/// slots 1 and 2 joined, with the stores written for the next tick: the measured tick,
+/// `WARMUP_TICKS + 1`, whose inputs are `input(WARMUP_TICKS + 1)`.
 pub fn warmed_up() -> Engine {
     let mut engine = worst_case::start();
     for tick in 1..=worst_case::WARMUP_TICKS {

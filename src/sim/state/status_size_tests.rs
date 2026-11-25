@@ -10,7 +10,6 @@ use std::mem::size_of;
 const PER_ENEMY_BAR: usize = 520;
 const TOTAL_BAR: usize = 132 * 1024;
 
-/// The bytes of aura cooldowns in a store.
 // The three-player worst-case engine (`party_case::worst_tick_3p`): 260 enemies, 4 companions and
 // the boss's store (no parts), each enemy with bleed, poison and burn on it, and an empty queue.
 // A live copy writes 14 B for a store with no status and 132 B more for each of those three
@@ -21,6 +20,7 @@ const PIN_COMPANIONS: usize = 4;
 const PIN_BOSS: usize = 1;
 const PIN_COPIED: usize = 38_165;
 const PIN_WHOLE: usize = 151_808;
+/// The bytes of aura cooldowns in a store.
 const COOLDOWN_BYTES: usize = AURA_SOURCES * crate::id::MAX_PLAYERS as usize;
 
 #[test]
