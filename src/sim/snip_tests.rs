@@ -220,6 +220,26 @@ fn a_second_snip_stacks_like_any_vulnerable() {
 }
 
 #[test]
+fn a_fifth_snip_leaves_the_stacks_at_the_cap_of_five() {
+    // One phase that lands again every 2 ticks (`rehit_ticks`): each landing is a snip.
+    for ticks in [10u32, 14] {
+        let mut p = phase(300, snip(), false);
+        p["ticks"] = json!(ticks);
+        p["rehit_ticks"] = json!(2);
+        let mut r = elites(&setup(vec![p]), 1);
+        r.walk("B", 30);
+        let landed = applied(&r);
+        assert!(landed >= 5, "{landed} snips landed");
+        if ticks == 14 {
+            assert!(landed > 5, "a sixth snip landed: {landed}");
+        }
+        let got = statuses(&mut r, 0);
+        assert_eq!(got.len(), 1);
+        assert_eq!((got[0].0, got[0].1), (SNIP as u16, 5), "5 stacks at most");
+    }
+}
+
+#[test]
 fn a_snip_on_a_stunned_elite_replaces_the_percent_and_adds_a_stack() {
     let mut r = elites(&setup(vec![phase(300, snip(), false)]), 1);
     let (id, me) = {
