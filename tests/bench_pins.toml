@@ -65,22 +65,22 @@ input = "ce2422ff60f961b0"
 
 [worst_tick_status]
 bench = "worst_tick_status"
-before = "5bbd0d02fe83845f"
-after = "bfc1ec6b518b1e73"
+before = "34fc3e0f1f6e1fd7"
+after = "00c364b2201e733b"
 stage = "e1873bbf55f85c49"
 input = "ce2422ff60f961b0"
 
 [status_save_full]
 bench = "worst_tick_status"
-before = "4704c51b76a87513"
-after = "4704c51b76a87513"
+before = "48bc356a0cb9732b"
+after = "48bc356a0cb9732b"
 stage = "dc4e497c9ac101f5"
 input = "b2f0be51fe04c841"
 
 [status_resave_full]
 bench = "worst_tick_status"
-before = "4704c51b76a87513"
-after = "4704c51b76a87513"
+before = "48bc356a0cb9732b"
+after = "48bc356a0cb9732b"
 stage = "dc4e497c9ac101f5"
 input = "2d0f124f0b36cf46"
 
