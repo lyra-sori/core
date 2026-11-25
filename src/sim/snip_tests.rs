@@ -78,7 +78,7 @@ fn elites(setup: &Setup, n: u32) -> Rig {
 #[test]
 fn an_elite_the_snip_leaves_standing_is_vulnerable() {
     let mut r = elites(&setup(vec![phase(300, snip(), false)]), 1);
-    r.walk("B", 2);
+    r.walk("B", 12);
     let me = st(&mut r.e).players.id(ME);
     let got = statuses(&mut r, 0);
     assert_eq!(got.len(), 1, "{got:?}");
@@ -95,13 +95,13 @@ fn an_elite_the_snip_leaves_standing_is_vulnerable() {
 fn the_snips_own_hit_carries_no_bonus_and_the_next_one_does() {
     let with = setup(vec![phase(300, snip(), false), phase(300, None, false)]);
     let mut r = elites(&with, 1);
-    r.walk("B", 2);
+    r.walk("B", 12);
     let d = r.damages_of(0);
     let mut p = elites(
         &setup(vec![phase(300, None, false), phase(300, None, false)]),
         1,
     );
-    p.walk("B", 2);
+    p.walk("B", 12);
     let plain = p.damages_of(0);
     assert_eq!(d.len(), 2);
     assert_eq!(d[0], plain[0], "the snip's own hit");
@@ -112,13 +112,13 @@ fn the_snips_own_hit_carries_no_bonus_and_the_next_one_does() {
 #[test]
 fn a_regular_enemy_the_boss_and_a_part_take_none() {
     let mut r = rig(&setup(vec![phase(300, snip(), false)]), 1);
-    r.walk("B", 2);
+    r.walk("B", 12);
     assert!(statuses(&mut r, 0).is_empty());
     assert_eq!(applied(&r), 0);
     for part in [false, true] {
         let mut r = boss_rig(&setup(vec![phase(300, snip(), false)]), 24, 1, 0, 0);
         r.boss.as_mut().unwrap().part = part;
-        r.walk("B", 2);
+        r.walk("B", 12);
         assert!(r.hurt > 0, "the boss (part {part}) is hit");
         let b = st(&mut r.e).boss.as_ref().expect("a boss");
         let any = b.statuses.iter().any(|x| x.kind == StatusKind::Vulnerable)
@@ -133,7 +133,7 @@ fn a_regular_enemy_the_boss_and_a_part_take_none() {
 fn an_elite_the_hit_kills_gets_none() {
     let mut r = elites(&setup(vec![phase(300, snip(), false)]), 1);
     r.hps = vec![1];
-    r.walk("B", 2);
+    r.walk("B", 12);
     assert!(
         r.log
             .iter()
@@ -143,13 +143,33 @@ fn an_elite_the_hit_kills_gets_none() {
 }
 
 #[test]
-fn a_downed_player_s_swing_puts_none() {
+fn a_downed_player_puts_none() {
+    use crate::attack::PhaseVulnerable;
     let mut r = elites(&setup(vec![phase(300, snip(), false)]), 1);
-    r.tick(Input::default());
-    r.tick(press(true));
-    st(&mut r.e).players[ME].hp = 0;
-    r.idle(12);
-    assert_eq!(applied(&r), 0);
+    let v = PhaseVulnerable {
+        pct: 20,
+        ticks: 120,
+    };
+    let s = st(&mut r.e);
+    let mut events = Vec::new();
+    s.players[ME].hp = 0;
+    crate::sim::stun::snip_vulnerable(s, ME, 0, v, &mut events);
+    assert!(events.is_empty() && s.enemies[0].statuses.is_empty());
+    s.players[ME].hp = 10;
+    crate::sim::stun::snip_vulnerable(s, ME, 0, v, &mut events);
+    assert_eq!(events.len(), 1, "an up player puts it");
+    // The numbers clamp again: an unvalidated pct and ticks cannot overflow.
+    let huge = PhaseVulnerable {
+        pct: u32::MAX,
+        ticks: u32::MAX,
+    };
+    crate::sim::stun::snip_vulnerable(s, ME, 0, huge, &mut events);
+    let x = s.enemies[0]
+        .statuses
+        .iter()
+        .find(|x| x.kind == StatusKind::Vulnerable)
+        .unwrap();
+    assert_eq!((x.value_pct, x.remaining), (1_000, 300));
 }
 
 #[test]
@@ -159,7 +179,7 @@ fn a_second_snip_stacks_like_any_vulnerable() {
         phase(300, Some((30, 60)), false),
     ]);
     let mut r = elites(&two, 1);
-    r.walk("B", 2);
+    r.walk("B", 12);
     let got = statuses(&mut r, 0);
     assert_eq!(got.len(), 1);
     let (pct, stacks, remaining, _) = got[0];
@@ -190,7 +210,7 @@ fn a_snip_on_a_stunned_elite_replaces_the_percent_and_adds_a_stack() {
         dot: None,
     });
     let _ = id;
-    r.walk("B", 2);
+    r.walk("B", 12);
     let got = statuses(&mut r, 0);
     assert_eq!(got.len(), 1);
     assert_eq!((got[0].0, got[0].1), (20, 2));
@@ -200,11 +220,11 @@ fn a_snip_on_a_stunned_elite_replaces_the_percent_and_adds_a_stack() {
 fn the_sweep_and_the_snip_are_two_hit_lists_unless_the_snip_keeps_its_hits() {
     let two = |keeps| setup(vec![phase(100, None, false), phase(300, snip(), keeps)]);
     let mut r = elites(&two(false), 1);
-    r.walk("B", 2);
+    r.walk("B", 12);
     assert_eq!(r.damages_of(0).len(), 2);
     assert_eq!(applied(&r), 1);
     let mut r = elites(&two(true), 1);
-    r.walk("B", 2);
+    r.walk("B", 12);
     assert_eq!(r.damages_of(0).len(), 1);
     assert_eq!(applied(&r), 0, "the snip phase hits nothing new");
 }
@@ -213,7 +233,7 @@ fn the_sweep_and_the_snip_are_two_hit_lists_unless_the_snip_keeps_its_hits() {
 fn a_snip_draws_no_rng_and_changes_no_format() {
     let mut r = elites(&setup(vec![phase(300, snip(), false)]), 1);
     let before = st(&mut r.e).rng.states();
-    r.walk("B", 2);
+    r.walk("B", 12);
     assert_eq!(applied(&r), 1);
     assert_eq!(st(&mut r.e).rng.states(), before);
     assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 18);
@@ -221,7 +241,7 @@ fn a_snip_draws_no_rng_and_changes_no_format() {
         elites(&setup(vec![phase(300, snip(), false)]), 1),
         elites(&setup(vec![phase(300, snip(), false)]), 1),
     );
-    a.walk("B", 2);
-    b.walk("B", 2);
+    a.walk("B", 12);
+    b.walk("B", 12);
     assert_eq!(a.e.state_hash(), b.e.state_hash());
 }
