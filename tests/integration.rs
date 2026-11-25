@@ -195,6 +195,7 @@ mod style_encore_down_area;
 mod style_gauge_fills;
 mod style_grants;
 mod style_observable_events;
+mod style_repeat_poise;
 mod style_smash_damage;
 mod style_spirit_effects;
 mod style_step_groups;

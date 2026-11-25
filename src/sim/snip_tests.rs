@@ -245,3 +245,179 @@ fn a_snip_draws_no_rng_and_changes_no_format() {
     b.walk("B", 12);
     assert_eq!(a.e.state_hash(), b.e.state_hash());
 }
+
+// ---- repeat_poise ----
+
+/// A smash attack of one wide circle that deals no poise of its own (so only a repeat can
+/// flinch), then a repeat of 50 percent on the smash steps, `after` ticks later.
+fn repeating(kinds: Vec<Value>) -> Setup {
+    let hit = json!({ "inline": [
+        { "kind": "wind_up", "ticks": 2 },
+        { "kind": "active", "ticks": 2, "type": "slash", "damage": 200, "poise_damage": 1,
+          "hit_box": { "type": "circle", "radius": 20_000,
+                       "offset": { "forward": 0, "right": 0 } } },
+        { "kind": "recovery", "ticks": 4 }] });
+    Setup::new(kinds)
+        .smash_effect(Value::Null)
+        .rule("flinch_ticks", json!(20))
+        .rule("flinch_immune_ticks", json!(0))
+        .attack("B", hit)
+}
+
+fn repeat_kind() -> Value {
+    json!({ "type": "repeat", "step": "smashes", "after_ticks": 10, "repeat_pct": 50,
+            "anchor": "hit_list" })
+}
+
+fn poise_kind(n: u32) -> Value {
+    json!({ "type": "repeat_poise", "poise_damage": n })
+}
+
+/// A rig of `n` foes (elites when `elite`) whose def has `poise`.
+fn poised(setup: &Setup, n: u32, elite: bool, poise: u32) -> Rig {
+    let mut r = rig(setup, n);
+    if elite {
+        for i in 0..n as usize {
+            make_elite(&mut r, i);
+        }
+    }
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let def = state.enemies[0].def;
+    std::sync::Arc::make_mut(world).defs.agent_mut(def).poise = Some(poise);
+    r
+}
+
+fn flinched(r: &Rig) -> bool {
+    r.log.iter().any(|(_, e)| {
+        matches!(e, DomainEvent::StatusApplied { status, .. }
+            if *status == crate::sim::snapshot::FLINCH_ID.clone())
+    })
+}
+
+/// Plays the smash and the ticks to just after the combo hit, then `after` ticks of the repeat.
+fn play(r: &mut Rig) {
+    r.walk("B", 1);
+    r.idle(30);
+}
+
+#[test]
+fn a_repeat_flinches_a_foe_whose_poise_it_reaches() {
+    let own = || vec![repeat_kind(), poise_kind(100)];
+    // Equal reaches; one more does not.
+    for (poise, expect) in [(100, true), (101, false)] {
+        let mut r = poised(&repeating(own()), 1, true, poise);
+        play(&mut r);
+        assert_eq!(flinched(&r), expect, "poise {poise}");
+        assert!(r.damages_of(0).len() >= 2, "the repeat hit it");
+    }
+    let mut r = poised(
+        &repeating(vec![repeat_kind(), poise_kind(99)]),
+        1,
+        true,
+        100,
+    );
+    play(&mut r);
+    assert!(!flinched(&r), "99 does not reach 100");
+    let r0 = poised(&repeating(own()), 1, true, 100);
+    let Run::V2 { world, .. } = &r0.e.run() else {
+        panic!("the live rules")
+    };
+    assert!(world.has_repeat_poise);
+}
+
+#[test]
+fn the_same_style_without_the_kind_never_flinches_from_a_repeat() {
+    let mut r = poised(&repeating(vec![repeat_kind()]), 1, true, 1);
+    let Run::V2 { world, .. } = &r.e.run() else {
+        panic!("the live rules")
+    };
+    assert!(!world.has_repeat_poise);
+    play(&mut r);
+    assert!(r.damages_of(0).len() >= 2, "the repeat hit it");
+    assert!(!flinched(&r), "a repeat deals no poise damage");
+}
+
+#[test]
+fn a_regular_enemy_flinches_the_same_way() {
+    let mut r = poised(
+        &repeating(vec![repeat_kind(), poise_kind(100)]),
+        1,
+        false,
+        100,
+    );
+    play(&mut r);
+    assert!(flinched(&r));
+}
+
+#[test]
+fn the_flat_poise_takes_no_breaker_factor() {
+    let breaker = json!({ "type": "breaker", "effects": [{ "type": "poise_pct", "pct": 200 }] });
+    let mut r = poised(
+        &repeating(vec![repeat_kind(), poise_kind(60), breaker]),
+        1,
+        false,
+        100,
+    );
+    play(&mut r);
+    assert!(!flinched(&r), "60 flat, not 120");
+}
+
+#[test]
+fn a_repeat_that_kills_flinches_nothing() {
+    let mut r = poised(
+        &repeating(vec![repeat_kind(), poise_kind(100)]),
+        1,
+        false,
+        100,
+    );
+    r.walk("B", 1);
+    r.idle(3);
+    assert!(!flinched(&r), "the combo hit did not flinch");
+    r.hps = vec![5];
+    r.idle(30);
+    assert!(
+        r.log
+            .iter()
+            .any(|(_, e)| matches!(e, DomainEvent::Died { .. }))
+    );
+    assert!(!flinched(&r));
+}
+
+#[test]
+fn flinch_refuses_what_it_refuses_for_a_repeat_too() {
+    for which in 0..2 {
+        let mut r = poised(
+            &repeating(vec![repeat_kind(), poise_kind(100)]),
+            1,
+            true,
+            100,
+        );
+        r.walk("B", 1);
+        r.idle(3);
+        let c = &mut st(&mut r.e).enemies[0].control;
+        if which == 0 {
+            c.knocked_down = 1_000;
+        } else {
+            c.flinch_immune = 1_000;
+        }
+        r.idle(30);
+        assert!(!flinched(&r), "case {which}");
+    }
+}
+
+#[test]
+fn a_downed_owner_s_repeat_deals_no_poise() {
+    let mut r = poised(
+        &repeating(vec![repeat_kind(), poise_kind(100)]),
+        1,
+        true,
+        100,
+    );
+    r.walk("B", 1);
+    r.idle(3);
+    st(&mut r.e).players[ME].hp = 0;
+    r.idle(30);
+    assert!(!flinched(&r));
+}
