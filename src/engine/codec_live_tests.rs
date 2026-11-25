@@ -691,7 +691,7 @@ fn every_saved_field_of_the_state_moves_the_encoding() {
     let mut failures: Vec<String> = Vec::new();
     each_field_moves_the_encoding!(failures, base, State, |s| s,
         fields: [tick, rng, outcome, players, boss, companions, enemies, tasks, runs, ranged_cooling, orbs, zones, spawned, next_id, next_orb_group, heal_pickups, max_attack_speed_pct, enemy_attack_damage, max_rune_haste_pct, horde, hp_pct, damage_pct, crit_seed, echoes, repeats, lingers, status_bursts],
-        rebuilt: [scratch, kinds, move_index, match_ups, runes, stun],
+        rebuilt: [scratch, kinds, move_index, match_ups, runes, stun, status_rows],
         // `stars` and each career's `offers` are saved together: perturbed as a pair below.
         skip: [stars]);
     each_field_moves_the_encoding!(failures, base, PlayerState, |s| &mut s.players[PlayerIdx::SOLO],

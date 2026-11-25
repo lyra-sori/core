@@ -332,6 +332,8 @@ mod stars;
 pub(crate) mod state;
 mod state_codec;
 mod state_hash;
+#[cfg(test)]
+mod status_rows_tests;
 mod stun;
 #[cfg(test)]
 mod tether_tests;

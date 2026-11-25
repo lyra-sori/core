@@ -88,8 +88,8 @@ fn decode_edited(edit: impl FnOnce(&mut State)) -> Decoded {
 /// What a decode gives, as the original engine's `Debug` text of the same parts.
 fn debug_of(s: &State) -> String {
     format!(
-        "{:?} {:?} {:?} {:?} {:?}",
-        s.kinds, s.match_ups, s.runes, s.stun, s.move_index
+        "{:?} {:?} {:?} {:?} {:?} {:?}",
+        s.kinds, s.match_ups, s.runes, s.stun, s.status_rows, s.move_index
     )
 }
 

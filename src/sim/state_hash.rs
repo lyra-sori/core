@@ -1254,6 +1254,8 @@ impl State {
             runes: _,
             // not hashed: content, covered by the content hash.
             stun: _,
+            // not hashed: content, covered by the content hash.
+            status_rows: _,
             max_attack_speed_pct,
             enemy_attack_damage,
             max_rune_haste_pct,

@@ -437,6 +437,8 @@ impl State {
             runes: _,
             // not saved: content, as the match-ups are.
             stun: _,
+            // not saved: content, as the match-ups are.
+            status_rows: _,
             max_attack_speed_pct,
             enemy_attack_damage,
             max_rune_haste_pct,
@@ -571,6 +573,7 @@ impl State {
             match_ups: fresh.match_ups,
             runes: fresh.runes.clone(),
             stun: fresh.stun,
+            status_rows: fresh.status_rows,
             max_attack_speed_pct: Decode::decode(r)?,
             enemy_attack_damage: Decode::decode(r)?,
             max_rune_haste_pct: Decode::decode(r)?,

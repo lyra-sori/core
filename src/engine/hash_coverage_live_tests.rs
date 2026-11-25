@@ -122,6 +122,7 @@ macro_rules! perturb_through {
 }
 perturb_through! {
     EntityId => 0,
+    crate::statuses::BuiltinRow => ticks,
     KindIndex => 0,
     DefIndex => 0,
     BossIndex => 0,
@@ -1012,7 +1013,7 @@ fn every_state_field_moves_the_hash_or_is_listed_as_content() {
         not_hashed: [move_index],
         // `stars` and each career's `offers` are `Some` together (`hash_fields` asserts it):
         // they are perturbed as a pair below.
-        content: [scratch, kinds, match_ups, runes, stun, stars]);
+        content: [scratch, kinds, match_ups, runes, stun, status_rows, stars]);
     each_field_moves_the_hash!(p, Streams, |s| &mut s.rng,
         moves: [spawn, attack, loot, horde],
         not_hashed: [],
