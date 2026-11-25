@@ -234,14 +234,15 @@ fn a_rollback_copy_at_three_players_moves_this_many_store_bytes() {
 }
 
 // The full-store fixture (`status_case`): every enemy holds 8 built-ins and 6 content entries and
-// the queue 500 entries. Pinned from the run: 260 x 510 B for the enemies, the rest as in the
-// worst-case engine above, and the queue's 500 x 28 = 14,000 B.
-const PIN_FULL_COPIED: usize = 0;
-const PIN_FULL_WHOLE: usize = 0;
+// the queue 500 entries. Pinned from the run: 260 x 510 B for the enemies (132,600), the queue's
+// 500 x 28 (14,000), and 205 B for the 4 companions, the boss and the players. The whole copy is
+// the same as above: the stores have one size, and the queue was reserved at 500 already.
+const PIN_FULL_COPIED: usize = 146_805;
+const PIN_FULL_WHOLE: usize = 151_808;
 
 #[test]
 fn a_full_store_rollback_copy_moves_the_pinned_bytes() {
-    let e = crate::bench_fixtures::status_case::warmed_up();
+    let e = crate::bench_fixtures::status_case::warmed_up_full();
     let copied = engine_copied_bytes(&e);
     let whole = engine_whole_bytes(&e);
     assert_eq!(
