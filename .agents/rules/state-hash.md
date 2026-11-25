@@ -35,14 +35,14 @@ Sources: ADR-SIM-3, ADR-SIM-7, ADR-SIM-8, ADR-SIM-9, ADR-REPL-5, ADR-SAVE-4. Als
   `totals` (13, one per `StatEffect`) and then `set_tenths`; `Equipment` hashes `inventory`,
   `slots`, `lumine`, `starlight`, `tree_points`. An absent slot writes no block. The encoding is prefix-free.
 - The combat state is inside these blocks, not a block of its own: `AgentState.control`
-  (`FoeControl`: flinch, flinch immunity, hard controls and their reset, knocked down),
+  (`FoeControl`: flinch, flinch immunity, hard controls and their reset, knocked down, the exposed window `exposed`, hashed after `knocked_down`),
   `EliteState.stagger` and the boss's (`Stagger`: gauge, breaks, drain, staggered, total) and
   `PlayerState.combat` (`PlayerCombat`: the perfect evade window, slow and cooldown;
   the weapon gauge and its step fill; rally and its ticks; spirit level and decay; the counter
   window, the step that took the bonus and the payout it still owes (`counter_payout`); combo tempo; the giant trigger; the
   ranged grace; the size stacks and their timer, the rune fire owed, the encore's timer and ready flag, the step flags).
   `PlayerState.sweep_hits` is hashed right after `combat`, outside `PlayerCombat`.
-  Derived, not hashed: the snapshot's `flinch`, `knocked_down`, `staggered`, the views and events
+  Derived, not hashed: the snapshot's `flinch`, `knocked_down` (it shows no `exposed` window), `staggered`, the views and events
   (`PlayerView.spirit`, `.counter`, `.tempo`, `.trigger`, `.rally`, `.size`, `.encore`, the snapshot's `lingers`), the slowed set
   (`Scratch::slowed`) and the grants a style gives (`World::grant_slot` reads the recorded style
   and path; the numbers it gives: `World::size_stacks_of`, `encore_of`, `area_of`, `down_of`).
