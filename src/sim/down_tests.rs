@@ -151,6 +151,9 @@ fn the_world_reads_the_grant_of_the_style() {
     }
 }
 
+#[path = "cull_tests.rs"]
+mod cull_tests;
+
 // ---- The play: a rig on the Sword ----
 
 use super::state::{PlayerIdx, State};
@@ -196,6 +199,8 @@ struct Setup {
     steps: Vec<(String, String, Value)>,
     /// The weapon's base smash effect: `None` keeps the tree's, `Some(Null)` removes it.
     smash: Option<Value>,
+    /// The kinds of the Sword's second style, which the rig's player never takes.
+    second: Option<Vec<Value>>,
 }
 
 impl Setup {
@@ -322,6 +327,9 @@ impl Setup {
                 level["kinds"] = json!(kinds);
             }
         }
+        if let Some(kinds) = &self.second {
+            w["styles"][1]["kinds"] = json!(kinds);
+        }
         v
     }
 
@@ -372,6 +380,8 @@ struct Rig {
     ticks: u32,
     /// The hit points the foes are set to each tick (`BIG` when none).
     hp_cap: Option<u32>,
+    /// Each foe's own hit points, set each tick in place of `hp_cap` where a test names them.
+    hps: Vec<u32>,
 }
 
 /// How a test keeps the boss: where it stands, how long it is held staggered each tick, and
@@ -444,6 +454,7 @@ fn rig_party(setup: &Setup, foes: u32, players: u8) -> Rig {
         log: Vec::new(),
         ticks: 0,
         hp_cap: None,
+        hps: Vec::new(),
     }
 }
 
@@ -465,7 +476,12 @@ impl Rig {
         let scale = i64::from(crate::trig::SCALE);
         let (fx, fy) = (i64::from(facing.x), i64::from(facing.y));
         for (f, &px) in s.enemies.iter_mut().zip(&self.at) {
-            f.hp = self.hp_cap.unwrap_or(BIG);
+            let own = self
+                .foes
+                .iter()
+                .position(|id| *id == f.id)
+                .and_then(|n| self.hps.get(n));
+            f.hp = own.copied().or(self.hp_cap).unwrap_or(BIG);
             f.at = if px == FAR {
                 Point {
                     x: Fx(at.x.0 + Fx::px(4000).0),
@@ -931,6 +947,7 @@ fn restored_rig(a: &Rig, setup: &Setup) -> Rig {
         log: Vec::new(),
         ticks: 0,
         hp_cap: None,
+        hps: Vec::new(),
     }
 }
 

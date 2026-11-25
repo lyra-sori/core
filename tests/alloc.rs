@@ -1474,6 +1474,118 @@ fn gauge_fill_run(fills: bool) -> (Vec<Allocs>, usize) {
     (ticks, hits)
 }
 
+/// T1b for the cull: a run whose style names a cull of every smash below a share with all of its
+/// effects (a gauge fill, a mark on the crowd round a kill, the elite scaling), smashing over a
+/// crowd whose enemies a first smash leaves below the share, calls the allocator never after load. A guard, not
+/// a driver: the cull finishes enemies by index and writes events into the tick's own buffer.
+#[test]
+fn the_cull_adds_no_allocation_after_load() {
+    // The first run of a process builds a shared status ID on its first stun: a run goes first.
+    drop(cull_run());
+    let (ticks, culls) = cull_run();
+    let grew: Vec<_> = ticks
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| **c != pin(0, 0, 0))
+        .map(|(i, c)| (i + 1, *c))
+        .collect();
+    assert_eq!(
+        grew,
+        vec![],
+        "ticks that called the allocator, (tick, counts)"
+    );
+    assert!(culls > 10, "only {culls} enemies were culled");
+}
+
+/// 600 ticks of the run above: each tick's allocator counts and how many enemies were culled.
+fn cull_run() -> (Vec<Allocs>, usize) {
+    use crate::common::equip::{Parts, equipped_in, rune_slot};
+    use crate::common::*;
+    use serde_json::{Value, json};
+    use stella_rain_core::expertise::Expertise;
+    use stella_rain_core::id::PlayerIdx;
+    use stella_rain_core::input::EquipAction;
+    use stella_rain_core::rune::Rune;
+
+    let mut file: Value = crate::before::expertise_file();
+    file["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+    for w in file["weapons"].as_array_mut().unwrap() {
+        if w["weapon"] != "giant_hammer" {
+            continue;
+        }
+        w["base"] = json!([]);
+        for s in w["styles"].as_array_mut().unwrap() {
+            s["stats"] = json!([]);
+        }
+        w["styles"][0]["kinds"] = json!([
+            { "type": "gauge", "max": 100, "per_step": 10, "per_hit": 1, "step_cap": 30,
+              "spend": { "type": "full_smash",
+                         "attack": { "preset": { "id": "slash", "args": [] } } } },
+            { "type": "cull", "threshold": { "max_pct": 50 }, "steps": "smashes",
+              "full_gauge": true,
+              "effects": [
+                  { "type": "gauge_fill_pct", "pct": 2 },
+                  { "type": "elite_bonus", "below_pct": 30, "bonus_pct": 50 },
+                  { "type": "x_elite_pct", "pct": 100 },
+                  { "type": "x_vulnerable_pct", "pct": 30 },
+                  { "type": "kill_vulnerable", "radius_px": 48, "pct": 20, "ticks": 120 }] }
+        ]);
+    }
+    let expertise =
+        Expertise::parse(file.to_string().as_bytes(), Versions::CURRENT).expect("the expertise");
+    let far = START_Y - 40_000;
+    let mut waves: Vec<_> = (0..3)
+        .map(|_| {
+            wave(
+                1,
+                100,
+                1,
+                enemy(30_000, hold(START_X, far), json!([])),
+                START_X,
+                far,
+            )
+        })
+        .collect();
+    waves[0]["expertise"] = json!({ "hit": 0, "kill": 10 });
+    let mut stage = armed(
+        stage_full(18_000, Some(far_boss()), waves, vec![]),
+        json!({ "preset": { "id": "giant_hammer" } }),
+    );
+    stage.sim_version = 2;
+    let rewards = json!({ "rarities": rarities(), "rewards": [
+        { "id": "reach", "rarity": "common", "effect": "range_pct", "amount": 30, "limit": 2 }
+    ] });
+    let slot = rune_slot(&rewards, 0);
+    let parts = Parts {
+        expertise: Some(expertise),
+        expertise_points: 550,
+        equip_runes: vec![(Rune::Explosion, slot)],
+        ..Parts::default()
+    };
+    let mut e = equipped_in(&stage, rewards, parts, &[], 1);
+    e.step(&[Input::default(), Default::default(), Default::default()]);
+    e.act(PlayerIdx::SOLO, EquipAction::TreePick { option: 0 })
+        .expect("the style pick");
+    let mut culls = 0;
+    let mut ticks = Vec::new();
+    for tick in 1..=600u32 {
+        let input = Input {
+            main: tick % 7 == 0 && tick % 50 > 5,
+            smash: tick % 50 == 3,
+            ..Input::default()
+        };
+        ticks.push(counted3(|| {
+            e.step(&[input, Default::default(), Default::default()])
+        }));
+        culls += e
+            .events()
+            .iter()
+            .filter(|ev| matches!(ev, DomainEvent::Culled { .. }))
+            .count();
+    }
+    (ticks, culls)
+}
+
 /// T1b for the spirit's five effects and its raise per smash: a run whose style names a gauge a
 /// normal step fills, a spirit with the cooldown, press and size effects at every level and
 /// `raise_per_smash` 2, a rune held, tapping and smashing over a crowd, calls the allocator never
