@@ -86,6 +86,7 @@ pub(super) fn entry(w: &World, owner: u8, due: u32, percent: u16, anchor: Repeat
         bleed: 0,
         stack_given: 0,
         queued: 0,
+        from_burst: 0,
     }
 }
 

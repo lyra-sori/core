@@ -1562,6 +1562,7 @@ mod attack_table_tests {
             stagger: None,
             advance: None,
             linger: None,
+            vulnerable: None,
         }
     }
 

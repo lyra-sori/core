@@ -799,6 +799,7 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
     let mut hastened: Vec<Vec<Press>> = Vec::new();
     let mut smash_set = false;
     let mut orbs_set = false;
+    let mut poise_set = false;
     let mut bleed_set = false;
     let mut range_set = false;
     let mut proc_set = false;
@@ -866,6 +867,15 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                         );
                     }
                     orbs_set = true;
+                }
+                StyleKind::RepeatPoise { .. } => {
+                    if poise_set {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the style already deals poise on its repeats".into(),
+                        );
+                    }
+                    poise_set = true;
                 }
                 StyleKind::RepeatBleed { .. } => {
                     if bleed_set {

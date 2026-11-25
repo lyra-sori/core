@@ -31,9 +31,18 @@ pub(super) fn within<T: PartialOrd>(v: T, cap: T, what: &'static str) -> Result<
     }
 }
 
+/// A decoded index must be below its length (ADR-SIM-5 point 9).
+pub(super) fn below<T: PartialOrd>(v: T, len: T, what: &'static str) -> Result<T, DecodeError> {
+    if v < len {
+        Ok(v)
+    } else {
+        Err(DecodeError::Invalid(what))
+    }
+}
+
 /// A decoded bitset holding a bit outside its mask is refused (ADR-SIM-5 point 9). `within` is a
 /// cap and cannot say this: it passes the gaps of a sparse mask.
-pub(super) fn within_mask(v: u8, mask: u8, what: &'static str) -> Result<u8, DecodeError> {
+pub(super) fn within_mask(v: u16, mask: u16, what: &'static str) -> Result<u16, DecodeError> {
     if v & !mask != 0 {
         Err(DecodeError::Invalid(what))
     } else {
@@ -49,14 +58,12 @@ impl Encode for FoeControl {
             hard_controls,
             hard_control_reset,
             knocked_down,
-            exposed,
         } = self;
         flinch.encode(w);
         flinch_immune.encode(w);
         hard_controls.encode(w);
         hard_control_reset.encode(w);
         knocked_down.encode(w);
-        exposed.encode(w);
     }
 }
 
@@ -76,17 +83,12 @@ impl Decode for FoeControl {
             "hard_control_reset past its bound",
         )?;
         let knocked_down = within(r.u16()?, MAX_DOWN_TICKS, "knocked_down past its bound")?;
-        let exposed = within(r.u16()?, MAX_EXPOSED_TICKS, "exposed past its bound")?;
-        if exposed < knocked_down {
-            return Err(DecodeError::Invalid("exposed below knocked_down"));
-        }
         Ok(FoeControl {
             flinch,
             flinch_immune,
             hard_controls,
             hard_control_reset,
             knocked_down,
-            exposed,
         })
     }
 }
@@ -296,8 +298,10 @@ impl Encode for AgentState {
 }
 
 impl Decode for AgentState {
+    /// The knockdown's window (in the store) never falls below the ticks on the ground (in the
+    /// control block): the one check across the two.
     fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
-        Ok(AgentState {
+        let agent = AgentState {
             id: Decode::decode(r)?,
             def: Decode::decode(r)?,
             kind: Decode::decode(r)?,
@@ -319,7 +323,11 @@ impl Decode for AgentState {
             leave: Decode::decode(r)?,
             shrine: Decode::decode(r)?,
             control: Decode::decode(r)?,
-        })
+        };
+        if agent.statuses.exposed < agent.control.knocked_down {
+            return Err(DecodeError::Invalid("exposed below knocked_down"));
+        }
+        Ok(agent)
     }
 }
 
@@ -359,7 +367,7 @@ impl Decode for PartState {
             defence: Decode::decode(r)?,
             offset: Decode::decode(r)?,
             radius: Decode::decode(r)?,
-            statuses: StatusStore::decode(r)?.builtins_only()?,
+            statuses: StatusStore::decode(r)?.builtins_only()?.no_window()?,
         })
     }
 }
@@ -425,7 +433,7 @@ impl Decode for BossState {
             hp: Decode::decode(r)?,
             max_hp: Decode::decode(r)?,
             defence: Decode::decode(r)?,
-            statuses: Decode::decode(r)?,
+            statuses: StatusStore::decode(r)?.no_window()?,
             phase: Decode::decode(r)?,
             phase_age: Decode::decode(r)?,
             invulnerable: Decode::decode(r)?,

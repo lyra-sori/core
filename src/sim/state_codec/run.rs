@@ -47,6 +47,7 @@ impl Encode for Repeat {
             bleed,
             stack_given,
             queued,
+            from_burst,
         } = self;
         owner.encode(w);
         due.encode(w);
@@ -60,6 +61,7 @@ impl Encode for Repeat {
         bleed.encode(w);
         stack_given.encode(w);
         queued.encode(w);
+        from_burst.encode(w);
     }
 }
 
@@ -325,6 +327,11 @@ impl Decode for Repeat {
         if queued > due {
             return Err(DecodeError::Invalid("repeat queued past its due tick"));
         }
+        let from_burst = super::foes::within(
+            r.u8()?,
+            crate::limits::MAX_FROM_BURST,
+            "repeat from_burst past its bound",
+        )?;
         Ok(Repeat {
             owner,
             due,
@@ -338,6 +345,7 @@ impl Decode for Repeat {
             bleed,
             stack_given,
             queued,
+            from_burst,
         })
     }
 }

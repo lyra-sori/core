@@ -10,9 +10,10 @@
 //! it was given (`Stagger::total`) until it ends; the status bar reads it.
 
 use super::World;
+use crate::attack::{MAX_PHASE_VULNERABLE_TICKS, PhaseVulnerable};
 use crate::event::DomainEvent;
 use crate::id::EntityId;
-use crate::limits::MAX_STAGGER_BREAKS;
+use crate::limits::{MAX_PCT, MAX_STAGGER_BREAKS};
 use crate::sim::PlayerIdx;
 use crate::sim::state::{AgentState, Stagger, State, StatusKind, StatusState};
 use crate::sim::world::{AttackIndex, Tuning};
@@ -220,6 +221,34 @@ fn end_flinch(stage: &World, s: &mut State, i: usize, events: &mut Vec<DomainEve
     }
 }
 
+/// The snip: a combo hit of `me`'s whose phase names `vulnerable` puts that status on enemy `i`
+/// if it is an elite and still standing, by the one call every `vulnerable` takes (a second one
+/// stacks). Nothing for a downed or out player, a regular enemy or a dead one. Numbers clamp
+/// again here (ADR-SVC-1). No rng, no state of its own.
+pub(super) fn snip_vulnerable(
+    s: &mut State,
+    me: PlayerIdx,
+    i: usize,
+    v: PhaseVulnerable,
+    events: &mut Vec<DomainEvent>,
+) {
+    let e = &s.enemies[i];
+    if e.hp == 0 || e.elite.is_none() || !s.players[me].is_up() {
+        return;
+    }
+    let pct = u16::try_from(v.pct.clamp(1, MAX_PCT)).unwrap_or(u16::MAX);
+    let ticks = v.ticks.clamp(1, MAX_PHASE_VULNERABLE_TICKS);
+    let source = s.players.id(me);
+    s.add_status(
+        Who::Enemy(i),
+        StatusKind::Vulnerable,
+        source,
+        pct,
+        ticks,
+        events,
+    );
+}
+
 /// Makes enemy `i` flinch when a hit of `poise_damage` reaches its poise (C02): it must name
 /// one, the rules a `flinch_ticks`, and the enemy must be alive, in plain sight, not stunned,
 /// not on the ground, not flinching and not flinch-immune. The flinch cancels its running
@@ -314,12 +343,12 @@ pub(super) fn raised(stage: &World, s: &State, target: Who, vulnerable: u32) -> 
 }
 
 /// Whether a second-hit step may land its second hit on `e`: a regular enemy that is down or
-/// still inside the window its knockdown opened (`FoeControl::exposed`, ADR-SIM-9). A stun's, a
+/// still inside the window its knockdown opened (`StatusStore::exposed`, ADR-SIM-9). A stun's, a
 /// stagger's or a skill's `vulnerable` opens nothing. The first test is implied by the window's
 /// invariant (`exposed >= knocked_down`, an elite never gets either); it keeps a hand-set state
 /// reading right.
 pub(super) fn exposed(e: &AgentState) -> bool {
-    e.elite.is_none() && (e.control.knocked_down > 0 || e.control.exposed > 0)
+    e.elite.is_none() && (e.control.knocked_down > 0 || e.statuses.exposed > 0)
 }
 
 /// The percent `vulnerable` and the down bonus make together, in place of `vulnerable` alone, for
@@ -575,8 +604,8 @@ pub(super) fn land_knock_down(
     let window = u32::from(e.control.knocked_down)
         .saturating_add(after)
         .min(u32::from(crate::limits::MAX_EXPOSED_TICKS));
-    e.control.exposed = e
-        .control
+    e.statuses.exposed = e
+        .statuses
         .exposed
         .max(u16::try_from(window).unwrap_or(crate::limits::MAX_EXPOSED_TICKS));
     if fresh {
@@ -634,7 +663,7 @@ pub(super) fn down_tick(stage: &World, s: &mut State, events: &mut Vec<DomainEve
                 events.push(DomainEvent::KnockdownEnded { target: e.id });
             }
         }
-        e.control.exposed = e.control.exposed.saturating_sub(1);
+        e.statuses.exposed = e.statuses.exposed.saturating_sub(1);
     }
 }
 

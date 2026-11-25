@@ -112,6 +112,7 @@ fn reaching(place: usize, k: usize) -> Swing {
         combo: true,
         poise_damage: None,
         stagger: None,
+        vulnerable: None,
         rune: None,
         once: false,
     }

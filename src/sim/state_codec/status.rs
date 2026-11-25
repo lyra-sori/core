@@ -101,6 +101,7 @@ impl Encode for StatusStore {
             builtin,
             content,
             aura_cooldown,
+            exposed,
         } = self;
         builtin.encode(w);
         content.encode(w);
@@ -109,6 +110,7 @@ impl Encode for StatusStore {
                 cell.encode(w);
             }
         }
+        exposed.encode(w);
     }
 }
 
@@ -130,10 +132,16 @@ impl Decode for StatusStore {
                 *cell = r.u8()?;
             }
         }
+        let exposed = super::foes::within(
+            r.u16()?,
+            crate::limits::MAX_EXPOSED_TICKS,
+            "exposed past its bound",
+        )?;
         Ok(StatusStore {
             builtin,
             content,
             aura_cooldown,
+            exposed,
         })
     }
 }
@@ -158,6 +166,14 @@ impl StatusStore {
     /// companion hold built-ins only.
     pub(super) fn builtins_only(self) -> Result<Self, DecodeError> {
         self.check_builtins_only()?;
+        Ok(self)
+    }
+
+    /// Refuses a knockdown window: no rule writes one on a boss or a part.
+    pub(super) fn no_window(self) -> Result<Self, DecodeError> {
+        if self.exposed != 0 {
+            return Err(DecodeError::Invalid("exposed on a boss or part"));
+        }
         Ok(self)
     }
 

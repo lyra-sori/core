@@ -371,7 +371,7 @@ fn every_agent_boss_and_status_field_moves_the_encoding() {
     each_field_moves_the_encoding!(failures, base, AgentState, |s| &mut s.enemies[0],
         fields: [id, def, kind, key, at, hp, max_hp, defence, age, rules, statuses, aggro, order, orbit_angle, crowded, burst, stun_immune, control, elite, leave, shrine]);
     each_field_moves_the_encoding!(failures, base, FoeControl, |s| &mut s.enemies[0].control,
-        fields: [flinch, flinch_immune, hard_controls, hard_control_reset, knocked_down, exposed]);
+        fields: [flinch, flinch_immune, hard_controls, hard_control_reset, knocked_down]);
     each_field_moves_the_encoding!(failures, base, ShrineState, |s| s.enemies[0].shrine.as_deref_mut().unwrap(),
         fields: [fight, guardians]);
     each_field_moves_the_encoding!(failures, base, LeaveState, |s| s.enemies[0].leave.as_mut().unwrap(),
@@ -387,13 +387,13 @@ fn every_agent_boss_and_status_field_moves_the_encoding() {
     each_field_moves_the_encoding!(failures, base, StatusState, |s| &mut s.players[PlayerIdx::SOLO].statuses[0],
         fields: [kind, source, remaining, total, stacks, value_pct, dot]);
     each_field_moves_the_encoding!(failures, base, StatusStore, |s| &mut s.enemies[0].statuses,
-        fields: [builtin, content, aura_cooldown]);
+        fields: [builtin, content, aura_cooldown, exposed]);
     each_field_moves_the_encoding!(failures, base, ContentStatus, |s| &mut s.enemies[0].statuses.content[0],
         fields: [row, stacks, variant, source, ticks_left, total, value_pct, next_pulse, power]);
     each_field_moves_the_encoding!(failures, base, DotState, |s| s.players[PlayerIdx::SOLO].statuses[0].dot.as_mut().unwrap(),
         fields: [damage, damage_type, atk_up_pct, type_bonus_pct, interval, next_in]);
     each_field_moves_the_encoding!(failures, base, Repeat, |s| &mut s.repeats[0],
-        fields: [owner, due, percent, proc_pct, anchor, attack, phase, damage, width_pct, bleed, stack_given, queued]);
+        fields: [owner, due, percent, proc_pct, anchor, attack, phase, damage, width_pct, bleed, stack_given, queued, from_burst]);
     each_field_moves_the_encoding!(failures, base, StatusBurst, |s| &mut s.status_bursts[0],
         fields: [applier, row, at, power, radius, damage_pct, spread_count, spread_radius, spread_stacks]);
     each_field_moves_the_encoding!(failures, base, Linger, |s| &mut s.lingers[0],
@@ -695,7 +695,7 @@ fn every_saved_field_of_the_state_moves_the_encoding() {
         // `stars` and each career's `offers` are saved together: perturbed as a pair below.
         skip: [stars]);
     each_field_moves_the_encoding!(failures, base, PlayerState, |s| &mut s.players[PlayerIdx::SOLO],
-        fields: [at, hp, max_hp, defence, invulnerable, facing, target, evade_charges, evade_recovering, held, combo, dash, skill, pull, shield, orbits, range_pct, rune_haste_pct, pickup_radius_pct, skill_cooldown_pct, kill_heal, kill_heal_every, kills_counted, crit_chance_pct, crit_damage_pct, echo_hit_pct, burst_pct, burst_radius, burst_depth, burst_depth_extra, type_bonus_pct, runes, aggro, statuses, down_ticks, revive_hold, out, combat, sweep_hits]);
+        fields: [at, hp, max_hp, defence, invulnerable, facing, target, evade_charges, evade_recovering, held, combo, dash, skill, pull, shield, orbits, range_pct, rune_haste_pct, pickup_radius_pct, skill_cooldown_pct, kill_heal, kill_heal_every, kills_counted, crit_chance_pct, crit_damage_pct, echo_hit_pct, burst_pct, burst_radius, burst_depth, burst_depth_extra, type_bonus_pct, runes, aggro, statuses, down_ticks, revive_hold, out, combat, sweep_hits, dragged, stored]);
     each_field_moves_the_encoding!(failures, base, Career, |s| s.players.career_mut(PlayerIdx::SOLO),
         fields: [progress, offer, expertise, stardust, regen, equipment],
         skip: [offers]);
@@ -704,7 +704,7 @@ fn every_saved_field_of_the_state_moves_the_encoding() {
     each_field_moves_the_encoding!(failures, base, EquipSlot, |s| &mut s.players.career_mut(PlayerIdx::SOLO).equipment.slots[0],
         fields: [kind, held, level, expertise]);
     each_field_moves_the_encoding!(failures, base, PlayerCombat, |s| &mut s.players[PlayerIdx::SOLO].combat,
-        fields: [perfect_window, perfect_slow, perfect_cooldown, weapon_gauge, gauge_step_fill, rally, rally_ticks, spirit_level, spirit_decay, counter_window, combo_tempo, giant_trigger, ranged_grace, counter_bonus_step, counter_payout, size_stacks, size_ticks, rune_fire_owed, encore_ticks, encore_ready, step_flags]);
+        fields: [perfect_window, perfect_slow, perfect_cooldown, weapon_gauge, gauge_step_fill, rally, rally_ticks, spirit_level, spirit_decay, counter_window, combo_tempo, giant_trigger, ranged_grace, counter_bonus_step, counter_payout, size_stacks, size_ticks, rune_fire_owed, encore_ticks, encore_ready, step_flags, ride_left, ride_total, accent_count, song_attack_ticks, song_speed_ticks, song_regen_ticks, song_attack_source, song_speed_source, song_regen_source, beat_anchor, element_cycle, harvest_extended]);
     each_field_moves_the_encoding!(failures, base, ComboState, |s| &mut s.players[PlayerIdx::SOLO].combo,
         fields: [path, depth, dash, buffered, running, window_left, dash_strike_left, charge, hold, released, hand, auto_path, auto_depth, levels, auto_levels, charge_auto]);
     each_field_moves_the_encoding!(failures, base, SkillSlot, |s| s.players[PlayerIdx::SOLO].skill.as_mut().unwrap(),
@@ -769,7 +769,6 @@ fn the_enemy_combat_fields_are_bounded_at_decode() {
         hard_controls: MAX_CONTROL_REPEATS,
         hard_control_reset: MAX_CONTROL_RESET_TICKS,
         knocked_down: MAX_DOWN_TICKS,
-        exposed: MAX_EXPOSED_TICKS,
     };
     round_trip(&at_cap);
     let refused = |f: &dyn Fn(&mut FoeControl)| {
@@ -785,7 +784,6 @@ fn the_enemy_combat_fields_are_bounded_at_decode() {
     refused(&|c| c.hard_controls += 1);
     refused(&|c| c.hard_control_reset += 1);
     refused(&|c| c.knocked_down += 1);
-    refused(&|c| c.exposed += 1);
 
     let at_cap = Stagger {
         gauge: MAX_STAGGER,
@@ -817,39 +815,73 @@ fn the_enemy_combat_fields_are_bounded_at_decode() {
     }
 }
 
-/// The bytes of one `FoeControl` block: five fields and the exposed window (format 17).
-fn foe_control_block(knocked_down: u16, exposed: u16) -> Vec<u8> {
+/// The bytes of one `FoeControl` block: its five fields (the knockdown's window lives in the
+/// status store from format 19).
+fn foe_control_block(knocked_down: u16) -> Vec<u8> {
     let mut b = Vec::new();
     b.extend(0u16.to_le_bytes()); // flinch
     b.extend(0u16.to_le_bytes()); // flinch_immune
     b.push(0); // hard_controls
     b.extend(0u16.to_le_bytes()); // hard_control_reset
     b.extend(knocked_down.to_le_bytes());
-    b.extend(exposed.to_le_bytes());
     b
 }
 
-/// A foe's control block is 11 bytes: the exposed window follows `knocked_down` (ADR-SAVE-4).
+/// A foe's control block is nine bytes: the window left it for the status store (ADR-SAVE-4).
 #[test]
-fn an_encoded_default_foe_control_is_eleven_bytes() {
+fn an_encoded_default_foe_control_is_nine_bytes() {
     use crate::sim::state::FoeControl;
-    assert_eq!(to_bytes(&FoeControl::default()).len(), 11);
-    assert_eq!(to_bytes(&FoeControl::default()), foe_control_block(0, 0));
+    assert_eq!(to_bytes(&FoeControl::default()).len(), 9);
+    assert_eq!(to_bytes(&FoeControl::default()), foe_control_block(0));
 }
 
-/// The window is held to `MAX_EXPOSED_TICKS` and never below the knockdown it extends
+/// The window is held to `MAX_EXPOSED_TICKS` in the store and never below the knockdown it
+/// extends, which `AgentState::decode` checks across the two blocks; a boss and a part hold none
 /// (ADR-SIM-5 point 9).
 #[test]
-fn a_foe_control_block_with_a_bad_exposed_window_is_refused() {
-    use crate::sim::state::FoeControl;
-    let refused = |bytes: Vec<u8>, what: &str| match from_bytes::<FoeControl>(&bytes) {
+fn the_exposed_window_is_bounded_in_the_store_and_against_the_knockdown() {
+    use crate::sim::state::{AgentState, StatusStore};
+    let store = |exposed: u16| StatusStore {
+        exposed,
+        ..StatusStore::default()
+    };
+    // The store alone: the cap, with the window's two bytes last.
+    let at_cap = store(480);
+    round_trip_hashed(&at_cap);
+    assert_eq!(
+        to_bytes(&at_cap)[to_bytes(&at_cap).len() - 2..],
+        480u16.to_le_bytes()
+    );
+    let refused = |bytes: Vec<u8>, what: &str| match from_bytes::<StatusStore>(&bytes) {
         Err(DecodeError::Invalid(m)) => assert!(m.contains(what), "{m}"),
         other => panic!("not refused as {what}: {other:?}"),
     };
-    refused(foe_control_block(0, 481), "exposed past its bound");
-    refused(foe_control_block(5, 4), "exposed below knocked_down");
-    assert!(from_bytes::<FoeControl>(&foe_control_block(5, 5)).is_ok());
-    assert!(from_bytes::<FoeControl>(&foe_control_block(0, 480)).is_ok());
+    refused(to_bytes(&store(481)), "exposed past its bound");
+    // An agent: the window below the knockdown is refused, at it is not.
+    let agent = |down: u16, exposed: u16| {
+        let mut s = base();
+        s.enemies[0].control.knocked_down = down;
+        s.enemies[0].statuses.exposed = exposed;
+        s.enemies[0].clone()
+    };
+    match from_bytes::<AgentState>(&to_bytes(&agent(5, 4))) {
+        Err(DecodeError::Invalid(m)) => assert!(m.contains("exposed below knocked_down"), "{m}"),
+        other => panic!("not refused: {other:?}"),
+    }
+    round_trip_hashed(&agent(5, 5));
+    round_trip_hashed(&agent(0, 480));
+    // A boss and a part hold none.
+    let mut s = base();
+    s.boss.as_mut().unwrap().statuses.exposed = 1;
+    assert!(
+        from_bytes::<crate::sim::state::BossState>(&to_bytes(s.boss.as_ref().unwrap())).is_err()
+    );
+    let mut s = base();
+    s.boss.as_mut().unwrap().parts[0].statuses.exposed = 1;
+    assert!(
+        from_bytes::<crate::sim::state::PartState>(&to_bytes(&s.boss.as_ref().unwrap().parts[0]))
+            .is_err()
+    );
 }
 
 /// Each cap of the player combat fields: the value at the cap decodes and round-trips, one past
@@ -880,6 +912,18 @@ fn the_player_combat_fields_are_bounded_at_decode() {
         encore_ticks: MAX_ENCORE_TICKS,
         encore_ready: MAX_ENCORE_READY,
         step_flags: MAX_STEP_FLAGS,
+        ride_left: MAX_RIDE_TICKS,
+        ride_total: MAX_RIDE_TICKS,
+        accent_count: MAX_ACCENT_EVERY,
+        song_attack_ticks: MAX_SONG_TICKS,
+        song_speed_ticks: MAX_SONG_TICKS,
+        song_regen_ticks: MAX_SONG_TICKS,
+        song_attack_source: MAX_PLAYERS - 1,
+        song_speed_source: MAX_PLAYERS - 1,
+        song_regen_source: MAX_PLAYERS - 1,
+        beat_anchor: 0,
+        element_cycle: MAX_CYCLE_LEN - 1,
+        harvest_extended: MAX_HARVEST_EXTEND_TICKS,
     };
     round_trip(&at_cap);
     let refused = |f: &dyn Fn(&mut PlayerCombat)| {
@@ -915,23 +959,29 @@ fn the_player_combat_fields_are_bounded_at_decode() {
     refused(&|c| c.encore_ready += 1);
     refused(&|c| c.encore_ready = 255);
     // A mask, not a cap: any bit outside `MAX_STEP_FLAGS` is refused, a valid bit beside it too.
-    refused(&|c| c.step_flags = 64);
-    refused(&|c| c.step_flags = 65);
-    refused(&|c| c.step_flags = 0x80);
-    refused(&|c| c.step_flags = 0xFF);
-    for ok in 0..=63 {
+    assert_eq!(MAX_STEP_FLAGS, 511);
+    for bad in [512u16, 1 << 9, 513, 0x8000, 0xFFFF] {
+        refused(&|c| c.step_flags = bad);
+    }
+    for ok in 0..=511u16 {
         let mut c = at_cap;
         c.step_flags = ok;
         round_trip(&c);
     }
-    // The flags are the last byte of the block, and only that byte differs.
+    for bit in 0..9 {
+        let mut c = at_cap;
+        c.step_flags = 1 << bit;
+        round_trip_hashed(&c);
+    }
+    // The flags are two bytes; only they differ between a set and a clear block.
     let (mut set, mut clear) = (at_cap, at_cap);
     (set.step_flags, clear.step_flags) = (STEP_FLAG_OUTER_PAID, 0);
     let (a, b) = (to_bytes(&set), to_bytes(&clear));
     assert_eq!(a.len(), b.len());
-    let n = a.len();
-    assert_eq!(a[..n - 1], b[..n - 1]);
-    assert_eq!((a[n - 1], b[n - 1]), (1, 0));
+    let flags_at = a.len() - 21;
+    assert_eq!(a[..flags_at - 2], b[..flags_at - 2]);
+    assert_eq!(a[flags_at..], b[flags_at..]);
+    assert_eq!((a[flags_at - 2], b[flags_at - 2]), (1, 0));
     assert_ne!(hash_of(&set), hash_of(&clear));
     round_trip_hashed(&set);
 
@@ -989,6 +1039,7 @@ fn the_repeat_queue_is_bounded_at_decode() {
         bleed: 3,
         stack_given: MAX_STACK_GIVEN,
         queued: 9,
+        from_burst: MAX_FROM_BURST,
     };
     round_trip_hashed(&place);
     let full = Repeat {
@@ -1018,11 +1069,16 @@ fn the_repeat_queue_is_bounded_at_decode() {
         width_pct: crate::rewards::MAX_RANGE_PCT + 1,
         ..place
     });
-    // `stack_given` and `queued` come after `bleed`: the bleed byte is the sixth from the end.
+    // `stack_given`, `queued` and `from_burst` come after `bleed`: the bleed byte is the seventh
+    // from the end.
     let placed = to_bytes(&place);
-    assert_eq!(placed[placed.len() - 6], 3);
-    assert_eq!(placed[placed.len() - 5], 1);
-    assert_eq!(placed[placed.len() - 4..], 9u32.to_le_bytes());
+    assert_eq!(placed[placed.len() - 7], 3);
+    assert_eq!(placed[placed.len() - 6], 1);
+    assert_eq!(
+        placed[placed.len() - 5..placed.len() - 1],
+        9u32.to_le_bytes()
+    );
+    assert_eq!(placed[placed.len() - 1], 1);
     refused(&Repeat {
         stack_given: MAX_STACK_GIVEN + 1,
         ..place
@@ -1335,7 +1391,7 @@ fn bytes_of(s: &State) -> Vec<u8> {
 fn a_knocked_down_enemy_round_trips_with_an_equal_hash() {
     let mut s = base();
     s.enemies[0].control.knocked_down = 17;
-    s.enemies[0].control.exposed = 17;
+    s.enemies[0].statuses.exposed = 17;
     round_trip_hashed(&s.enemies[0]);
 }
 
@@ -1344,7 +1400,7 @@ fn a_knocked_down_enemy_round_trips_with_an_equal_hash() {
 fn an_exposed_enemy_round_trips_with_an_equal_hash() {
     let mut s = base();
     s.enemies[0].control.knocked_down = 3;
-    s.enemies[0].control.exposed = 63;
+    s.enemies[0].statuses.exposed = 63;
     round_trip_hashed(&s.enemies[0]);
 }
 
@@ -1645,4 +1701,206 @@ fn the_status_store_and_the_burst_queue_refuse_what_is_past_their_bounds() {
     let mut s = base();
     s.boss.as_mut().unwrap().parts[0].statuses.aura_cooldown[1][1] = 1;
     assert!(refused(&s), "a cooldown on a boss part");
+}
+
+/// Each scalar row of the player's mode state is held to its cap at decode: the value at the cap
+/// round-trips with an equal hash, one past it is refused ("<field> past its bound").
+#[test]
+fn a_scalar_row_past_its_cap_is_refused() {
+    use crate::limits::*;
+    use crate::sim::state::PlayerCombat;
+    let at_cap = PlayerCombat {
+        ride_left: MAX_RIDE_TICKS,
+        ride_total: MAX_RIDE_TICKS,
+        accent_count: MAX_ACCENT_EVERY,
+        song_attack_ticks: MAX_SONG_TICKS,
+        song_speed_ticks: MAX_SONG_TICKS,
+        song_regen_ticks: MAX_SONG_TICKS,
+        song_attack_source: 2,
+        song_speed_source: 2,
+        song_regen_source: 2,
+        element_cycle: MAX_CYCLE_LEN - 1,
+        harvest_extended: MAX_HARVEST_EXTEND_TICKS,
+        ..PlayerCombat::default()
+    };
+    round_trip_hashed(&at_cap);
+    let refused = |f: &dyn Fn(&mut PlayerCombat), what: &str| {
+        let mut c = at_cap;
+        f(&mut c);
+        match from_bytes::<PlayerCombat>(&to_bytes(&c)) {
+            Err(DecodeError::Invalid(m)) => assert!(m.contains(what), "{m}"),
+            other => panic!("not refused as {what}: {other:?}"),
+        }
+    };
+    refused(&|c| c.ride_left += 1, "ride_left past its bound");
+    refused(&|c| c.ride_total += 1, "ride_total past its bound");
+    refused(&|c| c.accent_count += 1, "accent_count past its bound");
+    refused(
+        &|c| c.song_attack_ticks += 1,
+        "song_attack_ticks past its bound",
+    );
+    refused(
+        &|c| c.song_speed_ticks += 1,
+        "song_speed_ticks past its bound",
+    );
+    refused(
+        &|c| c.song_regen_ticks += 1,
+        "song_regen_ticks past its bound",
+    );
+    refused(
+        &|c| c.harvest_extended += 1,
+        "harvest_extended past its bound",
+    );
+    refused(
+        &|c| c.element_cycle = MAX_CYCLE_LEN,
+        "element_cycle past its bound",
+    );
+    refused(
+        &|c| c.song_attack_source = 3,
+        "song_attack_source past its bound",
+    );
+    refused(
+        &|c| c.song_speed_source = 3,
+        "song_speed_source past its bound",
+    );
+    refused(
+        &|c| c.song_regen_source = 3,
+        "song_regen_source past its bound",
+    );
+    for field in 0..3 {
+        refused(
+            &|c| match field {
+                0 => c.song_attack_ticks = u16::MAX,
+                1 => c.song_speed_ticks = u16::MAX,
+                _ => c.song_regen_ticks = u16::MAX,
+            },
+            "past its bound",
+        );
+    }
+    // A non-zero source with a zero timer is accepted.
+    let mut idle = at_cap;
+    idle.song_attack_ticks = 0;
+    round_trip_hashed(&idle);
+}
+
+/// The two lists of the player's mode state are refused out of range, as the swing's record is.
+#[test]
+fn a_list_row_is_refused_out_of_range() {
+    use crate::sim::state::StoredStep;
+    let with = |dragged: &[u32], stored: &[StoredStep]| {
+        let mut p = solo(&base()).clone();
+        p.dragged = dragged.iter().copied().collect();
+        p.stored = stored.iter().copied().collect();
+        p
+    };
+    let step = |path: u32, depth: u8, song: u8| StoredStep { path, depth, song };
+    let refused = |dragged: &[u32], stored: &[StoredStep]| {
+        assert!(
+            matches!(
+                from_bytes::<PlayerState>(&to_bytes(&with(dragged, stored))),
+                Err(DecodeError::Invalid(_))
+            ),
+            "{dragged:?} {stored:?}"
+        );
+    };
+    let ok = |dragged: &[u32], stored: &[StoredStep]| round_trip_hashed(&with(dragged, stored));
+    let twelve: Vec<u32> = (3..15).collect();
+    ok(&twelve, &[step(0b100000, 6, 2), step(1, 1, 0)]);
+    ok(&[], &[]);
+    refused(&[5, 4], &[]);
+    refused(&[5, 5], &[]);
+    refused(&[2], &[]);
+    refused(&[1 << 24], &[]);
+    refused(&[], &[step(1, 0, 0)]);
+    refused(&[], &[step(1, 7, 0)]);
+    refused(&[], &[step(0b1000000, 6, 0)]);
+    refused(&[], &[step(1, 1, 3)]);
+    // The lists' capacities are checked on the bytes: 13 entries and 3 stored steps.
+    let mut p = with(&twelve, &[]);
+    let mut bytes = to_bytes(&p);
+    let at = bytes.len() - 8 - 4 * 12;
+    bytes[at..at + 4].copy_from_slice(&13u32.to_le_bytes());
+    bytes.splice(at + 4 + 48..at + 4 + 48, 99u32.to_le_bytes());
+    assert!(matches!(
+        from_bytes::<PlayerState>(&bytes),
+        Err(DecodeError::Invalid(_))
+    ));
+    p.stored = [step(1, 1, 0); 2].into_iter().collect();
+    let mut bytes = to_bytes(&p);
+    let at = bytes.len() - 2 * 6;
+    bytes[at - 4..at].copy_from_slice(&3u32.to_le_bytes());
+    bytes.extend_from_slice(&[1, 0, 0, 0, 1, 0]);
+    assert!(matches!(
+        from_bytes::<PlayerState>(&bytes),
+        Err(DecodeError::Invalid(_))
+    ));
+}
+
+/// `from_burst` is a flag after `queued`: 2 is refused, 0 and 1 round-trip at one length.
+#[test]
+fn a_repeat_from_burst_past_its_bound_is_refused() {
+    use crate::sim::state::{Repeat, RepeatAnchor};
+    let repeat = |from_burst: u8| Repeat {
+        owner: 0,
+        due: 9,
+        percent: 50,
+        proc_pct: None,
+        anchor: RepeatAnchor::HitList(Default::default()),
+        attack: crate::sim::AttackIndex(0),
+        phase: 0,
+        damage: 10,
+        width_pct: 0,
+        bleed: 0,
+        stack_given: 0,
+        queued: 0,
+        from_burst,
+    };
+    assert_eq!(
+        from_bytes::<Repeat>(&to_bytes(&repeat(2))),
+        Err(DecodeError::Invalid("repeat from_burst past its bound"))
+    );
+    round_trip_hashed(&repeat(1));
+    round_trip_hashed(&repeat(0));
+    assert_eq!(to_bytes(&repeat(0)).len(), to_bytes(&repeat(1)).len());
+    assert_ne!(hash_of(&repeat(0)), hash_of(&repeat(1)));
+}
+
+/// The player block ends `sweep_hits`, then `dragged`, then `stored`, each a `u32` length and its
+/// items: with a hit record and both new lists empty the block ends the record's bytes and
+/// `00 00 00 00` twice; with every list filled the three tails follow in that order, a stored
+/// step as `path` (`u32`), `depth` and `song` (a byte each) (ADR-SIM-3, ADR-SAVE-4).
+#[test]
+fn the_player_block_ends_sweep_hits_dragged_stored_in_that_order() {
+    use crate::sim::state::StoredStep;
+    let mut p = solo(&base()).clone();
+    p.sweep_hits = [5u32].into_iter().map(EntityId).collect();
+    p.dragged.clear();
+    p.stored.clear();
+    let mut want = Vec::new();
+    want.extend(1u32.to_le_bytes());
+    want.extend(5u32.to_le_bytes());
+    want.extend([0u8; 4]);
+    want.extend([0u8; 4]);
+    let got = to_bytes(&p);
+    assert_eq!(&got[got.len() - want.len()..], &want[..], "empty lists");
+
+    p.dragged = [3u32, 4].into_iter().collect();
+    p.stored = [StoredStep {
+        path: 0b101,
+        depth: 3,
+        song: 2,
+    }]
+    .into_iter()
+    .collect();
+    let mut want = Vec::new();
+    want.extend(1u32.to_le_bytes());
+    want.extend(5u32.to_le_bytes());
+    want.extend(2u32.to_le_bytes());
+    want.extend(3u32.to_le_bytes());
+    want.extend(4u32.to_le_bytes());
+    want.extend(1u32.to_le_bytes());
+    want.extend(0b101u32.to_le_bytes());
+    want.extend([3u8, 2u8]);
+    let got = to_bytes(&p);
+    assert_eq!(&got[got.len() - want.len()..], &want[..], "filled lists");
 }

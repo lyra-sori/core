@@ -165,30 +165,56 @@ pub const MAX_ENCORE_TICKS: u16 = 1_800;
 pub const MAX_ENCORE_READY: u8 = 1;
 /// Whether a throw's repeats already gave their stack (a flag).
 pub const MAX_STACK_GIVEN: u8 = 1;
-/// The per-step flag bits (a bitset in `PlayerCombat::step_flags`, bits 0 to 5): bit 0 is set
+/// The per-step flag bits (a bitset in `PlayerCombat::step_flags`, bits 0 to 8): bit 0 is set
 /// when the outer-half gauge bonus is paid this step.
-pub const STEP_FLAG_OUTER_PAID: u8 = 1 << 0;
+pub const STEP_FLAG_OUTER_PAID: u16 = 1 << 0;
 /// Bit 1: the step already gave its one size stack (at its first landed hit).
-pub const STEP_FLAG_STACK_GIVEN: u8 = 1 << 1;
+pub const STEP_FLAG_STACK_GIVEN: u16 = 1 << 1;
 /// Bit 2: the step's hits pull what they hit, stamped at the step's start from the spirit level.
-pub const STEP_FLAG_NORMAL_PULL: u8 = 1 << 2;
+pub const STEP_FLAG_NORMAL_PULL: u16 = 1 << 2;
 /// Bit 3: the step's swing hit the boss, its body or a part, while the boss was staggered (read
 /// when the hit landed, before that hit's own stagger fill): the encore's boss clause.
-pub const STEP_FLAG_BOSS_STAGGERED: u8 = 1 << 3;
+pub const STEP_FLAG_BOSS_STAGGERED: u16 = 1 << 3;
 /// Bit 4: the step is one of the style's knockdown steps, stamped at the step's start: its hits
 /// knock a regular enemy down and fill a resisting target's gauge.
-pub const STEP_FLAG_KNOCKDOWN: u8 = 1 << 4;
+pub const STEP_FLAG_KNOCKDOWN: u16 = 1 << 4;
 /// Bit 5: the step is one of the style's second-hit steps, stamped at the step's start: its hits
 /// on an enemy already down deal a second hit.
-pub const STEP_FLAG_SECOND_HIT: u8 = 1 << 5;
+pub const STEP_FLAG_SECOND_HIT: u16 = 1 << 5;
+/// Bit 6: the step landed on the beat of the style's rhythm.
+pub const STEP_FLAG_ON_BEAT: u16 = 1 << 6;
+/// Bit 7: the step is an accent step of the style.
+pub const STEP_FLAG_ACCENT: u16 = 1 << 7;
+/// Bit 8: the step released a stored step.
+pub const STEP_FLAG_STORED_RELEASE: u16 = 1 << 8;
 /// The step flags a decode accepts, a mask: every bit a rule may set (a later bit is added to this
 /// OR). Tuning value: bounds a decode and fixes no behaviour (ADR-SIM-5 point 9).
-pub const MAX_STEP_FLAGS: u8 = STEP_FLAG_OUTER_PAID
+pub const MAX_STEP_FLAGS: u16 = STEP_FLAG_OUTER_PAID
     | STEP_FLAG_STACK_GIVEN
     | STEP_FLAG_NORMAL_PULL
     | STEP_FLAG_BOSS_STAGGERED
     | STEP_FLAG_KNOCKDOWN
-    | STEP_FLAG_SECOND_HIT;
+    | STEP_FLAG_SECOND_HIT
+    | STEP_FLAG_ON_BEAT
+    | STEP_FLAG_ACCENT
+    | STEP_FLAG_STORED_RELEASE;
+const _: () = assert!(MAX_STEP_FLAGS == 511);
+/// Ticks a ride has left, and its total (placeholder, ADR-SIM-5 point 9).
+pub const MAX_RIDE_TICKS: u16 = 360;
+/// The accent counter: hits between accents (placeholder).
+pub const MAX_ACCENT_EVERY: u8 = 8;
+/// Ticks left of one song (placeholder).
+pub const MAX_SONG_TICKS: u16 = 3_600;
+/// The element cycle's length; its index is below this (placeholder).
+pub const MAX_CYCLE_LEN: u8 = 4;
+/// Ticks a harvest extension adds (placeholder).
+pub const MAX_HARVEST_EXTEND_TICKS: u16 = 300;
+/// Foes a ride, evade attack or smash carries at once (placeholder).
+pub const MAX_DRAGGED: u8 = 12;
+/// Stored finishers a player holds at once (placeholder).
+pub const MAX_STORED_SLOTS: u8 = 2;
+/// Whether a queued repeat came from a burst (a flag).
+pub const MAX_FROM_BURST: u8 = 1;
 /// Lingering areas alive at once; held below `MAX_ZONES_ALIVE`, inside which the placement check
 /// will count them once a rule opens one.
 pub const MAX_LINGERS_ALIVE: usize = 16;
@@ -358,13 +384,24 @@ pub const LIMITS: &[LimitEntry] = &[
     LimitEntry::new("MAX_ENCORE_TICKS", "1800", "ticks", "ADR-SIM-5"),
     LimitEntry::new("MAX_ENCORE_READY", "1", "flag", "ADR-SIM-5"),
     LimitEntry::new("MAX_STACK_GIVEN", "1", "flag", "ADR-SIM-5"),
-    LimitEntry::new("MAX_STEP_FLAGS", "63", "mask", "ADR-SIM-5"),
+    LimitEntry::new("MAX_STEP_FLAGS", "511", "mask", "ADR-SIM-5"),
     LimitEntry::new("STEP_FLAG_OUTER_PAID", "1", "bit", "ADR-SIM-5"),
     LimitEntry::new("STEP_FLAG_STACK_GIVEN", "2", "bit", "ADR-SIM-5"),
     LimitEntry::new("STEP_FLAG_NORMAL_PULL", "4", "bit", "ADR-SIM-5"),
     LimitEntry::new("STEP_FLAG_BOSS_STAGGERED", "8", "bit", "ADR-SIM-5"),
     LimitEntry::new("STEP_FLAG_KNOCKDOWN", "16", "bit", "ADR-SIM-5"),
     LimitEntry::new("STEP_FLAG_SECOND_HIT", "32", "bit", "ADR-SIM-5"),
+    LimitEntry::new("STEP_FLAG_ON_BEAT", "64", "bit", "ADR-SIM-5"),
+    LimitEntry::new("STEP_FLAG_ACCENT", "128", "bit", "ADR-SIM-5"),
+    LimitEntry::new("STEP_FLAG_STORED_RELEASE", "256", "bit", "ADR-SIM-5"),
+    LimitEntry::new("MAX_RIDE_TICKS", "360", "ticks", "ADR-SIM-5"),
+    LimitEntry::new("MAX_ACCENT_EVERY", "8", "hits", "ADR-SIM-5"),
+    LimitEntry::new("MAX_SONG_TICKS", "3600", "ticks", "ADR-SIM-5"),
+    LimitEntry::new("MAX_CYCLE_LEN", "4", "entries", "ADR-SIM-5"),
+    LimitEntry::new("MAX_HARVEST_EXTEND_TICKS", "300", "ticks", "ADR-SIM-5"),
+    LimitEntry::new("MAX_DRAGGED", "12", "entries", "ADR-SIM-5"),
+    LimitEntry::new("MAX_STORED_SLOTS", "2", "entries", "ADR-SIM-5"),
+    LimitEntry::new("MAX_FROM_BURST", "1", "flag", "ADR-SIM-5"),
     LimitEntry::new("MAX_LINGERS_ALIVE", "16", "entries", "ADR-SIM-5"),
     LimitEntry::new("MAX_LINGERS_PER_OWNER", "4", "entries", "ADR-SIM-5"),
     LimitEntry::new("MAX_LINGER_TICKS", "1800", "ticks", "ADR-SIM-5"),
@@ -590,13 +627,24 @@ mod tests {
             ("MAX_ENCORE_TICKS", "1800", "ticks"),
             ("MAX_ENCORE_READY", "1", "flag"),
             ("MAX_STACK_GIVEN", "1", "flag"),
-            ("MAX_STEP_FLAGS", "63", "mask"),
+            ("MAX_STEP_FLAGS", "511", "mask"),
             ("STEP_FLAG_OUTER_PAID", "1", "bit"),
             ("STEP_FLAG_STACK_GIVEN", "2", "bit"),
             ("STEP_FLAG_NORMAL_PULL", "4", "bit"),
             ("STEP_FLAG_BOSS_STAGGERED", "8", "bit"),
             ("STEP_FLAG_KNOCKDOWN", "16", "bit"),
             ("STEP_FLAG_SECOND_HIT", "32", "bit"),
+            ("STEP_FLAG_ON_BEAT", "64", "bit"),
+            ("STEP_FLAG_ACCENT", "128", "bit"),
+            ("STEP_FLAG_STORED_RELEASE", "256", "bit"),
+            ("MAX_RIDE_TICKS", "360", "ticks"),
+            ("MAX_ACCENT_EVERY", "8", "hits"),
+            ("MAX_SONG_TICKS", "3600", "ticks"),
+            ("MAX_CYCLE_LEN", "4", "entries"),
+            ("MAX_HARVEST_EXTEND_TICKS", "300", "ticks"),
+            ("MAX_DRAGGED", "12", "entries"),
+            ("MAX_STORED_SLOTS", "2", "entries"),
+            ("MAX_FROM_BURST", "1", "flag"),
             ("MAX_LINGERS_ALIVE", "16", "entries"),
             ("MAX_LINGERS_PER_OWNER", "4", "entries"),
             ("MAX_LINGER_TICKS", "1800", "ticks"),

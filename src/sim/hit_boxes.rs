@@ -61,4 +61,6 @@ mod outer_tests;
 #[cfg(test)]
 mod party_tests;
 #[cfg(test)]
+mod snip_tests;
+#[cfg(test)]
 mod sweep_tests;

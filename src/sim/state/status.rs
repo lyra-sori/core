@@ -26,6 +26,13 @@ pub(crate) struct StatusStore {
     pub content: InlineVec<ContentStatus, { crate::limits::MAX_CONTENT_SLOTS }>,
     /// The aura's cooldowns, per player slot and source (normals, smashes, rune, area).
     pub aura_cooldown: [[u8; AURA_SOURCES]; crate::id::MAX_PLAYERS as usize],
+    /// Exposed ticks: the ticks left of the window a knockdown opens, the fall and the
+    /// `vulnerable_after` that outlasts it. Written only by a knockdown (`land_knock_down`),
+    /// counted down by `down_tick`, never below `FoeControl::knocked_down`; a stun's, a stagger's
+    /// or a skill's `vulnerable` never writes it. A second-hit step reads it through
+    /// `stun::exposed` (ADR-SIM-9); the snapshot does not show it. Only an enemy or a companion
+    /// holds a non-zero one (decode refuses it on a boss and a part).
+    pub exposed: u16,
 }
 
 /// The statuses of a player: the built-ins and nothing else (ADR-SIM-5). A player holds no
@@ -88,11 +95,13 @@ impl Clone for StatusStore {
             builtin,
             content,
             aura_cooldown,
+            exposed,
         } = self;
         StatusStore {
             builtin: *builtin,
             content: *content,
             aura_cooldown: *aura_cooldown,
+            exposed: *exposed,
         }
     }
 
@@ -102,15 +111,18 @@ impl Clone for StatusStore {
             builtin,
             content,
             aura_cooldown,
+            exposed,
         } = self;
         let StatusStore {
             builtin: s_builtin,
             content: s_content,
             aura_cooldown: s_aura_cooldown,
+            exposed: s_exposed,
         } = source;
         builtin.clone_live_from(s_builtin);
         content.clone_live_from(s_content);
         *aura_cooldown = *s_aura_cooldown;
+        *exposed = *s_exposed;
     }
 }
 

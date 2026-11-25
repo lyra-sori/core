@@ -202,7 +202,10 @@ fn an_agent_is_all_its_fields_with_a_tag_for_each_option() {
         defence: 10,
         age: 11,
         rules: Default::default(),
-        statuses: Default::default(),
+        statuses: crate::sim::state::StatusStore {
+            exposed: 20,
+            ..Default::default()
+        },
         aggro: 12,
         order: None,
         orbit_angle: -13,
@@ -215,7 +218,6 @@ fn an_agent_is_all_its_fields_with_a_tag_for_each_option() {
             hard_controls: 17,
             hard_control_reset: 18,
             knocked_down: 19,
-            exposed: 20,
         },
         elite: None,
         leave: None,
@@ -235,6 +237,7 @@ fn an_agent_is_all_its_fields_with_a_tag_for_each_option() {
     live.extend(0u32.to_le_bytes()); // statuses: none
     live.extend(0u32.to_le_bytes()); // status content: none
     live.extend([0u8; 12]); // aura cooldowns
+    live.extend(20u16.to_le_bytes()); // statuses.exposed
     live.extend(12u32.to_le_bytes()); // aggro
     live.push(0); // order: none
     live.extend((-13i32).to_le_bytes()); // orbit_angle
@@ -249,7 +252,6 @@ fn an_agent_is_all_its_fields_with_a_tag_for_each_option() {
     live.push(17); // control.hard_controls
     live.extend(18u16.to_le_bytes()); // control.hard_control_reset
     live.extend(19u16.to_le_bytes()); // control.knocked_down
-    live.extend(20u16.to_le_bytes()); // control.exposed
     assert_eq!(hash_of(&a), fnv1a64(&live));
 }
 
@@ -317,8 +319,8 @@ fn a_store_hashes_as_its_list_does() {
     ));
     // Applied order, not kind order: Slow, AtkUp, Bleed.
     // The list's bytes, then an empty `content` (a zero length) and twelve zero
-    // cooldown bytes (3 players x 4 sources).
-    let tail = [0u8; 4 + 12];
+    // cooldown bytes (3 players x 4 sources), then the knockdown's window (a `u16`).
+    let tail = [0u8; 4 + 12 + 2];
     let mut with_tail = to_bytes(&store.builtin);
     with_tail.extend(tail);
     assert_eq!(to_bytes(&store), with_tail);
@@ -328,4 +330,34 @@ fn a_store_hashes_as_its_list_does() {
         b.stable_hash(&mut h);
     }
     assert_eq!(hash_of(&store), h.finish());
+}
+
+/// The player's two lists hash as their live items (a length, then each item): a list with a
+/// popped item, whose dead slot is non-zero, hashes as a fresh one of the same live items, and a
+/// stored step is its `path`, `depth` and `song` in that order (ADR-SIM-3).
+#[test]
+fn the_lists_hash_as_their_live_items() {
+    use crate::inline::InlineVec;
+    use crate::sim::state::StoredStep;
+    let mut popped: InlineVec<u32, 12> = [3u32, 4, 99].into_iter().collect();
+    assert_eq!(popped.pop(), Some(99));
+    let fresh: InlineVec<u32, 12> = [3u32, 4].into_iter().collect();
+    assert_eq!(hash_of(&popped), hash_of(&fresh));
+
+    let step = StoredStep {
+        path: 0b101,
+        depth: 3,
+        song: 2,
+    };
+    let mut dead: InlineVec<StoredStep, 2> = [step, step].into_iter().collect();
+    dead.pop();
+    let one: InlineVec<StoredStep, 2> = [step].into_iter().collect();
+    assert_eq!(hash_of(&dead), hash_of(&one));
+
+    let mut h = StateHasher::new();
+    1u32.stable_hash(&mut h);
+    0b101u32.stable_hash(&mut h);
+    3u8.stable_hash(&mut h);
+    2u8.stable_hash(&mut h);
+    assert_eq!(hash_of(&one), h.finish());
 }

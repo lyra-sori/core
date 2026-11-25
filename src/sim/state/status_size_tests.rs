@@ -6,20 +6,20 @@ use super::*;
 use crate::limits::{MAX_BUILTIN_SLOTS, MAX_CONTENT_SLOTS, MAX_PENDING_BURSTS};
 use std::mem::size_of;
 
-/// The bars of the store's budget: an enemy's store at most 520 bytes, 260 of them at most 132 KiB.
+/// The bars of the store's budget: an enemy's store at most 520 bytes, 260 of them at most 133 KiB.
 const PER_ENEMY_BAR: usize = 520;
-const TOTAL_BAR: usize = 132 * 1024;
+const TOTAL_BAR: usize = 133 * 1024;
 
 // The three-player worst-case engine (`party_case::worst_tick_3p`): 260 enemies, 4 companions and
 // the boss's store (no parts), each enemy with bleed, poison and burn on it, and an empty queue.
 // A live copy writes 14 B for a store with no status and 132 B more for each of those three
 // (265 x 14 + 260 x 132 + the boss's three and the players' built-ins = 38,165); a whole copy
-// writes 265 x 516 + 3 x 356 + the queue's reserved 500 x 28 = 151,808.
+// writes 265 x 520 + 3 x 356 + the queue's reserved 500 x 28 = 152,868.
 const PIN_ENEMIES: usize = 260;
 const PIN_COMPANIONS: usize = 4;
 const PIN_BOSS: usize = 1;
 const PIN_COPIED: usize = 38_165;
-const PIN_WHOLE: usize = 151_808;
+const PIN_WHOLE: usize = 152_868;
 /// The bytes of aura cooldowns in a store.
 const COOLDOWN_BYTES: usize = AURA_SOURCES * crate::id::MAX_PLAYERS as usize;
 
@@ -33,11 +33,12 @@ fn the_status_store_sizes_are_pinned() {
     assert_eq!(content, 148, "the content list");
     assert_eq!(COOLDOWN_BYTES, 12);
     let store = size_of::<StatusStore>();
-    assert_eq!(store, 516, "an enemy's store (bar {PER_ENEMY_BAR})");
+    assert_eq!(store, 520, "an enemy's store (bar {PER_ENEMY_BAR})");
     assert_eq!(
         store,
-        size_of::<Builtins>() + content + COOLDOWN_BYTES,
-        "the store is its three parts and nothing else"
+        // The knockdown's window (2 B) and the 2 B of padding that keep the store 4-aligned.
+        size_of::<Builtins>() + content + COOLDOWN_BYTES + 4,
+        "the store is its three parts, the knockdown's window and its padding"
     );
     assert_eq!(size_of::<StatusBurst>(), 28, "one queued burst");
     assert_eq!(MAX_PENDING_BURSTS * size_of::<StatusBurst>(), 14_000);
@@ -52,7 +53,7 @@ fn the_store_of_the_pack_cap_is_inside_the_budget() {
         store <= PER_ENEMY_BAR,
         "{store} B an enemy, bar {PER_ENEMY_BAR}"
     );
-    assert_eq!(store * cap, 134_160);
+    assert_eq!(store * cap, 135_200);
     assert!(
         store * cap <= TOTAL_BAR,
         "{} B at {cap} enemies, bar {TOTAL_BAR}",
@@ -238,7 +239,7 @@ fn a_rollback_copy_at_three_players_moves_this_many_store_bytes() {
 // 500 x 28 (14,000), and 205 B for the 4 companions, the boss and the players. The whole copy is
 // the same as above: the stores have one size, and the queue was reserved at 500 already.
 const PIN_FULL_COPIED: usize = 146_805;
-const PIN_FULL_WHOLE: usize = 151_808;
+const PIN_FULL_WHOLE: usize = 152_868;
 
 #[test]
 fn a_full_store_rollback_copy_moves_the_pinned_bytes() {

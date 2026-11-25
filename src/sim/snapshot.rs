@@ -305,6 +305,35 @@ pub(crate) fn build(world: &World, content: &RunContent, s: &State) -> Snapshot 
             ready: s.players[me].combat.encore_ready != 0,
             ticks: world.encore_of(s, me).map_or(0, |g| g.ticks),
         }),
+        ride: (s.players[me].combat.ride_left > 0).then(|| crate::snapshot::RideView {
+            ticks_left: u32::from(s.players[me].combat.ride_left),
+            ticks: u32::from(s.players[me].combat.ride_total),
+        }),
+        songs: {
+            let c = &s.players[me].combat;
+            let song = |ticks: u16, source: u8| {
+                (ticks > 0).then_some(crate::snapshot::SongView {
+                    ticks_left: u32::from(ticks),
+                    source,
+                })
+            };
+            let (attack, speed, regen) = (
+                song(c.song_attack_ticks, c.song_attack_source),
+                song(c.song_speed_ticks, c.song_speed_source),
+                song(c.song_regen_ticks, c.song_regen_source),
+            );
+            (attack.is_some() || speed.is_some() || regen.is_some()).then_some(
+                crate::snapshot::SongsView {
+                    attack,
+                    speed,
+                    regen,
+                },
+            )
+        },
+        stored: u8::try_from(s.players[me].stored.len()).unwrap_or(u8::MAX),
+        accent_count: s.players[me].combat.accent_count,
+        element_cycle: s.players[me].combat.element_cycle,
+        dragged: s.players[me].dragged.iter().map(|&n| EntityId(n)).collect(),
         perfect_evade: world.tuning.perfect_evade.and_then(|t| {
             let c = &s.players[me].combat;
             (c.perfect_slow > 0 || c.perfect_cooldown > 0).then(|| PerfectEvadeView {

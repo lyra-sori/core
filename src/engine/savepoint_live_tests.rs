@@ -31,6 +31,8 @@ fn saved() -> Engine {
     // stat set (the set's hit points live in the totals), and a rune the main character fires
     // with no rune slot filled (`runes_match_slots`)
     full.players[PlayerIdx::SOLO].runes.clear();
+    // ... and a beat anchor past the engine's tick (a run has not had that tick).
+    full.players[PlayerIdx::SOLO].combat.beat_anchor = 0;
     // ... the fixture's expertise gauge has taken more of the tree than its level earned (the
     // engine's own is a legal one) ...
     full.players.career_mut(PlayerIdx::SOLO).expertise = e
@@ -304,6 +306,7 @@ fn a_repeat_past_its_attack_or_phase_is_refused() {
         bleed: 0,
         stack_given: 0,
         queued: 0,
+        from_burst: 0,
     };
     let last = attacks - 1;
     let edit = |r: Repeat| decode_edited(move |s| s.repeats = vec![r]).map(drop);
@@ -337,6 +340,7 @@ fn a_repeat_bleed_past_the_table_is_refused() {
         bleed,
         stack_given: 0,
         queued: 0,
+        from_burst: 0,
     };
     let row = crate::weapon::RepeatBleed {
         stacks: 1,
@@ -356,6 +360,22 @@ fn a_repeat_bleed_past_the_table_is_refused() {
     assert!(load(1, 0).is_ok());
     assert_eq!(load(1, 2), invalid("repeat bleed out of range"));
     assert_eq!(load(0, 1), invalid("repeat bleed out of range"));
+}
+
+/// The beat's anchor is a run tick: a savepoint taken at tick 300 loads with an anchor of 300 or 0
+/// and refuses 301 (the load knows the run's tick, the decode of one player does not).
+#[test]
+fn beat_anchor_in_the_future_is_refused() {
+    let load = |anchor: u32| {
+        decode_edited(|s| {
+            s.tick = 300;
+            s.players[PlayerIdx::SOLO].combat.beat_anchor = anchor;
+        })
+        .map(drop)
+    };
+    assert!(load(300).is_ok());
+    assert!(load(0).is_ok());
+    assert_eq!(load(301), invalid("beat_anchor past the run's tick"));
 }
 
 /// The first byte at which two encodings differ.

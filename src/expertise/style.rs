@@ -171,8 +171,9 @@ pub(crate) fn weapon_with_style(base: &Weapon, style: &Style, taken: usize) -> W
                 | StyleKind::AreaBonus(_)
                 // The cull changes no step: `World::cull_of`, read where a combo hit lands.
                 | StyleKind::Cull(_) => {}
-                // Nor does the orb-breaking kind change a step: `World::repeat_break_of`.
-                StyleKind::RepeatBreaksOrbs { .. } => {}
+                // Nor does the orb-breaking kind change a step: `World::repeat_break_of`; nor the
+                // repeats' poise: `World::repeat_poise_of`.
+                StyleKind::RepeatBreaksOrbs { .. } | StyleKind::RepeatPoise { .. } => {}
                 // The repeat bleed is stamped on every repeat once all the kinds are read.
                 StyleKind::RepeatBleed {
                     stacks,

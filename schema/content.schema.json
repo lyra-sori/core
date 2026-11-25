@@ -423,6 +423,17 @@
             }
           ],
           "description": "The damage type of the phase's hits and of the zones it spawns; absent, they\nare neutral and never get a match-up."
+        },
+        "vulnerable": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PhaseVulnerable"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The same kind of phase only: the `vulnerable` status its combo hits put on an elite they\nleave standing (a regular enemy, the boss and a boss part take none); `sim_version` 2 only.\nAbsent: none."
         }
       },
       "required": [
@@ -8083,6 +8094,31 @@
         }
       ]
     },
+    "PhaseVulnerable": {
+      "additionalProperties": false,
+      "description": "What a phase's combo hits put on an elite: the `vulnerable` status of `pct` percent for `ticks`.",
+      "properties": {
+        "pct": {
+          "description": "The extra damage the elite takes, in percent, 1 to `limits::MAX_PCT` (1,000).",
+          "format": "uint32",
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "ticks": {
+          "description": "How long it lasts, 1 to `MAX_PHASE_VULNERABLE_TICKS`.",
+          "format": "uint32",
+          "maximum": 300,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "pct",
+        "ticks"
+      ],
+      "type": "object"
+    },
     "Player": {
       "additionalProperties": false,
       "description": "The main character, as the creator configured it; challengers get exactly this.",
@@ -8139,6 +8175,13 @@
     "PlayerView": {
       "additionalProperties": false,
       "properties": {
+        "accent_count": {
+          "description": "The accent counter, raw; absent at zero.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
         "at": {
           "$ref": "#/$defs/Point"
         },
@@ -8222,8 +8265,22 @@
           ],
           "description": "Downed state when the player has 0 HP in a party (ADR-SIM-7)."
         },
+        "dragged": {
+          "description": "The foes a ride, evade attack or smash carries, to mark; absent when none.",
+          "items": {
+            "$ref": "#/$defs/EntityId"
+          },
+          "type": "array"
+        },
         "echo_hit_pct": {
           "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "element_cycle": {
+          "description": "The element cycle's index, raw (the frontend maps it through the Staff's list); absent at\nzero.",
+          "format": "uint8",
+          "maximum": 255,
           "minimum": 0,
           "type": "integer"
         },
@@ -8370,6 +8427,17 @@
           "minimum": 0,
           "type": "integer"
         },
+        "ride": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RideView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The ride, while it runs; absent otherwise."
+        },
         "rune_haste_pct": {
           "description": "What the Rune Haste rewards taken add up to, in percent, before the clamp at\nthe rewards file's `max_rune_haste_pct`. The shorter cooldowns and intervals are already in the\nrunes' cooldowns and the statuses' timers.",
           "format": "uint32",
@@ -8429,6 +8497,17 @@
           },
           "type": "array"
         },
+        "songs": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SongsView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The songs, while any timer runs; absent otherwise."
+        },
         "spirit": {
           "anyOf": [
             {
@@ -8452,6 +8531,13 @@
             "$ref": "#/$defs/StatusView"
           },
           "type": "array"
+        },
+        "stored": {
+          "description": "How many stored steps it holds; absent at zero.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
         },
         "super_armour": {
           "description": "The player has super armour: a hit that breaks a charge or a hold does not break it. Derived\neach tick from its charge and its running step, not a timer; absent is the key missing.",
@@ -9373,6 +9459,29 @@
       "required": [
         "rarities",
         "rewards"
+      ],
+      "type": "object"
+    },
+    "RideView": {
+      "additionalProperties": false,
+      "description": "A player's ride: the ticks it has left and its whole length, for a bar. Not state, built each\nframe.",
+      "properties": {
+        "ticks": {
+          "description": "The ride's whole length in ticks.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ticks_left": {
+          "description": "The ticks before the ride ends.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ticks_left",
+        "ticks"
       ],
       "type": "object"
     },
@@ -11323,6 +11432,66 @@
         "entities",
         "orbs"
       ],
+      "type": "object"
+    },
+    "SongView": {
+      "additionalProperties": false,
+      "description": "One running song: the ticks it has left and the slot of the player singing it. Not state,\nbuilt each frame.",
+      "properties": {
+        "source": {
+          "description": "The slot of the player the song comes from.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ticks_left": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ticks_left",
+        "source"
+      ],
+      "type": "object"
+    },
+    "SongsView": {
+      "additionalProperties": false,
+      "description": "The songs running on a player, each present while its timer runs. Not state, built each frame.",
+      "properties": {
+        "attack": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SongView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "regen": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SongView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "speed": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SongView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
       "type": "object"
     },
     "SpiritEffect": {
@@ -13815,6 +13984,27 @@
             "effects"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "From the level that names it on, every repeat the style queues deals `poise_damage` poise\nto the regular enemy or elite it leaves standing, through the one flinch (C02): the\nexception to \"a repeat deals no poise damage\". Flat, no breaker factor. `poise_damage` 1\nto `MAX_POISE_DAMAGE`. One per style path; the pack check refuses it where the style names\nno `repeat` at or before its level. Read at the deal from the owner's grant\n(`World::repeat_poise_of`); no step changes, no state. `sim_version` 2 only.",
+          "properties": {
+            "poise_damage": {
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "repeat_poise",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "poise_damage"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -13926,6 +14116,26 @@
             "type",
             "chance_pct",
             "radius_px"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Each repeat of the style deals `poise_damage` poise to what it hits and leaves standing.",
+          "properties": {
+            "poise_damage": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "repeat_poise",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "poise_damage"
           ],
           "type": "object"
         },

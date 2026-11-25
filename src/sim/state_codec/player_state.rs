@@ -106,6 +106,8 @@ impl Encode for PlayerState {
             out,
             combat,
             sweep_hits,
+            dragged,
+            stored,
         } = self;
         at.encode(w);
         hp.encode(w);
@@ -146,6 +148,8 @@ impl Encode for PlayerState {
         out.encode(w);
         combat.encode(w);
         sweep_hits.encode(w);
+        dragged.encode(w);
+        stored.encode(w);
     }
 }
 
@@ -194,24 +198,75 @@ impl Decode for PlayerState {
             out: Decode::decode(r)?,
             combat: Decode::decode(r)?,
             sweep_hits: decode_vec(r, cap_u32(usize::from(crate::limits::MAX_SWEEP_COUNT)))?,
+            dragged: Decode::decode(r)?,
+            stored: Decode::decode(r)?,
         };
         // The hit points a rally can win back never pass the player's own maximum.
         if player.combat.rally > player.max_hp {
             return Err(DecodeError::Invalid("rally past its bound"));
         }
-        // The swing's record is sorted and distinct, and holds no player and no number past the
-        // entity range (`id.rs`: enemies are numbered from `MAX_PLAYERS`).
-        if !player.sweep_hits.windows(2).all(|w| w[0] < w[1]) {
-            return Err(DecodeError::Invalid("sweep_hits not strictly ascending"));
-        }
-        if player.sweep_hits.iter().any(|id| {
-            id.0 < u32::from(crate::id::MAX_PLAYERS) || id.0 >= crate::id::MAX_ENTITY_NUMBER
-        }) {
-            return Err(DecodeError::Invalid(
-                "sweep_hits outside the entity numbers",
-            ));
-        }
+        // The swing's record and the carried foes are sorted and distinct, and hold no player and no
+        // number past the entity range (`id.rs`: enemies are numbered from `MAX_PLAYERS`).
+        let ids: Vec<u32> = player.sweep_hits.iter().map(|id| id.0).collect();
+        check_entity_numbers(
+            &ids,
+            "sweep_hits not strictly ascending",
+            "sweep_hits outside the entity numbers",
+        )?;
+        check_entity_numbers(
+            &player.dragged,
+            "dragged not strictly ascending",
+            "dragged outside the entity numbers",
+        )?;
         Ok(player)
+    }
+}
+
+/// A list of entity numbers is strictly ascending and holds no player's number and none past the
+/// entity range (ADR-SIM-5 point 9).
+fn check_entity_numbers(
+    ids: &[u32],
+    unsorted: &'static str,
+    range: &'static str,
+) -> Result<(), DecodeError> {
+    if !ids.windows(2).all(|w| w[0] < w[1]) {
+        return Err(DecodeError::Invalid(unsorted));
+    }
+    if ids
+        .iter()
+        .any(|&id| id < u32::from(crate::id::MAX_PLAYERS) || id >= crate::id::MAX_ENTITY_NUMBER)
+    {
+        return Err(DecodeError::Invalid(range));
+    }
+    Ok(())
+}
+
+impl Encode for StoredStep {
+    fn encode(&self, w: &mut Writer) {
+        let StoredStep { path, depth, song } = self;
+        path.encode(w);
+        depth.encode(w);
+        song.encode(w);
+    }
+}
+
+impl Decode for StoredStep {
+    /// A stored step has a depth of 1 to `MAX_COMBO_DEPTH`, no path bit at or above its depth and
+    /// one of the three songs.
+    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        let path = r.u32()?;
+        let depth = r.u8()?;
+        let song = r.u8()?;
+        if depth == 0 || u32::from(depth) > crate::validate::limits::MAX_COMBO_DEPTH {
+            return Err(DecodeError::Invalid("stored depth past its bound"));
+        }
+        if path >> depth != 0 {
+            return Err(DecodeError::Invalid("stored path past its depth"));
+        }
+        if song >= 3 {
+            return Err(DecodeError::Invalid("stored song past its bound"));
+        }
+        Ok(StoredStep { path, depth, song })
     }
 }
 
@@ -239,6 +294,18 @@ impl Encode for PlayerCombat {
             encore_ticks,
             encore_ready,
             step_flags,
+            ride_left,
+            ride_total,
+            accent_count,
+            song_attack_ticks,
+            song_speed_ticks,
+            song_regen_ticks,
+            song_attack_source,
+            song_speed_source,
+            song_regen_source,
+            beat_anchor,
+            element_cycle,
+            harvest_extended,
         } = self;
         perfect_window.encode(w);
         perfect_slow.encode(w);
@@ -261,12 +328,24 @@ impl Encode for PlayerCombat {
         encore_ticks.encode(w);
         encore_ready.encode(w);
         step_flags.encode(w);
+        ride_left.encode(w);
+        ride_total.encode(w);
+        accent_count.encode(w);
+        song_attack_ticks.encode(w);
+        song_speed_ticks.encode(w);
+        song_regen_ticks.encode(w);
+        song_attack_source.encode(w);
+        song_speed_source.encode(w);
+        song_regen_source.encode(w);
+        beat_anchor.encode(w);
+        element_cycle.encode(w);
+        harvest_extended.encode(w);
     }
 }
 
 impl Decode for PlayerCombat {
     fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
-        use super::foes::{within, within_mask};
+        use super::foes::{below, within, within_mask};
         use crate::limits::*;
         Ok(PlayerCombat {
             perfect_window: within(
@@ -317,7 +396,39 @@ impl Decode for PlayerCombat {
             rune_fire_owed: within(r.u8()?, MAX_RUNE_FIRE_OWED, "rune_fire_owed past its bound")?,
             encore_ticks: within(r.u16()?, MAX_ENCORE_TICKS, "encore_ticks past its bound")?,
             encore_ready: within(r.u8()?, MAX_ENCORE_READY, "encore_ready past its bound")?,
-            step_flags: within_mask(r.u8()?, MAX_STEP_FLAGS, "step_flags past its mask")?,
+            step_flags: within_mask(r.u16()?, MAX_STEP_FLAGS, "step_flags past its mask")?,
+            ride_left: within(r.u16()?, MAX_RIDE_TICKS, "ride_left past its bound")?,
+            ride_total: within(r.u16()?, MAX_RIDE_TICKS, "ride_total past its bound")?,
+            accent_count: within(r.u8()?, MAX_ACCENT_EVERY, "accent_count past its bound")?,
+            song_attack_ticks: within(
+                r.u16()?,
+                MAX_SONG_TICKS,
+                "song_attack_ticks past its bound",
+            )?,
+            song_speed_ticks: within(r.u16()?, MAX_SONG_TICKS, "song_speed_ticks past its bound")?,
+            song_regen_ticks: within(r.u16()?, MAX_SONG_TICKS, "song_regen_ticks past its bound")?,
+            song_attack_source: below(
+                r.u8()?,
+                crate::id::MAX_PLAYERS,
+                "song_attack_source past its bound",
+            )?,
+            song_speed_source: below(
+                r.u8()?,
+                crate::id::MAX_PLAYERS,
+                "song_speed_source past its bound",
+            )?,
+            song_regen_source: below(
+                r.u8()?,
+                crate::id::MAX_PLAYERS,
+                "song_regen_source past its bound",
+            )?,
+            beat_anchor: r.u32()?,
+            element_cycle: below(r.u8()?, MAX_CYCLE_LEN, "element_cycle past its bound")?,
+            harvest_extended: within(
+                r.u16()?,
+                MAX_HARVEST_EXTEND_TICKS,
+                "harvest_extended past its bound",
+            )?,
         })
     }
 }

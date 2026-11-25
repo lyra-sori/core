@@ -73,8 +73,12 @@ use super::{decode_state, encode_state};
 /// no layout or format step); format 17 adds `FoeControl::exposed`, per agent, a `u16` after
 /// `knocked_down`, the ticks left of the window a knockdown opens, bounded by `MAX_EXPOSED_TICKS`
 /// and never below `knocked_down`; format 18 adds the status store's content slots and the
-/// aura's cooldowns to every entity and the run's `status_bursts`; formats 1 to 17 are refused.
-pub const SAVEPOINT_FORMAT: u32 = 18;
+/// aura's cooldowns to every entity and the run's `status_bursts`; format 19 adds the player's
+/// mode state (the ride, what it drags, the accent count, the stored steps, the three songs with
+/// their singers, the beat's anchor, the element cycle, the harvest extension), widens the step
+/// flags to 16 bits (mask 511), adds `Repeat.from_burst`, and moves the knockdown's window
+/// `exposed` into the status store; formats 1 to 18 are refused.
+pub const SAVEPOINT_FORMAT: u32 = 19;
 /// The length of the header, in bytes.
 pub const HEADER_LEN: usize = 128;
 /// The most bytes a savepoint file may have; a larger one is `Damaged` without being read.
@@ -427,7 +431,7 @@ mod tests {
         let bytes = sample().to_bytes();
         assert_eq!(bytes.len(), HEADER_LEN + 3);
         assert_eq!(&bytes[0..4], b"SRSV");
-        assert_eq!(&bytes[4..8], &18u32.to_le_bytes());
+        assert_eq!(&bytes[4..8], &19u32.to_le_bytes());
         assert_eq!(&bytes[8..12], &SIM_VERSION.to_le_bytes());
         assert_eq!(&bytes[12..16], &SCHEMA_VERSION.to_le_bytes());
         assert_eq!(&bytes[16..48], &[0xA1; 32]);

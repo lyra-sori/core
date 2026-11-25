@@ -270,6 +270,8 @@ fn unreserved_state(
                 out: false,
                 combat: PlayerCombat::default(),
                 sweep_hits: Vec::new(),
+                dragged: Default::default(),
+                stored: Default::default(),
             },
             Career::new(
                 seed,

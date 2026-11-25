@@ -431,12 +431,13 @@ impl StableHash for DotState {
 
 impl StableHash for StatusStore {
     /// The built-ins as the bare list, then the content slots, then the aura's cooldowns row by
-    /// row (3 x 4 bytes). Every owner writes the same bytes.
+    /// row (3 x 4 bytes), then the knockdown's window. Every owner writes the same bytes.
     fn stable_hash(&self, h: &mut StateHasher) {
         let StatusStore {
             builtin,
             content,
             aura_cooldown,
+            exposed,
         } = self;
         builtin.stable_hash(h);
         content.stable_hash(h);
@@ -445,6 +446,7 @@ impl StableHash for StatusStore {
                 cell.stable_hash(h);
             }
         }
+        exposed.stable_hash(h);
     }
 }
 
@@ -600,6 +602,7 @@ impl StableHash for Repeat {
             bleed,
             stack_given,
             queued,
+            from_burst,
         } = self;
         owner.stable_hash(h);
         due.stable_hash(h);
@@ -613,6 +616,7 @@ impl StableHash for Repeat {
         bleed.stable_hash(h);
         stack_given.stable_hash(h);
         queued.stable_hash(h);
+        from_burst.stable_hash(h);
     }
 }
 
@@ -702,6 +706,18 @@ impl StableHash for PlayerCombat {
             encore_ticks,
             encore_ready,
             step_flags,
+            ride_left,
+            ride_total,
+            accent_count,
+            song_attack_ticks,
+            song_speed_ticks,
+            song_regen_ticks,
+            song_attack_source,
+            song_speed_source,
+            song_regen_source,
+            beat_anchor,
+            element_cycle,
+            harvest_extended,
         } = self;
         perfect_window.stable_hash(h);
         perfect_slow.stable_hash(h);
@@ -724,6 +740,27 @@ impl StableHash for PlayerCombat {
         encore_ticks.stable_hash(h);
         encore_ready.stable_hash(h);
         step_flags.stable_hash(h);
+        ride_left.stable_hash(h);
+        ride_total.stable_hash(h);
+        accent_count.stable_hash(h);
+        song_attack_ticks.stable_hash(h);
+        song_speed_ticks.stable_hash(h);
+        song_regen_ticks.stable_hash(h);
+        song_attack_source.stable_hash(h);
+        song_speed_source.stable_hash(h);
+        song_regen_source.stable_hash(h);
+        beat_anchor.stable_hash(h);
+        element_cycle.stable_hash(h);
+        harvest_extended.stable_hash(h);
+    }
+}
+
+impl StableHash for StoredStep {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        let StoredStep { path, depth, song } = self;
+        path.stable_hash(h);
+        depth.stable_hash(h);
+        song.stable_hash(h);
     }
 }
 
@@ -735,14 +772,12 @@ impl StableHash for FoeControl {
             hard_controls,
             hard_control_reset,
             knocked_down,
-            exposed,
         } = self;
         flinch.stable_hash(h);
         flinch_immune.stable_hash(h);
         hard_controls.stable_hash(h);
         hard_control_reset.stable_hash(h);
         knocked_down.stable_hash(h);
-        exposed.stable_hash(h);
     }
 }
 
@@ -1042,6 +1077,8 @@ impl StableHash for PlayerState {
             out,
             combat,
             sweep_hits,
+            dragged,
+            stored,
         } = self;
         at.stable_hash(h);
         hp.stable_hash(h);
@@ -1082,6 +1119,8 @@ impl StableHash for PlayerState {
         out.stable_hash(h);
         combat.stable_hash(h);
         sweep_hits.stable_hash(h);
+        dragged.stable_hash(h);
+        stored.stable_hash(h);
     }
 }
 

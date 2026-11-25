@@ -576,7 +576,9 @@ pub(super) fn check_style_grants(
                             continue;
                         }
                         // The orb-breaking and the repeat bleed kinds change no step; each needs a repeat to close.
-                        StyleKind::RepeatBreaksOrbs { .. } | StyleKind::RepeatBleed { .. } => {
+                        StyleKind::RepeatBreaksOrbs { .. }
+                        | StyleKind::RepeatBleed { .. }
+                        | StyleKind::RepeatPoise { .. } => {
                             if !repeat_seen {
                                 issues.push(validate::Issue {
                                     path: at.clone(),

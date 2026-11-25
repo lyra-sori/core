@@ -232,12 +232,6 @@ pub(crate) struct FoeControl {
     pub hard_control_reset: u16,
     /// Ticks left on the ground.
     pub knocked_down: u16,
-    /// Exposed ticks: the ticks left of the window a knockdown opens, the fall and the
-    /// `vulnerable_after` that outlasts it. Written only by a knockdown (`land_knock_down`),
-    /// counted down by `down_tick`, never below `knocked_down`; a stun's, a stagger's or a skill's
-    /// `vulnerable` never writes it. A second-hit step reads it through `stun::exposed`
-    /// (ADR-SIM-9); the snapshot does not show it.
-    pub exposed: u16,
 }
 
 /// An elite's or the boss's stagger: the gauge, the breaks so far, the ticks to the next drain
