@@ -1864,3 +1864,43 @@ fn a_repeat_from_burst_past_its_bound_is_refused() {
     assert_eq!(to_bytes(&repeat(0)).len(), to_bytes(&repeat(1)).len());
     assert_ne!(hash_of(&repeat(0)), hash_of(&repeat(1)));
 }
+
+/// The player block ends `sweep_hits`, then `dragged`, then `stored`, each a `u32` length and its
+/// items: with a hit record and both new lists empty the block ends the record's bytes and
+/// `00 00 00 00` twice; with every list filled the three tails follow in that order, a stored
+/// step as `path` (`u32`), `depth` and `song` (a byte each) (ADR-SIM-3, ADR-SAVE-4).
+#[test]
+fn the_player_block_ends_sweep_hits_dragged_stored_in_that_order() {
+    use crate::sim::state::StoredStep;
+    let mut p = solo(&base()).clone();
+    p.sweep_hits = [5u32].into_iter().map(EntityId).collect();
+    p.dragged.clear();
+    p.stored.clear();
+    let mut want = Vec::new();
+    want.extend(1u32.to_le_bytes());
+    want.extend(5u32.to_le_bytes());
+    want.extend([0u8; 4]);
+    want.extend([0u8; 4]);
+    let got = to_bytes(&p);
+    assert_eq!(&got[got.len() - want.len()..], &want[..], "empty lists");
+
+    p.dragged = [3u32, 4].into_iter().collect();
+    p.stored = [StoredStep {
+        path: 0b101,
+        depth: 3,
+        song: 2,
+    }]
+    .into_iter()
+    .collect();
+    let mut want = Vec::new();
+    want.extend(1u32.to_le_bytes());
+    want.extend(5u32.to_le_bytes());
+    want.extend(2u32.to_le_bytes());
+    want.extend(3u32.to_le_bytes());
+    want.extend(4u32.to_le_bytes());
+    want.extend(1u32.to_le_bytes());
+    want.extend(0b101u32.to_le_bytes());
+    want.extend([3u8, 2u8]);
+    let got = to_bytes(&p);
+    assert_eq!(&got[got.len() - want.len()..], &want[..], "filled lists");
+}
