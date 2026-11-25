@@ -52,6 +52,8 @@ impl std::ops::DerefMut for StatusStore {
     }
 }
 
+const _: () = assert!(crate::limits::MAX_BUILTIN_SLOTS == StatusKind::COUNT);
+
 #[derive(Clone, Copy, Debug, Default)]
 #[cfg_attr(test, derive(PartialEq))]
 pub(crate) struct RuleState {
