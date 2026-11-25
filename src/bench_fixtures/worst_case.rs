@@ -482,9 +482,9 @@ mod tests {
     /// constructor: the solo start is the party of one.
     /// Re-pinned when the Wave 3 fields joined the hash (every player holds them, all zero), then
     /// for the swing's hit record (an empty one, in place of `sweep_count`), then for `step_flags` (one
-    /// more zero byte per player), then for `FoeControl::exposed` (two more zero bytes per enemy), then for the status store's content slots and cooldowns and the burst queue (16 zero bytes per store, 4 for the run).
-    const SOLO_HASH_0: u64 = 8_104_038_405_412_336_112;
-    const SOLO_HASH_10: u64 = 13_263_080_467_995_877_378;
+    /// more zero byte per player), then for `FoeControl::exposed` (two more zero bytes per enemy), then for the status store's content slots and cooldowns and the burst queue (16 zero bytes per store, 4 for the run), then for the player's store dropping them again (a player holds the built-ins only).
+    const SOLO_HASH_0: u64 = 6_408_639_889_178_228_144;
+    const SOLO_HASH_10: u64 = 11_594_508_799_456_470_082;
 
     fn hashes(mut e: Engine) -> (u64, u64) {
         let first = e.state_hash();

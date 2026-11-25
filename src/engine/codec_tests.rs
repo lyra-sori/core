@@ -810,8 +810,8 @@ fn the_state_holds_the_wave_three_fields() {
     }
 }
 
-/// Format 18 adds to every status store (a present player, the boss, each of its parts, each
-/// companion and each enemy) an empty content list (a `u32` length) and 12 cooldown bytes: 16
+/// Format 18 adds to every status store (the boss, each of its parts, each companion and each
+/// enemy; a present player's is the built-in list alone) an empty content list (a `u32` length) and 12 cooldown bytes: 16
 /// bytes; and the run's empty `status_bursts` (a `u32` length): 4 bytes.
 fn status_store_bytes(e: &crate::engine::Engine) -> usize {
     let st = match e.run() {
@@ -819,7 +819,7 @@ fn status_store_bytes(e: &crate::engine::Engine) -> usize {
         crate::engine::run::Run::V1 { .. } => panic!("the live rules"),
     };
     let boss = st.boss.as_ref().map_or(0, |b| 1 + b.parts.len());
-    16 * (st.players.len() + boss + st.companions.len() + st.enemies.len()) + 4
+    16 * (boss + st.companions.len() + st.enemies.len()) + 4
 }
 
 /// A present player's statuses are built-ins only: no content slots, no aura cooldowns, so the
