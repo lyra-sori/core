@@ -604,3 +604,40 @@ fn a_style_with_no_repeat_poise_plays_as_before() {
     assert_eq!(named_log, log, "the same events");
     assert_eq!(named_hash, hash, "the same final hash");
 }
+
+/// A savepoint written before the snip lands and one written after it each restore to the same
+/// hash and, played on, to the same hash every tick and the same `vulnerable` status: the status
+/// is in the existing status list, so the format moves nothing.
+#[test]
+fn a_savepoint_before_and_after_a_snip_restores_the_same_run() {
+    let s = setup(vec![phase(300, snip(), false)]);
+    // Before: the wind-up, no snip yet.
+    let mut a = elites(&s, 1);
+    a.walk("B", 0);
+    assert!(statuses(&mut a, 0).is_empty(), "no snip yet");
+    let mut b = restored_rig(&a, &s);
+    assert_eq!(a.e.state_hash(), b.e.state_hash(), "restored before");
+    for tick in 0..40 {
+        a.tick(Input::default());
+        b.tick(Input::default());
+        assert_eq!(a.e.state_hash(), b.e.state_hash(), "before, tick {tick}");
+    }
+    let want = statuses(&mut a, 0);
+    assert_eq!(want.len(), 1, "the snip landed after the restore");
+    assert_eq!(
+        statuses(&mut b, 0),
+        want,
+        "and the restored run's status matches"
+    );
+    // After: the status is in the saved state.
+    let mut c = restored_rig(&a, &s);
+    assert_eq!(a.e.state_hash(), c.e.state_hash(), "restored after");
+    assert_eq!(statuses(&mut c, 0), want, "the status is restored");
+    for tick in 0..40 {
+        a.tick(Input::default());
+        c.tick(Input::default());
+        assert_eq!(a.e.state_hash(), c.e.state_hash(), "after, tick {tick}");
+    }
+    assert_eq!(statuses(&mut c, 0), statuses(&mut a, 0));
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 18);
+}
