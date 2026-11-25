@@ -703,9 +703,18 @@ fn the_content_hash_covers_a_table_that_is_not_the_bundled_one() {
         "a derived hash is not the pack's"
     );
     let same = bundled.clone().with_statuses(Statuses::bundled().clone());
+    let hex = |sha: [u8; 32]| sha.iter().map(|b| format!("{b:02x}")).collect::<String>();
     assert_eq!(
         content_sha256_with("trial", &same),
-        content_sha256_with("trial", &derived),
+        content_sha256_with("trial", &derived)
+    );
+    // An absolute pin: content with the bundled table hashes as it did before the engine read
+    // the table, so no derived hash a replay pinned moves. Removing the omission in
+    // `hash_content` makes this red. It moves with any change to the bundled content, as the
+    // pack pins do: re-pin it in the same change.
+    assert_eq!(
+        hex(content_sha256_with("trial", &derived).unwrap()),
+        "6b0d8b8fda6edb62ffe582e289a35cfab1983826f3229a7ea6ba1a6f9c496bed",
         "the bundled table adds nothing to a derived hash"
     );
     let mut v = base();
