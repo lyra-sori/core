@@ -154,9 +154,9 @@ fn second_hit_scale(stage: &World, s: &State, w: &Swing) -> Option<u32> {
         .filter(|p| *p > 0)
 }
 
-/// The second hit on regular enemy `i`, already down: `pct` percent of the swing's damage (at
-/// least 1 when the swing deals any), through `damage`, so the down bonus and `vulnerable` apply
-/// as to any smash hit on a downed enemy.
+/// The second hit on regular enemy `i`, down or inside its knockdown's window: `pct` percent of
+/// the swing's damage (at least 1 when the swing deals any), through `damage`, so the down bonus
+/// and `vulnerable` apply as to any smash hit on a downed enemy.
 #[inline(never)]
 fn second_hit(
     stage: &World,
@@ -284,7 +284,7 @@ pub(super) fn hit_enemy_side(
         let (first_landing, was_down) = match second {
             Some(_) => (
                 !hits_of(s, w).iter().any(|h| h.0 == id),
-                e.control.knocked_down > 0 && e.elite.is_none(),
+                super::stun::exposed(e),
             ),
             None => (false, false),
         };

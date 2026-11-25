@@ -314,6 +314,15 @@ pub(super) fn raised(stage: &World, s: &State, target: Who, vulnerable: u32) -> 
     u32::try_from(both).unwrap_or(u32::MAX)
 }
 
+/// Whether a second-hit step may land its second hit on `e`: a regular enemy that is down or
+/// still inside the window its knockdown opened (`FoeControl::exposed`, ADR-SIM-9). A stun's, a
+/// stagger's or a skill's `vulnerable` opens nothing. The first test is implied by the window's
+/// invariant (`exposed >= knocked_down`, an elite never gets either); it keeps a hand-set state
+/// reading right.
+pub(super) fn exposed(e: &AgentState) -> bool {
+    e.elite.is_none() && (e.control.knocked_down > 0 || e.control.exposed > 0)
+}
+
 /// The percent `vulnerable` and the down bonus make together, in place of `vulnerable` alone, for
 /// a smash step's hit on a downed enemy: kinds multiply, `(100 + v) * (100 + d) / 100 - 100` (C09).
 /// Any other target, or an enemy standing, keeps `vulnerable`. The bonus is the hitting player's
@@ -557,6 +566,20 @@ pub(super) fn land_knock_down(
     e.control.knocked_down = u16::try_from(ticks)
         .unwrap_or(t.down_ticks)
         .min(t.down_ticks);
+    // The window the knockdown opens: the fall and what its `vulnerable` outlasts it by (only when
+    // the rules put that status on). A longer one of the foe's own stays.
+    let after = if t.vulnerable_down_pct > 0 {
+        vulnerable_after
+    } else {
+        0
+    };
+    let window = u32::from(e.control.knocked_down)
+        .saturating_add(after)
+        .min(u32::from(crate::limits::MAX_EXPOSED_TICKS));
+    e.control.exposed = e
+        .control
+        .exposed
+        .max(u16::try_from(window).unwrap_or(crate::limits::MAX_EXPOSED_TICKS));
     if fresh {
         end_flinch(stage, s, i, events);
         attacks::cancel_runs_of(stage, s, id);
@@ -612,6 +635,7 @@ pub(super) fn down_tick(stage: &World, s: &mut State, events: &mut Vec<DomainEve
                 events.push(DomainEvent::KnockdownEnded { target: e.id });
             }
         }
+        e.control.exposed = e.control.exposed.saturating_sub(1);
     }
 }
 

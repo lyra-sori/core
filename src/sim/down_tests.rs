@@ -1957,6 +1957,110 @@ fn a_savepoint_inside_the_window_restores_it() {
     assert_eq!(b.swing_hits(), one + 1, "the restored foe is still exposed");
 }
 
+impl Rig {
+    fn exposed_of(&mut self, i: usize) -> u16 {
+        st(&mut self.e).enemies[i].control.exposed
+    }
+}
+
+/// W5: a fresh knockdown opens a window of the fall and the `vulnerable_after`; it counts down by
+/// one a tick, ends with the knockdown's status and never falls below `knocked_down`.
+#[test]
+fn a_knockdown_opens_a_window_that_counts_down_with_its_status() {
+    let mut r = rig(&lasting(&["AAB"], 60), 1);
+    r.walk("AA", 0);
+    r.walk_stop_at_down("B");
+    assert_eq!(r.down_of(0), 30);
+    assert_eq!(r.exposed_of(0), 90, "30 + 60 at the hit tick");
+    for t in 1..=95u32 {
+        r.tick(Input::default());
+        let (down, window) = (r.down_of(0), r.exposed_of(0));
+        assert!(window >= down, "tick {t}");
+        assert_eq!(window, 90u32.saturating_sub(t) as u16, "tick {t}");
+        assert_eq!(
+            window > 0,
+            !r.vulnerable_of(0).is_empty(),
+            "the window ends with the status, tick {t}"
+        );
+    }
+}
+
+/// W6: a lengthening knockdown raises the window to the longer one; one that lengthens nothing
+/// leaves it.
+#[test]
+fn a_lengthening_knockdown_raises_the_window_and_another_leaves_it() {
+    let mut r = rig(&lasting(&["AAB"], 60), 1);
+    r.walk("AA", 0);
+    {
+        let s = st(&mut r.e);
+        s.enemies[0].control.knocked_down = 29;
+        s.enemies[0].control.exposed = 29;
+    }
+    r.tick(Input::default());
+    r.tick(press(true));
+    let mut n = 0;
+    while r.exposed_of(0) < 50 {
+        r.tick(Input::default());
+        n += 1;
+        assert!(n < 29, "never lengthened: {}", r.exposed_of(0));
+    }
+    assert_eq!(r.exposed_of(0), 90, "max(held, 30 + 60)");
+
+    let mut r = rig(&lasting(&["AAB"], 60), 1);
+    r.walk("AA", 0);
+    {
+        let s = st(&mut r.e);
+        s.enemies[0].control.knocked_down = 30;
+        s.enemies[0].control.exposed = 200;
+    }
+    r.tick(Input::default());
+    r.tick(press(true));
+    r.idle(3);
+    assert!(
+        r.exposed_of(0) > 150,
+        "left alone, not set to 90: {}",
+        r.exposed_of(0)
+    );
+}
+
+/// W7: with no `vulnerable` percent in the rules the window is the fall alone; an elite gets none.
+#[test]
+fn the_window_is_the_fall_without_the_status_and_an_elite_has_none() {
+    let setup = listed(&["AAB"]).rule("vulnerable_pcts", Value::Null);
+    let mut r = rig(&setup, 1);
+    r.walk("AA", 0);
+    r.walk_stop_at_down("B");
+    assert_eq!(r.exposed_of(0), 30);
+
+    let mut r = elite_rig(&lasting(&["AAB"], 60), 1, 100);
+    r.walk("AAB", 40);
+    assert_eq!(r.exposed_of(0), 0);
+}
+
+/// W8: the predicate reads the window and the fall, never a status: a foe with only a stun's or
+/// a skill's `vulnerable` is not exposed.
+#[test]
+fn only_the_window_or_the_fall_makes_a_foe_exposed() {
+    let mut r = rig(&windowed(true), 1);
+    let s = st(&mut r.e);
+    let id = s.players.id(ME);
+    s.add_status(
+        super::entity::Who::Enemy(0),
+        StatusKind::Vulnerable,
+        id,
+        20,
+        1_000,
+        &mut Vec::new(),
+    );
+    assert!(!super::stun::exposed(&s.enemies[0]));
+    s.enemies[0].control.exposed = 1;
+    assert!(super::stun::exposed(&s.enemies[0]));
+    s.enemies[0].control.exposed = 0;
+    s.enemies[0].control.knocked_down = 1;
+    s.enemies[0].control.exposed = 1;
+    assert!(super::stun::exposed(&s.enemies[0]));
+}
+
 // ---- The smash damage percent ----
 
 fn smash_pct(pct: u32) -> Value {
