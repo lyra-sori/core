@@ -388,3 +388,70 @@ fn an_arc_then_a_line_hit_the_axis_twice_and_the_side_once() {
         "the Arc's target is not snipped"
     );
 }
+
+/// A companion's swing: it hits, but it is not the player's own combo, so it puts no snip and
+/// leaves the player's combo, step flags, gauge and sweep record as they were. The elite stands
+/// 60 px ahead of the companion; the companion's run is the fixture's own, with the Line phase
+/// naming the snip.
+#[test]
+fn a_companions_swing_puts_no_snip_and_leaves_the_players_combo() {
+    let e = worst_case::warmed_up();
+    let Run::V2 { world, state } = e.run() else {
+        panic!("the live rules");
+    };
+    let (mut w, mut s) = (World::clone(world), state.clone());
+    let me = crate::sim::PlayerIdx::SOLO;
+    let mut run = s
+        .runs
+        .iter()
+        .find(|r| r.friendly && s.companions.iter().any(|c| c.id == r.owner))
+        .expect("a companion's run")
+        .clone();
+    let enemy = s.enemies[0].clone();
+    run.at = None;
+    run.hits = Vec::new();
+    run.phase = 0;
+    run.tick = 0;
+    let owner = run.owner;
+    assert!(s.players.of_id(owner).is_none(), "not a player's");
+    s.runs.clear();
+    s.runs.push(run);
+    s.enemies.clear();
+    s.zones.clear();
+    s.orbs.clear();
+    s.boss = None;
+    let from = s.at(s.find_ally(owner).expect("the companion"));
+    let facing = s.runs[0].facing;
+    let mut f = enemy;
+    f.id = EntityId(FOE);
+    f.at = centre(from, facing, Fx::px(60).0, 0);
+    f.hp = 1_000_000;
+    f.max_hp = 1_000_000;
+    f.defence = 0;
+    f.elite = Some(EliteState {
+        home: f.at,
+        called: false,
+        boss_call: Default::default(),
+        disguised: false,
+        stagger: Stagger::default(),
+    });
+    s.enemies.push(f);
+    arc_then_line(&mut w, &s, true);
+    let before = format!("{:?}", (&s.players[me].combo, &s.players[me].combat));
+    let sweep = s.players[me].sweep_hits.clone();
+    let mut ev = pass(&w, &mut s);
+    s.runs[0].phase = 1;
+    s.runs[0].hits.clear();
+    ev.extend(pass(&w, &mut s));
+    assert!(
+        !hits_on(&ev, 1)[0].is_empty(),
+        "the companion's swing hit the elite"
+    );
+    assert!(vulnerable_of(&s, 0).is_empty(), "and put no snip");
+    assert_eq!(
+        format!("{:?}", (&s.players[me].combo, &s.players[me].combat)),
+        before,
+        "the player's combo and combat are as they were"
+    );
+    assert_eq!(s.players[me].sweep_hits, sweep);
+}
