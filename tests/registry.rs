@@ -170,3 +170,52 @@ fn preset_arguments_have_valid_bounds() {
         assert_eq!(e.arg_bounds[0].max, 600, "{id}");
     }
 }
+
+/// The statuses a stage skill can name are three of the table's eight built-in rows: the
+/// damage-over-time statuses and the stun are applied by runes, weapons and rules, so
+/// registering one would let a stage pass validation and apply nothing.
+#[test]
+fn only_the_statuses_a_skill_can_apply_are_registered() {
+    use stella_rain_core::statuses::{BUILTIN_IDS, Statuses};
+    let registered: Vec<&str> = ENTRIES
+        .iter()
+        .filter(|e| e.kind == Kind::Status)
+        .map(|e| e.id)
+        .collect();
+    assert_eq!(registered, ["atk_up", "slow", "vulnerable"]);
+    let rows = Statuses::bundled().rows();
+    for id in &registered {
+        let at = BUILTIN_IDS
+            .iter()
+            .position(|b| b == id)
+            .expect("a built-in");
+        assert_eq!(rows[at].id.as_str(), *id, "{id} sits at its built-in row");
+    }
+    for id in ["bleed", "poison", "burn", "stun", "repeat_bleed"] {
+        assert!(find(ENTRIES, Kind::Status, id).is_none(), "{id}");
+    }
+}
+
+#[test]
+fn a_stage_skill_naming_the_stun_is_refused_at_its_status() {
+    use stella_rain_core::stage_skill::StageSkills;
+    use stella_rain_core::validate::Error;
+    use stella_rain_core::version::Versions;
+    let skill = |status: &str| {
+        serde_json::json!({ "stage_skills": [{
+            "id": "test_skill", "icon": "icon_nova", "ahead": 25600,
+            "levels": [{ "cooldown_ticks": 120, "effects": [{
+                "type": "area_status", "status": status, "radius": 64, "value_pct": 25,
+                "duration_ticks": 60 }] }] }] })
+    };
+    let parse =
+        |v: &serde_json::Value| StageSkills::parse(v.to_string().as_bytes(), Versions::CURRENT);
+    parse(&skill("slow")).expect("a registered status is accepted");
+    let Err(Error::Invalid(issues)) = parse(&skill("stun")) else {
+        panic!("the stun is not a stage skill's status");
+    };
+    assert!(
+        issues.iter().any(|i| i.path.ends_with(".status")),
+        "{issues:?}"
+    );
+}
