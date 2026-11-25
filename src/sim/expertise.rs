@@ -731,6 +731,7 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                 second_hit: k.second_hit.clone(),
             },
             StyleKind::DownBonusPct { pct } => StyleKindView::DownBonusPct { pct: *pct },
+            StyleKind::SmashDamagePct { pct } => StyleKindView::SmashDamagePct { pct: *pct },
             StyleKind::AreaBonus(a) => StyleKindView::AreaBonus {
                 ticks_pct: a.ticks_pct,
                 range_pct: a.range_pct,

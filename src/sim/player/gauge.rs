@@ -270,6 +270,7 @@ fn trigger_ring(stage: &World, s: &mut State, me: PlayerIdx, events: &mut Vec<Do
         speed_pct: 0,
         range_pct: levels::range_pct(s, me),
         smash: None,
+        damage_pct: None,
     };
     let facing = s.players[me].facing;
     let damage = levels::attack(s, me, stage.player.atk);

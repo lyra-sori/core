@@ -545,11 +545,20 @@ pub(super) fn strike(
     range_pct = range_pct.saturating_add(tempo_range_pct(stage, s, me));
     // The size stacks held widen every box this step builds, read now like the terms above.
     range_pct = range_pct.saturating_add(size_range_pct(stage, s, me));
+    // The style's smash damage percent: fixed as the swing starts, like the spirit's and the
+    // counter's bonuses, and only on a combo smash (a normal, a release and the full-gauge spend
+    // keep the plain damage).
+    let damage_pct = if stage.has_down_grant && last_press_smash(&s.players[me].combo) {
+        stage.down_of(s, me).and_then(|g| g.smash_pct)
+    } else {
+        None
+    };
     let strike = attacks::Strike {
         bonus_pct,
         speed_pct: style_speed_pct(stage, s, me),
         range_pct,
         smash,
+        damage_pct,
     };
     let facing = s.players[me].facing;
     let damage = levels::attack(s, me, stage.player.atk);

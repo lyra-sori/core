@@ -367,6 +367,14 @@ pub enum StyleKind {
         #[schemars(range(min = 1, max = MAX_PCT))]
         pct: u32,
     },
+    /// The style's smash damage: `pct` percent of the per-hit damage a combo smash swing of that
+    /// player states (1 to `MAX_PCT`; 100 changes nothing, above 100 raises), taken as the swing
+    /// starts, before the press bonus. One per style path; `sim_version` 2 only; no pack
+    /// prerequisite.
+    SmashDamagePct {
+        #[schemars(range(min = 1, max = MAX_PCT))]
+        pct: u32,
+    },
     /// The style's area bonus on its lingering areas: each field changes every lingering area the
     /// player opens, once, as it opens (a later pick changes nothing inside an open area): the
     /// ticks percent longer (rounded up, held to `MAX_LINGER_TICKS`), the reach percent wider
@@ -479,12 +487,13 @@ pub enum StyleKindName {
     Encore,
     KnockdownSteps,
     DownBonusPct,
+    SmashDamagePct,
     AreaBonus,
 }
 
 impl StyleKindName {
     /// Every kind, in `StyleKind`'s declaration order (a test keeps it equal to the schema's).
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::ReplaceStep,
         Self::SmashEffect,
         Self::Repeat,
@@ -504,6 +513,7 @@ impl StyleKindName {
         Self::Encore,
         Self::KnockdownSteps,
         Self::DownBonusPct,
+        Self::SmashDamagePct,
         Self::AreaBonus,
     ];
 
@@ -529,6 +539,7 @@ impl StyleKindName {
             Self::Encore => "encore",
             Self::KnockdownSteps => "knockdown_steps",
             Self::DownBonusPct => "down_bonus_pct",
+            Self::SmashDamagePct => "smash_damage_pct",
             Self::AreaBonus => "area_bonus",
         }
     }
@@ -557,6 +568,7 @@ impl StyleKind {
             Self::Encore(_) => StyleKindName::Encore,
             Self::KnockdownSteps(_) => StyleKindName::KnockdownSteps,
             Self::DownBonusPct { .. } => StyleKindName::DownBonusPct,
+            Self::SmashDamagePct { .. } => StyleKindName::SmashDamagePct,
             Self::AreaBonus(_) => StyleKindName::AreaBonus,
         }
     }

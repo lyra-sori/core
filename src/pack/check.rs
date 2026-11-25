@@ -651,6 +651,8 @@ pub(super) fn check_style_grants(
                         }
                         // The down bonus changes no step.
                         StyleKind::DownBonusPct { .. } => continue,
+                        // Nor does the smash damage percent.
+                        StyleKind::SmashDamagePct { .. } => continue,
                         // The area bonus changes no step either: the lingering areas the whole
                         // path made are read once it is known.
                         StyleKind::AreaBonus(a) => {

@@ -99,6 +99,21 @@ fn the_grant_folds_every_field_of_the_kinds() {
     assert_eq!((g.down_bonus_pct, g.steps.len()), (Some(50), 1));
 }
 
+/// The smash percent folds: kept, clamped, and not cleared by a later place's other kind.
+#[test]
+fn the_grant_keeps_the_smash_percent() {
+    let smash = |pct: u32| json!({ "type": "smash_damage_pct", "pct": pct });
+    let g = folded(&[smash(6)]).expect("a grant");
+    assert_eq!(g.smash_pct, Some(6));
+    assert!(g.steps.is_empty());
+    assert_eq!(folded(&[smash(5_000)]).unwrap().smash_pct, Some(1_000));
+    let g = folded(&[smash(6), bonus(50)]).expect("a grant");
+    assert_eq!((g.smash_pct, g.down_bonus_pct), (Some(6), Some(50)));
+    let g = folded(&[smash(6), knock(json!(["smashes"]), None, None)]).expect("a grant");
+    assert_eq!((g.smash_pct, g.steps.len()), (Some(6), 1));
+    assert_eq!(folded(&[bonus(50)]).unwrap().smash_pct, None);
+}
+
 /// F1: a style naming neither kind has no grant, in the fold and in the world.
 #[test]
 fn a_style_with_neither_kind_has_no_grant() {
@@ -1826,6 +1841,157 @@ fn a_savepoint_keeps_the_second_hit_bit() {
         st(&mut b.e).players[ME].combat.step_flags & SECOND_HIT,
         SECOND_HIT
     );
+    for tick in 0..120 {
+        a.tick(Input::default());
+        b.tick(Input::default());
+        assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
+    }
+}
+
+// ---- The smash damage percent ----
+
+fn smash_pct(pct: u32) -> Value {
+    json!({ "type": "smash_damage_pct", "pct": pct })
+}
+
+/// The style names the smash damage percent (or nothing), and the smash has no effect of its own.
+fn smashing(own: Vec<Value>) -> Setup {
+    down_setup(own).smash_effect(Value::Null)
+}
+
+/// A smash of one 16000 hit that every foe in reach takes once; no damage type, so no type bonus.
+fn ring() -> Value {
+    json!({ "inline": [
+        { "kind": "wind_up", "ticks": 2 },
+        { "kind": "active", "ticks": 4, "damage": 16_000,
+          "hit_box": { "type": "circle", "radius": 20_000,
+                       "offset": { "forward": 0, "right": 0 } } },
+        { "kind": "recovery", "ticks": 4 }] })
+}
+
+/// The Tuna's smash: rings of 16000 on `B` and `AAAAAB`, 25 percent more per counted press, so
+/// the deepest smash is 16000 x 225 / 100.
+fn tuna_like(own: Vec<Value>) -> Setup {
+    let mut s = smashing(own).attack("B", ring()).attack("AAAAAB", ring());
+    s.factor = Some(25);
+    s
+}
+
+/// What the smash alone deals: the presses of `presses` less the plain presses before it.
+fn smash_damage(setup: &Setup, presses: &str) -> u64 {
+    let before = hit_damage(setup, &presses[..presses.len() - 1], false, false);
+    hit_damage(setup, presses, false, false) - before
+}
+
+/// S1: the percent scales the player's smash swings only, exactly (the swing's damage is fixed
+/// when it starts, so the press bonus rides on the scaled number): 9000 against 36000 plain at
+/// `AAAAAB`, 4000 against 16000 at `B`. A style naming no percent deals the plain 36000 and
+/// 16000, which is Spring Tide and Encore.
+#[test]
+fn the_smash_percent_scales_the_smash_swings_only() {
+    let plain = tuna_like(vec![]);
+    let scaled = tuna_like(vec![smash_pct(25)]);
+    assert_eq!(smash_damage(&plain, "AAAAAB"), 36_000);
+    assert_eq!(smash_damage(&plain, "B"), 16_000);
+    assert_eq!(smash_damage(&scaled, "AAAAAB"), 9_000);
+    assert_eq!(smash_damage(&scaled, "B"), 4_000);
+    // The normals' last press is no smash.
+    for presses in ["A", "AAAAA"] {
+        assert_eq!(
+            hit_damage(&scaled, presses, false, false),
+            hit_damage(&plain, presses, false, false),
+            "{presses}"
+        );
+    }
+    // A style naming only the down bonus is plain too.
+    let bonus_only = tuna_like(vec![bonus(25)]);
+    assert_eq!(smash_damage(&bonus_only, "AAAAAB"), 36_000);
+    assert_eq!(smash_damage(&bonus_only, "B"), 16_000);
+}
+
+/// S2: a style naming no percent, one naming only the bonus and a percent of 100 deal the plain
+/// amount.
+#[test]
+fn no_percent_or_a_hundred_changes_nothing() {
+    let y = hit_damage(&smashing(vec![]), "AAAAAB", false, false);
+    for own in [vec![bonus(25)], vec![smash_pct(100)]] {
+        assert_eq!(hit_damage(&smashing(own), "AAAAAB", false, false), y);
+    }
+}
+
+/// S3: the percent is the player's own: a party's other player, without the kind, deals the
+/// plain amount in the same run.
+#[test]
+fn the_smash_percent_is_the_players_own() {
+    let setup = smashing(vec![smash_pct(25)]);
+    let swing = |who: u8, with: bool| {
+        let mut r = rig_party(&setup, 1, 2);
+        let (at, facing) = {
+            let s = st(&mut r.e);
+            (s.players[ME].at, s.players[ME].facing)
+        };
+        for (i, style) in [with, !with].into_iter().enumerate() {
+            let me = slot(u8::try_from(i).unwrap());
+            let s = st(&mut r.e);
+            s.players[me].at = at;
+            s.players[me].facing = facing;
+            // Style 0 names the percent; no style names nothing.
+            s.players.career_mut(me).expertise.as_mut().unwrap().style = style.then_some(0);
+        }
+        r.lead = who;
+        r.walk_for(&[who], "B", 40);
+        r.dealt
+    };
+    let plain = hit_damage(&smashing(vec![]), "B", false, false);
+    assert_eq!(swing(0, false), plain);
+    assert!(swing(0, true) < plain);
+    assert_eq!(swing(1, true), plain);
+}
+
+/// S4: the percent follows the places taken.
+#[test]
+fn the_smash_percent_follows_the_places_taken() {
+    let setup = smashing(vec![]).level(0, vec![smash_pct(25)]);
+    let plain = hit_damage(&smashing(vec![]), "B", false, false);
+    for (taken, scaled) in [(0usize, false), (1, true)] {
+        let mut r = rig(&setup, 1);
+        places(&mut r, taken);
+        r.walk("B", 40);
+        assert_eq!(r.dealt < plain, scaled, "{taken} places");
+    }
+}
+
+/// S4b: a style change clears it: the same player on another style of the weapon deals the plain
+/// smash, and back on the style it deals the scaled one.
+#[test]
+fn a_style_change_clears_the_smash_percent() {
+    let setup = tuna_like(vec![smash_pct(25)]);
+    for (style, want) in [(0u8, 4_000u64), (1, 16_000), (0, 4_000)] {
+        let mut r = rig(&setup, 1);
+        st(&mut r.e)
+            .players
+            .career_mut(slot(0))
+            .expertise
+            .as_mut()
+            .expect("an expertise gauge")
+            .style = Some(style);
+        r.walk("B", 40);
+        assert_eq!(r.dealt, want, "style {style}");
+    }
+}
+
+/// S5: a savepoint taken mid-swing of a scaled smash restores the swing's damage percent and the
+/// two runs hash alike on every later tick.
+#[test]
+fn a_savepoint_keeps_the_swings_smash_percent() {
+    let setup = smashing(vec![smash_pct(25)]);
+    let mut a = rig(&setup, 1);
+    a.walk("AAAAAB", 0);
+    let held: Vec<u32> = st(&mut a.e).runs.iter().map(|r| r.damage_pct).collect();
+    assert!(held.contains(&25), "the smash swing runs at 25: {held:?}");
+    let mut b = restored_rig(&a, &setup);
+    let restored: Vec<u32> = st(&mut b.e).runs.iter().map(|r| r.damage_pct).collect();
+    assert_eq!(restored, held);
     for tick in 0..120 {
         a.tick(Input::default());
         b.tick(Input::default());

@@ -4,12 +4,16 @@
 
 use crate::common;
 use serde_json::{Value, json};
-use stella_rain_core::engine::Engine;
+use stella_rain_core::engine::{Engine, Outcome};
+use stella_rain_core::event::DomainEvent;
 use stella_rain_core::expertise::Expertise;
 use stella_rain_core::input::Input;
 use stella_rain_core::pack::{self, Pack};
 use stella_rain_core::registry::{ENTRIES, Kind, find};
+use stella_rain_core::run_content::RunContent;
+use stella_rain_core::run_replay::RunRecorder;
 use stella_rain_core::run_setup::RunSetup;
+use stella_rain_core::snapshot::EntityKind;
 use stella_rain_core::weapons::Weapons;
 
 const WEAPON: &str = "giant_tuna";
@@ -331,12 +335,12 @@ fn the_expertise_holds_three_styles_one_choice_per_level_and_the_umbrellas_commo
     assert_eq!(kinds(&style("encore")), ["encore"]);
     assert_eq!(
         kinds(&style("down_specialist")),
-        ["knockdown_steps", "down_bonus_pct"]
+        ["knockdown_steps", "down_bonus_pct", "smash_damage_pct"]
     );
 }
 
 #[test]
-fn the_tuna_names_fifteen_kinds_and_the_pack_loads_its_tree_and_styles() {
+fn the_tuna_names_sixteen_kinds_and_the_pack_loads_its_tree_and_styles() {
     let ex = Expertise::bundled();
     let w = ex
         .weapons()
@@ -354,9 +358,9 @@ fn the_tuna_names_fifteen_kinds_and_the_pack_loads_its_tree_and_styles() {
                 .count(),
         );
     }
-    // Spring Tide 6, Encore 4, Down Specialist 5.
-    assert_eq!(per_style, [6, 4, 5]);
-    assert_eq!(per_style.iter().sum::<usize>(), 15);
+    // Spring Tide 6, Encore 4, Down Specialist 6 (the smash damage percent is the sixth).
+    assert_eq!(per_style, [6, 4, 6]);
+    assert_eq!(per_style.iter().sum::<usize>(), 16);
 
     let content = Pack::bundled().content();
     let weapons = content.weapons();
@@ -489,6 +493,10 @@ fn down_specialist_knocks_down_the_deep_smashes_and_adds_a_second_hit_at_the_cap
         json!({ "type": "down_bonus_pct", "pct": 50 })
     );
     assert_eq!(
+        s["kinds"][2],
+        json!({ "type": "smash_damage_pct", "pct": 6 })
+    );
+    assert_eq!(
         option(&s, "upgrade_1")["kinds"][0],
         json!({ "type": "knockdown_steps", "steps": [path("AAB")] })
     );
@@ -501,12 +509,14 @@ fn down_specialist_knocks_down_the_deep_smashes_and_adds_a_second_hit_at_the_cap
         json!({ "type": "knockdown_steps", "steps": [],
                 "second_hit": { "steps": [path("AAAAAB")], "pct": 50 } })
     );
-    // `down_bonus_pct` only at the style level.
+    // `down_bonus_pct` and `smash_damage_pct` only at the style level.
     for l in ["upgrade_1", "upgrade_2", "capstone"] {
-        assert!(
-            !kinds(&option(&s, l)).contains(&"down_bonus_pct".to_string()),
-            "{l}"
-        );
+        for name in ["down_bonus_pct", "smash_damage_pct"] {
+            assert!(
+                !kinds(&option(&s, l)).contains(&name.to_string()),
+                "{l} {name}"
+            );
+        }
     }
 }
 
@@ -612,5 +622,109 @@ fn a_solo_time_limit_run_and_a_trial_with_the_tuna_step_600_ticks() {
             e.step(&[Input::default(), Input::default(), Input::default()]);
         }
         assert_eq!(e.tick(), 600, "{mode}");
+    }
+}
+
+/// Down Specialist's smashes leave a regular enemy standing, so its knockdown lands on a living
+/// one (the style's `smash_damage_pct`): per world the knockdowns on an enemy that had hit points
+/// before the step, counted from a combo bot's play. The bounds are test bounds, not content.
+#[test]
+fn a_down_specialist_smash_knocks_a_living_regular_enemy_down_early() {
+    use crate::party_bot::PartyBot;
+    use crate::steer_bot::combo_input;
+    for seed in 1..=3u64 {
+        let setup = common::equip_run::equipment_setup(RunSetup {
+            seed,
+            weapon: WEAPON.into(),
+            unlocked_styles: Some(vec!["down_specialist".into()]),
+            ..common::run::time_limit_setup()
+        });
+        let mut rec = RunRecorder::start_with(&setup, RunContent::bundled()).unwrap();
+        let bot = PartyBot::building(1);
+        let (mut downs, mut first) = (0u32, None);
+        for tick in 0..1500u32 {
+            let alive: Vec<_> = rec
+                .engine()
+                .snapshot()
+                .entities
+                .iter()
+                .filter(|e| e.kind == EntityKind::Enemy && !e.elite && e.hp > 0)
+                .map(|e| e.id)
+                .collect();
+            let mut input = combo_input(rec.engine(), tick);
+            input.action = bot.action(rec.engine(), 0, tick);
+            rec.step(&[input, Default::default(), Default::default()])
+                .unwrap();
+            for e in rec.engine().events() {
+                if let DomainEvent::StatusApplied {
+                    status,
+                    source: Some(_),
+                    target,
+                    ..
+                } = e
+                    && status.as_str() == "knocked_down"
+                    && alive.contains(target)
+                {
+                    downs += 1;
+                    first.get_or_insert(tick);
+                }
+            }
+        }
+        assert!(
+            downs >= 8,
+            "world {seed}: {downs} knockdowns on a living regular enemy in 1500 ticks"
+        );
+        assert!(
+            first.is_some_and(|t| t <= 800),
+            "world {seed}: the first knockdown at {first:?}"
+        );
+        assert_eq!(rec.engine().outcome(), Outcome::Running, "world {seed}");
+    }
+}
+
+#[test]
+fn the_other_two_tuna_styles_keep_their_smash_damage() {
+    let named = |style: &Value| -> Vec<(String, Value)> {
+        let mut found = vec![];
+        let mut all = vec![style["kinds"].clone()];
+        for l in ["upgrade_1", "upgrade_2", "capstone"] {
+            for o in style[l].as_array().unwrap() {
+                all.push(o["kinds"].clone());
+            }
+        }
+        for list in all {
+            for k in list.as_array().unwrap() {
+                if k["type"] == "smash_damage_pct" {
+                    found.push((style["id"].as_str().unwrap().to_string(), k.clone()));
+                }
+            }
+        }
+        found
+    };
+    assert!(named(&style("spring_tide")).is_empty());
+    assert!(named(&style("encore")).is_empty());
+    let down = named(&style("down_specialist"));
+    assert_eq!(
+        down,
+        [(
+            "down_specialist".to_string(),
+            json!({ "type": "smash_damage_pct", "pct": 6 })
+        )]
+    );
+    assert_eq!(
+        style("down_specialist")["kinds"][2],
+        json!({ "type": "smash_damage_pct", "pct": 6 }),
+        "at the style's own level"
+    );
+    let file = bundled("expertise");
+    for w in file["weapons"].as_array().unwrap() {
+        if w["weapon"] == WEAPON {
+            continue;
+        }
+        assert!(
+            !w.to_string().contains("smash_damage_pct"),
+            "{}",
+            w["weapon"]
+        );
     }
 }

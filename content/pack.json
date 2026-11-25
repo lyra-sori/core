@@ -5242,6 +5242,10 @@
             {
               "type": "down_bonus_pct",
               "pct": 50
+            },
+            {
+              "type": "smash_damage_pct",
+              "pct": 6
             }
           ],
           "upgrade_1": [
