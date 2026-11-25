@@ -167,3 +167,76 @@ fn the_schema_names_the_bounds() {
     assert_eq!(def["ticks"]["minimum"], 1);
     assert_eq!(def["ticks"]["maximum"], 300);
 }
+
+// ---- No allocation ----
+
+/// 600 ticks of a stage whose ten elites hold 32 px ahead of the main character, whose weapon's
+/// one attack names the snip on its active phase and is pressed every 7 ticks: each tick's
+/// allocator counts and how many `vulnerable` statuses were put.
+fn snip_run() -> (Vec<crate::alloc::Allocs>, usize) {
+    use stella_rain_core::event::DomainEvent;
+    use stella_rain_core::input::Input;
+
+    let ahead = START_Y - 8_192;
+    let waves: Vec<_> = (0..1)
+        .map(|_| {
+            let mut e = enemy(10_000_000, hold(START_X, ahead), json!([]));
+            e["elite"] = json!({ "range": 1 });
+            wave(1, 10, 1, e, START_X, ahead)
+        })
+        .collect();
+    let attack = json!({ "inline": [
+        { "kind": "wind_up", "ticks": 1 },
+        { "kind": "active", "ticks": 2, "damage": 1,
+          "hit_box": { "type": "circle", "offset": { "forward": 0, "right": 0 },
+                       "radius": 24_576 },
+          "vulnerable": { "pct": 20, "ticks": 120 } },
+        { "kind": "recovery", "ticks": 2 }] });
+    let mut stage = armed(
+        stage_full(18_000, Some(far_boss()), waves, vec![]),
+        weapon_ref(attack),
+    );
+    stage.sim_version = 2;
+    let mut e = engine(&stage);
+    let (mut ticks, mut snips) = (Vec::new(), 0);
+    for tick in 1..=600u32 {
+        let input = Input {
+            main: tick % 7 == 0,
+            ..Input::default()
+        };
+        ticks.push(crate::alloc::counted3(|| {
+            e.step(&[input, Default::default(), Default::default()])
+        }));
+        snips += e
+            .events()
+            .iter()
+            .filter(|ev| {
+                matches!(ev, DomainEvent::StatusApplied { status, .. }
+                    if status.as_str() == "vulnerable")
+            })
+            .count();
+    }
+    (ticks, snips)
+}
+
+/// T1b: a snip calls the allocator never after load. A guard, not a driver: the status goes into
+/// the elite's own store and the event into the tick's own buffer. A run goes first: the first
+/// one of a process builds shared IDs.
+#[test]
+fn a_snip_adds_no_allocation_after_load() {
+    drop(snip_run());
+    let (ticks, snips) = snip_run();
+    let zero = crate::alloc::counted3(|| ());
+    let grew: Vec<_> = ticks
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| **c != zero)
+        .map(|(i, c)| (i + 1, *c))
+        .collect();
+    assert_eq!(
+        grew,
+        vec![],
+        "ticks that called the allocator, (tick, counts)"
+    );
+    assert!(snips >= 10, "only {snips} snips landed");
+}
