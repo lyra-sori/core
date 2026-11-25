@@ -172,6 +172,33 @@ fn a_downed_player_puts_none() {
     assert_eq!((x.value_pct, x.remaining), (1_000, 300));
 }
 
+/// Plays the snip swing to its wind-up, lets `mutate` change the run, then plays it out.
+fn mutated(mutate: impl FnOnce(&mut State), n: u32) -> Rig {
+    let mut r = elites(&setup(vec![phase(300, snip(), false)]), n);
+    r.walk("B", 0);
+    mutate(st(&mut r.e));
+    r.idle(12);
+    r
+}
+
+#[test]
+fn a_swing_that_is_not_a_combo_swing_puts_none() {
+    // Control: the same run, untouched, snips.
+    let mut r = mutated(|_| {}, 1);
+    assert_eq!(applied(&r), 1, "control");
+    assert_eq!(statuses(&mut r, 0).len(), 1);
+    // A run of another slot of the owner (a skill's, a spawned attack's) is not the combo.
+    let mut r = mutated(|s| s.runs[0].slot = 7, 1);
+    assert!(r.damages_of(0).len() == 1, "the swing still hits");
+    assert_eq!(applied(&r), 0);
+    assert!(statuses(&mut r, 0).is_empty());
+    // A rune's run: its slot is the rune's place.
+    let mut r = mutated(|s| s.runs[0].slot = crate::sim::runes::FIRST_SLOT, 1);
+    assert!(!r.damages_of(0).is_empty(), "the swing still hits");
+    assert_eq!(applied(&r), 0);
+    assert!(statuses(&mut r, 0).is_empty());
+}
+
 #[test]
 fn a_second_snip_stacks_like_any_vulnerable() {
     let two = setup(vec![

@@ -120,3 +120,159 @@ fn the_angle_turns_the_line_toward_the_right() {
         "the unturned line misses it"
     );
 }
+
+// ---- The snip's hit pass ----
+
+use super::swings::{Source, Swing};
+use crate::attack::PhaseVulnerable;
+use crate::bench_fixtures::worst_case;
+use crate::engine::Run;
+use crate::id::EntityId;
+use crate::sim::state::{EliteState, Stagger, State, StatusKind};
+use crate::sim::world::World;
+
+const FOE: u32 = 10_000;
+
+/// One player at the origin facing up, one run of its combo (place 0), no boss, no companion, and
+/// the elites `at` (forward and right, in pixels), IDs `FOE`, `FOE + 1`, ...
+fn stage(at: &[(i32, i32)]) -> (World, State) {
+    let e = worst_case::warmed_up();
+    let Run::V2 { world, state } = e.run() else {
+        panic!("the live rules");
+    };
+    let (w, mut s) = (World::clone(world), state.clone());
+    let template = s.runs[0].clone();
+    let enemy = s.enemies[0].clone();
+    s.runs.clear();
+    s.enemies.clear();
+    s.zones.clear();
+    s.orbs.clear();
+    s.boss = None;
+    s.companions.clear();
+    let p = &mut s.players[crate::sim::PlayerIdx::SOLO];
+    p.hp = p.max_hp;
+    p.at = ORIGIN;
+    p.facing = Dir::UP;
+    let mut run = template;
+    run.owner = s.players.id(crate::sim::PlayerIdx::SOLO);
+    run.slot = crate::sim::player::COMBO_SLOT;
+    run.at = None;
+    run.facing = Dir::UP;
+    run.hits = Vec::new();
+    run.phase = 0;
+    run.tick = 0;
+    s.runs.push(run);
+    for (i, &(forward, right)) in at.iter().enumerate() {
+        let mut f = enemy.clone();
+        f.id = EntityId(FOE + u32::try_from(i).expect("small"));
+        f.at = centre(ORIGIN, Dir::UP, Fx::px(forward).0, Fx::px(right).0);
+        f.hp = 1_000_000;
+        f.max_hp = 1_000_000;
+        f.defence = 0;
+        f.elite = Some(EliteState {
+            home: f.at,
+            called: false,
+            boss_call: Default::default(),
+            disguised: false,
+            stagger: Stagger::default(),
+        });
+        s.enemies.push(f);
+    }
+    (w, s)
+}
+
+fn vulnerable_of(s: &State, i: usize) -> Vec<(u16, u16)> {
+    s.enemies[i]
+        .statuses
+        .iter()
+        .filter(|x| x.kind == StatusKind::Vulnerable)
+        .map(|x| (x.value_pct, x.stacks))
+        .collect()
+}
+
+/// A swing like run 0's, hand-built: an area over the first elite, the snip named.
+fn copied(s: &State, source: Source, combo: bool) -> Swing {
+    Swing {
+        source,
+        owner: s.players.id(crate::sim::PlayerIdx::SOLO),
+        slot: 0,
+        friendly: true,
+        area: super::area::Area {
+            centre: ORIGIN,
+            facing: Dir::UP,
+            radius: Fx::px(200).0,
+            arc: None,
+            line: None,
+        },
+        damage: 10,
+        damage_type: None,
+        rehit_ticks: None,
+        breaks_charge: false,
+        smash: None,
+        combo,
+        poise_damage: None,
+        stagger: None,
+        vulnerable: Some(PhaseVulnerable {
+            pct: 20,
+            ticks: 120,
+        }),
+        rune: None,
+        once: false,
+    }
+}
+
+fn land_one(w: &World, s: &mut State, sw: &Swing) {
+    s.tick += 1;
+    let mut ev = Vec::new();
+    let (mut bits, mut found) = (Vec::new(), Vec::new());
+    super::land::land(
+        w,
+        s,
+        &mut None,
+        std::slice::from_ref(sw),
+        (&mut bits, &mut found),
+        &mut ev,
+    );
+}
+
+/// A zone's swing never carries the field, and even one that did (a hand-built swing naming it
+/// over a zone's hit list) puts none: only a combo swing snips.
+#[test]
+fn a_zone_swing_with_the_field_copied_puts_none() {
+    let (w, mut s) = stage(&[(60, 0)]);
+    s.runs.clear();
+    s.zones.push(crate::sim::state::ZoneState {
+        owner: s.players.id(crate::sim::PlayerIdx::SOLO),
+        friendly: true,
+        shape: crate::attack::ZoneShape::Circle {
+            radius: Fx::px(200),
+        },
+        at: ORIGIN,
+        dir: Dir::UP,
+        wind_left: 0,
+        active_left: 10,
+        wind_ticks: 0,
+        active_ticks: 10,
+        damage: 10,
+        damage_type: None,
+        breaks_charge: false,
+        warn_only: false,
+        hits: Vec::new(),
+        program: crate::sim::world::ProgramIndex(0),
+    });
+    let zone = copied(&s, Source::Zone(0), false);
+    land_one(&w, &mut s, &zone);
+    assert!(s.enemies[0].hp < 1_000_000, "the zone swing hit it");
+    assert!(vulnerable_of(&s, 0).is_empty());
+}
+
+/// Control for the above: the same hand-built swing as a combo swing of a run snips, so the
+/// absence above is the guard and not the setup.
+#[test]
+fn the_same_hand_built_swing_snips_as_a_combo_swing() {
+    let (w, mut s) = stage(&[(60, 0)]);
+    let mut run_swing = copied(&s, Source::Run(0), true);
+    run_swing.slot = crate::sim::player::COMBO_SLOT;
+    land_one(&w, &mut s, &run_swing);
+    assert_eq!(vulnerable_of(&s, 0), vec![(20, 1)]);
+}
