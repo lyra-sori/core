@@ -243,12 +243,20 @@ pub(crate) const BENCH_TICK_ALLOCS: [(&str, Allocs); 8] = [
 /// run holds, not tick cost: every steady tick stays at 0.
 /// Then up by one each, once: the run's `status_bursts` queue reserves its buffer at load, so a build and a clone allocate it: `rollback` 340 -> 341,
 /// `rollback_equip` 454 -> 455, `rollback_combat` 332 -> 333, `rollback_combat_3p` 346 -> 347; no steady tick or bench tick moves.
-pub(crate) const PARTY_BENCH_ALLOCS: [(&str, Allocs); 5] = [
+/// `worst_tick_status`, `status_save_full` and `status_resave_full` (`benches/worst_tick_status.rs`) are new
+/// rows: the tick is (0, 0, 0), as a tick with the stores
+/// and the queue full leaves the buffers alone; `status_save_full` is one `Engine::clone` into an empty ring, 345 allocs
+/// and 8 reallocs (the queue is one of them: `Vec::clone` allocates exactly its 500 x 28 = 14,000 B); `status_resave_full` is
+/// (0, 0, 0): a reused slot keeps every buffer, the queue's included.
+pub(crate) const PARTY_BENCH_ALLOCS: [(&str, Allocs); 8] = [
     ("worst_tick_3p", pin(0, 0, 0)),
     ("rollback", pin(341, 15, 0)),
     ("rollback_equip", pin(455, 23, 111)),
     ("rollback_combat", pin(333, 11, 0)),
     ("rollback_combat_3p", pin(347, 11, 0)),
+    ("worst_tick_status", pin(0, 0, 0)),
+    ("status_save_full", pin(345, 8, 0)),
+    ("status_resave_full", pin(0, 0, 0)),
 ];
 
 fn party_pinned(case: &str) -> Allocs {
@@ -270,6 +278,74 @@ fn the_party_worst_tick_allocates_as_pinned() {
         party_pinned("worst_tick_3p"),
         "worst_tick_3p: (allocs, reallocs, frees)"
     );
+}
+
+#[test]
+fn the_status_worst_tick_allocates_as_pinned() {
+    let case = bench_fixtures::worst_tick_status();
+    let mut out = None;
+    let counts = counted3(|| out = Some(bench_fixtures::party_case::tick(case)));
+    std::mem::forget(out);
+    assert_eq!(
+        counts,
+        party_pinned("worst_tick_status"),
+        "worst_tick_status: (allocs, reallocs, frees)"
+    );
+}
+
+/// One save of the full-store engine into an empty ring (a first fill: `Engine::clone`).
+#[test]
+fn a_first_fill_of_the_full_store_allocates_as_pinned() {
+    use stella_rain_net::save::{CloneRing, Save};
+    let engine = bench_fixtures::status_case::warmed_up_full();
+    let mut ring = CloneRing::new(5);
+    let counts = counted3(|| ring.save(engine.tick(), &engine));
+    std::mem::forget((ring, engine));
+    assert_eq!(
+        counts,
+        party_pinned("status_save_full"),
+        "status_save_full: (allocs, reallocs, frees)"
+    );
+}
+
+/// One save into a reused slot of a ring that has filled (`Engine::clone_from`): the slot keeps
+/// its buffers, the queue's included.
+#[test]
+fn a_resave_of_the_full_store_allocates_as_pinned() {
+    use stella_rain_net::save::{CloneRing, Save};
+    let engine = bench_fixtures::status_case::warmed_up_full();
+    let mut ring = CloneRing::new(5);
+    for back in (1..=5).rev() {
+        ring.save(engine.tick() - back, &engine);
+    }
+    let counts = counted3(|| ring.save(engine.tick(), &engine));
+    std::mem::forget((ring, engine));
+    assert_eq!(
+        counts,
+        party_pinned("status_resave_full"),
+        "status_resave_full: (allocs, reallocs, frees)"
+    );
+}
+
+/// With the stores and the queue full, no steady tick calls the allocator: the 60 ticks after the
+/// measured one, each with its `fill`, allocate and free nothing.
+#[test]
+fn the_ticks_after_the_status_tick_allocate_nothing() {
+    use bench_fixtures::status_case;
+    let mut engine = status_case::warmed_up();
+    let first = status_case::WARMUP_TICKS + 1;
+    // The measured tick itself and one more settle the buffers a tick grows once.
+    for tick in first..first + 2 {
+        status_case::step(&mut engine, tick);
+    }
+    for tick in first + 2..first + 62 {
+        let counts = counted3(|| status_case::step(&mut engine, tick));
+        assert_eq!(
+            counts,
+            pin(0, 0, 0),
+            "tick {tick}: (allocs, reallocs, frees)"
+        );
+    }
 }
 
 #[test]
