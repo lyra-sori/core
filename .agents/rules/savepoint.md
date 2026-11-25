@@ -14,14 +14,14 @@ Sources: ADR-SAVE-4, ADR-REPL-5. Also `replay.md`, `state-hash.md`.
 
 A pinned format or hash is never re-pinned: a change is a new version.
 
-- Savepoint: `tests/fixtures/savepoint/v<N>.sha256` per `SAVEPOINT_FORMAT` (now 16,
-  `savepoint/file.rs`; `v1` to `v16` are pinned and `tests/savepoint.rs` wants one per older
+- Savepoint: `tests/fixtures/savepoint/v<N>.sha256` per `SAVEPOINT_FORMAT` (now 17,
+  `savepoint/file.rs`; `v1` to `v17` are pinned and `tests/savepoint.rs` wants one per older
   format and refuses each); the v2 savepoint bytes are pinned by `sim::players_pin_tests` in
   `src/`, and the v2 trial savepoint at tick 300 also by `savepoint_v2_trial_300` in
   `tests/pack_pins.toml` (read by `tests/savepoint_proof.rs`; it moves with every pack bless, so
   `cargo xtask bless` writes it). The newest format's `v<N>.sha256` is written once, by
   `UPDATE_SAVEPOINT_PIN=1 cargo test --release --test integration savepoint::golden`, which
-  refuses to overwrite one. A file of format 1 to 15 is refused as `Format`.
+  refuses to overwrite one. A file of format 1 to 16 is refused as `Format`.
 - The header's `schema_version` (offset 12) is the prefix's schema (1 for a `sim_version` 1
   recorder), not the build's; a header that disagrees with its prefix is `PrefixMismatch`.
 - The format history: 4 added the party and each player's equipment; 5 the stat totals; 6 13
@@ -34,7 +34,8 @@ A pinned format or hash is never re-pinned: a change is a new version.
   14 the per-player `size_stacks`, `size_ticks`, `rune_fire_owed`, `encore_ticks` and `encore_ready` (and a `sweep_count` that 15
   replaced), the run's `lingers`, and `Repeat.stack_given` with `Repeat.queued`; 15 `PlayerState.sweep_hits`, the IDs the running
   swing has hit, held outside `PlayerCombat` (which is `Copy`), and `Linger.damage_type`; 16 `PlayerCombat::step_flags`, a bitset held
-  to the `MAX_STEP_FLAGS` mask (a new flag bit inside that byte is no layout and no format step). A new combat field is the next format (ADR-SAVE-4).
+  to the `MAX_STEP_FLAGS` mask (a new flag bit inside that byte is no layout and no format step); 17 `FoeControl::exposed`, the knockdown's
+  vulnerable window, a `u16` per agent after `knocked_down` (`state-hash.md`). A new combat field is the next format (ADR-SAVE-4).
 - The payload starts with a fixed 60-byte `PlayerStats` record (per slot `damage_dealt` u64,
   `kills` u32, `support` u64; `STATS_RECORD_LEN`, `ledger.rs`), unhashed and trusted like the
   replay prefix, and a slot outside the party may hold a leaver's totals (`decode_for` ignores
@@ -59,8 +60,9 @@ A pinned format or hash is never re-pinned: a change is a new version.
 - combat state out of its bound: every `PlayerCombat`, `FoeControl` and `Stagger` field is held
   to its limit constant (`within`, "<field> past its bound"); `rally` above the player's
   `max_hp`; a queued repeat whose `attack`, `phase` or `bleed` row is out of range;
-  `Stagger.total` is held to `MAX_STAGGERED_TICKS`. The checks are per field, not across fields: a `rally_ticks` with `rally` 0
-  or a `staggered` above `total` is not refused;
+  `Stagger.total` is held to `MAX_STAGGERED_TICKS`; `FoeControl::exposed` to `MAX_EXPOSED_TICKS`. The checks are per
+  field, not across fields (a `rally_ticks` with `rally` 0 or a `staggered` above `total` is not refused), except one:
+  `exposed` below `knocked_down` is refused (`Invalid`);
 - in the player codec: `sweep_hits` strictly ascending, no player's number, none past the entity range, at most
   `MAX_SWEEP_COUNT`; a `step_flags` bit outside `MAX_STEP_FLAGS`;
 - in the run codec: lingers at most `MAX_LINGERS_ALIVE` and `MAX_LINGERS_PER_OWNER` an owner, an owner that is present,
