@@ -229,6 +229,29 @@ fn a_culled_kill_is_a_normal_kill() {
     assert_eq!(st(&mut r.e).players[slot(1)].combat.weapon_gauge, 0);
 }
 
+/// A hit that itself kills an enemy below the share is a cull too: one `Culled`, one `Died`, the
+/// effects once (the plan: culled or finished by the hit alike).
+#[test]
+fn a_hit_that_kills_below_the_share_still_culls() {
+    let setup = on_smashes(20, vec![json!({ "type": "gauge_fill_pct", "pct": 2 })]);
+    let mut r = crowd(&setup, 1, &[1], 50);
+    r.walk("B", 10);
+    let id = r.foes[0];
+    assert_eq!(culled(&r), vec![id]);
+    let deaths = r
+        .log
+        .iter()
+        .filter(|(_, e)| matches!(e, DomainEvent::Died { entity, .. } if *entity == id))
+        .count();
+    assert_eq!(deaths, 1);
+    assert_eq!(
+        hit_on(&r, id).len(),
+        1,
+        "no second hit: the swing's own killed it"
+    );
+    assert_eq!(st(&mut r.e).players[ME].combat.weapon_gauge, 52);
+}
+
 #[test]
 fn a_party_percent_does_not_save_it() {
     let setup = on_smashes(20, vec![]);
