@@ -134,6 +134,10 @@ name = "worst_tick_areas"
 harness = false
 
 [[bench]]
+name = "worst_tick_status"
+harness = false
+
+[[bench]]
 name = "rollback"
 harness = false
 

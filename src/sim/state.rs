@@ -8,6 +8,8 @@ mod players;
 mod progress;
 mod run;
 mod status;
+#[cfg(test)]
+mod status_size_tests;
 
 pub(crate) use attack_run::*;
 pub(crate) use foes::*;
