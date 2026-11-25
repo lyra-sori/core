@@ -4,6 +4,7 @@
 //! child of `down_tests` and play on its rig, which they patch only to set each foe's hit points.
 
 use super::*;
+use crate::sim::world::{CullGrant, cull_fold};
 
 /// Maximum hit points of every foe: one permille is 10 000, far above any hit of the rig.
 const MAX: u32 = 10_000_000;
@@ -127,9 +128,12 @@ fn a_smash_culls_below_the_gauge_share() {
             _ => None,
         })
         .collect();
-    assert_eq!(order, ["hit", "died", "culled"]);
-    // A full bar plays the full-gauge attack, which this style does not select.
-    assert!(!culls_at(&setup, permille(190), 100, "B"));
+    // The swing's own hit, then the finish (the hit points that were left), then the death.
+    assert_eq!(order, ["hit", "hit", "died", "culled"]);
+    // A full bar plays the full-gauge attack, the combo slot's B step, which `smashes` names too
+    // and which reads the bar as full: the same share.
+    assert!(culls_at(&setup, permille(190), 100, "B"));
+    assert!(!culls_at(&setup, permille(210), 100, "B"));
 }
 
 #[test]
@@ -188,7 +192,7 @@ fn only_a_selected_smash_hit_culls() {
     // A smash the selector does not name: only the path AB is named.
     let one = plain(cull(
         json!({ "max_pct": 20 }),
-        Some(json!([path("AB")])),
+        Some(path("AB")),
         false,
         vec![],
     ));
@@ -245,7 +249,7 @@ fn elite_hit(setup: &Setup, share: u32, bar: u32, vuln: bool) -> u32 {
     make_elite(&mut r, 0);
     if vuln {
         let id = r.foes[0];
-        vulnerable(&mut r, id, 0, 1_000);
+        vulnerable(&mut r, id, 20, 1_000);
     }
     r.walk("B", 10);
     *hit_on(&r, r.foes[0]).first().expect("a hit")
@@ -285,7 +289,7 @@ fn elite_bonus_and_x_elite_pct() {
     // Without a Vulnerable status, or on a plain smash, the X percent adds nothing.
     assert!(near(
         elite_hit(&x(vec![x_pct.clone()]), 500, 100, false),
-        control
+        elite_hit(&x(vec![]), 500, 100, false)
     ));
     let plain_smash = plain(cull(
         json!({ "max_pct": 20 }),
@@ -381,7 +385,7 @@ fn kill_vulnerable_marks_the_crowd() {
     );
     let rad = radius_px(&mut r);
     r.at = vec![REACH, REACH + 48 + rad, REACH + 49 + rad, REACH + 400];
-    r.walk("B", 0);
+    r.walk("B", 6);
     let ids = r.foes.clone();
     assert_eq!(culled(&r), vec![ids[0]]);
     let marks = |r: &mut Rig, id: EntityId| {
@@ -408,9 +412,10 @@ fn kill_vulnerable_marks_the_crowd() {
     let applied = r
         .log
         .iter()
-        .filter(
-            |(_, e)| matches!(e, DomainEvent::StatusApplied { target, .. } if *target == ids[1]),
-        )
+        .filter(|(_, e)| {
+            matches!(e, DomainEvent::StatusApplied { target, status, .. }
+                if *target == ids[1] && *status == StatusKind::Vulnerable.id())
+        })
         .count();
     assert_eq!(applied, 1);
 }
@@ -467,4 +472,117 @@ fn no_attack_rng_is_drawn() {
     assert_eq!(culled(&a).len(), 1);
     assert!(culled(&b).is_empty());
     assert_eq!(st(&mut a.e).rng.attack, st(&mut b.e).rng.attack);
+}
+
+// ---- The grant ----
+
+fn kind_of(v: Value) -> StyleKind {
+    serde_json::from_value(v).expect("a style kind")
+}
+
+fn fold_all(kinds: &[Value]) -> Option<CullGrant> {
+    let mut g = None;
+    for k in kinds {
+        cull_fold(&mut g, &kind_of(k.clone()));
+    }
+    g
+}
+
+#[test]
+fn the_fold_keeps_replaces_and_clamps() {
+    let first = cull(
+        json!({ "max_pct": 20 }),
+        Some(smashes()),
+        false,
+        vec![
+            json!({ "type": "gauge_fill_pct", "pct": 2 }),
+            json!({ "type": "x_vulnerable_pct", "pct": 30 }),
+        ],
+    );
+    let g = fold_all(std::slice::from_ref(&first)).expect("a grant");
+    assert_eq!(
+        g.threshold,
+        Some(crate::expertise::CullThreshold::MaxPct(20))
+    );
+    assert_eq!((g.gauge_fill_pct, g.x_vulnerable_pct), (Some(2), Some(30)));
+    // A later level naming no threshold keeps it; one naming it replaces it.
+    let later = json!({ "type": "cull", "effects": [
+        { "type": "gauge_fill_pct", "pct": 5 }] });
+    let g = fold_all(&[first.clone(), later]).expect("a grant");
+    assert_eq!(
+        g.threshold,
+        Some(crate::expertise::CullThreshold::MaxPct(20))
+    );
+    // A listed effect replaces its own, an unlisted one stays.
+    assert_eq!((g.gauge_fill_pct, g.x_vulnerable_pct), (Some(5), Some(30)));
+    let swap = cull(json!({ "pct": 10 }), None, true, vec![]);
+    let g = fold_all(&[first.clone(), swap]).expect("a grant");
+    assert_eq!(g.threshold, Some(crate::expertise::CullThreshold::Pct(10)));
+    assert!(g.full_gauge, "the flag stays on once named");
+    assert_eq!(g.steps.len(), 1);
+    // A later step selector adds to the list.
+    let more = cull(json!({ "pct": 10 }), Some(path("AB")), false, vec![]);
+    assert_eq!(fold_all(&[first, more]).unwrap().steps.len(), 2);
+    // Every number past its bound clamps (ADR-SVC-1).
+    let big = cull(
+        json!({ "max_pct": 5000 }),
+        Some(smashes()),
+        false,
+        vec![
+            json!({ "type": "elite_bonus", "below_pct": 500, "bonus_pct": 5000 }),
+            json!({ "type": "x_elite_pct", "pct": 5000 }),
+            json!({ "type": "gauge_fill_pct", "pct": 500 }),
+            json!({ "type": "x_vulnerable_pct", "pct": 500 }),
+            json!({ "type": "kill_vulnerable", "radius_px": 5000, "pct": 5000, "ticks": 5000 }),
+        ],
+    );
+    let g = fold_all(&[big]).expect("a grant");
+    assert_eq!(
+        g.threshold,
+        Some(crate::expertise::CullThreshold::MaxPct(50))
+    );
+    assert_eq!(g.elite_bonus, Some((100, 1_000)));
+    assert_eq!(
+        (g.x_elite_pct, g.gauge_fill_pct, g.x_vulnerable_pct),
+        (Some(1_000), Some(100), Some(50))
+    );
+    assert_eq!(g.kill_vulnerable, Some((240, 1_000, 300)));
+    assert_eq!(fold_all(&[]), None);
+}
+
+#[test]
+fn the_world_has_a_cull_only_when_a_style_names_one() {
+    let mut r = rig(&Setup::new(vec![]), 1);
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    assert!(!world.has_cull);
+    assert!(world.cull_of(state, ME).is_none());
+    let mut r = rig(&on_smashes(20, vec![]), 1);
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    assert!(world.has_cull);
+    assert!(world.cull_of(state, ME).is_some());
+}
+
+#[test]
+fn the_cull_follows_the_places_taken() {
+    let setup = Setup::new(vec![gauge()]).level(
+        0,
+        vec![cull(
+            json!({ "max_pct": 20 }),
+            Some(smashes()),
+            false,
+            vec![],
+        )],
+    );
+    let mut r = rig(&setup, 1);
+    for (taken, named) in [(0usize, false), (1, true)] {
+        places(&mut r, taken);
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        assert_eq!(world.cull_of(state, ME).is_some(), named, "{taken} places");
+    }
 }

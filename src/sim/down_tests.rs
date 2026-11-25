@@ -470,8 +470,13 @@ impl Rig {
         let (at, facing) = (s.players[lead].at, s.players[lead].facing);
         let scale = i64::from(crate::trig::SCALE);
         let (fx, fy) = (i64::from(facing.x), i64::from(facing.y));
-        for (k, (f, &px)) in s.enemies.iter_mut().zip(&self.at).enumerate() {
-            f.hp = self.hps.get(k).copied().or(self.hp_cap).unwrap_or(BIG);
+        for (f, &px) in s.enemies.iter_mut().zip(&self.at) {
+            let own = self
+                .foes
+                .iter()
+                .position(|id| *id == f.id)
+                .and_then(|n| self.hps.get(n));
+            f.hp = own.copied().or(self.hp_cap).unwrap_or(BIG);
             f.at = if px == FAR {
                 Point {
                     x: Fx(at.x.0 + Fx::px(4000).0),

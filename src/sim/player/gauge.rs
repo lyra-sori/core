@@ -419,3 +419,161 @@ pub(super) fn spend_gauge(
     }
     true
 }
+
+/// What the cull decided about one enemy before the hit that reaches it lands.
+#[derive(Clone, Copy)]
+pub(in crate::sim) struct CullPlan {
+    /// The hit's damage, raised for an elite (`elite_bonus`, `x_elite_pct`).
+    pub damage: u32,
+    /// The enemy is finished once the hit has landed.
+    culled: bool,
+}
+
+/// Whether the enemy `i` has a `Vulnerable` status. With `cull_make_vulnerable`, the only places
+/// the cull names the status API.
+fn cull_vulnerable(s: &State, i: usize) -> bool {
+    crate::sim::entity::status_pct(
+        s.statuses(crate::sim::entity::Who::Enemy(i)),
+        crate::sim::state::StatusKind::Vulnerable,
+    ) > 0
+}
+
+/// Makes enemy `j` vulnerable at `pct` percent for `ticks`, as a skill's `Vulnerable` does.
+fn cull_make_vulnerable(
+    s: &mut State,
+    me: PlayerIdx,
+    j: usize,
+    (pct, ticks): (u32, u32),
+    events: &mut Vec<DomainEvent>,
+) {
+    let source = s.players.id(me);
+    s.add_status(
+        crate::sim::entity::Who::Enemy(j),
+        crate::sim::state::StatusKind::Vulnerable,
+        source,
+        u16::try_from(pct).unwrap_or(u16::MAX),
+        ticks,
+        events,
+    );
+}
+
+/// A selected hit of `me`'s combo swing (`full`: it is the full-gauge attack) is about to land on
+/// the standing enemy `i`. Read before the hit: an elite takes its percents more (`elite_bonus`,
+/// `x_elite_pct`), a regular enemy whose hit points are below the share of its maximum is culled.
+/// `None` when the hit is not selected or changes nothing. Cold: only a style that names a cull
+/// calls it (the caller has checked `World::has_cull`).
+#[inline(never)]
+pub(in crate::sim) fn cull_plan(
+    stage: &World,
+    s: &State,
+    me: PlayerIdx,
+    full: bool,
+    damage: u32,
+    i: usize,
+) -> Option<CullPlan> {
+    let g = stage.cull_of(s, me)?;
+    let c = &s.players[me].combo;
+    if !(full && g.full_gauge || g.steps.iter().any(|r| r.names(c.path, c.depth, c.dash))) {
+        return None;
+    }
+    let e = &s.enemies[i];
+    let (hp, max_hp) = (u64::from(e.hp), u64::from(e.max_hp));
+    let vulnerable = full && cull_vulnerable(s, i);
+    if e.elite.is_some() {
+        let mut bonus = 0;
+        if let Some((below, more)) = g.elite_bonus {
+            if hp * 100 < max_hp * u64::from(below) {
+                bonus += more;
+            }
+        }
+        if vulnerable {
+            bonus += g.x_elite_pct.unwrap_or(0);
+        }
+        if bonus == 0 {
+            return None;
+        }
+        let scaled = u64::from(damage) * u64::from(100 + bonus) / 100;
+        return Some(CullPlan {
+            damage: u32::try_from(scaled).unwrap_or(u32::MAX),
+            culled: false,
+        });
+    }
+    let (fixed, share) = match g.threshold? {
+        crate::expertise::CullThreshold::MaxPct(m) => (false, m),
+        crate::expertise::CullThreshold::Pct(p) => (true, p),
+    };
+    let share = u64::from(match g.x_vulnerable_pct {
+        Some(x) if vulnerable => share.max(x),
+        _ => share,
+    });
+    // The share, with no rounding: `hp * max * 100 < max_hp * bar * share`; a fixed share is the
+    // bar's own (`bar == max`). The full-gauge attack reads the bar as full, the press zeroed it.
+    let (max, bar) = if fixed {
+        (1, 1)
+    } else {
+        let gauge = stage.gauge_of(s, me)?;
+        let live = s.players[me].combat.weapon_gauge;
+        (
+            u64::from(gauge.max),
+            u64::from(if full { gauge.max } else { live }),
+        )
+    };
+    (hp * max * 100 < max_hp * bar * share).then_some(CullPlan {
+        damage,
+        culled: true,
+    })
+}
+
+/// The hit of `plan` has landed on enemy `i`: a culled one that the hit left standing is finished,
+/// `Culled` is pushed, and the killer's gauge fill and the crowd's vulnerability follow.
+#[inline(never)]
+pub(in crate::sim) fn cull_after(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    plan: CullPlan,
+    i: usize,
+    events: &mut Vec<DomainEvent>,
+) {
+    if !plan.culled {
+        return;
+    }
+    if s.enemies[i].hp > 0 {
+        crate::sim::damage::cull_kill(stage, s, me, i, events);
+    }
+    let (target, at) = (s.enemies[i].id, s.enemies[i].at);
+    events.push(DomainEvent::Culled {
+        player: me,
+        target,
+        at,
+    });
+    let Some(g) = stage.cull_of(s, me) else {
+        return;
+    };
+    let (fill, mark) = (g.gauge_fill_pct, g.kill_vulnerable);
+    if let (Some(pct), Some(gauge)) = (fill, stage.gauge_of(s, me)) {
+        let max = gauge.max;
+        let want = u32::try_from(u64::from(max) * u64::from(pct) / 100).unwrap_or(max);
+        let c = &mut s.players[me].combat;
+        let added = want.min(max.saturating_sub(c.weapon_gauge));
+        if added > 0 {
+            c.weapon_gauge += added;
+            gauge_filled(events, stage, s, me, added);
+        }
+    }
+    if let Some((radius_px, pct, ticks)) = mark {
+        let radius = i32::try_from(i64::from(radius_px) * i64::from(crate::fixed::Fx::px(1).0))
+            .unwrap_or(i32::MAX);
+        for j in 0..s.enemies.len() {
+            let e = &s.enemies[j];
+            if j != i
+                && e.hp > 0
+                && e.shrine.is_none()
+                && !e.hidden()
+                && crate::sim::collide::overlaps(at, radius, e.at, stage.defs.agent(e.def).radius.0)
+            {
+                cull_make_vulnerable(s, me, j, (pct, ticks), events);
+            }
+        }
+    }
+}

@@ -176,6 +176,28 @@ fn second_hit(
     damage(stage, s, me, hit, Who::Enemy(i), events);
 }
 
+/// The cull's plan for a player's own combo swing `w` about to hit enemy `i`: none when the
+/// owner is not a present player who is up, or the cull selects nothing. Cold: the caller has
+/// checked `World::has_cull` and `w.combo`.
+#[inline(never)]
+fn cull_hook(
+    stage: &World,
+    s: &State,
+    me: PlayerIdx,
+    w: &Swing,
+    i: usize,
+) -> Option<crate::sim::player::CullPlan> {
+    let owner = s.players.of_id(w.owner)?;
+    if owner != me || !s.players[me].is_up() {
+        return None;
+    }
+    let Source::Run(r) = w.source else {
+        return None;
+    };
+    let full = super::is_full_gauge_run(stage, s, me, &s.runs[r]);
+    crate::sim::player::cull_plan(stage, s, me, full, w.damage, i)
+}
+
 /// The boss, its parts and the enemies, in entity-ID order. An invulnerable boss shields its
 /// parts, as it does from orbs.
 pub(super) fn hit_enemy_side(
@@ -296,7 +318,20 @@ pub(super) fn hit_enemy_side(
             && take_hit(s, w, id)
         {
             let c = counterable(stage, s, me, w, id);
-            damage(stage, s, me, shot(w), Who::Enemy(i), events);
+            // The cull reads the enemy before the hit's own damage lands, and finishes it after.
+            let plan = if stage.has_cull && w.combo {
+                cull_hook(stage, s, me, w, i)
+            } else {
+                None
+            };
+            let mut hit = shot(w);
+            if let Some(p) = &plan {
+                hit.damage = p.damage;
+            }
+            damage(stage, s, me, hit, Who::Enemy(i), events);
+            if let Some(p) = plan {
+                crate::sim::player::cull_after(stage, s, me, p, i, events);
+            }
             if let Some(pct) = second {
                 if first_landing && was_down && s.enemies[i].hp > 0 {
                     second_hit(stage, s, me, w, i, pct, events);

@@ -109,6 +109,29 @@ pub(crate) struct DownGrant {
     pub smash_pct: Option<u32>,
 }
 
+/// A style's cull resolved once, every number inside its bound (ADR-SVC-1): the share below which
+/// a selected hit finishes a regular enemy, the steps and the full-gauge attack that select, and
+/// the five effects, each unset until a level names it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CullGrant {
+    /// The share, `None` until a level names one (the validator requires it at the first).
+    pub threshold: Option<crate::expertise::CullThreshold>,
+    /// Every `steps` selector along the style's own level and the places taken, in order.
+    pub steps: Vec<crate::expertise::StepRef>,
+    /// The full-gauge attack's hits are selected: stays on once any level names it.
+    pub full_gauge: bool,
+    /// An elite below `.0` percent of its maximum takes `.1` percent more.
+    pub elite_bonus: Option<(u32, u32)>,
+    /// The full-gauge attack's percent more on a vulnerable elite.
+    pub x_elite_pct: Option<u32>,
+    /// The percent of the bar a culled kill adds to the killer's gauge.
+    pub gauge_fill_pct: Option<u32>,
+    /// The full-gauge attack's share on a vulnerable regular enemy, when larger.
+    pub x_vulnerable_pct: Option<u32>,
+    /// A culled kill marks the enemies within `.0` px vulnerable at `.1` percent for `.2` ticks.
+    pub kill_vulnerable: Option<(u32, u32, u32)>,
+}
+
 /// A style's area bonus resolved once: the percent more ticks and more reach for the lingering
 /// areas the style's player opens (0: none) and the chance those areas fire a ready on-hit rune
 /// (`None` keeps each area's own), every number inside its cap (ADR-SVC-1).
@@ -506,6 +529,36 @@ pub(super) fn grant_downs(
     out
 }
 
+/// The cull of each style and number of places of its path taken (the same index as
+/// `grant_weapons`): the `cull` kinds of the style's own level, then of each place taken, in path
+/// order, folded by `cull_fold` (ADR-SVC-1). Empty when no style of the weapon names one.
+pub(super) fn grant_culls(
+    main: &WeaponRef<Weapon>,
+    base: Option<&Weapon>,
+    content: &RunContent,
+) -> Vec<Option<CullGrant>> {
+    let (WeaponRef::Preset { id, .. }, Some(_)) = (main, base) else {
+        return Vec::new();
+    };
+    let Some(expertise) = content.expertise().weapon(id) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for style in &expertise.styles {
+        for taken in 0..PATH_PLACES {
+            let mut grant = None;
+            for k in path_kinds(style, taken) {
+                cull_fold(&mut grant, k);
+            }
+            out.push(grant);
+        }
+    }
+    if out.iter().all(Option::is_none) {
+        out.clear();
+    }
+    out
+}
+
 /// The giant trigger of each style and number of places of its path taken (the same index as
 /// `grant_weapons`): the `giant_trigger` kinds of the style's own level, then of each place
 /// taken, in path order, a later level's length and effects replacing the earlier ones (see
@@ -765,6 +818,57 @@ pub(in crate::sim) fn down_fold(g: &mut Option<DownGrant>, kind: &StyleKind) {
             g.get_or_insert_with(DownGrant::default).smash_pct = Some((*pct).clamp(1, MAX_PCT));
         }
         _ => {}
+    }
+}
+
+/// `kind` laid over the cull grant `g` holds, every number inside its bound: a `cull` kind's
+/// threshold replaces the earlier one, its `steps` add to the list (at most `MAX_KNOCKDOWN_STEPS`),
+/// its flag stays on, and each effect it lists replaces the same effect. Any other kind changes
+/// nothing.
+pub(in crate::sim) fn cull_fold(g: &mut Option<CullGrant>, kind: &StyleKind) {
+    use crate::expertise::{
+        CullEffect, CullThreshold, MAX_CULL_PCT, MAX_CULL_VULNERABLE_TICKS, MAX_KNOCKDOWN_STEPS,
+    };
+    let StyleKind::Cull(c) = kind else {
+        return;
+    };
+    let grant = g.get_or_insert_with(CullGrant::default);
+    grant.threshold = match c.threshold {
+        Some(CullThreshold::MaxPct(n)) => Some(CullThreshold::MaxPct(n.clamp(1, MAX_CULL_PCT))),
+        Some(CullThreshold::Pct(n)) => Some(CullThreshold::Pct(n.clamp(1, MAX_CULL_PCT))),
+        None => grant.threshold,
+    };
+    if let Some(steps) = &c.steps {
+        if grant.steps.len() < MAX_KNOCKDOWN_STEPS {
+            grant.steps.push(steps.clone());
+        }
+    }
+    grant.full_gauge |= c.full_gauge;
+    for e in &c.effects {
+        match *e {
+            CullEffect::EliteBonus {
+                below_pct,
+                bonus_pct,
+            } => {
+                grant.elite_bonus = Some((below_pct.clamp(1, 100), bonus_pct.clamp(1, MAX_PCT)));
+            }
+            CullEffect::XElitePct { pct } => grant.x_elite_pct = Some(pct.clamp(1, MAX_PCT)),
+            CullEffect::GaugeFillPct { pct } => grant.gauge_fill_pct = Some(pct.clamp(1, 100)),
+            CullEffect::XVulnerablePct { pct } => {
+                grant.x_vulnerable_pct = Some(pct.clamp(1, MAX_CULL_PCT));
+            }
+            CullEffect::KillVulnerable {
+                radius_px,
+                pct,
+                ticks,
+            } => {
+                grant.kill_vulnerable = Some((
+                    radius_px.clamp(1, crate::rewards::MAX_BURST_RADIUS_PX),
+                    pct.clamp(1, MAX_PCT),
+                    ticks.clamp(1, MAX_CULL_VULNERABLE_TICKS),
+                ));
+            }
+        }
     }
 }
 

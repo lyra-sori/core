@@ -1,9 +1,9 @@
 //! World::new and the resolvers it runs once when the run is built.
 
 use super::grants::{
-    any_step, collect_bleeds, grant_areas, grant_breakers, grant_counters, grant_downs,
-    grant_encores, grant_gauges, grant_repeat_breaks, grant_repeat_size_stacks, grant_spirits,
-    grant_tempos, grant_triggers, grant_weapons,
+    any_step, collect_bleeds, grant_areas, grant_breakers, grant_counters, grant_culls,
+    grant_downs, grant_encores, grant_gauges, grant_repeat_breaks, grant_repeat_size_stacks,
+    grant_spirits, grant_tempos, grant_triggers, grant_weapons,
 };
 use super::{
     AgentDefs, BossDef, BossIndex, HordeDefs, HordeSpec, ProgramIndex, RangedPool, Tuning, World,
@@ -162,6 +162,7 @@ impl World {
         let grant_tempos = grant_tempos(main, weapon.as_ref(), content);
         let grant_encores = grant_encores(main, weapon.as_ref(), content);
         let grant_downs = grant_downs(main, weapon.as_ref(), content);
+        let grant_culls = grant_culls(main, weapon.as_ref(), content);
         let grant_areas = grant_areas(main, weapon.as_ref(), content);
         let grant_triggers = grant_triggers(main, weapon.as_ref(), content);
         let grant_breakers = grant_breakers(main, weapon.as_ref(), content);
@@ -240,6 +241,8 @@ impl World {
             grant_encores,
             has_down_grant: grant_downs.iter().any(Option::is_some),
             grant_downs,
+            has_cull: grant_culls.iter().any(Option::is_some),
+            grant_culls,
             has_area: grant_areas.iter().any(Option::is_some),
             grant_areas,
             has_trigger: grant_triggers.iter().any(Option::is_some),
