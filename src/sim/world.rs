@@ -30,16 +30,18 @@ use super::{VIEW_HALF_HEIGHT, VIEW_HALF_WIDTH, entity, snapshot, state};
 mod compile;
 mod defs;
 mod grants;
+pub(crate) mod status_table;
 #[cfg(test)]
 pub(crate) use grants::SpiritFx;
+pub(crate) use status_table::StatusTable;
 mod tuning;
 pub(crate) use defs::{AgentDef, AgentDefs, BossDef, HordeDefs, HordeSpec};
 #[cfg(test)]
 use defs::{leash_eligible, roams};
 pub(crate) use grants::{
     AccentGrant, AreaGrant, BeatGrant, BreakerGrant, BurstGrant, CounterGrant, CullGrant,
-    DownGrant, EncoreGrant, OrbBreakGrant, SpiritGrant, StatusGrant, StoredGrant, TempoGrant,
-    TriggerGrant,
+    DownGrant, EncoreGrant, OrbBreakGrant, SpiritGrant, StatusGrant, StatusTuneGrant, StoredGrant,
+    TempoGrant, TriggerGrant,
 };
 #[cfg(test)]
 pub(super) use grants::{
@@ -299,6 +301,10 @@ pub(crate) struct World {
     grant_statuses: Vec<Option<StatusGrant>>,
     /// Some style names a status kind: a rule reads the grant only then.
     pub has_status_row: bool,
+    /// The content rows of the statuses table (empty when the pack names none).
+    pub status_table: StatusTable,
+    /// The table holds a content row: a combo hit looks for one to apply only then.
+    pub has_status_table: bool,
     /// The area bonus each of those copies has (the `area_bonus` kinds along the style's own level
     /// and the path levels taken, folded), at the same index; empty when no style names one.
     grant_areas: Vec<Option<AreaGrant>>,
@@ -525,7 +531,6 @@ impl World {
 
     /// The status applications and tunes player `me`'s style gives, read from the same slot as
     /// `weapon_of`; none after one bool test for a run that names none.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub(crate) fn status_of(&self, s: &super::state::State, me: PlayerIdx) -> Option<&StatusGrant> {
         if !self.has_status_row {
             return None;

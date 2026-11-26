@@ -163,6 +163,9 @@ mod harvest_tests;
 #[path = "scythe_kinds_tests.rs"]
 mod scythe_kinds_tests;
 
+#[path = "status_apply_tests.rs"]
+mod status_apply_tests;
+
 #[path = "recorder_kinds_tests.rs"]
 mod recorder_kinds_tests;
 
@@ -216,6 +219,8 @@ struct Setup {
     smash: Option<Value>,
     /// The kinds of the Sword's second style, which the rig's player never takes.
     second: Option<Vec<Value>>,
+    /// Content rows of the statuses table, after the eight built-ins.
+    rows: Vec<Value>,
 }
 
 impl Setup {
@@ -255,6 +260,12 @@ impl Setup {
 
     fn unchecked(mut self) -> Setup {
         self.unchecked = true;
+        self
+    }
+
+    /// Content rows pushed onto the statuses table, so the pack names them.
+    fn status_rows(mut self, rows: Vec<Value>) -> Setup {
+        self.rows = rows;
         self
     }
 
@@ -368,6 +379,12 @@ impl Setup {
         }
         if let Some(kinds) = &self.second {
             w["styles"][1]["kinds"] = json!(kinds);
+        }
+        for row in &self.rows {
+            v["statuses"]["rows"]
+                .as_array_mut()
+                .unwrap()
+                .push(row.clone());
         }
         v
     }

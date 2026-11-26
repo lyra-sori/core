@@ -3,13 +3,16 @@
 //! them.
 
 use super::World;
+use super::world::status_table::{BOSS, ELITE, REGULAR};
 use crate::event::DomainEvent;
 use crate::fixed::Point;
 use crate::id::EntityId;
+use crate::limits::MAX_STATUS_TICKS;
 use crate::rewards::MAX_TYPE_BONUS_PCT;
 use crate::rune::Rune;
 use crate::sim::state::PlayerIdx;
-use crate::sim::state::{Builtins, DotState, State, StatusKind, StatusState};
+use crate::sim::state::{Builtins, ContentStatus, DotState, State, StatusKind, StatusState};
+use crate::statuses::MAX_ROW_STACK_CAP;
 
 use super::{MAX_AGGRO, Shot};
 
@@ -363,6 +366,194 @@ impl State {
     }
 }
 
+/// What putting a content row on an entity came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Applied {
+    /// The row stands on the target now (new, or refreshed).
+    Put,
+    /// A seventh row with six held: nothing was written (ADR-SIM-5 point 2).
+    Dropped,
+    /// The target cannot hold it: not in the row's targets, an ally, dead or not damageable.
+    NotThere,
+}
+
+/// Who put a content row on an entity and how hard the hit that did it was.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Applier {
+    pub source: EntityId,
+    /// The damage the hit dealt.
+    pub power: u32,
+}
+
+impl State {
+    /// The content slots of an enemy or the boss; none for anyone else (a player, a companion and
+    /// a boss part hold none, the decoder refuses them).
+    fn content_mut(
+        &mut self,
+        who: Who,
+    ) -> Option<&mut crate::inline::InlineVec<ContentStatus, { crate::limits::MAX_CONTENT_SLOTS }>>
+    {
+        match who {
+            Who::Enemy(i) => Some(&mut self.enemies[i].statuses.content),
+            Who::Boss => self.boss.as_mut().map(|b| &mut b.statuses.content),
+            Who::Player(_) | Who::Companion(_) | Who::BossPart(_) => None,
+        }
+    }
+
+    /// The kind of foe a row's `targets` and a pulse's name `who` as: an elite, any other enemy,
+    /// the boss. None for an ally and a boss part (a part's rows are the boss's).
+    fn row_kind(&self, who: Who) -> Option<u8> {
+        match who {
+            Who::Enemy(i) if self.enemies[i].elite.is_some() => Some(ELITE),
+            Who::Enemy(_) => Some(REGULAR),
+            Who::Boss => Some(BOSS),
+            Who::Player(_) | Who::Companion(_) | Who::BossPart(_) => None,
+        }
+    }
+
+    /// Puts `stacks` stacks of the content row at table index `row` on `target` (a boss part's
+    /// row goes on the boss), applied `by` a source with the hit's power (ADR-SIM-5 point 2, ADR-SIM-9
+    /// point 3): the stacks rise to the cap, a refresh restarts the timer and takes the new source
+    /// and power, at most six rows stand in the order applied and a seventh is dropped.
+    pub(super) fn apply_content_row(
+        &mut self,
+        stage: &World,
+        target: Who,
+        row: u8,
+        stacks: u8,
+        by: Applier,
+        events: &mut Vec<DomainEvent>,
+    ) -> Applied {
+        let Applier { source, power } = by;
+        let Some(def) = stage.status_table.get(row) else {
+            return Applied::NotThere;
+        };
+        let target = if matches!(target, Who::BossPart(_)) {
+            Who::Boss
+        } else {
+            target
+        };
+        if !super::kills::damageable(self, target) || !self.is_alive(target) {
+            return Applied::NotThere;
+        }
+        let Some(kind) = self.row_kind(target) else {
+            return Applied::NotThere;
+        };
+        if def.targets & kind == 0 {
+            return Applied::NotThere;
+        }
+        // The applier's own tune of this row (a style's `status_tune`), read now: the cap and the
+        // length of this application.
+        let tune = self
+            .players
+            .of_id(source)
+            .and_then(|me| stage.status_of(self, me))
+            .and_then(|g| g.tunes.iter().find(|t| t.row == row));
+        let cap = tune
+            .and_then(|t| t.stack_cap)
+            .unwrap_or(def.stack_cap)
+            .clamp(1, MAX_ROW_STACK_CAP);
+        let ticks = tune
+            .and_then(|t| t.ticks_pct)
+            .map_or(u64::from(def.ticks), |pct| {
+                u64::from(def.ticks) * u64::from(pct) / 100
+            });
+        let duration = u32::try_from(ticks)
+            .unwrap_or(u32::MAX)
+            .clamp(1, MAX_STATUS_TICKS);
+        let first_pulse = def
+            .pulse
+            .map_or(0, |p| u16::try_from(p.every_ticks).unwrap_or(u16::MAX));
+        let id = def.id.clone();
+        let target_id = self.id_of(target);
+        let event_source = self.players.of_id(source).map(|i| self.players.id(i));
+        let Some(list) = self.content_mut(target) else {
+            return Applied::NotThere;
+        };
+        let held = match list.iter_mut().find(|c| c.row == row) {
+            Some(c) => {
+                // A stack count above this cap (another player's higher tune) stays.
+                c.stacks = c.stacks.max(c.stacks.saturating_add(stacks).min(cap));
+                c.ticks_left = duration;
+                c.total = duration;
+                c.source = source;
+                c.power = power;
+                c.stacks
+            }
+            None => {
+                let stacks = stacks.clamp(1, cap);
+                let fresh = ContentStatus {
+                    row,
+                    stacks,
+                    variant: 0,
+                    source,
+                    ticks_left: duration,
+                    total: duration,
+                    value_pct: 0,
+                    next_pulse: first_pulse,
+                    power,
+                };
+                if !list.try_push(fresh) {
+                    return Applied::Dropped;
+                }
+                stacks
+            }
+        };
+        events.push(DomainEvent::StatusApplied {
+            target: target_id,
+            status: id,
+            stacks: u16::from(held),
+            duration_ticks: duration,
+            source: event_source,
+        });
+        Applied::Put
+    }
+}
+
+/// The percent more damage `who` takes from statuses: the built-in `vulnerable`'s (value times
+/// stacks) plus every content row on it whose `vulnerable_pct` the slot's source tunes on (flat,
+/// not per stack; a boss part reads the boss's rows), the sum held to `MAX_BONUS_PCT`. A row that
+/// no style tunes on is inert (ADR-SIM-9 point 3). `status_tune` is still dormant (a pack naming it
+/// is refused), so only a world built without the pack check reaches a tuned read today.
+pub(super) fn vulnerable_of(stage: &World, s: &State, who: Who) -> u32 {
+    let base = status_pct(s.statuses(who), StatusKind::Vulnerable);
+    if !stage.has_status_table {
+        return base;
+    }
+    let content = match who {
+        Who::Enemy(i) => &s.enemies[i].statuses.content,
+        Who::Boss | Who::BossPart(_) => match &s.boss {
+            Some(b) => &b.statuses.content,
+            None => return base,
+        },
+        Who::Player(_) | Who::Companion(_) => return base,
+    };
+    let mut sum = base;
+    for c in content.iter() {
+        let Some(pct) = stage.status_table.get(c.row).and_then(|r| r.vulnerable_pct) else {
+            continue;
+        };
+        if tuned_on(stage, s, c.source, c.row, |t| t.vulnerable_pct) {
+            sum = sum.saturating_add(pct);
+        }
+    }
+    sum.min(MAX_BONUS_PCT)
+}
+
+/// Whether the style of the player `source` names (a present player) tunes `row` with a flag on.
+fn tuned_on(
+    stage: &World,
+    s: &State,
+    source: EntityId,
+    row: u8,
+    flag: impl Fn(&crate::sim::world::StatusTuneGrant) -> bool,
+) -> bool {
+    s.players
+        .of_id(source)
+        .and_then(|me| stage.status_of(s, me))
+        .is_some_and(|g| g.tunes.iter().any(|t| t.row == row && flag(t)))
+}
+
 /// The damage-over-time statuses tick, in step 6 before any hit lands: on the boss,
 /// its unbroken parts, then the enemies in entity-ID order. Each counts down to its next tick,
 /// and on it deals its damage a stack times its stacks, raised by the multipliers fixed when it
@@ -385,6 +576,69 @@ pub(super) fn tick_dots(stage: &World, s: &mut State, events: &mut Vec<DomainEve
 }
 
 fn tick_dots_of(stage: &World, s: &mut State, who: Who, events: &mut Vec<DomainEvent>) {
+    tick_builtin_dots(stage, s, who, events);
+    if stage.has_status_table {
+        tick_pulses(stage, s, who, events);
+    }
+}
+
+/// A content row's pulse (ADR-SIM-9 point 3): while the row stands its countdown runs, and at 0
+/// it starts over; when the slot's source tunes the pulse on and the holder's kind is in the
+/// pulse's targets it also hurts the holder for the row's `damage_pct` of the slot's power (at
+/// least 1 while there is any), as the source's damage-over-time hit: vulnerability, match-up and
+/// defence apply, no crit, no echo, no rune. An invulnerable boss absorbs it as it absorbs a dot.
+fn tick_pulses(stage: &World, s: &mut State, who: Who, events: &mut Vec<DomainEvent>) {
+    let absorbed = matches!(who, Who::Boss) && s.boss.as_ref().is_some_and(|b| b.invulnerable > 0);
+    let Some(kind) = s.row_kind(who) else {
+        return;
+    };
+    let mut i = 0;
+    while s.is_alive(who) {
+        let Some(c) = s.content_mut(who).and_then(|l| l.get(i).copied()) else {
+            break;
+        };
+        i += 1;
+        let Some(pulse) = stage.status_table.get(c.row).and_then(|r| r.pulse) else {
+            continue;
+        };
+        let next = c.next_pulse.saturating_sub(1);
+        let due = next == 0;
+        let next = if due {
+            u16::try_from(pulse.every_ticks.max(1)).unwrap_or(u16::MAX)
+        } else {
+            next
+        };
+        if let Some(list) = s.content_mut(who) {
+            list[i - 1].next_pulse = next;
+        }
+        if !due
+            || absorbed
+            || pulse.targets & kind == 0
+            || !tuned_on(stage, s, c.source, c.row, |t| t.pulse)
+        {
+            continue;
+        }
+        let base = u32::try_from(u64::from(c.power) * u64::from(pulse.damage_pct) / 100)
+            .unwrap_or(u32::MAX);
+        let shot = Shot {
+            at: s.at(who),
+            owner: c.source,
+            friendly: true,
+            damage: if c.power > 0 { base.max(1) } else { 0 },
+            damage_type: None,
+            breaks_charge: false,
+            smash: None,
+            combo: false,
+            rune: None,
+            chain: false,
+            dot: true,
+        };
+        let me = super::hitter(s, c.source);
+        super::damage(stage, s, me, shot, who, events);
+    }
+}
+
+fn tick_builtin_dots(stage: &World, s: &mut State, who: Who, events: &mut Vec<DomainEvent>) {
     if s.statuses(who).iter().all(|st| st.dot.is_none()) {
         return;
     }
@@ -539,6 +793,20 @@ pub(super) fn tick_statuses_and_aggro(
         list.retain(|st| st.dot.is_some() || st.remaining > 0);
         dots
     }
+    /// The content rows: one tick off each, the spent ones removed and the rest closing up in
+    /// order. True while one lives, so the dots pass runs for its pulse.
+    fn age_content(
+        list: &mut crate::inline::InlineVec<ContentStatus, { crate::limits::MAX_CONTENT_SLOTS }>,
+    ) -> bool {
+        if list.is_empty() {
+            return false;
+        }
+        list.retain_mut(|c| {
+            c.ticks_left = c.ticks_left.saturating_sub(1);
+            c.ticks_left > 0
+        });
+        !list.is_empty()
+    }
     // Every present player ages, up or not: a downed player's clocks run.
     let mut dots = false;
     for me in s.players.indices() {
@@ -547,6 +815,7 @@ pub(super) fn tick_statuses_and_aggro(
     }
     if let Some(b) = &mut s.boss {
         dots |= age(&mut b.statuses);
+        dots |= age_content(&mut b.statuses.content);
         for part in &mut b.parts {
             dots |= age(&mut part.statuses);
         }
@@ -562,6 +831,7 @@ pub(super) fn tick_statuses_and_aggro(
         e.stun_immune = e.stun_immune.saturating_sub(1);
         let stunned = super::stun::stunned(&e.statuses);
         dots |= age(&mut e.statuses);
+        dots |= age_content(&mut e.statuses.content);
         if stunned && !super::stun::stunned(&e.statuses) {
             if let Some(ticks) = immune {
                 e.stun_immune = ticks;
