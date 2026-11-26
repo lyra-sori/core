@@ -86,12 +86,21 @@ fn the_counter_slots_cover_every_effect() {
     );
 }
 
-/// 28 kinds, the newest `stored_finisher` last (the order is the declaration's).
+/// 30 kinds, the newest `mark_spread` last (the order is the declaration's).
 #[test]
-fn there_are_twenty_eight_kinds_and_the_newest_is_stored_finisher() {
-    assert_eq!(StyleKindName::ALL.len(), 28);
+fn there_are_thirty_kinds_and_the_newest_is_mark_spread() {
+    assert_eq!(StyleKindName::ALL.len(), 30);
     let tail: Vec<&str> = StyleKindName::ALL[25..].iter().map(|n| n.tag()).collect();
-    assert_eq!(tail, ["beat", "accent", "stored_finisher"]);
+    assert_eq!(
+        tail,
+        [
+            "beat",
+            "accent",
+            "stored_finisher",
+            "mark_cap",
+            "mark_spread"
+        ]
+    );
     assert_eq!(StyleKindName::ALL[24].tag(), "status_tune");
     assert_eq!(StyleKindName::ALL[22].tag(), "repeat_poise");
 }
