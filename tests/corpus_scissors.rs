@@ -2,8 +2,8 @@
 //! `scissors_cross_cut` (ADR-SIM-7, ADR-SIM-9): the solo run corpus plays `giant_scissors` with one
 //! style locked in the setup, and these promises read the picks and the style's visible effect
 //! from the replay and its re-simulated events and snapshots, never from the seed. The promise is
-//! `scissors_miss`: the first predicate a run misses, as a message; `promise` in `corpus_seeds.rs`
-//! and the tests below use it. The numbers a promise compares with are read from the bundled pack,
+//! `style_case_miss` (`tests/common/case_gen.rs`): the generic promise, then the style's
+//! effect predicate below, as a message; the seed search and the corpus tests use it. The numbers a promise compares with are read from the bundled pack,
 //! never typed here.
 //!
 //! Cutting Edge's X is a full-bar smash: its two slash lines cross ahead of the player, and a foe
@@ -19,18 +19,13 @@
 //! pins the picks and the snip's `vulnerable` on an elite, and nothing else.
 
 use crate::common;
-use crate::common::run::SCISSORS_TICKS;
+use crate::common::case_gen::read_pick;
 use crate::common::run_steps::{self, RunSteps, Step};
-use crate::corpus::{case_content, runs_dir};
 use serde_json::Value;
-use std::fs;
-use std::path::Path;
 use stella_rain_core::attack::DamageType;
-use stella_rain_core::engine::Outcome;
 use stella_rain_core::event::{DomainEvent, Press};
-use stella_rain_core::input::EquipAction;
 use stella_rain_core::run_content::RunContent;
-use stella_rain_core::run_replay::{self, RunReplay};
+use stella_rain_core::run_replay::RunReplay;
 use stella_rain_core::snapshot::ExpertiseOfferKind;
 
 const WEAPON: &str = "giant_scissors";
@@ -116,15 +111,8 @@ pub(crate) fn scissors_reach_of(replay: &RunReplay, content: &RunContent) -> Sci
     let mut last_step: Option<(u32, Press)> = None;
     let mut last_spend_tick: Option<u32> = None;
     for step in RunSteps::of(replay).steps() {
-        if let Step::Actions(actions) = step
-            && let Some(EquipAction::TreePick { option }) = actions[0]
-        {
-            let ready = engine.snapshot().players[0]
-                .tree_ready
-                .clone()
-                .expect("a tree pick is made at an offer");
-            let id = ready.options[option as usize].as_str().to_string();
-            r.picks.push((ready.kind, id, engine.tick()));
+        if let Some(pick) = read_pick(&engine, step) {
+            r.picks.push(pick);
         }
         run_steps::apply(&mut engine, step);
         if !matches!(step, Step::Tick(_)) {
@@ -343,77 +331,19 @@ pub(crate) fn bundled_numbers() -> Numbers {
     }
 }
 
-/// The first predicate the case in `case` misses of the promise of the Scissors style `style`
-/// (`cutting_edge`, `twin_blades` or `cross_cut`), or `None`. Each predicate reads the replay and
-/// the re-simulated state, never the seed; the weapon is the first.
-pub(crate) fn scissors_miss(case: &Path, style: &str) -> Option<String> {
-    let bytes = fs::read(case.join("run.replay")).unwrap();
-    let replay = RunReplay::from_bytes(&bytes).unwrap();
-    if replay.setup.weapon.as_str() != WEAPON {
-        return Some(format!(
-            "the weapon is {}, not {WEAPON}",
-            replay.setup.weapon.as_str()
-        ));
-    }
-    let locked: Option<Vec<&str>> = replay
-        .setup
-        .unlocked_styles
-        .as_ref()
-        .map(|v| v.iter().map(|s| s.as_str()).collect());
-    if locked.as_deref() != Some(&[style][..]) {
-        return Some(format!(
-            "the styles unlocked are {locked:?}, not [{style:?}]"
-        ));
-    }
-    let content = match case_content(case) {
-        Ok(c) => c,
-        Err(e) => return Some(format!("the case has no content: {e}")),
-    };
-    let v = match run_replay::verify_run_with(&bytes, &content) {
-        Ok(v) => v,
-        Err(e) => return Some(format!("the run does not verify: {e:?}")),
-    };
-    if v.outcome != Outcome::Running || v.ticks != SCISSORS_TICKS {
-        return Some(format!(
-            "the run ends {:?} at {}, not Running at {SCISSORS_TICKS}",
-            v.outcome, v.ticks
-        ));
-    }
-    let r = scissors_reach_of(&replay, &content);
-    picks_miss(&r, style).or_else(|| match style {
-        "cutting_edge" => cutting_edge_miss(&r, &bundled_numbers()),
-        "twin_blades" => twin_blades_miss(&r),
-        "cross_cut" => cross_cut_miss(&r, &bundled_numbers()),
-        other => panic!("no Scissors promise for the style `{other}`"),
-    })
-}
-
-/// Cutting Edge's effect promise, for the case table.
+/// Cutting Edge's effect promise on a verified run, for the case table.
 pub(crate) fn cutting_edge_effect(replay: &RunReplay, content: &RunContent) -> Option<String> {
     cutting_edge_miss(&scissors_reach_of(replay, content), &bundled_numbers())
 }
 
-/// Twin Blades' effect promise, for the case table.
+/// Twin Blades' effect promise on a verified run, for the case table.
 pub(crate) fn twin_blades_effect(replay: &RunReplay, content: &RunContent) -> Option<String> {
     twin_blades_miss(&scissors_reach_of(replay, content))
 }
 
-/// Cross-cut's effect promise, for the case table.
+/// Cross-cut's effect promise on a verified run, for the case table.
 pub(crate) fn cross_cut_effect(replay: &RunReplay, content: &RunContent) -> Option<String> {
     cross_cut_miss(&scissors_reach_of(replay, content), &bundled_numbers())
-}
-
-/// The four picks of a style, in order: `Style`, `Upgrade` `_up_1`, `Upgrade` `_up_2`, `Capstone`
-/// `_cap`.
-fn picks_miss(r: &ScissorsReach, style: &str) -> Option<String> {
-    let want = [
-        (ExpertiseOfferKind::Style, style.to_string()),
-        (ExpertiseOfferKind::Upgrade, format!("{style}_up_1")),
-        (ExpertiseOfferKind::Upgrade, format!("{style}_up_2")),
-        (ExpertiseOfferKind::Capstone, format!("{style}_cap")),
-    ];
-    let got: Vec<_> = r.picks.iter().map(|p| (p.0, p.1.clone())).collect();
-    (got != want).then(|| format!("the picks are {got:?}, not {want:?}"))
 }
 
 /// The four phases the picks cut a run into: from the style pick, `up_1`, `up_2` and the capstone.
@@ -562,83 +492,6 @@ fn cross_cut_miss(r: &ScissorsReach, n: &Numbers) -> Option<String> {
         }
     }
     None
-}
-
-/// The promise as a panic, for the corpus tests and the seed search.
-pub(crate) fn assert_scissors_cutting_edge(case: &Path) {
-    if let Some(miss) = scissors_miss(case, "cutting_edge") {
-        panic!("{miss}");
-    }
-}
-
-pub(crate) fn assert_scissors_twin_blades(case: &Path) {
-    if let Some(miss) = scissors_miss(case, "twin_blades") {
-        panic!("{miss}");
-    }
-}
-
-pub(crate) fn assert_scissors_cross_cut(case: &Path) {
-    if let Some(miss) = scissors_miss(case, "cross_cut") {
-        panic!("{miss}");
-    }
-}
-
-fn case(name: &str) -> std::path::PathBuf {
-    let dir = runs_dir().join(name);
-    assert!(dir.is_dir(), "the case `{name}` is not in the corpus");
-    dir
-}
-
-const STYLES: [(&str, &str); 3] = [
-    ("scissors_cutting_edge", "cutting_edge"),
-    ("scissors_twin_blades", "twin_blades"),
-    ("scissors_cross_cut", "cross_cut"),
-];
-
-#[test]
-fn the_scissors_cases_are_in_the_corpus_and_checked() {
-    for (name, _) in STYLES {
-        let dir = case(name);
-        let replay = RunReplay::from_bytes(&fs::read(dir.join("run.replay")).unwrap()).unwrap();
-        assert_eq!(replay.ticks, SCISSORS_TICKS, "{name}");
-        // One set of hashes every 60th tick (ADR-SIM-3).
-        assert_eq!(
-            replay.checkpoints.len(),
-            16 * (SCISSORS_TICKS / 60) as usize,
-            "{name}"
-        );
-    }
-    for (name, style) in STYLES {
-        assert_eq!(scissors_miss(&case(name), style), None, "{name}");
-    }
-}
-
-#[test]
-fn the_scissors_promises_separate_the_styles() {
-    for (name, _) in STYLES {
-        for (_, other) in STYLES.iter().filter(|(n, _)| *n != name) {
-            let miss = scissors_miss(&case(name), other).expect("not this style");
-            assert!(
-                miss.contains("styles unlocked"),
-                "{name} as {other}: {miss}"
-            );
-        }
-    }
-}
-
-#[test]
-fn the_scissors_promises_refuse_another_weapon_run() {
-    for (name, weapon) in [
-        ("tuna_encore", "giant_tuna"),
-        ("hammer_titan", "giant_hammer"),
-        ("umbrella_rain_dance", "giant_umbrella"),
-    ] {
-        for (_, style) in STYLES {
-            let miss = scissors_miss(&case(name), style).expect("no Scissors run");
-            assert!(miss.contains(WEAPON), "{miss}");
-            assert!(miss.contains(weapon), "{miss}");
-        }
-    }
 }
 
 /// The picks of the hand-built reaches: 100, 200, 300 and 400.

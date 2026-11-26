@@ -4,9 +4,15 @@
 //! promise (weapon, locked style, Running at the ticks, the four picks) come from the row too; the
 //! effect promise of a style is the row's `effect`, written by hand against the pack's numbers.
 
-use crate::corpus::RunDefinition;
+use crate::common::run_steps::{self, RunSteps, Step};
+use crate::corpus::{RunDefinition, case_content, runs_dir};
+use std::fs;
+use std::path::Path;
+use stella_rain_core::engine::{Engine, Outcome};
+use stella_rain_core::input::EquipAction;
 use stella_rain_core::run_content::RunContent;
-use stella_rain_core::run_replay::RunReplay;
+use stella_rain_core::run_replay::{self, RunReplay};
+use stella_rain_core::snapshot::ExpertiseOfferKind;
 
 /// How a case's bot is steered.
 #[derive(Clone, Copy)]
@@ -98,7 +104,143 @@ pub fn generate(row: &StyleCase) -> RunDefinition {
     (row.name, setup, None, commands)
 }
 
-/// The first predicate the case in `case` misses of `row`'s promise, or `None`.
-pub fn style_case_miss(case: &std::path::Path, row: &StyleCase) -> Option<String> {
-    crate::corpus_scissors::scissors_miss(case, row.style)
+/// One pick of the run: the offer's kind, the id taken and the tick it was taken at.
+pub type Pick = (ExpertiseOfferKind, String, u32);
+
+/// The tree pick `step` makes, read from `engine` before the step is applied: at an
+/// `EquipAction::TreePick` the offer's option, else `None`.
+pub fn read_pick(engine: &Engine, step: &Step) -> Option<Pick> {
+    if let Step::Actions(actions) = step
+        && let Some(EquipAction::TreePick { option }) = actions[0]
+    {
+        let ready = engine.snapshot().players[0]
+            .tree_ready
+            .clone()
+            .expect("a tree pick is made at an offer");
+        let id = ready.options[option as usize].as_str().to_string();
+        return Some((ready.kind, id, engine.tick()));
+    }
+    None
+}
+
+/// Every pick of the run `replay`, re-simulated on `content`.
+fn picks_of(replay: &RunReplay, content: &RunContent) -> Vec<Pick> {
+    let mut engine = run_steps::start(replay, content);
+    let mut picks = Vec::new();
+    for step in RunSteps::of(replay).steps() {
+        picks.extend(read_pick(&engine, step));
+        run_steps::apply(&mut engine, step);
+    }
+    picks
+}
+
+/// The four picks of a style, in order: `Style`, `Upgrade` `_up_1`, `Upgrade` `_up_2`, `Capstone`
+/// `_cap`.
+fn picks_miss(picks: &[Pick], style: &str) -> Option<String> {
+    let want = [
+        (ExpertiseOfferKind::Style, style.to_string()),
+        (ExpertiseOfferKind::Upgrade, format!("{style}_up_1")),
+        (ExpertiseOfferKind::Upgrade, format!("{style}_up_2")),
+        (ExpertiseOfferKind::Capstone, format!("{style}_cap")),
+    ];
+    let got: Vec<_> = picks.iter().map(|p| (p.0, p.1.clone())).collect();
+    (got != want).then(|| format!("the picks are {got:?}, not {want:?}"))
+}
+
+/// The first predicate the case in `case` misses of `row`'s promise, or `None`: the weapon, the
+/// one style unlocked, the run verifying and ending Running at the row's ticks, the four picks,
+/// then the style's effect. Each reads the replay and the re-simulated state, never the seed.
+pub fn style_case_miss(case: &Path, row: &StyleCase) -> Option<String> {
+    let bytes = fs::read(case.join("run.replay")).unwrap();
+    let replay = RunReplay::from_bytes(&bytes).unwrap();
+    if replay.setup.weapon.as_str() != row.weapon {
+        return Some(format!(
+            "the weapon is {}, not {}",
+            replay.setup.weapon.as_str(),
+            row.weapon
+        ));
+    }
+    let style = row.style;
+    let locked: Option<Vec<&str>> = replay
+        .setup
+        .unlocked_styles
+        .as_ref()
+        .map(|v| v.iter().map(|s| s.as_str()).collect());
+    if locked.as_deref() != Some(&[style][..]) {
+        return Some(format!(
+            "the styles unlocked are {locked:?}, not [{style:?}]"
+        ));
+    }
+    let content = match case_content(case) {
+        Ok(c) => c,
+        Err(e) => return Some(format!("the case has no content: {e}")),
+    };
+    let v = match run_replay::verify_run_with(&bytes, &content) {
+        Ok(v) => v,
+        Err(e) => return Some(format!("the run does not verify: {e:?}")),
+    };
+    if v.outcome != Outcome::Running || v.ticks != row.ticks {
+        return Some(format!(
+            "the run ends {:?} at {}, not Running at {}",
+            v.outcome, v.ticks, row.ticks
+        ));
+    }
+    picks_miss(&picks_of(&replay, &content), style)
+        .or_else(|| row.effect.and_then(|effect| effect(&replay, &content)))
+}
+
+fn case(name: &str) -> std::path::PathBuf {
+    let dir = runs_dir().join(name);
+    assert!(dir.is_dir(), "the case `{name}` is not in the corpus");
+    dir
+}
+
+#[test]
+fn the_generated_cases_are_in_the_corpus_and_checked() {
+    for row in STYLE_CASES {
+        let dir = case(row.name);
+        let replay = RunReplay::from_bytes(&fs::read(dir.join("run.replay")).unwrap()).unwrap();
+        assert_eq!(replay.ticks, row.ticks, "{}", row.name);
+        // One set of hashes every 60th tick (ADR-SIM-3).
+        assert_eq!(
+            replay.checkpoints.len(),
+            16 * (row.ticks / 60) as usize,
+            "{}",
+            row.name
+        );
+        assert_eq!(style_case_miss(&dir, row), None, "{}", row.name);
+    }
+}
+
+#[test]
+fn the_style_promises_separate_the_styles() {
+    for row in STYLE_CASES {
+        for other in STYLE_CASES
+            .iter()
+            .filter(|o| o.weapon == row.weapon && o.name != row.name)
+        {
+            let miss = style_case_miss(&case(row.name), other).expect("not this style");
+            assert!(
+                miss.contains("styles unlocked"),
+                "{} as {}: {miss}",
+                row.name,
+                other.name
+            );
+        }
+    }
+}
+
+#[test]
+fn the_style_promises_refuse_another_weapon_run() {
+    for (name, weapon) in [
+        ("tuna_encore", "giant_tuna"),
+        ("hammer_titan", "giant_hammer"),
+        ("umbrella_rain_dance", "giant_umbrella"),
+    ] {
+        for row in STYLE_CASES {
+            let miss = style_case_miss(&case(name), row).expect("no run of this weapon");
+            assert!(miss.contains(row.weapon), "{miss}");
+            assert!(miss.contains(weapon), "{miss}");
+        }
+    }
 }
