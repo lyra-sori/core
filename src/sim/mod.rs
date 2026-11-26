@@ -270,6 +270,7 @@ mod spirit_fx_tests;
 mod spirit_tests;
 #[cfg(test)]
 mod stacking_tests;
+mod status_bursts;
 #[cfg(test)]
 mod tempo_tests;
 #[cfg(test)]

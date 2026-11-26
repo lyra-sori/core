@@ -187,7 +187,7 @@ fn strike(r: &mut Rig, who: Who, damage: u32, dot: bool) -> Vec<DomainEvent> {
 }
 
 fn queued(r: &mut Rig) -> Vec<StatusBurst> {
-    st(&mut r.e).status_bursts.iter().copied().collect()
+    st(&mut r.e).status_bursts.to_vec()
 }
 
 fn infected_entry(r: &mut Rig, at: Point) -> StatusBurst {
