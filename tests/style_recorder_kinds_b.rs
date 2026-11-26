@@ -894,3 +894,129 @@ fn a_level_naming_none_of_them_prints_as_the_base_does() {
     assert_eq!(view_text(vec![gauge_with(None)]), base);
     assert_eq!(view_text(vec![gauge_with(Some(0))]), base);
 }
+
+// ---- Allocations ----
+
+/// The Hammer run of `style_grants::build` with the weapons and rules files of the run given.
+fn engine_with(
+    expertise: Expertise,
+    weapons: Weapons,
+    rules: Rules,
+) -> stella_rain_core::engine::Engine {
+    use crate::common::equip::{Parts, equipped_in};
+    use crate::common::*;
+    let far = START_Y - 90_000;
+    let mut w = wave(
+        1,
+        1,
+        0,
+        enemy(1_000_000, hold(START_X, far), json!([])),
+        START_X,
+        far,
+    );
+    w["expertise"] = json!({ "hit": 0, "kill": 10 });
+    let mut stage = armed(
+        stage_full(18_000, Some(far_boss()), vec![w], vec![]),
+        json!({ "preset": { "id": "giant_hammer" } }),
+    );
+    stage.sim_version = 2;
+    let parts = Parts {
+        expertise: Some(expertise),
+        weapons: Some(weapons),
+        rules: Some(rules),
+        expertise_points: 550,
+        ..Parts::default()
+    };
+    let file = json!({ "rarities": crate::common::rarities(), "rewards": [
+        { "id": "reach", "rarity": "common", "effect": "range_pct", "amount": 30, "limit": 2 }
+    ] });
+    let mut e = equipped_in(&stage, file, parts, &[], 1);
+    e.step(&[idle(), Default::default(), Default::default()]);
+    e
+}
+
+/// A tick after load of a run whose base tree names songs, whose rules name `sleep` and whose
+/// style names the new kinds allocates and frees as the same run naming none on every tick, and
+/// an idle tick nothing (T1b): no fold is read per tick.
+#[test]
+fn a_run_naming_the_second_recorder_set_allocates_as_one_naming_none() {
+    use stella_rain_core::id::PlayerIdx;
+    use stella_rain_core::input::{EquipAction, Input};
+    let pack: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
+    let rules_with = |sleep: Option<u32>| {
+        let mut r = pack["rules"].clone();
+        if let Some(s) = sleep {
+            r["stagger_values"]["sleep"] = json!(s);
+        }
+        Rules::parse(r.to_string().as_bytes(), Versions::CURRENT).expect("the rules")
+    };
+    let weapons_of = |songs: Option<Value>| {
+        Weapons::parse(
+            weapons_with(songs).to_string().as_bytes(),
+            Versions::CURRENT,
+        )
+        .expect("the weapons")
+    };
+    let run = |kinds: Vec<Value>, songs: Option<Value>, sleep: Option<u32>| {
+        let mut e = engine_with(
+            hammer_expertise(kinds),
+            weapons_of(songs),
+            rules_with(sleep),
+        );
+        e.act(PlayerIdx::SOLO, EquipAction::TreePick { option: 0 })
+            .expect("a pick");
+        let mut seen = Vec::new();
+        let mut hashes = Vec::new();
+        let mut tick = |e: &mut stella_rain_core::engine::Engine, input: Input| {
+            let counts = crate::alloc::counted3(|| {
+                e.step(&[input, Input::default(), Input::default()]);
+            });
+            seen.push(format!("{counts:?}"));
+            hashes.push(e.state_hash());
+        };
+        for _ in 0..80 {
+            tick(&mut e, Input::default());
+        }
+        for _ in 0..4 {
+            tick(
+                &mut e,
+                Input {
+                    main: true,
+                    ..Input::default()
+                },
+            );
+            for _ in 0..20 {
+                tick(&mut e, Input::default());
+            }
+            tick(
+                &mut e,
+                Input {
+                    smash: true,
+                    ..Input::default()
+                },
+            );
+            for _ in 0..30 {
+                tick(&mut e, Input::default());
+            }
+        }
+        for _ in 0..120 {
+            tick(&mut e, Input::default());
+        }
+        (seen, hashes)
+    };
+    let (none_seen, none_hashes) = run(vec![gauge_with(None)], None, None);
+    let zero = "Allocs { allocs: 0, reallocs: 0, frees: 0 }";
+    let named = run(
+        vec![gauge_with(Some(5)), mark_cap(), spread()],
+        Some(songs()),
+        Some(30),
+    );
+    assert_eq!(named.1, none_hashes, "the same hash every tick");
+    assert_eq!(named.0, none_seen, "the same allocations every tick");
+    let idle = &named.0[named.0.len() - 120..];
+    assert!(
+        idle.iter().all(|c| c == zero),
+        "an idle tick allocates nothing: {:?}",
+        idle.iter().find(|c| *c != zero)
+    );
+}
