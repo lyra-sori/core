@@ -583,3 +583,298 @@ fn the_snip_makes_an_elite_vulnerable_for_120_ticks_and_a_regular_enemy_not() {
     let (elite, _) = snip_run(60, &[]);
     assert!(elite.iter().all(|(id, _)| id != "vulnerable"), "{elite:?}");
 }
+
+// ---- Runs on the bundled pack: an equipped solo run with the Scissors, foes holding still on
+// the facing axis (ahead = up the screen), and the picks of one style. ----
+
+use stella_rain_core::event::DomainEvent;
+use stella_rain_core::id::{EntityId, PlayerIdx};
+use stella_rain_core::input::EquipAction;
+use stella_rain_core::run_content::RunContent;
+use stella_rain_core::snapshot::EntityKind;
+
+#[derive(Clone, Copy)]
+struct Foe {
+    elite: bool,
+    /// Pixels ahead of the player, and to its right.
+    ahead: i32,
+    right: i32,
+    poise: Option<u32>,
+}
+
+fn foe(elite: bool, ahead: i32, right: i32) -> Foe {
+    Foe {
+        elite,
+        ahead,
+        right,
+        poise: None,
+    }
+}
+
+/// A run with the Scissors on a stage of `foes` (a million hit points each), the first `picks`
+/// tree points of `style` taken.
+fn rig(foes: &[Foe], style: Option<&str>, picks: usize) -> Engine {
+    use common::{START_X, START_Y};
+    use serde_json::json;
+    let waves = foes
+        .iter()
+        .map(|f| {
+            let (x, y) = (START_X + f.right * 256, START_Y - f.ahead * 256);
+            let mut e = common::enemy(1_000_000, common::hold(x, y), json!([]));
+            if f.elite {
+                e["elite"] = json!({ "range": 262_144 });
+            }
+            if let Some(p) = f.poise {
+                e["poise"] = json!(p);
+            }
+            let mut w = common::wave(1, 1, 0, e, x, y);
+            w["expertise"] = json!({ "hit": 0, "kill": 10 });
+            w
+        })
+        .collect();
+    let mut stage = common::armed(
+        common::stage_full(18_000, Some(common::far_boss()), waves, vec![]),
+        json!({ "preset": { "id": WEAPON } }),
+    );
+    stage.sim_version = 2;
+    let setup = RunSetup {
+        mode: "trial".into(),
+        weapon: WEAPON.into(),
+        sim_version: 2,
+        unlocked_styles: style.map(|s| vec![s.into()]),
+        ..RunSetup::default()
+    };
+    let mut e =
+        Engine::new_equipped(&stage, RunContent::bundled(), &setup).expect("the run starts");
+    e.script_expertise(PlayerIdx::SOLO, 550).expect("points");
+    for _ in 0..picks.max(1) {
+        e.step(&[Input::default(), Input::default(), Input::default()]);
+        if picks > 0 {
+            e.act(PlayerIdx::SOLO, EquipAction::TreePick { option: 0 })
+                .expect("a pick");
+        }
+    }
+    e
+}
+
+/// Steps `ticks` ticks with `input_at(tick)` for the player; every event with its tick.
+fn drive(e: &mut Engine, ticks: u32, input_at: impl Fn(u32) -> Input) -> Vec<(u32, DomainEvent)> {
+    let mut log = Vec::new();
+    for t in 0..ticks {
+        e.step(&[input_at(t), Input::default(), Input::default()]);
+        log.extend(e.events().iter().map(|ev| (t, ev.clone())));
+    }
+    log
+}
+
+fn press(at: &'static [u32], smash: bool) -> impl Fn(u32) -> Input {
+    move |t| {
+        let on = at.contains(&t);
+        Input {
+            main: on && !smash,
+            smash: on && smash,
+            ..Input::default()
+        }
+    }
+}
+
+/// The enemies of the run, nearest to each of `foes`' spawn points, in `foes` order.
+fn ids_of(e: &Engine, foes: &[Foe]) -> Vec<EntityId> {
+    use common::{START_X, START_Y};
+    let snap = e.snapshot();
+    foes.iter()
+        .map(|f| {
+            let (x, y) = (START_X + f.right * 256, START_Y - f.ahead * 256);
+            snap.entities
+                .iter()
+                .filter(|v| v.kind == EntityKind::Enemy && v.elite == f.elite)
+                .min_by_key(|v| (v.at.x.0 - x).abs() + (v.at.y.0 - y).abs())
+                .expect("the foe")
+                .id
+        })
+        .collect()
+}
+
+fn statuses(e: &Engine, id: EntityId) -> Vec<String> {
+    e.snapshot()
+        .entities
+        .iter()
+        .find(|v| v.id == id)
+        .expect("the foe")
+        .statuses
+        .iter()
+        .map(|s| s.id.as_str().to_string())
+        .collect()
+}
+
+fn vulnerable_stacks(e: &Engine, id: EntityId) -> usize {
+    statuses(e, id)
+        .iter()
+        .filter(|s| *s == "vulnerable")
+        .count()
+}
+
+/// Every damaging hit of the player on `id`: `(tick, damage, repeat)`.
+fn hits_on(log: &[(u32, DomainEvent)], id: EntityId) -> Vec<(u32, u32, bool)> {
+    log.iter()
+        .filter_map(|(t, ev)| match ev {
+            DomainEvent::Hit {
+                target,
+                damage,
+                repeat,
+                player: Some(_),
+                ..
+            } if *target == id => Some((*t, *damage, *repeat)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The `stacks` each `vulnerable` application on `id` reports, in order: a status is one row in
+/// the snapshot, its stacks are counted in `StatusApplied`.
+fn vulnerable_applied(log: &[(u32, DomainEvent)], id: EntityId) -> Vec<u16> {
+    log.iter()
+        .filter_map(|(_, ev)| match ev {
+            DomainEvent::StatusApplied {
+                target,
+                status,
+                stacks,
+                ..
+            } if *target == id && status.as_str() == "vulnerable" => Some(*stacks),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_second_b_on_the_same_elite_gives_two_stacks_of_vulnerable() {
+    let foes = [foe(true, 54, 0)];
+    let mut e = rig(&foes, None, 0);
+    let id = ids_of(&e, &foes)[0];
+    let mut log = drive(&mut e, 70, press(&[10], true));
+    assert_eq!(vulnerable_applied(&log, id), [1]);
+    // The first B ends 39 ticks after it starts; the second starts from the root.
+    log.extend(drive(&mut e, 60, press(&[0], true)));
+    assert_eq!(vulnerable_applied(&log, id), [1, 2]);
+    assert_eq!(vulnerable_stacks(&e, id), 1, "one row holds both stacks");
+}
+
+#[test]
+fn an_elite_the_sweep_hits_outside_the_snip_takes_no_vulnerable() {
+    // 20 px ahead and 36 to the side: inside the sweep's arc (44 px, 80 degrees), outside the
+    // snip's line (16 px wide).
+    let foes = [foe(true, 20, 36)];
+    let mut e = rig(&foes, None, 0);
+    let id = ids_of(&e, &foes)[0];
+    let log = drive(&mut e, 70, press(&[10], true));
+    assert!(
+        !hits_on(&log, id).is_empty(),
+        "the sweep must reach it: {log:?}"
+    );
+    assert_eq!(vulnerable_stacks(&e, id), 0, "{:?}", statuses(&e, id));
+}
+
+#[test]
+fn the_dash_b_makes_an_elite_in_the_line_vulnerable() {
+    let foes = [foe(true, 60, 0)];
+    let mut e = rig(&foes, None, 0);
+    let id = ids_of(&e, &foes)[0];
+    // The evade and the smash on one tick: the dash strike.
+    let dash = |t| Input {
+        evade: t == 10,
+        smash: t == 10,
+        ..Input::default()
+    };
+    drive(&mut e, 60, dash);
+    assert_eq!(vulnerable_stacks(&e, id), 1, "{:?}", statuses(&e, id));
+}
+
+#[test]
+fn cross_cut_level_9_shows_the_repeat_poise_view_in_the_weapon_stats() {
+    use stella_rain_core::snapshot::StyleKindView;
+    let e = rig(&[foe(false, 400, 0)], None, 0);
+    let snap = e.snapshot();
+    let stats = snap.players[0].weapon_stats.as_ref().expect("weapon stats");
+    let tree = stats
+        .trees
+        .iter()
+        .find(|t| t.style.as_str() == "cross_cut")
+        .expect("the tree");
+    let up2 = tree
+        .grants
+        .iter()
+        .find(|g| g.option.as_str() == "cross_cut_up_2")
+        .expect("the grant of level 9");
+    assert_eq!(
+        up2.kinds,
+        [StyleKindView::RepeatPoise { poise_damage: 100 }]
+    );
+}
+
+#[test]
+fn cutting_edge_level_10_lists_five_cull_effects_and_a_fifth_repeat_is_refused() {
+    use stella_rain_core::expertise::{CullEffect, StyleKind};
+    let w = Expertise::bundled().weapon(&WEAPON.into()).unwrap();
+    let s = w
+        .styles
+        .iter()
+        .find(|s| s.id.as_str() == "cutting_edge")
+        .unwrap();
+    let effects: Vec<&CullEffect> = s
+        .kinds
+        .iter()
+        .chain(
+            [&s.upgrade_1, &s.upgrade_2, &s.capstone]
+                .into_iter()
+                .flat_map(|l| l.iter().flat_map(|o| o.kinds.iter())),
+        )
+        .filter_map(|k| match k {
+            StyleKind::Cull(c) => Some(c.effects.iter()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert_eq!(effects.len(), 5, "{effects:?}");
+    assert!(matches!(effects[0], CullEffect::EliteBonus { .. }));
+    assert!(matches!(effects[4], CullEffect::KillVulnerable { .. }));
+
+    // A fifth repeat on AAAAA: Twin Blades' second upgrade names one more on the normals.
+    let mut file: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
+    let weapons = file["expertise"]["weapons"].as_array_mut().unwrap();
+    let w = weapons.iter_mut().find(|w| w["weapon"] == WEAPON).unwrap();
+    let tb = w["styles"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|s| s["id"] == "twin_blades")
+        .unwrap();
+    tb["upgrade_2"][0]["kinds"] = serde_json::json!([{ "type": "repeat", "step": "normals",
+        "after_ticks": 30, "repeat_pct": 30, "anchor": "place", "proc_pct": 50 }]);
+    match Pack::from_bytes(&serde_json::to_vec(&file).unwrap()) {
+        Err(pack::PackError::File {
+            file: "expertise",
+            error: stella_rain_core::validate::Error::Invalid(issues),
+        }) => assert!(
+            issues
+                .iter()
+                .any(|i| i.message.contains("at most 4 repeats")),
+            "{issues:?}"
+        ),
+        other => panic!("a fifth repeat is not refused: {:?}", other.map(|_| ())),
+    }
+}
+
+#[test]
+fn a_three_player_party_with_the_scissors_steps_300_ticks() {
+    let setup = RunSetup {
+        mode: "time_limit".into(),
+        weapon: WEAPON.into(),
+        sim_version: 2,
+        ..RunSetup::default()
+    };
+    let mut e = Engine::start_party(&setup, 3).expect("a party of three");
+    for _ in 0..300 {
+        e.step(&[Input::default(), Input::default(), Input::default()]);
+    }
+    assert_eq!(e.tick(), 300);
+}
