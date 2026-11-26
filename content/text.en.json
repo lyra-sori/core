@@ -67,6 +67,38 @@
     "description": "A counter fills the size stacks at once",
     "title": "Counter Snap II"
   },
+  "expertise/cross_cut": {
+    "description": "Smashes close with a second cut 0.5 seconds later on what the snip hit, 50% damage",
+    "title": "Cross-cut"
+  },
+  "expertise/cross_cut_cap": {
+    "description": "The smash that ends a full combo closes again 1 second later, 50% damage",
+    "title": "Cross-cut Capstone"
+  },
+  "expertise/cross_cut_up_1": {
+    "description": "Closing cuts break enemy orbs within 96 pixels of what they strike",
+    "title": "Cross-cut I"
+  },
+  "expertise/cross_cut_up_2": {
+    "description": "Closing cuts also deal 100 poise damage and flinch what they hit",
+    "title": "Cross-cut II"
+  },
+  "expertise/cutting_edge": {
+    "description": "Fill the gauge with steps and smash hits, spend it on the X, and finish weak enemies with smashes",
+    "title": "Cutting Edge"
+  },
+  "expertise/cutting_edge_cap": {
+    "description": "A cull makes enemies within 48 pixels vulnerable: 20% more damage for 2 seconds",
+    "title": "Cutting Edge Capstone"
+  },
+  "expertise/cutting_edge_up_1": {
+    "description": "Every culled kill fills the gauge by 2%",
+    "title": "Cutting Edge I"
+  },
+  "expertise/cutting_edge_up_2": {
+    "description": "The X finishes vulnerable enemies from a 30% higher share of their health",
+    "title": "Cutting Edge II"
+  },
   "expertise/damage": {
     "description": "10 percent more damage",
     "title": "Damage"
@@ -270,6 +302,22 @@
   "expertise/titan_trigger_up_2": {
     "description": "Hold the third spin, moving at 65% speed while the hammer is giant and 50% otherwise",
     "title": "Titan Trigger II"
+  },
+  "expertise/twin_blades": {
+    "description": "Normal attacks strike again 0.1 seconds later at 60% damage, 50% of the time",
+    "title": "Twin Blades"
+  },
+  "expertise/twin_blades_cap": {
+    "description": "The fifth attack strikes two more times, after 0.3 and 0.4 seconds, 40% damage each",
+    "title": "Twin Blades Capstone"
+  },
+  "expertise/twin_blades_up_1": {
+    "description": "Normal attacks strike once more 0.2 seconds later at 40% damage, 50% of the time",
+    "title": "Twin Blades I"
+  },
+  "expertise/twin_blades_up_2": {
+    "description": "Repeat strikes reach 20% farther",
+    "title": "Twin Blades II"
   },
   "expertise/vitality": {
     "description": "100 more hit points at most, and as many healed",
@@ -926,5 +974,23 @@
   "statuses/vulnerable": {
     "description": "Takes more damage",
     "title": "Vulnerable"
+  },
+  "weapons/giant_hammer": {
+    "title": "Giant Hammer"
+  },
+  "weapons/giant_scissors": {
+    "title": "Giant Scissors"
+  },
+  "weapons/giant_sword": {
+    "title": "Giant Sword"
+  },
+  "weapons/giant_tuna": {
+    "title": "Giant Tuna"
+  },
+  "weapons/giant_umbrella": {
+    "title": "Giant Umbrella"
+  },
+  "weapons/giant_yo_yo": {
+    "title": "Giant Yo-Yo"
   }
 }

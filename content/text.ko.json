@@ -67,6 +67,38 @@
     "description": "반격하면 크기 중첩이 한 번에 가득 차요",
     "title": "반격 스냅 Ⅱ"
   },
+  "expertise/cross_cut": {
+    "description": "강타가 0.5초 뒤 가위질에 맞은 적을 50% 피해로 한 번 더 베며 닫혀요",
+    "title": "십자 절단"
+  },
+  "expertise/cross_cut_cap": {
+    "description": "콤보를 끝까지 이은 강타가 1초 뒤 50% 피해로 한 번 더 닫혀요",
+    "title": "십자 절단 정점"
+  },
+  "expertise/cross_cut_up_1": {
+    "description": "닫히는 베기가 맞힌 대상 주변 96픽셀 안의 적 구슬을 부숴요",
+    "title": "십자 절단 Ⅰ"
+  },
+  "expertise/cross_cut_up_2": {
+    "description": "닫히는 베기가 100의 균형 피해도 주어 맞은 적을 움찔하게 해요",
+    "title": "십자 절단 Ⅱ"
+  },
+  "expertise/cutting_edge": {
+    "description": "걸음과 강타로 게이지를 채워 엑스 베기에 쓰고, 약해진 적을 강타로 마무리해요",
+    "title": "예리한 날"
+  },
+  "expertise/cutting_edge_cap": {
+    "description": "마무리하면 48픽셀 안의 적이 취약해져 2초 동안 20% 더 큰 피해를 받아요",
+    "title": "예리한 날 정점"
+  },
+  "expertise/cutting_edge_up_1": {
+    "description": "마무리로 처치할 때마다 게이지가 2% 차올라요",
+    "title": "예리한 날 Ⅰ"
+  },
+  "expertise/cutting_edge_up_2": {
+    "description": "엑스 베기가 취약한 적을 체력 30% 더 높은 비율부터 마무리해요",
+    "title": "예리한 날 Ⅱ"
+  },
   "expertise/damage": {
     "description": "피해가 10% 늘어요",
     "title": "피해"
@@ -270,6 +302,22 @@
   "expertise/titan_trigger_up_2": {
     "description": "세 번째 회전을 누르고 있을 수 있고, 이동 속도는 망치가 거대한 동안 65%, 아니면 50%예요",
     "title": "거인의 방아쇠 Ⅱ"
+  },
+  "expertise/twin_blades": {
+    "description": "일반 공격이 0.1초 뒤 60% 피해로 한 번 더 때려요, 50% 확률로요",
+    "title": "쌍날"
+  },
+  "expertise/twin_blades_cap": {
+    "description": "다섯 번째 공격이 0.3초와 0.4초 뒤에 각각 40% 피해로 두 번 더 때려요",
+    "title": "쌍날 정점"
+  },
+  "expertise/twin_blades_up_1": {
+    "description": "일반 공격이 0.2초 뒤 40% 피해로 한 번 더 때려요, 50% 확률로요",
+    "title": "쌍날 Ⅰ"
+  },
+  "expertise/twin_blades_up_2": {
+    "description": "되풀이 공격의 범위가 20% 넓어져요",
+    "title": "쌍날 Ⅱ"
   },
   "expertise/vitality": {
     "description": "최대 체력이 100 늘고, 그만큼 회복해요",
@@ -926,5 +974,23 @@
   "statuses/vulnerable": {
     "description": "받는 피해가 늘어나요",
     "title": "취약"
+  },
+  "weapons/giant_hammer": {
+    "title": "거대 망치"
+  },
+  "weapons/giant_scissors": {
+    "title": "거대 가위"
+  },
+  "weapons/giant_sword": {
+    "title": "거대 검"
+  },
+  "weapons/giant_tuna": {
+    "title": "거대 참치"
+  },
+  "weapons/giant_umbrella": {
+    "title": "거대 우산"
+  },
+  "weapons/giant_yo_yo": {
+    "title": "거대 요요"
   }
 }
