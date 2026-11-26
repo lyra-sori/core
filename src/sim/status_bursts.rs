@@ -141,6 +141,17 @@ fn resolve(stage: &World, s: &mut State, b: &StatusBurst, events: &mut Vec<Domai
             }
         }
     }
+    // The applier's `burst_soul`, read now: a burst that hurt that many enemies raises one soul
+    // (`raise_soul` itself refuses a player who is not up).
+    if hit > 0 {
+        let need = stage
+            .status_of(s, me)
+            .and_then(|g| g.tunes.iter().find(|t| t.row == b.row))
+            .and_then(|t| t.burst_soul);
+        if need.is_some_and(|n| u32::from(hit) >= n) {
+            super::kills::raise_soul(stage, s, me, events);
+        }
+    }
     let Some(row) = row else {
         return;
     };
