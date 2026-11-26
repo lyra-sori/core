@@ -259,7 +259,7 @@ pub(crate) struct World {
     pub has_tempo: bool,
     /// The beat, accent and stored finisher each of those copies has (the kinds along the style's
     /// own level and the path levels taken, folded), at the same index; empty when no style names
-    /// one. Read by no rule yet.
+    /// one. The stored finisher is read by no rule yet.
     grant_beats: Vec<Option<BeatGrant>>,
     grant_accents: Vec<Option<AccentGrant>>,
     #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
