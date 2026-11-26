@@ -185,6 +185,17 @@ fn a_status_apply_of_a_missing_or_built_in_row_is_skipped_and_stacks_clamp() {
 }
 
 #[test]
+fn a_status_apply_of_the_same_row_and_hit_folds_once() {
+    let rows = table();
+    let mut g = None;
+    status_fold(&mut g, &apply("infection", 1), &rows);
+    status_fold(&mut g, &apply("infection", 4), &rows);
+    let grant = g.expect("a grant");
+    assert_eq!(grant.applies.len(), 1);
+    assert_eq!(grant.applies[0].stacks, 1);
+}
+
+#[test]
 fn a_status_apply_keeps_its_steps_as_written() {
     let rows = table();
     let mut g = None;

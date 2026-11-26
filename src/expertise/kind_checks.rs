@@ -712,9 +712,6 @@ pub(super) fn check_area_bonus(issue: &mut impl FnMut(String, String), at: &str,
     }
 }
 
-/// The cull's numbers; `later` is whether an earlier level of the path names the kind (it may
-/// then leave out the threshold, and every selector and effect). A first naming states a
-/// threshold and a selector, a smash step or the full-gauge attack.
 /// A `status_apply`: a well formed row, 1 to `MAX_ROW_STACK_CAP` stacks, a step selector that
 /// selects a hit of its class.
 pub(super) fn check_status_apply(
@@ -786,6 +783,9 @@ fn check_row_id(issue: &mut impl FnMut(String, String), at: &str, row: &crate::i
     }
 }
 
+/// The cull's numbers; `later` is whether an earlier level of the path names the kind (it may
+/// then leave out the threshold, and every selector and effect). A first naming states a
+/// threshold and a selector, a smash step or the full-gauge attack.
 pub(super) fn check_cull(issue: &mut impl FnMut(String, String), at: &str, c: &Cull, later: bool) {
     match c.threshold {
         Some(CullThreshold::MaxPct(v) | CullThreshold::Pct(v)) => {

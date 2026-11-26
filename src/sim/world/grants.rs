@@ -674,7 +674,8 @@ pub(in crate::sim) fn status_fold(
                 return;
             };
             let grant = g.get_or_insert_with(StatusGrant::default);
-            if grant.applies.len() < MAX_STATUS_APPLIES {
+            let twice = grant.applies.iter().any(|x| x.row == row && x.on == a.on);
+            if grant.applies.len() < MAX_STATUS_APPLIES && !twice {
                 grant.applies.push(StatusApplyGrant {
                     row,
                     on: a.on,

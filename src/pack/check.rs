@@ -943,25 +943,20 @@ pub(super) fn check_status_rows(
         let base = weapons.tree(we.weapon.as_str(), None);
         for (s, style) in we.styles.iter().enumerate() {
             let levels = level_kinds(&format!("$.weapons[{w}].styles[{s}]"), style);
-            // The smash effect of the path's finished tree: the base's, or the style's own.
+            // The rows applied at or before each level: a `status_apply`, and the smash effect
+            // the path has so far (the base's, then the style's own as its levels name it).
             let mut smash = base.and_then(|b| b.smash.clone());
-            for (_, kinds) in &levels {
-                for kind in kinds.iter() {
-                    if let StyleKind::SmashEffect { effect } = kind {
-                        smash = Some(effect.clone());
-                    }
-                }
-            }
-            let mut applied: Vec<&str> = Vec::new();
-            if let Some(SmashEffect::ApplyRow { row, .. }) = &smash {
-                applied.push(row.as_str());
-            }
-            // The rows a `status_apply` names at or before each level.
+            let mut applied: Vec<String> = Vec::new();
             for (path, kinds) in &levels {
                 for kind in kinds.iter() {
-                    if let StyleKind::StatusApply(a) = kind {
-                        applied.push(a.row.as_str());
+                    match kind {
+                        StyleKind::StatusApply(a) => applied.push(a.row.as_str().to_owned()),
+                        StyleKind::SmashEffect { effect } => smash = Some(effect.clone()),
+                        _ => {}
                     }
+                }
+                if let Some(SmashEffect::ApplyRow { row, .. }) = &smash {
+                    applied.push(row.as_str().to_owned());
                 }
                 for (k, kind) in kinds.iter().enumerate() {
                     let at = format!("{path}[{k}]");
@@ -1001,7 +996,7 @@ pub(super) fn check_status_rows(
                             if t.pulse && row.pulse.is_none() {
                                 issues.push(lacks(format!("{at}.pulse"), "pulse"));
                             }
-                            if !applied.contains(&t.row.as_str()) {
+                            if !applied.iter().any(|r| r == t.row.as_str()) {
                                 issues.push(validate::Issue {
                                     path: at,
                                     message: "nothing applies the row: no status_apply of it at \

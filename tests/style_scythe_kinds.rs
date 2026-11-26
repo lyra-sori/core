@@ -928,3 +928,31 @@ fn the_trigger_view_carries_the_new_fields_and_keeps_its_old_shape() {
             "smash_pct": 0, "super_armour": true, "ticks": 600, "type": "giant_trigger" }])
     );
 }
+
+/// A tune is applied only by what the path has at or before its level: an `apply_row` smash effect
+/// the capstone names does not apply the row for a tune of the style's own level.
+#[test]
+fn a_later_levels_apply_row_does_not_apply_an_earlier_tune() {
+    let tune_only = vec![json!({ "type": "status_tune", "row": "infection", "spread_count": 2 })];
+    let mut pack = with_infection(hammer_pack(tune_only));
+    let w = pack["expertise"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["weapon"] == "giant_hammer")
+        .unwrap();
+    w["styles"][0]["capstone"][0]["kinds"] = json!([smash_effect(
+        json!({ "type": "apply_row", "row": "infection", "stacks": 1 })
+    )]);
+    let at = pack["expertise"]["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|w| w["weapon"] == "giant_hammer")
+        .unwrap();
+    pack_has(
+        &pack,
+        &format!("$.weapons[{at}].styles[0].kinds[0]"),
+        "nothing applies the row",
+    );
+}
