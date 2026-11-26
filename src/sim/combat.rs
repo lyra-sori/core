@@ -561,10 +561,7 @@ fn repeat_hit(
         .phases
         .get(usize::from(e.phase))
         .and_then(|p| p.damage_type);
-    let vulnerable = super::entity::status_pct(
-        s.statuses(target),
-        crate::sim::state::StatusKind::Vulnerable,
-    );
+    let vulnerable = super::entity::vulnerable_of(stage, s, target);
     let match_up =
         super::profile(stage, s, target).map_or(MatchUp::None, |p| p.match_up(damage_type));
     let id = s.id_of(target);

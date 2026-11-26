@@ -1607,19 +1607,20 @@ impl DormantName {
         }
     }
 
-    /// Whether its rule has shipped: `true` for `SmashHarvest` and `GaugePerSoul` (the harvest
-    /// soul) and for `Beat`, `Accent` and `TempoOnBeatOnly` (the shared beat), `false` for the
-    /// others today, the song effects and the accent's spin among them.
+    /// Whether its rule has shipped: `true` for `StatusApply` and `SmashApplyRow` (the status row
+    /// engine), for `SmashHarvest` and `GaugePerSoul` (the harvest soul) and for `Beat`, `Accent`
+    /// and `TempoOnBeatOnly` (the shared beat), `false` for the others today, the song effects
+    /// and the accent's spin among them.
     pub fn shipped(self) -> bool {
         match self {
-            DormantName::StatusApply => false,
+            DormantName::StatusApply => true,
             DormantName::StatusTune => false,
             DormantName::Beat => true,
             DormantName::Accent => true,
             DormantName::StoredFinisher => false,
             DormantName::TempoOnBeatOnly => true,
             DormantName::SmashHarvest => true,
-            DormantName::SmashApplyRow => false,
+            DormantName::SmashApplyRow => true,
             DormantName::GaugePerSoul => true,
             DormantName::TriggerSpeedPct => false,
             DormantName::TriggerHarvestExtend => false,

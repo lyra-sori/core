@@ -66,7 +66,7 @@ input = "ce2422ff60f961b0"
 [worst_tick_status]
 bench = "worst_tick_status"
 before = "34fc3e0f1f6e1fd7"
-after = "00c364b2201e733b"
+after = "8fb8023625ed6137"
 stage = "794ecff6c0006100"
 input = "ce2422ff60f961b0"
 
