@@ -287,3 +287,196 @@ fn the_tuning_holds_the_sleep_value() {
     };
     assert_eq!(world.tuning.stagger_sleep, 30);
 }
+
+// ---- No outcome moves ----
+
+/// A gauge that fills at once, with a `per_song` fill and a full-gauge attack that hits.
+fn fed_gauge(per_song: Option<u32>) -> Value {
+    let mut g = json!({ "type": "gauge", "max": 100, "per_step": 100, "step_cap": 100,
+        "spend": { "type": "full_smash", "attack": { "inline": [
+            { "kind": "wind_up", "ticks": 1 },
+            { "kind": "active", "ticks": 2, "type": "slash", "damage": 9000,
+              "hit_box": { "type": "circle", "radius": 12000,
+                           "offset": { "forward": 0, "right": 0 } } },
+            { "kind": "recovery", "ticks": 6 }] } } });
+    if let Some(p) = per_song {
+        g["per_song"] = json!(p);
+    }
+    g
+}
+
+fn take_a_hit(r: &mut Rig) {
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let shot = crate::sim::Shot {
+        at: state.players[ME].at,
+        owner: EntityId(99),
+        friendly: false,
+        damage: 100,
+        damage_type: None,
+        breaks_charge: false,
+        smash: None,
+        combo: false,
+        rune: None,
+        chain: false,
+        dot: false,
+    };
+    let by = crate::sim::Blame {
+        kind: crate::event::HitKind::Attack,
+        by: crate::sim::Culprit::Run(crate::sim::world::AttackIndex(0)),
+    };
+    let mut events = Vec::new();
+    crate::sim::hurt_player(world, state, ME, shot, by, &mut events);
+    let ticks = r.ticks;
+    r.log.extend(events.into_iter().map(|e| (ticks, e)));
+}
+
+struct Played {
+    log: Vec<(u32, DomainEvent)>,
+    hashes: Vec<u64>,
+    hash: u64,
+    rng: String,
+    /// The depths at which a smash step began, and the hits that followed each step by depth.
+    smash_depths: Vec<u8>,
+    main_hits: [usize; 6],
+    taken: usize,
+    kills: usize,
+    gauge_spent: usize,
+    /// The song timers read at the end of every script part: all three must stay 0.
+    timers: Vec<(u16, u16, u16)>,
+}
+
+/// The script of part A (AAAAAB, AB, B, AAB, AAAAB) plus AAAB, so the three song paths all play;
+/// a hit is taken before the fourth part and the first foe dies in the second.
+fn play(setup: &Setup) -> Played {
+    let mut r = rig(setup, 2);
+    let mut hashes = Vec::new();
+    let mut timers = Vec::new();
+    for (i, (path, tail)) in [
+        ("AAAAAB", 90),
+        ("AB", 60),
+        ("B", 60),
+        ("AAB", 60),
+        ("AAAAB", 90),
+        ("AAAB", 90),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if i == 1 {
+            r.hps = vec![1];
+        }
+        if i == 3 {
+            take_a_hit(&mut r);
+        }
+        r.walk(path, tail);
+        r.reset_combo();
+        hashes.push(r.e.state_hash());
+        let c = &st(&mut r.e).players[ME].combat;
+        timers.push((c.song_attack_ticks, c.song_speed_ticks, c.song_regen_ticks));
+    }
+    let mut b = restored_rig(&r, setup);
+    assert_eq!(r.e.state_hash(), b.e.state_hash(), "restored");
+    for tick in 0..120 {
+        r.tick(Input::default());
+        b.tick(Input::default());
+        assert_eq!(r.e.state_hash(), b.e.state_hash(), "restored, tick {tick}");
+    }
+    let mut smash_depths = Vec::new();
+    let mut main_hits = [0; 6];
+    let mut step: Option<u8> = None;
+    for (_, e) in &r.log {
+        match e {
+            DomainEvent::ComboStep { press, depth } => {
+                step = Some(*depth);
+                if *press == Press::Smash {
+                    smash_depths.push(*depth);
+                }
+            }
+            DomainEvent::Hit { repeat: false, .. } => {
+                if let Some(n) = step.and_then(|d| main_hits.get_mut(usize::from(d) - 1)) {
+                    *n += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    let count = |f: fn(&DomainEvent) -> bool| r.log.iter().filter(|(_, e)| f(e)).count();
+    Played {
+        smash_depths,
+        main_hits,
+        taken: count(|e| matches!(e, DomainEvent::PlayerHit { .. })),
+        kills: count(|e| matches!(e, DomainEvent::Died { .. })),
+        gauge_spent: count(|e| matches!(e, DomainEvent::GaugeSpent { .. })),
+        hash: r.e.state_hash(),
+        hashes,
+        timers,
+        rng: format!("{:?}", st(&mut r.e).rng),
+        log: r.log,
+    }
+}
+
+/// A base tree naming songs, rules naming `sleep` and a style naming `per_song`, `mark_cap` and
+/// `mark_spread` play as the rig naming none: the same events, the same state hash after each
+/// script part and at the end, the same streams. The named world does hold every grant, the
+/// script does reach every dormant path, and no song timer rises: nothing reads the songs.
+#[test]
+fn a_run_naming_the_second_recorder_set_plays_as_one_naming_none() {
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 19);
+    let table = table_rows();
+    let none = Setup::new(vec![fed_gauge(None)])
+        .smash_effect(Value::Null)
+        .status_rows(table.clone());
+    let named = Setup::new(vec![
+        fed_gauge(Some(5)),
+        json!({ "type": "mark_cap", "cap": 5, "effects": all_effects() }),
+        json!({ "type": "mark_spread", "count": 2, "radius": 48 }),
+    ])
+    .smash_effect(Value::Null)
+    .status_rows(table)
+    .songs(songs())
+    .sleep(30)
+    .unchecked();
+    let base = play(&none);
+    assert!(!base.log.is_empty(), "the script does something");
+    for depth in [3, 4, 6] {
+        assert!(
+            base.smash_depths.contains(&depth),
+            "a smash lands at depth {depth}: {:?}",
+            base.smash_depths
+        );
+    }
+    assert!(
+        base.main_hits.iter().all(|&n| n > 0),
+        "a hit lands on each step: {:?}",
+        base.main_hits
+    );
+    assert!(base.taken > 0, "a hit is taken");
+    assert!(base.kills > 0, "a kill happens");
+    assert!(base.gauge_spent > 0, "the full-gauge attack plays");
+    let dormant = play(&named);
+    assert_eq!(dormant.log, base.log, "the same events");
+    assert_eq!(dormant.hashes, base.hashes, "the same hash after each part");
+    assert_eq!(dormant.hash, base.hash, "the same final hash");
+    assert_eq!(dormant.rng, base.rng, "the same streams");
+    assert!(
+        dormant.timers.iter().all(|t| *t == (0, 0, 0)),
+        "no song timer rose: {:?}",
+        dormant.timers
+    );
+    // The named world holds every grant.
+    let mut r = rig(&named, 1);
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let songs = world.songs().expect("the songs");
+    assert!(songs.attack.is_some() && songs.speed.is_some() && songs.regen.is_some());
+    assert!(world.has_marks);
+    let m = world.mark_of(state, ME).expect("the marks");
+    assert!(m.spread.is_some() && m.doom.is_some());
+    assert!(m.vs_status.is_some() && m.kill_marks.is_some());
+    let g = world.gauge_of(state, ME).expect("the gauge");
+    assert!(g.per_song > 0);
+    assert_eq!(world.tuning.stagger_sleep, 30);
+}
