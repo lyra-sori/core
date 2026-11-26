@@ -603,9 +603,14 @@ fn tuned_vulnerable() -> Vec<Value> {
 
 /// What a 1,000-damage hit by player 0 on enemy 0 dealt.
 fn dealt(r: &mut Rig) -> u32 {
+    dealt_on(r, Who::Enemy(0))
+}
+
+/// What a 1,000-damage hit by player 0 on `who` dealt.
+fn dealt_on(r: &mut Rig, who: Who) -> u32 {
     with(r, |w, s| {
         let b = crate::sim::Shot {
-            at: s.enemies[0].at,
+            at: s.at(who),
             owner: s.players.id(slot(0)),
             friendly: true,
             damage: 1000,
@@ -618,7 +623,7 @@ fn dealt(r: &mut Rig) -> u32 {
             dot: false,
         };
         let mut ev = Vec::new();
-        crate::sim::damage(w, s, slot(0), b, Who::Enemy(0), &mut ev);
+        crate::sim::damage(w, s, slot(0), b, who, &mut ev);
         ev.iter()
             .find_map(|e| match e {
                 DomainEvent::Hit { damage, .. } => Some(*damage),
@@ -900,4 +905,253 @@ fn a_run_holding_rows_round_trips_through_a_savepoint_and_ticks_on_alike() {
         b.tick(Input::default());
         assert_eq!(r.e.state_hash(), b.e.state_hash(), "tick {tick}");
     }
+}
+
+// ---- Tests added after review ----
+
+/// A combo hit by player 0 of `damage` on `who` (a normal step: the combo state is at its root),
+/// with the events it reported.
+fn combo_hit(r: &mut Rig, who: Who, damage: u32) -> Vec<DomainEvent> {
+    with(r, |w, s| {
+        let b = crate::sim::Shot {
+            at: s.at(who),
+            owner: s.players.id(slot(0)),
+            friendly: true,
+            damage,
+            damage_type: None,
+            breaks_charge: false,
+            smash: None,
+            combo: true,
+            rune: None,
+            chain: false,
+            dot: false,
+        };
+        let mut ev = Vec::new();
+        crate::sim::damage(w, s, slot(0), b, who, &mut ev);
+        ev
+    })
+}
+
+fn applied_in(ev: &[DomainEvent]) -> usize {
+    ev.iter()
+        .filter(|e| matches!(e, DomainEvent::StatusApplied { .. }))
+        .count()
+}
+
+fn normal_mark() -> Vec<Value> {
+    vec![apply_kind("mark", "normal_hit", None, 1)]
+}
+
+#[test]
+fn a_hit_on_a_shrine_applies_nothing() {
+    let mut r = rig(&styled(normal_mark()), 1);
+    st(&mut r.e).enemies[0].shrine = Some(Box::new(crate::sim::state::ShrineState {
+        fight: None,
+        guardians: vec![],
+    }));
+    r.walk("A", 30);
+    assert!(applied_events(&r).is_empty());
+    assert!(content_of(&mut r, Who::Enemy(0)).is_empty());
+    let me = id_of(&mut r, 0);
+    assert_eq!(
+        apply(&mut r, Who::Enemy(0), MARK, 1, me, 1).0,
+        Applied::NotThere
+    );
+}
+
+#[test]
+fn a_hit_that_breaks_a_part_still_puts_the_row_on_the_boss() {
+    let mut r = boss_rig(&styled(normal_mark()), 40, 1, 0, 0);
+    st(&mut r.e).boss.as_mut().expect("a boss").parts[0].hp = 1;
+    let ev = combo_hit(&mut r, Who::BossPart(0), 5_000);
+    assert!(
+        ev.iter()
+            .any(|e| matches!(e, DomainEvent::PartBroken { .. })),
+        "the part broke: {ev:?}"
+    );
+    assert_eq!(rows_of(&mut r, Who::Boss), vec![MARK]);
+    assert!(content_of(&mut r, Who::BossPart(0)).is_empty());
+}
+
+#[test]
+fn a_hit_that_takes_the_boss_to_zero_applies_nothing() {
+    let mut r = boss_rig(&styled(normal_mark()), 40, 0, 0, 0);
+    st(&mut r.e).boss.as_mut().expect("a boss").hp = 1;
+    let ev = combo_hit(&mut r, Who::Boss, 5_000);
+    assert_eq!(st(&mut r.e).boss.as_ref().expect("a boss").hp, 0);
+    assert_eq!(applied_in(&ev), 0, "{ev:?}");
+    assert!(content_of(&mut r, Who::Boss).is_empty());
+}
+
+fn slam_gauge() -> Value {
+    json!({ "type": "gauge", "max": 100, "per_step": 100, "step_cap": 100,
+        "spend": { "type": "full_smash", "attack": { "inline": [
+            { "kind": "wind_up", "ticks": 1 },
+            { "kind": "active", "ticks": 2, "type": "slash", "damage": 9000,
+              "hit_box": { "type": "circle", "radius": 12000,
+                           "offset": { "forward": 0, "right": 0 } } },
+            { "kind": "recovery", "ticks": 6 }] } } })
+}
+
+#[test]
+fn the_full_gauge_attack_applies_the_base_smashs_row() {
+    let s = setup(vec![slam_gauge()])
+        .smash_effect(base_smash("lull"))
+        .unchecked();
+    let mut r = rig(&s, 1);
+    r.walk("A", 30);
+    assert!(
+        content_of(&mut r, Who::Enemy(0)).is_empty(),
+        "a normal step"
+    );
+    r.reset_combo();
+    r.walk("B", 30);
+    let c = content_of(&mut r, Who::Enemy(0));
+    assert_eq!(c.len(), 1, "{c:?}");
+    assert_eq!(c[0].row, LULL);
+    let slam = hit_damages(&r).last().copied().expect("a hit");
+    assert!(
+        slam >= 9000,
+        "the full-gauge attack's hit, not a plain step's: {slam}"
+    );
+    assert_eq!(c[0].power, slam, "the full-gauge attack's own damage");
+}
+
+#[test]
+fn a_party_keeps_each_players_power_and_tune_apart() {
+    let tuned = vec![
+        apply_kind("mark", "normal_hit", None, 1),
+        tune_kind("mark", "stack_cap", json!(5)),
+    ];
+    let mut s = styled(tuned);
+    s.second = Some(vec![apply_kind("mark", "normal_hit", None, 1)]);
+    let mut r = rig_party(&s, 2, 2);
+    with(&mut r, |_, st| {
+        st.players
+            .career_mut(slot(1))
+            .expertise
+            .as_mut()
+            .expect("a gauge")
+            .style = Some(1);
+    });
+    r.tick_who(&[0, 1], Input::default());
+    r.tick_who(&[0, 1], press(false));
+    r.idle(30);
+    let (p0, p1) = (id_of(&mut r, 0), id_of(&mut r, 1));
+    let foe = st(&mut r.e).enemies[0].id;
+    let hit_of = |r: &Rig, who: EntityId| -> Vec<u32> {
+        r.log
+            .iter()
+            .filter_map(|(_, e)| match e {
+                DomainEvent::Hit {
+                    source,
+                    target,
+                    damage,
+                    ..
+                } if *source == who && *target == foe => Some(*damage),
+                _ => None,
+            })
+            .collect()
+    };
+    let c = content_of(&mut r, Who::Enemy(0));
+    assert_eq!(c.len(), 1, "{c:?}");
+    assert_eq!(c[0].source, p1, "the last in index order");
+    assert_eq!(hit_of(&r, p1).len(), 1);
+    assert_eq!(c[0].power, hit_of(&r, p1)[0], "player 1's own hit");
+    // The tune is player 0's alone: five applications by each, on foes of their own.
+    for _ in 0..5 {
+        apply(&mut r, Who::Enemy(0), R1, 1, p1, 1);
+        apply(&mut r, Who::Enemy(1), R1, 1, p0, 1);
+    }
+    let on = |r: &mut Rig, i: usize| {
+        content_of(r, Who::Enemy(i))
+            .iter()
+            .map(|c| (c.row, c.stacks))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        on(&mut r, 0).iter().find(|c| c.0 == R1).map(|c| c.1),
+        Some(1),
+        "r1 caps at 1"
+    );
+    for _ in 0..5 {
+        apply(&mut r, Who::Enemy(1), MARK, 1, p0, 1);
+    }
+    assert_eq!(
+        on(&mut r, 1).iter().find(|c| c.0 == MARK).map(|c| c.1),
+        Some(5),
+        "player 0's cap"
+    );
+    for _ in 0..5 {
+        apply(&mut r, Who::Enemy(0), MARK, 1, p1, 1);
+    }
+    assert_eq!(
+        on(&mut r, 0).iter().find(|c| c.0 == MARK).map(|c| c.1),
+        Some(3),
+        "player 1 holds the row's own cap of 3, not player 0's 5"
+    );
+}
+
+#[test]
+fn a_counter_that_is_also_a_smash_meets_both_classes() {
+    let kinds = vec![
+        apply_kind("mark", "smash_hit", None, 1),
+        apply_kind("lull", "counter", None, 1),
+        apply_kind("infection", "normal_hit", None, 1),
+    ];
+    let mut r = rig(&styled(kinds.clone()), 1);
+    r.tick(Input::default());
+    r.tick(press(true));
+    st(&mut r.e).players[slot(0)].combat.counter_bonus_step = 1;
+    r.idle(30);
+    let mut rows = rows_of(&mut r, Who::Enemy(0));
+    rows.sort_unstable();
+    assert_eq!(
+        rows,
+        vec![MARK, LULL],
+        "smash_hit and counter, never normal_hit"
+    );
+    // A counter on a normal step meets the counter entry only.
+    let mut r = rig(&styled(kinds), 1);
+    r.tick(Input::default());
+    r.tick(press(false));
+    st(&mut r.e).players[slot(0)].combat.counter_bonus_step = 1;
+    r.idle(30);
+    assert_eq!(rows_of(&mut r, Who::Enemy(0)), vec![LULL]);
+}
+
+#[test]
+fn a_boss_part_takes_the_bosss_rows_for_vulnerable_pct() {
+    let mut r = boss_rig(&styled(tuned_vulnerable()), 40, 1, 0, 0);
+    let me = id_of(&mut r, 0);
+    apply(&mut r, Who::Boss, INFECTION, 1, me, 1);
+    assert_eq!(dealt_on(&mut r, Who::BossPart(0)), 1200, "the part");
+    assert_eq!(dealt_on(&mut r, Who::Boss), 1200, "the body");
+}
+
+#[test]
+fn a_pulse_hurts_an_elite_that_its_targets_list() {
+    let mut r = rig(&styled(tuned_pulse()), 1);
+    make_elite(&mut r, 0);
+    put_with(&mut r, INFECTION, 1000);
+    r.idle(60);
+    assert_eq!(r.dealt, 300);
+}
+
+#[test]
+fn a_boss_takes_exactly_the_pulse() {
+    let mut r = boss_rig(&styled(tuned_pulse()), 40, 0, 0, 0);
+    let me = id_of(&mut r, 0);
+    apply(&mut r, Who::Boss, INFECTION, 1, me, 1000);
+    let boss = st(&mut r.e).boss.as_ref().expect("a boss").id;
+    let first = r.log.len();
+    r.idle(60);
+    let hits: Vec<u32> = r.log[first..]
+        .iter()
+        .filter_map(|(_, e)| match e {
+            DomainEvent::Hit { target, damage, .. } if *target == boss => Some(*damage),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(hits, vec![300]);
 }
