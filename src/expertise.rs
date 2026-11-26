@@ -60,7 +60,8 @@ pub const MAX_STYLE_CHOICES: usize = 1;
 /// The most mechanic kinds one level names (a tuning placeholder): the style pick's, an
 /// upgrade's choice's or the capstone's.
 pub const MAX_LEVEL_KINDS: usize = 4;
-/// The most effects one giant trigger kind names (a bound: one per `TriggerEffect` variant).
+/// The most effects one giant trigger kind names (a design bound, at most one per `TriggerEffect`
+/// variant: the reaper form names exactly this many, `end_ring` included; ADR-SIM-9 point 7).
 pub const MAX_TRIGGER_EFFECTS: usize = 6;
 /// The most effects one combo tempo kind names (a bound: one per `TempoEffect` variant).
 pub const MAX_TEMPO_EFFECTS: usize = 5;
@@ -104,8 +105,14 @@ pub const MAX_CULL_VULNERABLE_TICKS: u32 = 300;
 /// The most ticks of a `knockdown_steps` kind's `vulnerable_after` (a tuning placeholder: the
 /// status's own cap is the rule's to hold).
 pub const MAX_VULNERABLE_AFTER_TICKS: u32 = 300;
-/// The most effects one counter bonus kind names (a bound: one per `CounterEffect` variant).
+/// The most effects one counter bonus kind names (a design bound, at most one per `CounterEffect`
+/// variant).
 pub const MAX_COUNTER_EFFECTS: usize = 10;
+/// The most `status_apply` kinds one style path names (a tuning placeholder).
+pub const MAX_STATUS_APPLIES: usize = 4;
+/// The most hits a `status_tune`'s `burst_soul` asks of a burst (a tuning placeholder: the
+/// design's burst target cap).
+pub const MAX_BURST_SOUL_HITS: u32 = 32;
 /// The most extra bleed stacks a spirit level's `smash_bleed_stacks` adds to a smash hit (a
 /// tuning placeholder).
 pub const MAX_SPIRIT_BLEED_STACKS: u32 = 4;
@@ -119,6 +126,7 @@ mod style;
 mod types;
 
 pub use check::validate;
+pub use kind_checks::DormantName;
 pub(crate) use style::{
     grant_step, sooner_step, step_mut, style_levels, weapon_attacks, weapon_with_style,
 };
@@ -132,8 +140,8 @@ pub use types::{
     AreaBonus, Breaker, BreakerEffect, BurstEffect, ComboTempo, CounterBonus, CounterEffect, Cull,
     CullEffect, CullThreshold, Encore, ExpertiseEffect, ExpertiseFile, ExpertiseOption, Gauge,
     GaugeSpend, GiantTrigger, KnockdownSteps, SecondHit, SetStat, SmashRepeat, Spirit,
-    SpiritEffect, StepGrant, StepGroup, StepRef, Style, StyleKind, StyleKindName, TempoEffect,
-    TriggerEffect, WeaponExpertise,
+    SpiritEffect, StatusApply, StatusApplyOn, StatusTune, StepGrant, StepGroup, StepRef, Style,
+    StyleKind, StyleKindName, TempoEffect, TriggerEffect, TriggerStart, WeaponExpertise,
 };
 
 /// Expertise content that passed validation, and the SHA-256 of the bytes it came from.

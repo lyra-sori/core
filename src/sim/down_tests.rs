@@ -157,6 +157,9 @@ mod snip_tests;
 #[path = "cull_tests.rs"]
 mod cull_tests;
 
+#[path = "scythe_kinds_tests.rs"]
+mod scythe_kinds_tests;
+
 // ---- The play: a rig on the Sword ----
 
 use super::state::{PlayerIdx, State};
@@ -190,6 +193,9 @@ fn st(e: &mut Engine) -> &mut State {
 /// kinds of its three levels, keys of the rules, the base tree's `press_factor`.
 #[derive(Clone, Default)]
 struct Setup {
+    /// The style names kinds the pack check refuses: the content is built without that check
+    /// (`content`), from the expertise this setup writes over a pack that names none.
+    unchecked: bool,
     own: Vec<Value>,
     levels: [Option<Vec<Value>>; 3],
     rules: Vec<(String, Value)>,
@@ -239,6 +245,30 @@ impl Setup {
     fn level(mut self, i: usize, kinds: Vec<Value>) -> Setup {
         self.levels[i] = Some(kinds);
         self
+    }
+
+    fn unchecked(mut self) -> Setup {
+        self.unchecked = true;
+        self
+    }
+
+    /// The run's content: the checked pack's, or with `unchecked` the bare pack's with this
+    /// setup's expertise laid over it (a setup with rules or attacks of its own is not supported).
+    fn content(&self) -> crate::run_content::RunContent {
+        if !self.unchecked {
+            return self.pack().content().clone();
+        }
+        let bare = Setup {
+            own: Vec::new(),
+            levels: Default::default(),
+            second: None,
+            ..self.clone()
+        };
+        let bytes = serde_json::to_vec(&self.value()["expertise"]).unwrap();
+        let expertise =
+            crate::expertise::Expertise::parse(&bytes, crate::version::Versions::CURRENT)
+                .expect("the expertise");
+        bare.pack().content().clone().with_expertise(expertise)
     }
 
     fn value(&self) -> Value {
@@ -403,14 +433,14 @@ fn rig(setup: &Setup, foes: u32) -> Rig {
 }
 
 fn rig_party(setup: &Setup, foes: u32, players: u8) -> Rig {
-    let pack = setup.pack();
+    let content = setup.content();
     let run = RunSetup {
         mode: "time_limit".into(),
         weapon: "giant_sword".into(),
         seed: 20_261_123,
         ..RunSetup::default()
     };
-    let mut e = Engine::start_party_with(&run, pack.content(), players).expect("a run");
+    let mut e = Engine::start_party_with(&run, &content, players).expect("a run");
     while !st(&mut e).enemies.iter().any(|x| x.hp > 0 && !x.hidden()) {
         e.step(&[Input::default(); 3]);
     }
@@ -926,14 +956,14 @@ fn a_savepoint_keeps_the_knockdown_bit() {
 }
 
 fn restored_rig(a: &Rig, setup: &Setup) -> Rig {
-    let pack = setup.pack();
+    let content = setup.content();
     let run = RunSetup {
         mode: "time_limit".into(),
         weapon: "giant_sword".into(),
         seed: 20_261_123,
         ..RunSetup::default()
     };
-    let fresh = Engine::start_party_with(&run, pack.content(), 1).expect("a run");
+    let fresh = Engine::start_party_with(&run, &content, 1).expect("a run");
     let bytes = crate::savepoint::encode_state(&a.e);
     let (state, ledger, counted, stats) =
         crate::savepoint::decode_state(&bytes, &fresh).expect("the state decodes");

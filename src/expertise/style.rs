@@ -128,7 +128,7 @@ pub(crate) fn weapon_with_style(base: &Weapon, style: &Style, taken: usize) -> W
                 StyleKind::ReplaceStep { step, grant } => {
                     grant_step(&mut weapon, step, grant);
                 }
-                StyleKind::SmashEffect { effect } => weapon.smash = Some(*effect),
+                StyleKind::SmashEffect { effect } => weapon.smash = Some(effect.clone()),
                 StyleKind::Repeat {
                     step,
                     after_ticks,
@@ -170,7 +170,10 @@ pub(crate) fn weapon_with_style(base: &Weapon, style: &Style, taken: usize) -> W
                 | StyleKind::SmashDamagePct { .. }
                 | StyleKind::AreaBonus(_)
                 // The cull changes no step: `World::cull_of`, read where a combo hit lands.
-                | StyleKind::Cull(_) => {}
+                | StyleKind::Cull(_)
+                // The status kinds change no step: `World::status_of`, read where a rule applies.
+                | StyleKind::StatusApply(_)
+                | StyleKind::StatusTune(_) => {}
                 // Nor does the orb-breaking kind change a step: `World::repeat_break_of`; nor the
                 // repeats' poise: `World::repeat_poise_of`.
                 StyleKind::RepeatBreaksOrbs { .. } | StyleKind::RepeatPoise { .. } => {}

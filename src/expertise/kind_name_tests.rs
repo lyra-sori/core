@@ -46,16 +46,38 @@ fn the_spirit_slots_cover_every_effect() {
     );
 }
 
-/// 23 kinds, the newest `repeat_poise` last (22 before it; the order is the declaration's).
+/// The once-per-level array of `check_giant_trigger` has a slot for every effect variant.
 #[test]
-fn there_are_twenty_three_kinds_and_the_newest_is_repeat_poise() {
-    assert_eq!(StyleKindName::ALL.len(), 23);
+fn the_trigger_slots_cover_every_effect() {
+    assert_eq!(
+        tags_of::<super::TriggerEffect>().len(),
+        super::kind_checks::TRIGGER_EFFECT_KINDS
+    );
+}
+
+/// The once-per-level array of `check_counter_bonus` has a slot for every effect variant.
+#[test]
+fn the_counter_slots_cover_every_effect() {
+    assert_eq!(
+        tags_of::<super::CounterEffect>().len(),
+        super::kind_checks::COUNTER_EFFECT_KINDS
+    );
+}
+
+/// 25 kinds, the newest `status_tune` last (24 before it; the order is the declaration's).
+#[test]
+fn there_are_twenty_five_kinds_and_the_newest_is_status_tune() {
+    assert_eq!(StyleKindName::ALL.len(), 25);
     assert_eq!(
         StyleKindName::ALL.last().map(|n| n.tag()),
-        Some("repeat_poise")
+        Some("status_tune")
     );
     assert_eq!(
         StyleKindName::ALL[StyleKindName::ALL.len() - 2].tag(),
-        "cull"
+        "status_apply"
+    );
+    assert_eq!(
+        StyleKindName::ALL[StyleKindName::ALL.len() - 3].tag(),
+        "repeat_poise"
     );
 }

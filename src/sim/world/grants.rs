@@ -71,6 +71,25 @@ pub(crate) struct TriggerGrant {
     pub hold_move_pct: u32,
     /// The trigger names `end_ring`: its end plays the ring `World::ring_of` holds.
     pub end_ring: bool,
+    /// Added attack speed percent while the state runs, 0 for none, held to
+    /// `MAX_ATTACK_SPEED_PCT`.
+    pub speed_pct: u32,
+    /// A harvest's extension and its ceiling, both ticks held to `MAX_HARVEST_EXTEND_TICKS`.
+    pub harvest_extend: Option<(u16, u16)>,
+    /// The state's own rally.
+    pub rally: Option<RallyGrant>,
+    /// The factor on a soul's heal, 100 when unnamed.
+    pub soul_heal_pct: u32,
+    /// What starts the state.
+    pub start: crate::expertise::TriggerStart,
+}
+
+/// A giant trigger's own rally, every number inside its cap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RallyGrant {
+    pub add_pct: u32,
+    pub ticks: u16,
+    pub regain_pct: u32,
 }
 
 /// A style's encore resolved once: the step it names, the presses it skips, the whole length of
@@ -183,6 +202,9 @@ pub(crate) struct CounterGrant {
     pub clear_bullets: i32,
     /// Fire every on-hit rune once at that hit.
     pub fire_runes: bool,
+    /// A kill by the counter's step harvests. Not a payment at the first landed hit, so not in
+    /// `pays`.
+    pub harvest_on_kill: bool,
 }
 
 /// A style's spirit resolved once: the countdown and, for each level, the effects folded into
@@ -560,6 +582,152 @@ pub(super) fn grant_culls(
     out
 }
 
+/// A style's status applications and tunes resolved once against the statuses table (ADR-SVC-1):
+/// no rule reads them yet.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct StatusGrant {
+    /// The `status_apply` kinds along the style's own level and the places taken, in order, at
+    /// most `MAX_STATUS_APPLIES`.
+    pub applies: Vec<StatusApplyGrant>,
+    /// One tune per row; a later level laid over the earlier field by field.
+    pub tunes: Vec<StatusTuneGrant>,
+}
+
+/// One `status_apply`, its row resolved to the table index.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct StatusApplyGrant {
+    /// The row's index in the statuses table, a content row (the built-ins are below
+    /// `MAX_BUILTIN_SLOTS`).
+    pub row: u8,
+    pub on: crate::expertise::StatusApplyOn,
+    /// The hits that apply, as written; `None` is every hit of the class.
+    pub steps: Option<crate::expertise::StepRef>,
+    /// 1 to `MAX_ROW_STACK_CAP`.
+    pub stacks: u8,
+}
+
+/// A row's tune, every number inside its bound; the flags stay on once any level names them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct StatusTuneGrant {
+    pub row: u8,
+    pub stack_cap: Option<u8>,
+    pub ticks_pct: Option<u32>,
+    pub spread_count: Option<u8>,
+    pub burst_pct: Option<u32>,
+    pub vulnerable_pct: bool,
+    pub pulse: bool,
+    pub burst_soul: Option<u32>,
+}
+
+/// The status grants of each style and number of places of its path taken (the same index as
+/// `grant_weapons`), the `status_apply` and `status_tune` kinds folded by `status_fold` against
+/// the run's statuses table. Empty when no style of the weapon names one.
+pub(super) fn grant_statuses(
+    main: &WeaponRef<Weapon>,
+    base: Option<&Weapon>,
+    content: &RunContent,
+) -> Vec<Option<StatusGrant>> {
+    let (WeaponRef::Preset { id, .. }, Some(_)) = (main, base) else {
+        return Vec::new();
+    };
+    let Some(expertise) = content.expertise().weapon(id) else {
+        return Vec::new();
+    };
+    let rows = content.statuses().rows();
+    let mut out = Vec::new();
+    for style in &expertise.styles {
+        for taken in 0..PATH_PLACES {
+            let mut grant = None;
+            for k in path_kinds(style, taken) {
+                status_fold(&mut grant, k, rows);
+            }
+            out.push(grant);
+        }
+    }
+    if out.iter().all(Option::is_none) {
+        out.clear();
+    }
+    out
+}
+
+/// `kind` laid over the status grant `g` holds. A `status_apply` adds an entry (at most
+/// `MAX_STATUS_APPLIES`); a `status_tune` lays its named fields over the row's entry. A row that
+/// is missing from the table or is a built-in is skipped (the pack check refuses it first), and
+/// every number is clamped again. Any other kind changes nothing.
+pub(in crate::sim) fn status_fold(
+    g: &mut Option<StatusGrant>,
+    kind: &StyleKind,
+    rows: &[crate::statuses::StatusRow],
+) {
+    use crate::expertise::{MAX_BURST_SOUL_HITS, MAX_STATUS_APPLIES};
+    use crate::statuses::{MAX_ROW_STACK_CAP, MAX_SPREAD_COUNT};
+    let content_row = |id: &str| {
+        rows.iter()
+            .position(|r| r.id.as_str() == id)
+            .filter(|i| *i >= crate::limits::MAX_BUILTIN_SLOTS)
+            .and_then(|i| u8::try_from(i).ok())
+    };
+    let cap = |n: u32, max: u8| u8::try_from(n.clamp(1, u32::from(max))).unwrap_or(max);
+    match kind {
+        StyleKind::StatusApply(a) => {
+            let Some(row) = content_row(a.row.as_str()) else {
+                return;
+            };
+            let grant = g.get_or_insert_with(StatusGrant::default);
+            let twice = grant.applies.iter().any(|x| x.row == row && x.on == a.on);
+            if grant.applies.len() < MAX_STATUS_APPLIES && !twice {
+                grant.applies.push(StatusApplyGrant {
+                    row,
+                    on: a.on,
+                    steps: a.steps.clone(),
+                    stacks: cap(a.stacks, MAX_ROW_STACK_CAP),
+                });
+            }
+        }
+        StyleKind::StatusTune(t) => {
+            let Some(row) = content_row(t.row.as_str()) else {
+                return;
+            };
+            let grant = g.get_or_insert_with(StatusGrant::default);
+            let at = match grant.tunes.iter().position(|x| x.row == row) {
+                Some(at) => at,
+                None => {
+                    grant.tunes.push(StatusTuneGrant {
+                        row,
+                        stack_cap: None,
+                        ticks_pct: None,
+                        spread_count: None,
+                        burst_pct: None,
+                        vulnerable_pct: false,
+                        pulse: false,
+                        burst_soul: None,
+                    });
+                    grant.tunes.len() - 1
+                }
+            };
+            let tune = &mut grant.tunes[at];
+            if let Some(n) = t.stack_cap {
+                tune.stack_cap = Some(cap(n, MAX_ROW_STACK_CAP));
+            }
+            if let Some(n) = t.ticks_pct {
+                tune.ticks_pct = Some(n.clamp(1, MAX_PCT));
+            }
+            if let Some(n) = t.spread_count {
+                tune.spread_count = Some(cap(n, MAX_SPREAD_COUNT));
+            }
+            if let Some(n) = t.burst_pct {
+                tune.burst_pct = Some(n.clamp(1, MAX_PCT));
+            }
+            tune.vulnerable_pct |= t.vulnerable_pct;
+            tune.pulse |= t.pulse;
+            if let Some(n) = t.burst_soul {
+                tune.burst_soul = Some(n.clamp(2, MAX_BURST_SOUL_HITS));
+            }
+        }
+        _ => {}
+    }
+}
+
 /// The giant trigger of each style and number of places of its path taken (the same index as
 /// `grant_weapons`): the `giant_trigger` kinds of the style's own level, then of each place
 /// taken, in path order, a later level's length and effects replacing the earlier ones (see
@@ -925,6 +1093,11 @@ impl TriggerGrant {
             super_armour: false,
             hold_move_pct: 0,
             end_ring: false,
+            speed_pct: 0,
+            harvest_extend: None,
+            rally: None,
+            soul_heal_pct: 100,
+            start: crate::expertise::TriggerStart::FullGauge,
         }
     }
 }
@@ -950,7 +1123,29 @@ pub(in crate::sim) fn trigger_fold(g: &mut TriggerGrant, t: &crate::expertise::G
             // phase, `compile_rings`); the grant keeps only that it is named.
             TriggerEffect::EndRing {} => g.end_ring = true,
             TriggerEffect::RallyPct { pct } => g.rally_pct = (*pct).clamp(100, MAX_PCT),
+            TriggerEffect::SpeedPct { pct } => g.speed_pct = (*pct).min(MAX_ATTACK_SPEED_PCT),
+            TriggerEffect::HarvestExtend { ticks, max_ticks } => {
+                let most = crate::limits::MAX_HARVEST_EXTEND_TICKS;
+                let max_ticks = (*max_ticks).min(most);
+                g.harvest_extend = Some(((*ticks).min(max_ticks), max_ticks));
+            }
+            TriggerEffect::Rally {
+                add_pct,
+                ticks,
+                regain_pct,
+            } => {
+                g.rally = Some(RallyGrant {
+                    add_pct: (*add_pct).clamp(1, 100),
+                    ticks: (*ticks).clamp(1, crate::limits::MAX_RALLY_TICKS),
+                    regain_pct: (*regain_pct).clamp(1, MAX_PCT),
+                });
+            }
+            TriggerEffect::SoulHealPct { pct } => g.soul_heal_pct = (*pct).clamp(101, MAX_PCT),
         }
+    }
+    // The source a level names is laid over; a level that names none keeps the earlier one.
+    if let Some(start) = t.start {
+        g.start = start;
     }
 }
 
@@ -1015,6 +1210,7 @@ impl CounterGrant {
             fill_size_stacks: false,
             clear_bullets: 0,
             fire_runes: false,
+            harvest_on_kill: false,
         }
     }
 }
@@ -1051,6 +1247,7 @@ pub(in crate::sim) fn counter_fold(g: &mut CounterGrant, c: &crate::expertise::C
             CounterEffect::FillSizeStacks {} => g.fill_size_stacks = true,
             CounterEffect::ClearBullets { radius_px } => g.clear_bullets = burst_radius(*radius_px),
             CounterEffect::FireRunes {} => g.fire_runes = true,
+            CounterEffect::HarvestOnKill {} => g.harvest_on_kill = true,
         }
     }
 }
@@ -1127,7 +1324,7 @@ pub(in crate::sim) fn spirit_fold(g: &mut SpiritGrant, sp: &crate::expertise::Sp
 }
 
 /// `g` with every number inside its cap.
-fn clamped(g: &Gauge) -> Gauge {
+pub(in crate::sim) fn clamped(g: &Gauge) -> Gauge {
     let max = g.max.clamp(1, MAX_WEAPON_GAUGE);
     Gauge {
         max,
@@ -1137,6 +1334,7 @@ fn clamped(g: &Gauge) -> Gauge {
         step_cap: g.step_cap.clamp(1, max),
         spend: g.spend.clone(),
         per_rune: g.per_rune.min(max),
+        per_soul: g.per_soul.min(max),
         outer_half_pct: g.outer_half_pct.min(MAX_PCT),
         per_smash_hit: g.per_smash_hit.min(max),
         smash_cap: g.smash_cap.min(max),

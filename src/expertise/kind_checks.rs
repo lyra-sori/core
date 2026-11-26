@@ -7,8 +7,8 @@ use super::{
     MAX_CULL_VULNERABLE_TICKS, MAX_HOLD_MOVE_PCT, MAX_KNOCKDOWN_STEPS, MAX_LEVEL_KINDS,
     MAX_PROC_PCT, MAX_REPEAT_AFTER_TICKS, MAX_RUNE_SURGE_STEPS, MAX_SMASH_REPEATS,
     MAX_SPIRIT_BLEED_STACKS, MAX_TEMPO_EFFECTS, MAX_TRIGGER_EFFECTS, MAX_VULNERABLE_AFTER_TICKS,
-    SmashRepeat, Spirit, SpiritEffect, StepRef, Style, StyleKind, TempoEffect, TriggerEffect,
-    style_levels,
+    SmashRepeat, Spirit, SpiritEffect, StatusApply, StatusApplyOn, StatusTune, StepGroup, StepRef,
+    Style, StyleKind, TempoEffect, TriggerEffect, TriggerStart, style_levels,
 };
 use crate::event::Press;
 use crate::fixed::Fx;
@@ -40,6 +40,12 @@ pub(super) fn check_gauge(issue: &mut impl FnMut(String, String), at: &str, g: &
                 format!("0 to the gauge's max {most} (found {v})"),
             );
         }
+    }
+    if g.per_soul > most {
+        issue(
+            format!("{at}.per_soul"),
+            format!("0 to the gauge's max {most} (found {})", g.per_soul),
+        );
     }
     if g.per_rune > most {
         issue(
@@ -109,6 +115,13 @@ pub(super) fn check_gauge(issue: &mut impl FnMut(String, String), at: &str, g: &
 
 /// One slot per `SpiritEffect` variant (`name()` is the slot; a test keeps it equal to the schema's).
 pub(super) const SPIRIT_EFFECT_KINDS: usize = 11;
+
+/// One slot per `TriggerEffect` variant (`name()` is the slot; a test keeps it equal to the schema's).
+/// The per-list cap `MAX_TRIGGER_EFFECTS` is a design bound, not this count.
+pub(super) const TRIGGER_EFFECT_KINDS: usize = 10;
+
+/// One slot per `CounterEffect` variant (`name()` is the slot; a test keeps it equal to the schema's).
+pub(super) const COUNTER_EFFECT_KINDS: usize = 11;
 
 /// A spirit's numbers, each in its own range; a level names an effect once.
 pub(super) fn check_spirit(issue: &mut impl FnMut(String, String), at: &str, s: &Spirit) {
@@ -344,7 +357,7 @@ pub(super) fn check_giant_trigger(
             ),
         );
     }
-    let mut seen = [false; MAX_TRIGGER_EFFECTS];
+    let mut seen = [false; TRIGGER_EFFECT_KINDS];
     for (e, effect) in t.effects.iter().enumerate().take(MAX_TRIGGER_EFFECTS) {
         let at = format!("{at}.effects[{e}]");
         let bound = match effect {
@@ -352,7 +365,41 @@ pub(super) fn check_giant_trigger(
             TriggerEffect::SmashPct { pct } => Some((*pct, 1, MAX_PCT)),
             TriggerEffect::RallyPct { pct } => Some((*pct, 101, MAX_PCT)),
             TriggerEffect::HoldMovePct { pct } => Some((*pct, 1, MAX_HOLD_MOVE_PCT)),
+            TriggerEffect::SpeedPct { pct } => Some((*pct, 1, MAX_ATTACK_SPEED_PCT)),
+            TriggerEffect::SoulHealPct { pct } => Some((*pct, 101, MAX_PCT)),
             TriggerEffect::SuperArmour {} | TriggerEffect::EndRing {} => None,
+            TriggerEffect::HarvestExtend { ticks, max_ticks } => {
+                let most = u32::from(crate::limits::MAX_HARVEST_EXTEND_TICKS);
+                for (key, v) in [("ticks", *ticks), ("max_ticks", *max_ticks)] {
+                    if !(1..=most).contains(&u32::from(v)) {
+                        issue(format!("{at}.{key}"), format!("1 to {most} (found {v})"));
+                    }
+                }
+                if ticks > max_ticks {
+                    issue(
+                        format!("{at}.ticks"),
+                        format!("at most max_ticks {max_ticks} (found {ticks})"),
+                    );
+                }
+                None
+            }
+            TriggerEffect::Rally {
+                add_pct,
+                ticks,
+                regain_pct,
+            } => {
+                let most = u32::from(crate::limits::MAX_RALLY_TICKS);
+                for (key, v, hi) in [
+                    ("add_pct", *add_pct, 100),
+                    ("ticks", u32::from(*ticks), most),
+                    ("regain_pct", *regain_pct, MAX_PCT),
+                ] {
+                    if !(1..=hi).contains(&v) {
+                        issue(format!("{at}.{key}"), format!("1 to {hi} (found {v})"));
+                    }
+                }
+                None
+            }
         };
         if let Some((pct, lo, hi)) = bound
             && !(lo..=hi).contains(&pct)
@@ -465,7 +512,7 @@ pub(super) fn check_counter_bonus(
             ),
         );
     }
-    let mut seen = [false; MAX_COUNTER_EFFECTS];
+    let mut seen = [false; COUNTER_EFFECT_KINDS];
     for (e, effect) in c.effects.iter().enumerate().take(MAX_COUNTER_EFFECTS) {
         let at = format!("{at}.effects[{e}]");
         let (key, v, lo, hi) = match effect {
@@ -492,7 +539,8 @@ pub(super) fn check_counter_bonus(
             ),
             CounterEffect::RefundEvade {}
             | CounterEffect::FillSizeStacks {}
-            | CounterEffect::FireRunes {} => {
+            | CounterEffect::FireRunes {}
+            | CounterEffect::HarvestOnKill {} => {
                 if std::mem::replace(&mut seen[usize::from(effect.name())], true) {
                     issue(at, "the kind already names this effect".into());
                 }
@@ -664,6 +712,77 @@ pub(super) fn check_area_bonus(issue: &mut impl FnMut(String, String), at: &str,
     }
 }
 
+/// A `status_apply`: a well formed row, 1 to `MAX_ROW_STACK_CAP` stacks, a step selector that
+/// selects a hit of its class.
+pub(super) fn check_status_apply(
+    issue: &mut impl FnMut(String, String),
+    at: &str,
+    a: &StatusApply,
+) {
+    check_row_id(issue, at, &a.row);
+    check_range(
+        issue,
+        at,
+        "stacks",
+        a.stacks,
+        (1, u32::from(crate::statuses::MAX_ROW_STACK_CAP)),
+    );
+    let Some(step) = &a.steps else {
+        return;
+    };
+    check_step_len_at(issue, &format!("{at}.steps"), step);
+    let (here, want) = match (a.on, step) {
+        (StatusApplyOn::Counter, _) => {
+            issue(format!("{at}.steps"), "a counter is one step".into());
+            return;
+        }
+        (StatusApplyOn::NormalHit, StepRef::Group(StepGroup::Smashes)) => ("smashes", "normal"),
+        (StatusApplyOn::SmashHit, StepRef::Group(StepGroup::Normals)) => ("normals", "smash"),
+        _ => return,
+    };
+    issue(
+        format!("{at}.steps"),
+        format!("the group {here} selects no hit of that class ({want} hits)"),
+    );
+}
+
+/// A `status_tune`: a well formed row, at least one field, each number in its range.
+pub(super) fn check_status_tune(issue: &mut impl FnMut(String, String), at: &str, t: &StatusTune) {
+    check_row_id(issue, at, &t.row);
+    let most_stack = u32::from(crate::statuses::MAX_ROW_STACK_CAP);
+    let most_spread = u32::from(crate::statuses::MAX_SPREAD_COUNT);
+    for (key, v, range) in [
+        ("stack_cap", t.stack_cap, (1, most_stack)),
+        ("ticks_pct", t.ticks_pct, (1, MAX_PCT)),
+        ("spread_count", t.spread_count, (1, most_spread)),
+        ("burst_pct", t.burst_pct, (1, MAX_PCT)),
+        ("burst_soul", t.burst_soul, (2, super::MAX_BURST_SOUL_HITS)),
+    ] {
+        if let Some(v) = v {
+            check_range(issue, at, key, v, range);
+        }
+    }
+    let names_nothing = t.stack_cap.is_none()
+        && t.ticks_pct.is_none()
+        && t.spread_count.is_none()
+        && t.burst_pct.is_none()
+        && t.burst_soul.is_none()
+        && !t.vulnerable_pct
+        && !t.pulse;
+    if names_nothing {
+        issue(at.to_string(), "a tune that tunes nothing".into());
+    }
+}
+
+fn check_row_id(issue: &mut impl FnMut(String, String), at: &str, row: &crate::id::ContentId) {
+    if !registry::is_well_formed(row.as_str()) {
+        issue(
+            format!("{at}.row"),
+            "not a valid ID (lowercase snake_case, at most 32 characters)".into(),
+        );
+    }
+}
+
 /// The cull's numbers; `later` is whether an earlier level of the path names the kind (it may
 /// then leave out the threshold, and every selector and effect). A first naming states a
 /// threshold and a selector, a smash step or the full-gauge attack.
@@ -807,6 +926,12 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
     let mut gauge_set = false;
     let mut down_bonus_set = false;
     let mut smash_damage_set = false;
+    // Where the path's giant trigger starts (set at its first naming) and which rally rule it names.
+    let mut start_of_path: Option<TriggerStart> = None;
+    let mut applied: Vec<(&crate::id::ContentId, StatusApplyOn)> = Vec::new();
+    let mut rally_pct_named = false;
+    let mut rally_named = false;
+    // The rows the path applies, by (row, hit), and the statuses a path may apply.
     // The members earlier levels list as knockdown steps.
     let mut knocked: Vec<Vec<Press>> = Vec::new();
     // The tempo's folded `max_stacks` and `speed_pct` over the levels so far, once one named it.
@@ -829,6 +954,7 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
         let mut knockdown_here = false;
         let mut area_here = false;
         let mut cull_here = false;
+        let mut tuned_here: Vec<&crate::id::ContentId> = Vec::new();
         let knocked_before = knocked.clone();
         for (k, kind) in kinds.iter().enumerate().take(MAX_LEVEL_KINDS) {
             match kind {
@@ -969,7 +1095,7 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                     tempo_here = true;
                     check_tempo_fold(issue, &format!("{path}[{k}]"), t, &mut tempo);
                 }
-                StyleKind::GiantTrigger(_) => {
+                StyleKind::GiantTrigger(t) => {
                     if trigger_here {
                         issue(
                             format!("{path}[{k}]"),
@@ -977,6 +1103,34 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                         );
                     }
                     trigger_here = true;
+                    match (start_of_path, t.start) {
+                        (None, named) => start_of_path = Some(named.unwrap_or_default()),
+                        (Some(own), Some(named)) if own != named => issue(
+                            format!("{path}[{k}].start"),
+                            match own {
+                                TriggerStart::FullGauge => {
+                                    "the path's trigger starts from the full-gauge smash"
+                                }
+                                TriggerStart::Counter => "the path's trigger starts from a counter",
+                            }
+                            .into(),
+                        ),
+                        _ => {}
+                    }
+                    for effect in &t.effects {
+                        match effect {
+                            TriggerEffect::RallyPct { .. } => rally_pct_named = true,
+                            TriggerEffect::Rally { .. } => rally_named = true,
+                            _ => {}
+                        }
+                    }
+                    if rally_pct_named && rally_named {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "two rally rules: the trigger names rally_pct or rally, not both"
+                                .into(),
+                        );
+                    }
                 }
                 StyleKind::Encore(_) => {
                     if encore_here {
@@ -1050,6 +1204,32 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                     }
                     area_here = true;
                 }
+                StyleKind::StatusApply(a) => {
+                    if applied.contains(&(&a.row, a.on)) {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the style already applies this row on this hit".into(),
+                        );
+                    } else if applied.len() >= super::MAX_STATUS_APPLIES {
+                        issue(
+                            format!("{path}[{k}]"),
+                            format!(
+                                "at most {} status_apply kinds on a style path",
+                                super::MAX_STATUS_APPLIES
+                            ),
+                        );
+                    }
+                    applied.push((&a.row, a.on));
+                }
+                StyleKind::StatusTune(t) => {
+                    if tuned_here.contains(&&t.row) {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the level already tunes this row".into(),
+                        );
+                    }
+                    tuned_here.push(&t.row);
+                }
                 StyleKind::Cull(c) => {
                     if cull_here {
                         issue(
@@ -1118,4 +1298,186 @@ fn check_tempo_fold(
         );
     }
     *folded = Some((max, pct));
+}
+
+/// A kind, effect or field that is built into the types but whose rule has not shipped: the pack
+/// check and a stage's inline weapon refuse a name that does nothing (ADR-SIM-9 points 5 and 6,
+/// ADR-SVC-1: fail closed). The parser, the schema and the validators above still accept each
+/// name, so their bounds are tested alone. `shipped` has one arm per name and no wildcard: a new
+/// variant does not compile until it is decided, and a rule that lands flips its arms.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DormantName {
+    StatusApply,
+    StatusTune,
+    SmashHarvest,
+    SmashApplyRow,
+    GaugePerSoul,
+    TriggerSpeedPct,
+    TriggerHarvestExtend,
+    TriggerRally,
+    TriggerSoulHealPct,
+    TriggerStartCounter,
+    CounterHarvestOnKill,
+}
+
+impl DormantName {
+    /// Every name, in the order of `tag`.
+    pub const ALL: [DormantName; 11] = [
+        DormantName::StatusApply,
+        DormantName::StatusTune,
+        DormantName::SmashHarvest,
+        DormantName::SmashApplyRow,
+        DormantName::GaugePerSoul,
+        DormantName::TriggerSpeedPct,
+        DormantName::TriggerHarvestExtend,
+        DormantName::TriggerRally,
+        DormantName::TriggerSoulHealPct,
+        DormantName::TriggerStartCounter,
+        DormantName::CounterHarvestOnKill,
+    ];
+
+    /// The name as a guard test lists it: the kind, then `.` and the effect or field.
+    pub fn tag(self) -> &'static str {
+        match self {
+            DormantName::StatusApply => "status_apply",
+            DormantName::StatusTune => "status_tune",
+            DormantName::SmashHarvest => "smash_effect.harvest",
+            DormantName::SmashApplyRow => "smash_effect.apply_row",
+            DormantName::GaugePerSoul => "gauge.per_soul",
+            DormantName::TriggerSpeedPct => "giant_trigger.speed_pct",
+            DormantName::TriggerHarvestExtend => "giant_trigger.harvest_extend",
+            DormantName::TriggerRally => "giant_trigger.rally",
+            DormantName::TriggerSoulHealPct => "giant_trigger.soul_heal_pct",
+            DormantName::TriggerStartCounter => "giant_trigger.start_counter",
+            DormantName::CounterHarvestOnKill => "counter_bonus.harvest_on_kill",
+        }
+    }
+
+    /// Whether its rule has shipped: `false` for all eleven today.
+    pub fn shipped(self) -> bool {
+        match self {
+            DormantName::StatusApply => false,
+            DormantName::StatusTune => false,
+            DormantName::SmashHarvest => false,
+            DormantName::SmashApplyRow => false,
+            DormantName::GaugePerSoul => false,
+            DormantName::TriggerSpeedPct => false,
+            DormantName::TriggerHarvestExtend => false,
+            DormantName::TriggerRally => false,
+            DormantName::TriggerSoulHealPct => false,
+            DormantName::TriggerStartCounter => false,
+            DormantName::CounterHarvestOnKill => false,
+        }
+    }
+
+    /// The refusal a pack gets for naming it.
+    pub fn message(self) -> &'static str {
+        match self {
+            DormantName::StatusApply => "the kind status_apply is not built yet",
+            DormantName::StatusTune => "the kind status_tune is not built yet",
+            DormantName::SmashHarvest => "the effect harvest is not built yet",
+            DormantName::SmashApplyRow => "the effect apply_row is not built yet",
+            DormantName::GaugePerSoul => "the field per_soul is not built yet",
+            DormantName::TriggerSpeedPct => "the effect speed_pct is not built yet",
+            DormantName::TriggerHarvestExtend => "the effect harvest_extend is not built yet",
+            DormantName::TriggerRally => "the effect rally is not built yet",
+            DormantName::TriggerSoulHealPct => "the effect soul_heal_pct is not built yet",
+            DormantName::TriggerStartCounter => "the field start counter is not built yet",
+            DormantName::CounterHarvestOnKill => "the effect harvest_on_kill is not built yet",
+        }
+    }
+
+    /// The dormant name a base tree's or a stage weapon's smash effect is, if it is one.
+    pub fn of_smash(effect: &crate::weapon::SmashEffect) -> Option<DormantName> {
+        use crate::weapon::SmashEffect;
+        match effect {
+            SmashEffect::Harvest {} => Some(DormantName::SmashHarvest),
+            SmashEffect::ApplyRow { .. } => Some(DormantName::SmashApplyRow),
+            SmashEffect::Pull { .. }
+            | SmashEffect::Knockback { .. }
+            | SmashEffect::Bleed {}
+            | SmashEffect::Stun { .. }
+            | SmashEffect::Reap { .. } => None,
+        }
+    }
+
+    /// Each dormant name `kind` holds, with the path below the kind's own where the refusal goes
+    /// (the effect's, the field's, or none for the whole kind).
+    pub fn located(kind: &StyleKind) -> Vec<(DormantName, String)> {
+        let mut found = Vec::new();
+        match kind {
+            StyleKind::StatusApply(_) => found.push((DormantName::StatusApply, String::new())),
+            StyleKind::StatusTune(_) => found.push((DormantName::StatusTune, String::new())),
+            StyleKind::SmashEffect { effect } => {
+                if let Some(name) = DormantName::of_smash(effect) {
+                    found.push((name, ".effect".into()));
+                }
+            }
+            StyleKind::Gauge(g) => {
+                if g.per_soul != 0 {
+                    found.push((DormantName::GaugePerSoul, ".per_soul".into()));
+                }
+            }
+            StyleKind::GiantTrigger(t) => {
+                for (i, effect) in t.effects.iter().enumerate() {
+                    let name = match effect {
+                        TriggerEffect::SpeedPct { .. } => Some(DormantName::TriggerSpeedPct),
+                        TriggerEffect::HarvestExtend { .. } => {
+                            Some(DormantName::TriggerHarvestExtend)
+                        }
+                        TriggerEffect::Rally { .. } => Some(DormantName::TriggerRally),
+                        TriggerEffect::SoulHealPct { .. } => Some(DormantName::TriggerSoulHealPct),
+                        TriggerEffect::RangePct { .. }
+                        | TriggerEffect::SmashPct { .. }
+                        | TriggerEffect::SuperArmour {}
+                        | TriggerEffect::RallyPct { .. }
+                        | TriggerEffect::HoldMovePct { .. }
+                        | TriggerEffect::EndRing {} => None,
+                    };
+                    if let Some(name) = name {
+                        found.push((name, format!(".effects[{i}]")));
+                    }
+                }
+                if t.start == Some(TriggerStart::Counter) {
+                    found.push((DormantName::TriggerStartCounter, ".start".into()));
+                }
+            }
+            StyleKind::CounterBonus(c) => {
+                for (i, effect) in c.effects.iter().enumerate() {
+                    if matches!(effect, CounterEffect::HarvestOnKill {}) {
+                        found.push((DormantName::CounterHarvestOnKill, format!(".effects[{i}]")));
+                    }
+                }
+            }
+            StyleKind::ReplaceStep { .. }
+            | StyleKind::Repeat { .. }
+            | StyleKind::RepeatBreaksOrbs { .. }
+            | StyleKind::RepeatBleed { .. }
+            | StyleKind::ProcFactor { .. }
+            | StyleKind::ChargeSooner { .. }
+            | StyleKind::Spirit(_)
+            | StyleKind::ComboTempoPct(_)
+            | StyleKind::Breaker(_)
+            | StyleKind::RepeatRangePct { .. }
+            | StyleKind::RepeatProcPct { .. }
+            | StyleKind::RepeatSizeStack {}
+            | StyleKind::RepeatPoise { .. }
+            | StyleKind::Encore(_)
+            | StyleKind::KnockdownSteps(_)
+            | StyleKind::Cull(_)
+            | StyleKind::DownBonusPct { .. }
+            | StyleKind::SmashDamagePct { .. }
+            | StyleKind::AreaBonus(_) => {}
+        }
+        found.retain(|(name, _)| !name.shipped());
+        found
+    }
+
+    /// The dormant names `kind` holds, unshipped only.
+    pub fn named(kind: &StyleKind) -> Vec<DormantName> {
+        DormantName::located(kind)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect()
+    }
 }
