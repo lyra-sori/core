@@ -662,7 +662,7 @@ fn r2_the_numbers_swap_while_it_runs() {
     let (held, ticks) = rally_of(&mut inside, 0);
     assert!(held > 0, "the state's rally outlives the state");
     assert!(
-        ticks < 180 && ticks >= 170,
+        (170..180).contains(&ticks),
         "counting down on its own clock: {ticks}"
     );
 }
