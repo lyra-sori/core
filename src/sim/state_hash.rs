@@ -1306,6 +1306,7 @@ impl State {
             repeats,
             lingers,
             status_bursts,
+            status_drops: _, // not hashed: stub until the counter's format step
         } = self;
         tick.stable_hash(h);
         hash_streams(rng, h);

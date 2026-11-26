@@ -458,6 +458,7 @@ impl State {
             repeats,
             lingers,
             status_bursts,
+            status_drops: _, // not coded: stub until the counter's format step
         } = self;
         tick.encode(w);
         encode_streams(rng, w);
@@ -593,6 +594,7 @@ impl State {
             repeats: decode_vec(r, cap_u32(crate::limits::MAX_REPEATS_QUEUED))?,
             lingers: Decode::decode(r)?,
             status_bursts: decode_vec(r, cap_u32(crate::limits::MAX_PENDING_BURSTS))?,
+            status_drops: 0,
         };
         for b in &state.status_bursts {
             use super::foes::within;
