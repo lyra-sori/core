@@ -344,3 +344,145 @@ fn a_store_clone_from_copies_the_knockdown_window() {
     dst.clone_from(&src);
     assert_eq!(dst.exposed, 0, "and back to none");
 }
+
+/// An agent in which every field is non-default and distinct: three built-ins, two content
+/// entries, the aura cooldowns, a knockdown window of 90 and every `Option` set.
+fn full_agent() -> crate::sim::state::AgentState {
+    use super::hash_coverage_live_tests::{agent, content_status, status};
+    use crate::sim::state::StatusKind;
+    let mut a = agent();
+    a.statuses.builtin.push(crate::sim::state::StatusState {
+        kind: StatusKind::Poison,
+        remaining: 9,
+        ..status()
+    });
+    a.statuses.builtin.push(crate::sim::state::StatusState {
+        kind: StatusKind::Slow,
+        remaining: 11,
+        ..status()
+    });
+    a.statuses.content.push(crate::sim::state::ContentStatus {
+        row: 12,
+        ticks_left: 77,
+        ..content_status()
+    });
+    a.statuses.exposed = 90;
+    a.orbit_angle = -13;
+    a
+}
+
+macro_rules! assert_fields {
+    ($got:expr, $want:expr) => {{
+        let (g, w) = (&$got, &$want);
+        assert_eq!(g.id, w.id, "id");
+        assert_eq!(g.def, w.def, "def");
+        assert_eq!(g.kind, w.kind, "kind");
+        assert_eq!(g.key, w.key, "key");
+        assert_eq!(g.at, w.at, "at");
+        assert_eq!(g.hp, w.hp, "hp");
+        assert_eq!(g.max_hp, w.max_hp, "max_hp");
+        assert_eq!(g.defence, w.defence, "defence");
+        assert_eq!(g.age, w.age, "age");
+        assert_eq!(g.rules, w.rules, "rules");
+        assert_eq!(g.statuses, w.statuses, "statuses");
+        assert_eq!(g.statuses.exposed, w.statuses.exposed, "exposed");
+        assert_eq!(
+            g.statuses.builtin.len(),
+            w.statuses.builtin.len(),
+            "builtins"
+        );
+        assert_eq!(
+            g.statuses.content.len(),
+            w.statuses.content.len(),
+            "content"
+        );
+        assert_eq!(g.aggro, w.aggro, "aggro");
+        assert_eq!(g.order, w.order, "order");
+        assert_eq!(g.orbit_angle, w.orbit_angle, "orbit_angle");
+        assert_eq!(g.crowded, w.crowded, "crowded");
+        assert_eq!(g.burst, w.burst, "burst");
+        assert_eq!(g.stun_immune, w.stun_immune, "stun_immune");
+        assert_eq!(g.control, w.control, "control");
+        assert_eq!(g.elite, w.elite, "elite");
+        assert_eq!(g.leave, w.leave, "leave");
+        assert_eq!(g.shrine, w.shrine, "shrine");
+        assert_eq!(*g, *w, "whole agent");
+    }};
+}
+
+/// The agent's copy is complete whatever the layout or build order of the struct (ADR-SIM-6).
+#[test]
+fn an_agent_clone_equals_its_source_field_for_field() {
+    let source = full_agent();
+    assert_eq!(source.statuses.builtin.len(), 3);
+    assert_eq!(source.statuses.content.len(), 2);
+    let copy = source.clone();
+    assert_fields!(copy, source);
+    assert_eq!(copy.statuses.exposed, 90);
+    assert_eq!(copy.statuses.content.len(), 2);
+
+    let mut agents = vec![full_agent(), full_agent(), full_agent()];
+    agents[1].hp = 1;
+    agents[2].statuses.exposed = 3;
+    let mut copies = agents.clone();
+    assert_eq!(copies, agents);
+    copies[0].hp = 999;
+    copies[1].statuses.exposed = 0;
+    copies[2].statuses.content.clear();
+    assert_eq!(agents[0].hp, 5);
+    assert_eq!(agents[1].statuses.exposed, 90);
+    assert_eq!(agents[2].statuses.content.len(), 2);
+}
+
+#[test]
+fn an_agent_clone_from_equals_its_source_over_a_different_agent() {
+    use crate::sim::state::AgentState;
+    let source = full_agent();
+    let mut dest = full_agent();
+    dest.id = crate::id::EntityId(99);
+    dest.hp = 1;
+    dest.statuses.exposed = 5;
+    dest.statuses.builtin.pop();
+    dest.statuses
+        .content
+        .push(crate::sim::state::ContentStatus {
+            row: 40,
+            ..super::hash_coverage_live_tests::content_status()
+        });
+    dest.statuses.aura_cooldown = [[9; 4]; 3];
+    dest.shrine = None;
+    dest.elite = None;
+    dest.leave = None;
+    dest.order = None;
+    dest.crowded = false;
+    dest.burst = false;
+    dest.statuses
+        .content
+        .push(crate::sim::state::ContentStatus {
+            row: 41,
+            ..super::hash_coverage_live_tests::content_status()
+        });
+    dest.clone_from(&source);
+    assert_fields!(dest, source);
+    assert_eq!(dest.statuses.exposed, 90);
+
+    // From an agent with an empty store over a full one: the live part is the source's.
+    let mut empty = full_agent();
+    empty.statuses = Default::default();
+    let mut dest = full_agent();
+    dest.clone_from(&empty);
+    assert_eq!(dest.statuses, empty.statuses);
+    assert_eq!(dest.statuses.exposed, 0);
+    assert_eq!(dest.statuses.builtin.len(), 0);
+    assert_eq!(dest.statuses.content.len(), 0);
+
+    // A Vec: held slots take `clone_from`, extra ones `clone`.
+    let longer: Vec<AgentState> = vec![full_agent(), full_agent(), full_agent()];
+    let shorter: Vec<AgentState> = vec![empty];
+    let mut held: Vec<AgentState> = vec![full_agent()];
+    held[0].hp = 2;
+    held.clone_from(&longer);
+    assert_eq!(held, longer);
+    held.clone_from(&shorter);
+    assert_eq!(held, shorter);
+}
