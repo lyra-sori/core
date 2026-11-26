@@ -259,6 +259,8 @@ pub(crate) struct Stagger {
 #[cfg_attr(test, derive(PartialEq))]
 #[repr(C)]
 pub(crate) struct AgentState {
+    /// First: the 520-byte store is the first write of a clone built in place.
+    pub statuses: StatusStore,
     pub id: EntityId,
     /// Its definition in the run's `AgentDefs`.
     pub def: DefIndex,
@@ -299,8 +301,6 @@ pub(crate) struct AgentState {
     pub leave: Option<LeaveState>,
     /// A shrine's own state; `None` for every other agent. Boxed: almost no agent has one.
     pub shrine: Option<Box<ShrineState>>,
-    /// Last: the 520-byte store is the final write of a clone built in place.
-    pub statuses: StatusStore,
 }
 
 impl Clone for AgentState {
