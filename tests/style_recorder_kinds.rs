@@ -167,9 +167,17 @@ fn the_schema_names_the_bounds() {
     assert_eq!(max(&beat["properties"]["on_beat_pct"]), 1000);
     assert_eq!(max(&kind("accent")["properties"]["every"]), 8);
     assert_eq!(max(&kind("stored_finisher")["properties"]["slots"]), 2);
-    let text = schema.to_string();
-    assert!(text.contains("\"song_ticks\""));
-    assert!(text.contains("3600"));
+    let effects = serde_json::to_value(schemars::schema_for!(
+        stella_rain_core::expertise::BeatEffect
+    ))
+    .unwrap();
+    let song = effects["oneOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["properties"]["type"]["const"] == "song_ticks")
+        .expect("the song_ticks effect");
+    assert_eq!(max(&song["properties"]["ticks"]), 3600);
 }
 
 #[test]
@@ -371,10 +379,14 @@ fn on_beat_only_joins_the_tempo_effects_and_never_panics() {
     ];
     let mut six = five.to_vec();
     six.push(only.clone());
-    refused_at(
-        &file_with(vec![beat(), tempo(six)], None),
-        &format!("{K0}[1].effects"),
-        "1 to 5 effects",
+    let issues = issues_of(&file_with(vec![beat(), tempo(six)], None), 2);
+    assert_eq!(
+        issues,
+        [(
+            format!("{K0}[1].effects"),
+            "1 to 5 effects (found 6)".to_string()
+        )],
+        "only the length is refused"
     );
     let mut four = five[..4].to_vec();
     four.push(only);
@@ -624,6 +636,13 @@ fn view_of(kinds: Vec<Value>) -> Value {
     ready["kinds"][0].clone()
 }
 
+/// The first level's kinds as the view struct serialises them, text and key order as printed.
+fn view_text(kinds: Vec<Value>) -> String {
+    let snap = crate::style_grants::build(hammer_expertise(kinds)).snapshot();
+    let ready = snap.players[0].tree_ready.as_ref().unwrap();
+    serde_json::to_string(&ready.kinds[0]).unwrap()
+}
+
 /// The view of the second kind of a style that names `first` then `kind`.
 fn second_view(first: Value, kind: Value) -> Value {
     view_of(vec![first, kind])[1].clone()
@@ -665,7 +684,90 @@ fn the_views_print_the_new_kinds_with_only_named_fields() {
         json!({ "type": "on_beat_only" }),
     ]);
     assert_eq!(second_view(beat(), named)["on_beat_only"], true);
+    // A level naming none of the new things prints the Base's JSON byte for byte (no new key, the
+    // old key order).
+    assert_eq!(
+        view_text(vec![tempo(vec![json!({ "type": "speed_pct", "pct": 5 })])]),
+        r#"[{"type":"combo_tempo_pct","max_stacks":3,"pct_per_stack":5,"armour_at_full":false,"range_pct_at_full":0,"carry_at_full":false}]"#
+    );
     // A tempo that does not name it keeps its old JSON: no new key.
     let plain = view_of(vec![tempo(vec![json!({ "type": "speed_pct", "pct": 5 })])]);
     assert!(plain[0].get("on_beat_only").is_none(), "{plain}");
+}
+
+/// A tick after load allocates and frees what it did without the new kinds, and an idle tick
+/// nothing (T1b): nothing a fold holds is read per tick. The kinds are built without the pack
+/// check; the style is picked as a player would (`TreePick`), then a script presses and idles.
+#[test]
+fn a_style_naming_the_recorder_kinds_allocates_as_one_naming_none() {
+    use stella_rain_core::id::PlayerIdx;
+    use stella_rain_core::input::{EquipAction, Input};
+    let run = |kinds: Vec<Value>| {
+        let mut e = crate::style_grants::build(hammer_expertise(kinds));
+        e.act(PlayerIdx::SOLO, EquipAction::TreePick { option: 0 })
+            .expect("a pick");
+        let mut seen = Vec::new();
+        let mut hashes = Vec::new();
+        let mut tick = |e: &mut stella_rain_core::engine::Engine, input: Input| {
+            let counts = crate::alloc::counted3(|| {
+                e.step(&[input, Input::default(), Input::default()]);
+            });
+            seen.push(format!("{counts:?}"));
+            hashes.push(e.state_hash());
+        };
+        for _ in 0..80 {
+            tick(&mut e, Input::default());
+        }
+        for _ in 0..4 {
+            tick(
+                &mut e,
+                Input {
+                    main: true,
+                    ..Input::default()
+                },
+            );
+            for _ in 0..20 {
+                tick(&mut e, Input::default());
+            }
+            tick(
+                &mut e,
+                Input {
+                    smash: true,
+                    ..Input::default()
+                },
+            );
+            for _ in 0..30 {
+                tick(&mut e, Input::default());
+            }
+        }
+        for _ in 0..120 {
+            tick(&mut e, Input::default());
+        }
+        (seen, hashes)
+    };
+    let speed = tempo(vec![json!({ "type": "speed_pct", "pct": 5 })]);
+    let (none_seen, none_hashes) = run(vec![gauge(), speed.clone()]);
+    let zero = "Allocs { allocs: 0, reallocs: 0, frees: 0 }";
+    // A level names at most four kinds: two styles split the new ones.
+    let with_beat = vec![
+        gauge(),
+        beat(),
+        accent(),
+        tempo(vec![
+            json!({ "type": "speed_pct", "pct": 5 }),
+            json!({ "type": "on_beat_only" }),
+        ]),
+    ];
+    let with_stored = vec![gauge(), speed, stored()];
+    for kinds in [with_beat, with_stored] {
+        let named = run(kinds);
+        assert_eq!(named.1, none_hashes, "the same hash every tick");
+        assert_eq!(named.0, none_seen, "the same allocations every tick");
+        let idle = &named.0[named.0.len() - 120..];
+        assert!(
+            idle.iter().all(|c| c == zero),
+            "an idle tick allocates nothing: {:?}",
+            idle.iter().find(|c| *c != zero)
+        );
+    }
 }
