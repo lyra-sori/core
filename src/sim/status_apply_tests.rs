@@ -527,3 +527,70 @@ fn a_party_of_two_leaves_the_last_player_as_source() {
     assert_eq!(c.len(), 1, "{c:?}");
     assert_eq!(c[0].source, id_of(&mut r, 1), "the last in index order");
 }
+
+// ---- D. Tuned stacks and ticks ----
+
+fn tune_kind(row: &str, field: &str, value: Value) -> Value {
+    let mut t = json!({ "type": "status_tune", "row": row });
+    t[field] = value;
+    t
+}
+
+fn put(r: &mut Rig, row: u8, times: u32) {
+    let me = id_of(r, 0);
+    for _ in 0..times {
+        apply(r, Who::Enemy(0), row, 1, me, 1);
+    }
+}
+
+#[test]
+fn the_appliers_tune_raises_the_stack_cap() {
+    let mut r = rig(&styled(vec![tune_kind("mark", "stack_cap", json!(5))]), 1);
+    put(&mut r, MARK, 6);
+    assert_eq!(content_of(&mut r, Who::Enemy(0))[0].stacks, 5);
+    let mut r = rig(&styled(vec![]), 1);
+    put(&mut r, MARK, 6);
+    assert_eq!(content_of(&mut r, Who::Enemy(0))[0].stacks, 3, "untuned");
+}
+
+#[test]
+fn a_tune_of_another_row_changes_nothing() {
+    let mut other = tune_kind("lull", "stack_cap", json!(1));
+    other["ticks_pct"] = json!(200);
+    let kinds = vec![other];
+    let mut r = rig(&styled(kinds), 1);
+    put(&mut r, MARK, 6);
+    let c = content_of(&mut r, Who::Enemy(0))[0];
+    assert_eq!((c.stacks, c.total), (3, 300));
+}
+
+#[test]
+fn a_higher_held_count_stays_when_a_lower_cap_applies() {
+    let mut r = rig(&styled(vec![]), 1);
+    put(&mut r, MARK, 1);
+    st(&mut r.e).enemies[0].statuses.content[0].stacks = 4;
+    put(&mut r, MARK, 1);
+    assert_eq!(
+        content_of(&mut r, Who::Enemy(0))[0].stacks,
+        4,
+        "not 3, not 5"
+    );
+}
+
+#[test]
+fn ticks_pct_scales_the_duration_and_the_result_is_clamped() {
+    let kinds = vec![tune_kind("mark", "ticks_pct", json!(150))];
+    let mut r = rig(&styled(kinds), 1);
+    put(&mut r, MARK, 1);
+    let c = content_of(&mut r, Who::Enemy(0))[0];
+    assert_eq!((c.ticks_left, c.total), (450, 450));
+
+    let long = row("long", 1, 18_000, &["regular"]);
+    let s = Setup::new(vec![tune_kind("long", "ticks_pct", json!(1000))])
+        .status_rows(vec![long])
+        .unchecked();
+    let mut r = rig(&s, 1);
+    put(&mut r, FIRST, 1);
+    let c = content_of(&mut r, Who::Enemy(0))[0];
+    assert_eq!((c.ticks_left, c.total), (36_000, 36_000));
+}

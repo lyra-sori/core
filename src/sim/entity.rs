@@ -434,8 +434,25 @@ impl State {
         if def.targets & kind == 0 {
             return Applied::NotThere;
         }
-        let cap = def.stack_cap.clamp(1, MAX_ROW_STACK_CAP);
-        let duration = def.ticks.clamp(1, MAX_STATUS_TICKS);
+        // The applier's own tune of this row (a style's `status_tune`), read now: the cap and the
+        // length of this application.
+        let tune = self
+            .players
+            .of_id(source)
+            .and_then(|me| stage.status_of(self, me))
+            .and_then(|g| g.tunes.iter().find(|t| t.row == row));
+        let cap = tune
+            .and_then(|t| t.stack_cap)
+            .unwrap_or(def.stack_cap)
+            .clamp(1, MAX_ROW_STACK_CAP);
+        let ticks = tune
+            .and_then(|t| t.ticks_pct)
+            .map_or(u64::from(def.ticks), |pct| {
+                u64::from(def.ticks) * u64::from(pct) / 100
+            });
+        let duration = u32::try_from(ticks)
+            .unwrap_or(u32::MAX)
+            .clamp(1, MAX_STATUS_TICKS);
         let first_pulse = def
             .pulse
             .map_or(0, |p| u16::try_from(p.every_ticks).unwrap_or(u16::MAX));
