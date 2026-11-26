@@ -372,8 +372,8 @@ fn a_style_naming_the_recorder_kinds_plays_as_one_naming_none() {
     assert!(base.kills > 0, "a kill happens");
     // The beat, the accent and `on_beat_only` are read now: the world naming them is no longer
     // one naming none (the beat's own tests assert where it differs and where it does not).
-    for named in [&with_stored] {
-        let dormant = play(named);
+    {
+        let dormant = play(&with_stored);
         assert_eq!(dormant.log, base.log, "the same events");
         assert_eq!(dormant.hashes, base.hashes, "the same hash after each part");
         assert_eq!(dormant.hash, base.hash, "the same final hash");
