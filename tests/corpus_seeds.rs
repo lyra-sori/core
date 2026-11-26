@@ -4,6 +4,7 @@
 //! candidate through `catch_unwind`. The first pair that delivers is the case's seed. No other
 //! predicate decides: a case with no hit is reported, never changed.
 
+use crate::common::case_gen::{STYLE_CASES, StyleCase, generate, style_case_miss};
 use crate::common::run::trial_setup;
 use crate::corpus::{
     RunDefinition, assert_elites, assert_five_kinds, assert_longest_run, assert_match_ups,
@@ -51,9 +52,6 @@ fn promise(name: &str, case: &Path) {
         "tuna_spring_tide" => crate::corpus_tuna::assert_tuna_spring_tide(case),
         "tuna_encore" => crate::corpus_tuna::assert_tuna_encore(case),
         "tuna_down_specialist" => crate::corpus_tuna::assert_tuna_down_specialist(case),
-        "scissors_cutting_edge" => crate::corpus_scissors::assert_scissors_cutting_edge(case),
-        "scissors_twin_blades" => crate::corpus_scissors::assert_scissors_twin_blades(case),
-        "scissors_cross_cut" => crate::corpus_scissors::assert_scissors_cross_cut(case),
         "yo_yo_big_top" => crate::corpus_yoyo::assert_yoyo_big_top(case),
         "yo_yo_counter_snap" => crate::corpus_yoyo::assert_yoyo_counter_snap(case),
         "yo_yo_echo_string" => crate::corpus_yoyo::assert_yoyo_echo_string(case),
@@ -67,7 +65,7 @@ fn promise(name: &str, case: &Path) {
 
 /// Writes the case `def` into the scratch tree `tree` (`runs/<name>/`, `packs/`), as the bless
 /// writes a run case, and returns its folder.
-fn write_candidate(tree: &Path, def: &RunDefinition) -> PathBuf {
+pub(crate) fn write_candidate(tree: &Path, def: &RunDefinition) -> PathBuf {
     let (name, setup, pack_bytes, commands) = def;
     let dir = tree.join("runs").join(name);
     fs::create_dir_all(&dir).unwrap();
@@ -92,7 +90,24 @@ struct Pair {
 
 /// Plays `name` from (`world`, `bot`), writes it under `tree`, runs `check` on it.
 fn run_pair(tree: &Path, name: &str, world: u64, bot: u64, check: &dyn Fn(&Path)) -> Pair {
-    let def = equipment_run_definition(name, world, bot);
+    run_pair_of(
+        tree,
+        equipment_run_definition(name, world, bot),
+        world,
+        bot,
+        check,
+    )
+}
+
+/// `run_pair` for the case `def`, already built from (`world`, `bot`).
+fn run_pair_of(
+    tree: &Path,
+    def: RunDefinition,
+    world: u64,
+    bot: u64,
+    check: &dyn Fn(&Path),
+) -> Pair {
+    let name = def.0;
     let dir = write_candidate(tree, &def);
     let bytes = fs::read(dir.join("run.replay")).unwrap();
     let v = run_replay::verify_run_with(&bytes, &case_content(&dir).unwrap()).unwrap();
@@ -143,6 +158,48 @@ fn search(tree: &Path, name: &str) -> Option<(u64, u64)> {
     None
 }
 
+/// `search` for a row of the style table: its generated case from each pair, judged by
+/// `style_case_miss`. Returns the first hit.
+fn search_style_case(tree: &Path, row: &StyleCase) -> Option<(u64, u64)> {
+    let name = row.name;
+    for world in 1..=20 {
+        for bot in 1..=20 {
+            let tried = StyleCase {
+                seed: world,
+                bot_seed: bot,
+                ..*row
+            };
+            let pair = run_pair_of(tree, generate(&tried), world, bot, &|dir| {
+                if let Some(miss) = style_case_miss(dir, &tried) {
+                    panic!("{miss}");
+                }
+            });
+            println!("{}", pair.line);
+            if pair.hit {
+                println!("SEED {name} world {world} bot {bot}");
+                return Some((world, bot));
+            }
+        }
+    }
+    println!("NOHIT {name}");
+    None
+}
+
+#[test]
+#[ignore = "a seed search, run by hand"]
+fn search_style_case_seeds() {
+    let tree = scratch("style_search");
+    let quiet = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let missing: Vec<&str> = STYLE_CASES
+        .iter()
+        .filter(|row| search_style_case(&tree, row).is_none())
+        .map(|row| row.name)
+        .collect();
+    std::panic::set_hook(quiet);
+    assert!(missing.is_empty(), "no seed delivers: {missing:?}");
+}
+
 #[test]
 #[ignore = "a seed search, run by hand"]
 fn search_corpus_run_seeds() {
@@ -170,12 +227,15 @@ fn search_corpus_run_seeds() {
         "tuna_spring_tide",
         "tuna_encore",
         "tuna_down_specialist",
-        "scissors_cutting_edge",
-        "scissors_twin_blades",
-        "scissors_cross_cut",
     ] {
         if search(&tree, name).is_none() {
             missing.push(name);
+        }
+    }
+    // The generated style cases.
+    for row in STYLE_CASES {
+        if search_style_case(&tree, row).is_none() {
+            missing.push(row.name);
         }
     }
     // The cases that keep the setup they have (the offers-era seed, bot seed 1).

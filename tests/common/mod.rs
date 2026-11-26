@@ -2,6 +2,7 @@
 //! replay tests.
 #![allow(dead_code)]
 
+pub mod case_gen;
 pub mod equip;
 pub mod equip_run;
 pub mod on_hit;

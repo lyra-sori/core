@@ -99,8 +99,11 @@ fn an_equipment_run_replays_to_its_recorded_hashes() {
 #[test]
 fn every_run_case_replays_to_its_checkpoints() {
     let mut cases = case_dirs(&runs_dir());
+    let current = cases.len();
     cases.extend(case_dirs(&frozen_runs_dir()));
-    assert_eq!(cases.len(), 35);
+    // The current cases are whatever `current/runs/` holds (`savepoint_proof` and `corpus_keeps`
+    // name a missing or extra one); the frozen `v1/` holds 9.
+    assert_eq!(cases.len(), current + 9);
     for case in cases {
         let (replay, _, pack) = load(&case);
         let steps = RunSteps::of(&replay);

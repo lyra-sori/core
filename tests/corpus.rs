@@ -1389,7 +1389,7 @@ pub(crate) fn definitions() -> Vec<Definition> {
 /// `hammer_breaker`) and the Yo-Yo's three (`yo_yo_big_top`, `yo_yo_counter_snap`,
 /// `yo_yo_echo_string`) and the Umbrella's three (`umbrella_rune_bloom`, `umbrella_parry_plunge`,
 /// `umbrella_rain_dance`) and the Tuna's three (`tuna_spring_tide`, `tuna_encore`, `tuna_down_specialist`) and the Scissors' three (`scissors_cutting_edge`, `scissors_twin_blades`,
-/// `scissors_cross_cut`).
+/// `scissors_cross_cut`, built from `STYLE_CASES`).
 /// A run case: its name, setup, the derived pack it plays on (the bundled pack for `None`) and its commands.
 pub(crate) type RunDefinition = (&'static str, RunSetup, Option<Vec<u8>>, Vec<Command>);
 
@@ -1401,21 +1401,18 @@ fn run_definitions() -> Vec<RunDefinition> {
     use common::run::{
         ELITES_BOT_SEED, ELITES_SEED, HAMMER_BREAKER_BOT_SEED, HAMMER_BREAKER_SEED,
         HAMMER_MOMENTUM_BOT_SEED, HAMMER_MOMENTUM_SEED, HAMMER_TITAN_BOT_SEED, HAMMER_TITAN_SEED,
-        KEPT_BOT_SEED, KILL_BOT_SEED, KILL_SEED, SCISSORS_CROSS_CUT_BOT_SEED,
-        SCISSORS_CROSS_CUT_SEED, SCISSORS_CUTTING_EDGE_BOT_SEED, SCISSORS_CUTTING_EDGE_SEED,
-        SCISSORS_TWIN_BLADES_BOT_SEED, SCISSORS_TWIN_BLADES_SEED, STAGE_SKILL_BOT_SEED,
-        STAGE_SKILL_SEED, TIME_LIMIT_BOT_SEED, TIME_LIMIT_SEED, TRIAL_BOT_SEED,
-        TRIAL_KINDS_BOT_SEED, TRIAL_KINDS_SEED, TRIAL_SEED, TUNA_DOWN_SPECIALIST_BOT_SEED,
-        TUNA_DOWN_SPECIALIST_SEED, TUNA_ENCORE_BOT_SEED, TUNA_ENCORE_SEED,
-        TUNA_SPRING_TIDE_BOT_SEED, TUNA_SPRING_TIDE_SEED, UMBRELLA_PARRY_PLUNGE_BOT_SEED,
-        UMBRELLA_PARRY_PLUNGE_SEED, UMBRELLA_RAIN_DANCE_BOT_SEED, UMBRELLA_RAIN_DANCE_SEED,
-        UMBRELLA_RUNE_BLOOM_BOT_SEED, UMBRELLA_RUNE_BLOOM_SEED, YO_YO_BIG_TOP_BOT_SEED,
-        YO_YO_BIG_TOP_SEED, YO_YO_COUNTER_SNAP_BOT_SEED, YO_YO_COUNTER_SNAP_SEED,
-        YO_YO_ECHO_STRING_BOT_SEED, YO_YO_ECHO_STRING_SEED, trial_setup,
+        KEPT_BOT_SEED, KILL_BOT_SEED, KILL_SEED, STAGE_SKILL_BOT_SEED, STAGE_SKILL_SEED,
+        TIME_LIMIT_BOT_SEED, TIME_LIMIT_SEED, TRIAL_BOT_SEED, TRIAL_KINDS_BOT_SEED,
+        TRIAL_KINDS_SEED, TRIAL_SEED, TUNA_DOWN_SPECIALIST_BOT_SEED, TUNA_DOWN_SPECIALIST_SEED,
+        TUNA_ENCORE_BOT_SEED, TUNA_ENCORE_SEED, TUNA_SPRING_TIDE_BOT_SEED, TUNA_SPRING_TIDE_SEED,
+        UMBRELLA_PARRY_PLUNGE_BOT_SEED, UMBRELLA_PARRY_PLUNGE_SEED, UMBRELLA_RAIN_DANCE_BOT_SEED,
+        UMBRELLA_RAIN_DANCE_SEED, UMBRELLA_RUNE_BLOOM_BOT_SEED, UMBRELLA_RUNE_BLOOM_SEED,
+        YO_YO_BIG_TOP_BOT_SEED, YO_YO_BIG_TOP_SEED, YO_YO_COUNTER_SNAP_BOT_SEED,
+        YO_YO_COUNTER_SNAP_SEED, YO_YO_ECHO_STRING_BOT_SEED, YO_YO_ECHO_STRING_SEED, trial_setup,
     };
     // The cases that keep the world seed they had play it with the bot's first seed.
     let kept = trial_setup().seed;
-    vec![
+    let mut definitions = vec![
         // Three minutes of bats and one weak golem, which the bot kills.
         equipment_run_definition("tutorial", kept, KEPT_BOT_SEED),
         // The tutorial's first 240 ticks: it ends before the bot's first equipment action, so it
@@ -1507,25 +1504,14 @@ fn run_definitions() -> Vec<RunDefinition> {
             TUNA_DOWN_SPECIALIST_SEED,
             TUNA_DOWN_SPECIALIST_BOT_SEED,
         ),
-        // The Giant Scissors with one style locked, played 4 minutes: Cutting Edge's X at a full
-        // bar, on the crossing of its two lines, with the cull; Twin Blades' repeats, steered to
-        // the capstone's fifth step; Cross-cut's snip that leaves an elite vulnerable.
-        equipment_run_definition(
-            "scissors_cutting_edge",
-            SCISSORS_CUTTING_EDGE_SEED,
-            SCISSORS_CUTTING_EDGE_BOT_SEED,
-        ),
-        equipment_run_definition(
-            "scissors_twin_blades",
-            SCISSORS_TWIN_BLADES_SEED,
-            SCISSORS_TWIN_BLADES_BOT_SEED,
-        ),
-        equipment_run_definition(
-            "scissors_cross_cut",
-            SCISSORS_CROSS_CUT_SEED,
-            SCISSORS_CROSS_CUT_BOT_SEED,
-        ),
-    ]
+    ];
+    // The Giant Scissors' three cases, one a style, built from the table (`common::case_gen`).
+    definitions.extend(
+        common::case_gen::STYLE_CASES
+            .iter()
+            .map(common::case_gen::generate),
+    );
+    definitions
 }
 
 /// A live `trial` run, recorded in the test at the live rules: a run that is no equipment case
@@ -1547,8 +1533,8 @@ pub(crate) fn equipment_run_definition(name: &str, seed: u64, bot_seed: u64) -> 
     };
     use common::equip_run::equipment_setup;
     use common::run::{
-        HAMMER_TICKS, SCISSORS_TICKS, TRIAL_LENGTH, TUNA_TICKS, UMBRELLA_TICKS, YOYO_TICKS,
-        time_limit_setup, trial_setup,
+        HAMMER_TICKS, TRIAL_LENGTH, TUNA_TICKS, UMBRELLA_TICKS, YOYO_TICKS, limited_setup,
+        trial_setup,
     };
     let bot = PartyBot::building(bot_seed);
     let bundled = RunContent::bundled();
@@ -1556,10 +1542,7 @@ pub(crate) fn equipment_run_definition(name: &str, seed: u64, bot_seed: u64) -> 
         seed,
         ..trial_setup()
     };
-    let limited = RunSetup {
-        seed,
-        ..time_limit_setup()
-    };
+    let limited = limited_setup(seed);
     let pack = |case: &str| Some(override_pack(case));
     match name {
         "tutorial" => {
@@ -1740,30 +1723,6 @@ pub(crate) fn equipment_run_definition(name: &str, seed: u64, bot_seed: u64) -> 
             let input = crate::steer_bot::combo_input;
             let commands = play_equipment_run_with(&setup, bundled, TUNA_TICKS, input, &bot);
             ("tuna_down_specialist", setup, None, commands)
-        }
-        "scissors_cutting_edge" | "scissors_twin_blades" | "scissors_cross_cut" => {
-            // The Giant Scissors with one style unlocked: the bot's one-option `Style` offer takes
-            // it, whatever the seeds. Twin Blades is steered to depth 5 so the capstone's repeats
-            // on five presses come (`tests/steer_bot.rs`); the shared bot's smash is the full-gauge
-            // press that spends Cutting Edge's bar, and Cross-cut plays it as it is.
-            let (case, style) = match name {
-                "scissors_cutting_edge" => ("scissors_cutting_edge", "cutting_edge"),
-                "scissors_twin_blades" => ("scissors_twin_blades", "twin_blades"),
-                _ => ("scissors_cross_cut", "cross_cut"),
-            };
-            let setup = equipment_setup(RunSetup {
-                weapon: "giant_scissors".into(),
-                unlocked_styles: Some(vec![style.into()]),
-                ..limited
-            });
-            let commands = match style {
-                "twin_blades" => {
-                    let input = crate::steer_bot::combo_input;
-                    play_equipment_run_with(&setup, bundled, SCISSORS_TICKS, input, &bot)
-                }
-                _ => play_equipment_run_from(&setup, SCISSORS_TICKS, &bot),
-            };
-            (case, setup, None, commands)
         }
         "easy" | "rainy" => {
             let difficulty = RunSetup {
