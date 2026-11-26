@@ -51,6 +51,9 @@ fn promise(name: &str, case: &Path) {
         "tuna_spring_tide" => crate::corpus_tuna::assert_tuna_spring_tide(case),
         "tuna_encore" => crate::corpus_tuna::assert_tuna_encore(case),
         "tuna_down_specialist" => crate::corpus_tuna::assert_tuna_down_specialist(case),
+        "scissors_cutting_edge" => crate::corpus_scissors::assert_scissors_cutting_edge(case),
+        "scissors_twin_blades" => crate::corpus_scissors::assert_scissors_twin_blades(case),
+        "scissors_cross_cut" => crate::corpus_scissors::assert_scissors_cross_cut(case),
         "yo_yo_big_top" => crate::corpus_yoyo::assert_yoyo_big_top(case),
         "yo_yo_counter_snap" => crate::corpus_yoyo::assert_yoyo_counter_snap(case),
         "yo_yo_echo_string" => crate::corpus_yoyo::assert_yoyo_echo_string(case),
@@ -167,6 +170,9 @@ fn search_corpus_run_seeds() {
         "tuna_spring_tide",
         "tuna_encore",
         "tuna_down_specialist",
+        "scissors_cutting_edge",
+        "scissors_twin_blades",
+        "scissors_cross_cut",
     ] {
         if search(&tree, name).is_none() {
             missing.push(name);
