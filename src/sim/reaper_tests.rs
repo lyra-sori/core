@@ -441,3 +441,96 @@ fn c9_the_reaper_loop() {
     assert_eq!(count(&mut off).1, 0);
     assert_eq!(count(&mut on).0, count(&mut off).0 + 12);
 }
+
+// ---- The speed ----
+
+fn speed_setup(effects: Vec<Value>) -> Setup {
+    Setup::new(vec![
+        json!({ "type": "giant_trigger", "ticks": 600, "effects": effects }),
+    ])
+    .unchecked()
+}
+
+fn speed_fx(pct: u32) -> Vec<Value> {
+    vec![json!({ "type": "speed_pct", "pct": pct })]
+}
+
+/// The ticks each of `players` runs its first step after all press the main button together,
+/// counted from the press; `before` runs after the press tick (a state starting mid-step).
+fn step_lens(r: &mut Rig, players: &[u8], before: impl FnOnce(&mut Rig)) -> Vec<u32> {
+    r.tick_who(players, press(false));
+    before(r);
+    let mut lens = vec![0; players.len()];
+    let mut done = vec![false; players.len()];
+    for t in 1..300u32 {
+        for (k, &p) in players.iter().enumerate() {
+            if !done[k] && !st(&mut r.e).players[slot(p)].combo.running {
+                done[k] = true;
+                lens[k] = t;
+            }
+        }
+        if done.iter().all(|d| *d) {
+            break;
+        }
+        r.tick_who(players, Input::default());
+    }
+    assert!(done.iter().all(|d| *d), "every step ends");
+    lens
+}
+
+fn len_in_state(setup: &Setup, state: bool) -> u32 {
+    let mut r = rig(setup, 1);
+    if state {
+        run_state(&mut r, 600);
+    }
+    step_lens(&mut r, &[0], |_| {})[0]
+}
+
+#[test]
+fn p1_the_speed() {
+    let plain = len_in_state(&speed_setup(speed_fx(20)), false);
+    let fast = len_in_state(&speed_setup(speed_fx(20)), true);
+    let faster = len_in_state(&speed_setup(speed_fx(60)), true);
+    assert!(fast < plain, "{fast} vs {plain}");
+    assert!(faster < fast, "{faster} vs {fast}");
+    // A step already running keeps its speed.
+    let mut r = rig(&speed_setup(speed_fx(20)), 1);
+    let kept = step_lens(&mut r, &[0], |r| run_state(r, 600))[0];
+    assert_eq!(kept, plain);
+    // After the state ends the next step is at the base speed.
+    let mut r = rig(&speed_setup(speed_fx(20)), 1);
+    run_state(&mut r, 1);
+    r.idle(2);
+    assert_eq!(count(&mut r).0, 0);
+    r.reset_combo();
+    assert_eq!(step_lens(&mut r, &[0], |_| {})[0], plain);
+}
+
+#[test]
+fn p2_the_sum_and_the_cap() {
+    let at = |pct: u32, cap: u32| {
+        let mut r = rig(&speed_setup(speed_fx(pct)), 1);
+        st(&mut r.e).max_attack_speed_pct = cap;
+        run_state(&mut r, 600);
+        step_lens(&mut r, &[0], |_| {})[0]
+    };
+    // Held to the run's cap: 90 under a cap of 50 is 50.
+    assert_eq!(at(90, 50), at(50, 500));
+    assert!(at(90, 500) < at(90, 50));
+}
+
+#[test]
+fn p3_no_trigger_no_change() {
+    let plain = len_in_state(&Setup::new(vec![]).unchecked(), false);
+    assert_eq!(len_in_state(&Setup::new(vec![]).unchecked(), true), plain);
+    // A trigger that names no speed.
+    assert_eq!(len_in_state(&speed_setup(armour()), true), plain);
+}
+
+#[test]
+fn p4_per_player() {
+    let mut r = rig_party(&speed_setup(speed_fx(40)), 1, 2);
+    st(&mut r.e).players[slot(0)].combat.giant_trigger = 600;
+    let lens = step_lens(&mut r, &[0, 1], |_| {});
+    assert!(lens[0] < lens[1], "{lens:?}");
+}
