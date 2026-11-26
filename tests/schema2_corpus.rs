@@ -64,17 +64,19 @@ fn schema_2_cases_are_their_schema_1_forms() {
             continue;
         }
         checked += 1;
+        assert_eq!(
+            case.file_name().unwrap(),
+            "tutorial_opening",
+            "the one case with no action"
+        );
         assert_is_its_schema_1_form(&name, &two, &case_content(case).unwrap());
     }
     assert_eq!(checked + skipped, runs.len());
     // Every case but `tutorial_opening` is an equipment run that holds at least a tree pick;
     // `tutorial_opening` stops at tick 240, before the bot's first pick (tick 292), so it is the
     // one case with no action.
-    assert_eq!(
-        (checked, skipped),
-        (1, 25),
-        "the cases with and without actions"
-    );
+    assert_eq!(checked, 1, "the cases without actions");
+    assert_eq!(skipped, runs.len() - 1, "the cases with actions");
     // A run with no ACTIONS step is still its schema 1 form: the live trial, recorded here.
     let trial = crate::corpus::live_trial_run();
     assert_is_its_schema_1_form(&"live trial", &trial, RunContent::bundled());
