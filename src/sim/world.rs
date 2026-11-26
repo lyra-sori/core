@@ -40,7 +40,7 @@ pub(crate) use defs::{AgentDef, AgentDefs, BossDef, HordeDefs, HordeSpec};
 use defs::{leash_eligible, roams};
 pub(crate) use grants::{
     AreaGrant, BreakerGrant, BurstGrant, CounterGrant, CullGrant, DownGrant, EncoreGrant,
-    OrbBreakGrant, SpiritGrant, StatusGrant, TempoGrant, TriggerGrant,
+    OrbBreakGrant, SpiritGrant, StatusGrant, StatusTuneGrant, TempoGrant, TriggerGrant,
 };
 #[cfg(test)]
 pub(super) use grants::{

@@ -502,6 +502,49 @@ impl State {
     }
 }
 
+/// The percent more damage `who` takes from statuses: the built-in `vulnerable`'s (value times
+/// stacks) plus every content row on it whose `vulnerable_pct` the slot's source tunes on (flat,
+/// not per stack; a boss part reads the boss's rows), the sum held to `MAX_BONUS_PCT`. A row that
+/// no style tunes on is inert (ADR-SIM-9 point 3).
+pub(super) fn vulnerable_of(stage: &World, s: &State, who: Who) -> u32 {
+    let base = status_pct(s.statuses(who), StatusKind::Vulnerable);
+    if !stage.has_status_table {
+        return base;
+    }
+    let content = match who {
+        Who::Enemy(i) => &s.enemies[i].statuses.content,
+        Who::Boss | Who::BossPart(_) => match &s.boss {
+            Some(b) => &b.statuses.content,
+            None => return base,
+        },
+        Who::Player(_) | Who::Companion(_) => return base,
+    };
+    let mut sum = base;
+    for c in content.iter() {
+        let Some(pct) = stage.status_table.get(c.row).and_then(|r| r.vulnerable_pct) else {
+            continue;
+        };
+        if tuned_on(stage, s, c.source, c.row, |t| t.vulnerable_pct) {
+            sum = sum.saturating_add(pct);
+        }
+    }
+    sum.min(MAX_BONUS_PCT)
+}
+
+/// Whether the style of the player `source` names (a present player) tunes `row` with a flag on.
+fn tuned_on(
+    stage: &World,
+    s: &State,
+    source: EntityId,
+    row: u8,
+    flag: impl Fn(&crate::sim::world::StatusTuneGrant) -> bool,
+) -> bool {
+    s.players
+        .of_id(source)
+        .and_then(|me| stage.status_of(s, me))
+        .is_some_and(|g| g.tunes.iter().any(|t| t.row == row && flag(t)))
+}
+
 /// The damage-over-time statuses tick, in step 6 before any hit lands: on the boss,
 /// its unbroken parts, then the enemies in entity-ID order. Each counts down to its next tick,
 /// and on it deals its damage a stack times its stacks, raised by the multipliers fixed when it

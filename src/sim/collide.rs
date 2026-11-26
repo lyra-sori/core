@@ -1,7 +1,7 @@
 //! The hit loop of the live rules: orb movement, collision, the enemy grid and damage.
 
 use super::damage::{self};
-use super::entity::{Who, scale_damage, status_pct};
+use super::entity::{Who, scale_damage, vulnerable_of};
 use super::grid::Grid;
 use super::{
     Blame, Shot, World, buffer_of, combat, damageable, entity, expertise, heal, hit_boxes,
@@ -207,10 +207,7 @@ pub(super) fn damage(
     if !damageable(s, target) {
         return;
     }
-    let vulnerable = status_pct(
-        s.statuses(target),
-        crate::sim::state::StatusKind::Vulnerable,
-    );
+    let vulnerable = vulnerable_of(stage, s, target);
     // C03: a staggered elite or boss takes more (a part takes its boss's).
     let vulnerable = if stage.has_stagger {
         stun::raised(stage, s, target, vulnerable)

@@ -594,3 +594,153 @@ fn ticks_pct_scales_the_duration_and_the_result_is_clamped() {
     let c = content_of(&mut r, Who::Enemy(0))[0];
     assert_eq!((c.ticks_left, c.total), (36_000, 36_000));
 }
+
+// ---- E. vulnerable_pct ----
+
+fn tuned_vulnerable() -> Vec<Value> {
+    vec![tune_kind("infection", "vulnerable_pct", json!(true))]
+}
+
+/// What a 1,000-damage hit by player 0 on enemy 0 dealt.
+fn dealt(r: &mut Rig) -> u32 {
+    with(r, |w, s| {
+        let b = crate::sim::Shot {
+            at: s.enemies[0].at,
+            owner: s.players.id(slot(0)),
+            friendly: true,
+            damage: 1000,
+            damage_type: None,
+            breaks_charge: false,
+            smash: None,
+            combo: false,
+            rune: None,
+            chain: false,
+            dot: false,
+        };
+        let mut ev = Vec::new();
+        crate::sim::damage(w, s, slot(0), b, Who::Enemy(0), &mut ev);
+        ev.iter()
+            .find_map(|e| match e {
+                DomainEvent::Hit { damage, .. } => Some(*damage),
+                _ => None,
+            })
+            .expect("a hit")
+    })
+}
+
+#[test]
+fn a_tuned_row_raises_the_damage_the_enemy_takes() {
+    let mut r = rig(&styled(tuned_vulnerable()), 1);
+    assert_eq!(dealt(&mut r), 1000);
+    put(&mut r, INFECTION, 1);
+    assert_eq!(dealt(&mut r), 1200, "flat, not per stack");
+    put(&mut r, INFECTION, 3);
+    assert_eq!(dealt(&mut r), 1200, "stacks do not add");
+}
+
+#[test]
+fn it_adds_to_the_built_in_and_is_held_to_the_cap() {
+    let mut r = rig(&styled(tuned_vulnerable()), 1);
+    put(&mut r, INFECTION, 1);
+    let me = id_of(&mut r, 0);
+    with(&mut r, |_, s| {
+        s.add_status(
+            Who::Enemy(0),
+            StatusKind::Vulnerable,
+            me,
+            30,
+            600,
+            &mut Vec::new(),
+        );
+    });
+    assert_eq!(dealt(&mut r), 1500, "30 and 20 add");
+    with(&mut r, |_, s| {
+        let list = &mut s.enemies[0].statuses;
+        let v = list
+            .iter_mut()
+            .find(|b| b.kind == StatusKind::Vulnerable)
+            .unwrap();
+        v.value_pct = 1000;
+        v.stacks = 1;
+    });
+    // 1,000 percent is the cap: the row cannot raise it.
+    assert_eq!(dealt(&mut r), 11_000);
+}
+
+#[test]
+fn two_tuned_rows_add() {
+    let mut second = row("sting", 1, 300, &["regular"]);
+    second["vulnerable_pct"] = json!(30);
+    let mut infection = row("infection", 5, 600, &["regular"]);
+    infection["vulnerable_pct"] = json!(20);
+    let tunes = vec![
+        tune_kind("infection", "vulnerable_pct", json!(true)),
+        tune_kind("sting", "vulnerable_pct", json!(true)),
+    ];
+    let s = Setup::new(tunes)
+        .status_rows(vec![infection, second])
+        .unchecked();
+    let mut r = rig(&s, 1);
+    put(&mut r, FIRST, 1);
+    put(&mut r, FIRST + 1, 1);
+    assert_eq!(dealt(&mut r), 1500);
+}
+
+#[test]
+fn an_untuned_row_or_another_players_refresh_is_inert() {
+    let mut r = rig(&styled(vec![]), 1);
+    put(&mut r, INFECTION, 1);
+    assert_eq!(dealt(&mut r), 1000, "no tune");
+    let mut r = rig_party(&styled(tuned_vulnerable()), 1, 2);
+    put(&mut r, INFECTION, 1);
+    assert_eq!(dealt(&mut r), 1200);
+    // Player 1 has the same style, so make its refresh untuned by dropping its style.
+    let p1 = id_of(&mut r, 1);
+    with(&mut r, |_, s| {
+        s.players
+            .career_mut(slot(1))
+            .expertise
+            .as_mut()
+            .expect("a gauge")
+            .style = None;
+    });
+    apply(&mut r, Who::Enemy(0), INFECTION, 1, p1, 1);
+    assert_eq!(dealt(&mut r), 1000, "the source holds no tune");
+}
+
+#[test]
+fn a_repeat_and_a_lingering_area_read_it_too() {
+    use crate::sim::{linger_tests, repeat_tests};
+    let mut r = rig(&styled(tuned_vulnerable()), 1);
+    put(&mut r, INFECTION, 1);
+    let got = with(&mut r, |w, s| {
+        let tick = s.tick;
+        let at = repeat_tests::list(s, &[0]);
+        s.repeats.push(repeat_tests::entry(w, 0, tick, 100, at));
+        let mut ev = Vec::new();
+        crate::sim::combat::deal_repeats(w, s, &mut ev);
+        ev
+    });
+    let hit = |ev: &[DomainEvent]| {
+        ev.iter()
+            .find_map(|e| match e {
+                DomainEvent::Hit { damage, .. } => Some(*damage),
+                _ => None,
+            })
+            .expect("a hit")
+    };
+    assert_eq!(hit(&got), 1200, "the repeat");
+    let got = with(&mut r, |w, s| {
+        s.enemies[0].at = linger_tests::HERE;
+        s.lingers.push(linger_tests::linger(
+            0,
+            linger_tests::place(linger_tests::HERE),
+            10,
+            1,
+            1000,
+            100,
+        ));
+        linger_tests::pulse(w, s)
+    });
+    assert_eq!(hit(&got), 1200, "the lingering area");
+}
