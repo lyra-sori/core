@@ -42,6 +42,7 @@ mod corpus_contract;
 mod corpus_hammer;
 mod corpus_keeps;
 mod corpus_pins;
+mod corpus_scissors;
 mod corpus_seeds;
 mod corpus_tuna;
 mod corpus_umbrella;
