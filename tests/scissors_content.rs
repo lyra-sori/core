@@ -258,7 +258,7 @@ fn the_x_is_two_crossing_lines_and_the_second_keeps_the_first_ones_hits() {
     let p = x.as_array().unwrap();
     assert_eq!(p.len(), 4);
     assert_eq!(p[0]["ticks"], 14);
-    for (i, right, angle) in [(1, -11585, 11520), (2, 11585, -11520)] {
+    for (i, right, angle) in [(1, -11585, -11520), (2, 11585, 11520)] {
         assert_eq!(p[i]["kind"], "active");
         assert_eq!(p[i]["type"], "slash");
         assert_eq!(p[i]["damage"], 30000);
