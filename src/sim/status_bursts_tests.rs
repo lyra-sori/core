@@ -1170,3 +1170,99 @@ fn entries_at_every_decoder_maximum_survive_a_savepoint_and_play_alike() {
     assert_eq!(queued(&mut a), vec![], "both resolved the entries");
     assert_eq!(queued(&mut b), vec![]);
 }
+
+// ---- I. burst_soul ----
+
+use super::harvest_tests::{MAX, arena, bar_of, fills, heals, hp_of, set_heal, soul_gauge};
+
+fn soul_setup(burst_soul: Option<u32>) -> Setup {
+    let mut kinds = vec![soul_gauge(5)];
+    if let Some(n) = burst_soul {
+        kinds.push(tune("infection", json!({ "burst_soul": n })));
+    }
+    Setup::new(kinds).status_rows(table()).unchecked()
+}
+
+/// An arena of `players` with a dead holder and `hit` living enemies, and one queued burst entry
+/// of `applier`'s at the holder; the heal of a soul is 10 percent of 1,000.
+fn soul_arena(setup: &Setup, players: u8, hit: usize, applier: u8) -> Rig {
+    let mut hps = vec![0];
+    hps.extend(std::iter::repeat_n(MAX, hit));
+    let mut r = arena(setup, players, &hps, 10);
+    r.place();
+    let who = id_of(&mut r, applier);
+    let at = st(&mut r.e).enemies[0].at;
+    push_entry(
+        &mut r,
+        StatusBurst {
+            applier: who,
+            row: INFECTION,
+            at,
+            power: 1_000,
+            radius: 48,
+            damage_pct: 30,
+            ..StatusBurst::default()
+        },
+    );
+    r
+}
+
+#[test]
+fn a_burst_that_hurts_enough_enemies_raises_one_soul_once() {
+    for hit in [3, 5] {
+        let mut r = soul_arena(&soul_setup(Some(3)), 1, hit, 0);
+        r.tick_keep(&[0], Input::default());
+        assert_eq!(bar_of(&mut r, 0), 5, "{hit} hurt: one soul's fill");
+        assert_eq!(hp_of(&mut r, 0), 600, "10 percent of 1,000, once");
+        assert_eq!(heals(&r), vec![100]);
+        assert_eq!(fills(&r, 0), vec![(5, 5, false)]);
+        let last = story(&r, 1).pop().unwrap();
+        assert!(
+            last.ends_with(&format!("dmg 300 hit {hit} spread 0")),
+            "the event is the same with the soul: {last}"
+        );
+    }
+}
+
+#[test]
+fn too_few_hurt_or_no_tune_raises_no_soul() {
+    let mut r = soul_arena(&soul_setup(Some(3)), 1, 2, 0);
+    r.tick_keep(&[0], Input::default());
+    assert_eq!(
+        (bar_of(&mut r, 0), hp_of(&mut r, 0)),
+        (0, 500),
+        "2 hurt of 3"
+    );
+    assert!(heals(&r).is_empty() && fills(&r, 0).is_empty());
+
+    let mut r = soul_arena(&soul_setup(None), 1, 3, 0);
+    r.tick_keep(&[0], Input::default());
+    assert_eq!((bar_of(&mut r, 0), hp_of(&mut r, 0)), (0, 500), "no tune");
+    assert!(heals(&r).is_empty() && fills(&r, 0).is_empty());
+}
+
+#[test]
+fn the_soul_fills_only_up_to_the_bar() {
+    let mut r = soul_arena(&soul_setup(Some(3)), 1, 3, 0);
+    st(&mut r.e).players[slot(0)].combat.weapon_gauge = 98;
+    r.tick_keep(&[0], Input::default());
+    assert_eq!(bar_of(&mut r, 0), 100);
+    assert_eq!(fills(&r, 0), vec![(2, 100, true)]);
+}
+
+#[test]
+fn a_downed_applier_hurts_but_gets_no_soul() {
+    let mut r = soul_arena(&soul_setup(Some(3)), 2, 3, 0);
+    set_heal(&mut r, 10);
+    st(&mut r.e).players[slot(0)].hp = 0;
+    r.tick_keep(&[0, 1], Input::default());
+    let hurt = st(&mut r.e)
+        .enemies
+        .iter()
+        .filter(|e| e.hp == MAX - 300)
+        .count();
+    assert_eq!(hurt, 3, "the damage lands");
+    assert_eq!(bar_of(&mut r, 0), 0);
+    assert_eq!(bar_of(&mut r, 1), 0, "nobody else is credited");
+    assert!(heals(&r).is_empty() && fills(&r, 0).is_empty());
+}
