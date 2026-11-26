@@ -330,6 +330,17 @@ pub(super) fn counter_take(
         c.counter_bonus_step = 1;
         c.counter_payout = 1;
         counter_bonus_taken(events, me);
+        // The take is before `strike`, so the counter's own step carries the state.
+        if stage.has_trigger
+            && super::gauge::trigger_starts_from(
+                stage,
+                s,
+                me,
+                crate::expertise::TriggerStart::Counter,
+            )
+        {
+            super::gauge::trigger_start(stage, s, me, events);
+        }
     }
 }
 

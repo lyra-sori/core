@@ -583,7 +583,8 @@ fn smash_effect(effect: Value) -> Value {
 fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
     assert_eq!(DormantName::ALL.len(), 15);
     for (i, a) in DormantName::ALL.iter().enumerate() {
-        // The harvest soul, the status row engine and the death bursts have shipped.
+        // The harvest soul, the status row engine with its death bursts and the reaper form
+        // have shipped.
         let ships = matches!(
             a.tag(),
             "status_apply"
@@ -591,6 +592,12 @@ fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
                 | "smash_effect.apply_row"
                 | "smash_effect.harvest"
                 | "gauge.per_soul"
+                | "giant_trigger.speed_pct"
+                | "giant_trigger.harvest_extend"
+                | "giant_trigger.rally"
+                | "giant_trigger.soul_heal_pct"
+                | "giant_trigger.start_counter"
+                | "counter_bonus.harvest_on_kill"
         );
         assert_eq!(
             a.shipped(),
@@ -625,75 +632,6 @@ fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
     );
 }
 
-#[test]
-fn a_pack_naming_a_dormant_kind_is_refused_at_its_path() {
-    let k = "$.weapons[0].styles[0].kinds[0]";
-    let hammer = |v: Value| {
-        // The Hammer is the expertise file's weapon at its own index. A trigger is followed by
-        // what starts it, so the style grants check stays quiet and only the guard speaks.
-        let mut kinds = vec![v.clone()];
-        if v["type"] == "giant_trigger" {
-            kinds.push(if v["start"] == "counter" {
-                counter(vec![json!({ "type": "damage_pct", "pct": 10 })])
-            } else {
-                gauge()
-            });
-        }
-        let pack = hammer_pack(kinds);
-        let at = pack["expertise"]["weapons"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .position(|w| w["weapon"] == "giant_hammer")
-            .unwrap();
-        (pack, k.replace("weapons[0]", &format!("weapons[{at}]")))
-    };
-    let cases = [
-        (
-            trigger(vec![json!({ "type": "speed_pct", "pct": 20 })]),
-            ".effects[0]",
-            "the effect speed_pct is not built yet",
-        ),
-        (
-            trigger(vec![
-                json!({ "type": "harvest_extend", "ticks": 12, "max_ticks": 300 }),
-            ]),
-            ".effects[0]",
-            "the effect harvest_extend is not built yet",
-        ),
-        (
-            trigger(vec![
-                json!({ "type": "rally", "add_pct": 50, "ticks": 180, "regain_pct": 100 }),
-            ]),
-            ".effects[0]",
-            "the effect rally is not built yet",
-        ),
-        (
-            trigger(vec![json!({ "type": "soul_heal_pct", "pct": 150 })]),
-            ".effects[0]",
-            "the effect soul_heal_pct is not built yet",
-        ),
-        (
-            with(
-                trigger(vec![json!({ "type": "super_armour" })]),
-                "start",
-                json!("counter"),
-            ),
-            ".start",
-            "the field start counter is not built yet",
-        ),
-        (
-            counter(vec![json!({ "type": "harvest_on_kill" })]),
-            ".effects[0]",
-            "the effect harvest_on_kill is not built yet",
-        ),
-    ];
-    for (kind, tail, message) in cases {
-        let (pack, base) = hammer(kind);
-        pack_has(&pack, &format!("{base}{tail}"), message);
-    }
-}
-
 /// The shipped kinds load when the table holds the row they name; a row the table lacks is still
 /// refused at `.row`.
 #[test]
@@ -726,6 +664,36 @@ fn the_harvest_effect_and_per_soul_load_in_a_style() {
         let pack = hammer_pack(vec![kind]);
         pack_lacks(&pack, "is not built yet");
     }
+}
+
+/// The reaper form's six names have shipped: each loads at `sim_version` 2 in a style level, and a
+/// trigger that starts from a counter loads with its counter bonus and no gauge.
+#[test]
+fn the_reaper_forms_names_load_in_a_style() {
+    let effects = [
+        json!({ "type": "speed_pct", "pct": 20 }),
+        json!({ "type": "harvest_extend", "ticks": 12, "max_ticks": 300 }),
+        json!({ "type": "rally", "add_pct": 50, "ticks": 180, "regain_pct": 100 }),
+        json!({ "type": "soul_heal_pct", "pct": 150 }),
+    ];
+    for effect in effects {
+        let pack = hammer_pack(vec![trigger(vec![effect]), gauge()]);
+        pack_lacks(&pack, "is not built yet");
+    }
+    let pack = hammer_pack(vec![
+        with(
+            trigger(vec![json!({ "type": "super_armour" })]),
+            "start",
+            json!("counter"),
+        ),
+        counter(vec![json!({ "type": "damage_pct", "pct": 10 })]),
+    ]);
+    pack_lacks(&pack, "is not built yet");
+    let pack = hammer_pack(vec![counter(vec![
+        json!({ "type": "damage_pct", "pct": 10 }),
+        json!({ "type": "harvest_on_kill" }),
+    ])]);
+    pack_lacks(&pack, "is not built yet");
 }
 
 /// Both smash effects have shipped, so a base tree's `smash` naming either loads (the table is

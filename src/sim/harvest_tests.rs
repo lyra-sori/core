@@ -6,9 +6,9 @@
 
 use super::*;
 
-const MAX: u32 = 10_000_000;
+pub(super) const MAX: u32 = 10_000_000;
 
-fn full_smash() -> Value {
+pub(super) fn full_smash() -> Value {
     json!({ "type": "full_smash", "attack": { "inline": [
         { "kind": "wind_up", "ticks": 1 },
         { "kind": "active", "ticks": 2, "type": "slash", "damage": 9000,
@@ -17,23 +17,23 @@ fn full_smash() -> Value {
         { "kind": "recovery", "ticks": 6 }] } })
 }
 
-fn soul_gauge(per_soul: u32) -> Value {
+pub(super) fn soul_gauge(per_soul: u32) -> Value {
     json!({ "type": "gauge", "max": 100, "step_cap": 1, "per_soul": per_soul,
             "spend": full_smash() })
 }
 
-fn harvest() -> Value {
+pub(super) fn harvest() -> Value {
     json!({ "type": "smash_effect", "effect": { "type": "harvest" } })
 }
 
 /// The style names a gauge with `per_soul`, the effect harvest, and the base smash none.
-fn setup(per_soul: u32) -> Setup {
+pub(super) fn setup(per_soul: u32) -> Setup {
     Setup::new(vec![soul_gauge(per_soul), harvest()])
         .smash_effect(Value::Null)
         .unchecked()
 }
 
-fn set_heal(r: &mut Rig, pct: u32) {
+pub(super) fn set_heal(r: &mut Rig, pct: u32) {
     let Run::V2 { world, .. } = r.e.run_mut() else {
         panic!("the live rules");
     };
@@ -50,7 +50,7 @@ fn has_harvest(r: &mut Rig) -> bool {
 /// A rig of `players` whose foes stand at `hps` (out of `MAX`), the lead with `max_hp` 1,000 and
 /// 500 hit points, an empty bar, and `pct` as the soul's heal. Players are invulnerable and the
 /// rig does not refill their hit points (`tick_keep`).
-fn arena(setup: &Setup, players: u8, hps: &[u32], pct: u32) -> Rig {
+pub(super) fn arena(setup: &Setup, players: u8, hps: &[u32], pct: u32) -> Rig {
     let mut r = rig_party(setup, u32::try_from(hps.len()).unwrap(), players);
     r.hps = hps.to_vec();
     set_heal(&mut r, pct);
@@ -73,7 +73,7 @@ fn arena(setup: &Setup, players: u8, hps: &[u32], pct: u32) -> Rig {
 }
 
 impl Rig {
-    fn tick_keep(&mut self, who: &[u8], input: Input) {
+    pub(super) fn tick_keep(&mut self, who: &[u8], input: Input) {
         self.place();
         let s = st(&mut self.e);
         for i in 0..3 {
@@ -93,7 +93,7 @@ impl Rig {
     }
 
     /// `walk_for` with `tick_keep`: the hit points stay as a test set them.
-    fn play_keep(&mut self, who: &[u8], presses: &str, tail: u32) {
+    pub(super) fn play_keep(&mut self, who: &[u8], presses: &str, tail: u32) {
         let base = self.depth();
         for (i, p) in presses.chars().enumerate() {
             let mut waited = 0;
@@ -110,12 +110,12 @@ impl Rig {
         }
     }
 
-    fn smash_kill(&mut self) {
+    pub(super) fn smash_kill(&mut self) {
         self.play_keep(&[0], "B", 10);
     }
 }
 
-fn fills(r: &Rig, who: u8) -> Vec<(u32, u32, bool)> {
+pub(super) fn fills(r: &Rig, who: u8) -> Vec<(u32, u32, bool)> {
     r.log
         .iter()
         .filter_map(|(_, e)| match e {
@@ -131,7 +131,7 @@ fn fills(r: &Rig, who: u8) -> Vec<(u32, u32, bool)> {
         .collect()
 }
 
-fn heals(r: &Rig) -> Vec<u32> {
+pub(super) fn heals(r: &Rig) -> Vec<u32> {
     r.log
         .iter()
         .filter_map(|(_, e)| match e {
@@ -156,18 +156,18 @@ fn hit_damages(r: &Rig) -> Vec<u32> {
         .collect()
 }
 
-fn deaths(r: &Rig) -> usize {
+pub(super) fn deaths(r: &Rig) -> usize {
     r.log
         .iter()
         .filter(|(_, e)| matches!(e, DomainEvent::Died { .. }))
         .count()
 }
 
-fn hp_of(r: &mut Rig, who: u8) -> u32 {
+pub(super) fn hp_of(r: &mut Rig, who: u8) -> u32 {
     st(&mut r.e).players[slot(who)].hp
 }
 
-fn bar_of(r: &mut Rig, who: u8) -> u32 {
+pub(super) fn bar_of(r: &mut Rig, who: u8) -> u32 {
     st(&mut r.e).players[slot(who)].combat.weapon_gauge
 }
 

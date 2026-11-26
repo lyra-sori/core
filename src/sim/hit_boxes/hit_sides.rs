@@ -201,8 +201,9 @@ fn cull_hook(
 /// A player's own combo swing `w` has left enemy `i` dead (the hit's, or the cull's finish): one
 /// soul for its owner when the owner is a present player who is up and the smash of its live combo
 /// is `harvest`. A rune's run has no `combo`, a zone's swing is `Source::Zone`, a repeat never
-/// reaches the hit pass. Cold: the caller has checked `World::has_harvest`, `w.combo` and the
-/// enemy's 0 hit points.
+/// reaches the hit pass. Cold: the caller has checked `World::has_harvest` or
+/// `has_harvest_on_kill`, `w.combo`
+/// and the enemy's 0 hit points.
 #[inline(never)]
 fn harvest_hook(
     stage: &World,
@@ -214,7 +215,11 @@ fn harvest_hook(
     if s.players.of_id(w.owner) != Some(me) || !matches!(w.source, Source::Run(_)) {
         return;
     }
-    if crate::sim::player::harvest_smash(stage, s, me) {
+    // One soul a kill, whichever source names it.
+    let smash = stage.has_harvest && crate::sim::player::harvest_smash(stage, s, me);
+    let counter = stage.has_harvest_on_kill
+        && crate::sim::player::counter_taken(stage, s, me).is_some_and(|g| g.harvest_on_kill);
+    if smash || counter {
         crate::sim::kills::raise_soul(stage, s, me, events);
     }
 }
@@ -354,7 +359,7 @@ pub(super) fn hit_enemy_side(
                 crate::sim::player::cull_after(stage, s, me, p, i, events);
             }
             // The harvest: a smash kill of the owner's own combo, by the hit or by the cull.
-            if stage.has_harvest && w.combo && s.enemies[i].hp == 0 {
+            if (stage.has_harvest || stage.has_harvest_on_kill) && w.combo && s.enemies[i].hp == 0 {
                 harvest_hook(stage, s, me, w, events);
             }
             // The snip: an elite the hit left standing takes the phase's `vulnerable`, after the
