@@ -871,3 +871,33 @@ fn a_pulse_hurts_only_the_kinds_it_lists() {
     r.idle(60);
     assert_eq!(r.dealt, 0, "an elite is not in the pulse's targets");
 }
+
+// ---- H. The savepoint ----
+
+#[test]
+fn a_run_holding_rows_round_trips_through_a_savepoint_and_ticks_on_alike() {
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 19);
+    let mut r = rig(&styled(tuned_pulse()), 3);
+    let mut guard = 0;
+    while st(&mut r.e).boss.is_none() {
+        r.tick(Input::default());
+        guard += 1;
+        assert!(guard < 40_000, "a boss arrives");
+    }
+    let me = id_of(&mut r, 0);
+    for i in 0..3 {
+        apply(&mut r, Who::Enemy(i), MARK, 1, me, 500);
+    }
+    apply(&mut r, Who::Enemy(0), INFECTION, 2, me, 1000);
+    apply(&mut r, Who::Boss, MARK, 1, me, 500);
+    apply(&mut r, Who::Boss, INFECTION, 1, me, 1000);
+    r.idle(7);
+    let mut b = restored_rig(&r, &styled(tuned_pulse()));
+    assert_eq!(r.e.state_hash(), b.e.state_hash(), "restored");
+    assert_eq!(rows_of(&mut b, Who::Boss), vec![MARK, INFECTION]);
+    for tick in 0..120 {
+        r.tick(Input::default());
+        b.tick(Input::default());
+        assert_eq!(r.e.state_hash(), b.e.state_hash(), "tick {tick}");
+    }
+}

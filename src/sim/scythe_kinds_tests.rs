@@ -348,25 +348,15 @@ fn same(named: &Played, none: &Played) {
 #[test]
 fn a_style_naming_the_dormant_kinds_plays_as_one_naming_none() {
     assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 19);
-    let status_apply = json!({ "type": "status_apply", "row": "infection", "on": "smash_hit",
-        "steps": "smashes", "stacks": 1 });
     let status_tune = json!({ "type": "status_tune", "row": "infection", "spread_count": 3,
         "vulnerable_pct": true, "burst_soul": 5 });
     let harvest = json!({ "type": "smash_effect", "effect": { "type": "harvest" } });
     let none = Setup::new(vec![fed_gauge(None)]).smash_effect(Value::Null);
-    let named = Setup::new(vec![fed_gauge(Some(5)), harvest, status_apply, status_tune])
+    let named = Setup::new(vec![fed_gauge(Some(5)), harvest, status_tune])
         .smash_effect(Value::Null)
         .unchecked();
     let base = play(&none);
     assert!(!base.log.is_empty(), "the script does something");
-    same(&play(&named), &base);
-
-    // An `apply_row` smash effect in place of the base's none.
-    let apply_row = json!({ "type": "smash_effect",
-        "effect": { "type": "apply_row", "row": "lull", "stacks": 2 } });
-    let named = Setup::new(vec![fed_gauge(None), apply_row])
-        .smash_effect(Value::Null)
-        .unchecked();
     same(&play(&named), &base);
 
     // The trigger's and the counter's dormant effects, beside the effects that run: the full-gauge
@@ -421,4 +411,37 @@ fn a_style_naming_the_dormant_kinds_plays_as_one_naming_none() {
         )),
         &base,
     );
+}
+
+/// `status_apply` and the `apply_row` smash have shipped, but a row the table lacks (a pack that
+/// names no content row, here built unchecked) gives them nothing to put on anyone: the style
+/// plays as one naming none.
+#[test]
+fn a_style_naming_a_row_the_table_lacks_plays_as_one_naming_none() {
+    let status_apply = json!({ "type": "status_apply", "row": "infection", "on": "smash_hit",
+        "steps": "smashes", "stacks": 1 });
+    let apply_row = json!({ "type": "smash_effect",
+        "effect": { "type": "apply_row", "row": "lull", "stacks": 2 } });
+    let none = Setup::new(vec![fed_gauge(None)]).smash_effect(Value::Null);
+    let base = play(&none);
+    assert!(!base.log.is_empty(), "the script does something");
+    for kind in [status_apply, apply_row] {
+        let named = Setup::new(vec![fed_gauge(None), kind])
+            .smash_effect(Value::Null)
+            .unchecked();
+        same(&play(&named), &base);
+    }
+}
+
+#[test]
+fn the_bundled_pack_names_no_content_row() {
+    assert_eq!(
+        crate::statuses::Statuses::bundled().rows().len(),
+        crate::limits::MAX_BUILTIN_SLOTS
+    );
+    let r = rig(&Setup::new(vec![]), 1);
+    let Run::V2 { world, .. } = r.e.run() else {
+        panic!("the live rules");
+    };
+    assert!(!world.has_status_table && !world.has_status_row);
 }
