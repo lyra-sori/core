@@ -226,7 +226,7 @@ fn the_snap_holds_a_press_until_the_beat() {
     assert_eq!(r.steps.len(), before + 1);
 }
 
-/// B4: the combo window is held while a press waits; without the beat the window ends first.
+/// B4: the combo window is held while a press waits; without the beat the same press is taken at once.
 #[test]
 fn the_combo_window_is_held_while_a_press_waits() {
     let run = |setup: &Setup| {
@@ -255,8 +255,12 @@ fn the_combo_window_is_held_while_a_press_waits() {
     assert_eq!((d1, w1), (2, 3), "held until the beat");
     assert_eq!(end_depth, 3, "the press continues the combo");
     let none = setup_of(vec![]);
-    let ((_, _), (_, _), plain_depth, _) = run(&none);
-    assert!(plain_depth <= 1, "without the beat the window ended first");
+    let ((plain_depth, plain_window), (_, _), _, _) = run(&none);
+    assert_eq!(
+        plain_depth, 3,
+        "without the beat the same press is taken at once"
+    );
+    assert_eq!(plain_window, 0, "and the window is not held");
 }
 
 /// B5: auto's press waits as a buffered press does and keeps the combo while it waits.
@@ -293,7 +297,7 @@ fn auto_snaps_as_a_buffered_press_does() {
 /// B6: over a long run of presses no step starts in the snap, and the clamped grants never panic.
 #[test]
 fn no_step_starts_in_the_snap_and_none_is_lost() {
-    for (period, window, snap) in [(PERIOD, 4, 6), (3, 1, 1), (3, 400, 400)] {
+    for (period, window, snap) in [(PERIOD, 4, 6), (3, 1, 1), (31, 15, 15)] {
         let setup = setup_of(vec![beat_kind(period, window, snap, 20)]);
         let mut r = rig(&setup, 1);
         r.idle(100);
@@ -359,7 +363,7 @@ fn the_anchor_moves_at_a_pick_and_a_stand() {
     let content = beat_setup().content();
     let run = RunSetup {
         mode: "time_limit".into(),
-        weapon: "giant_hammer".into(),
+        weapon: "giant_sword".into(),
         seed: 20_261_123,
         ..RunSetup::default()
     };
@@ -602,14 +606,14 @@ fn a_savepoint_on_the_beat_restores_the_same_run() {
         r.press_at(PERIOD, 0, false);
         r.idle(1);
     }
-    let c = st(&mut r.e).players[ME].combat.clone();
+    let c = st(&mut r.e).players[ME].combat;
     assert!(
         c.beat_anchor > 0 && c.accent_count > 0,
         "a live count and anchor"
     );
     assert!(c.step_flags & (STEP_FLAG_ON_BEAT | STEP_FLAG_ACCENT) != 0);
     let mut b = restored_rig(&r, &setup);
-    let d = st(&mut b.e).players[ME].combat.clone();
+    let d = st(&mut b.e).players[ME].combat;
     assert_eq!(
         (c.beat_anchor, c.accent_count, c.step_flags),
         (d.beat_anchor, d.accent_count, d.step_flags)

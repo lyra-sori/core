@@ -129,10 +129,11 @@ mod evade;
 pub(super) use evade::{add_evade_charges, near_miss, perfect_slow, slowed};
 use evade::{dash, start_evade};
 mod tempo;
+use tempo::{beat_bonus_pct, beat_holds, beat_on, tempo_carries, tempo_on_smash};
 pub(super) use tempo::{
-    tempo_armoured, tempo_from_hits, tempo_hit, tempo_lose, tempo_range_pct, tempo_speed_pct,
+    beat_restart, tempo_armoured, tempo_from_hits, tempo_hit, tempo_lose, tempo_range_pct,
+    tempo_speed_pct,
 };
-use tempo::{tempo_carries, tempo_on_smash};
 mod counter;
 pub(super) use counter::{
     breaker_fill, breaker_part, breaker_poise, breaker_stagger_ticks, counter_first_hit,
@@ -166,7 +167,7 @@ pub(super) use chain::{
     COMBO_SLOT, TRIGGER_RING_SLOT, combo_proc, initial_combo, last_press_smash, level_of, step_at,
     toward,
 };
-use chain::{Reset, combo, combo_reset, press_of_pressed, strike, with_level};
+use chain::{Reset, combo, combo_reset, press_of_pressed, stamp_beat, strike, with_level};
 
 /// The stick's full deflection on each axis; −128 counts as −127.
 const STICK_MAX: i8 = 127;
@@ -259,6 +260,10 @@ pub(super) fn update(
         rally_tick(s, me, events);
     }
     if !s.players[me].is_up() {
+        // The beat counts from the stand: held at this tick for as long as the player is down.
+        if stage.has_beat {
+            beat_restart(s, me);
+        }
         return;
     }
     // A rooted reviver stands still and does not attack, evade or use a skill; `assist` is a

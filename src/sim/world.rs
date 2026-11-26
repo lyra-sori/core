@@ -260,16 +260,12 @@ pub(crate) struct World {
     /// The beat, accent and stored finisher each of those copies has (the kinds along the style's
     /// own level and the path levels taken, folded), at the same index; empty when no style names
     /// one. Read by no rule yet.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     grant_beats: Vec<Option<BeatGrant>>,
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     grant_accents: Vec<Option<AccentGrant>>,
     #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     grant_storeds: Vec<Option<StoredGrant>>,
     /// Some style names a beat, an accent or a stored finisher: one bool test each.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub has_beat: bool,
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub has_accent: bool,
     #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub has_stored: bool,
@@ -477,7 +473,6 @@ impl World {
     }
 
     /// The beat player `me`'s style gives; none after one bool test for a run that names none.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub(crate) fn beat_of(&self, s: &super::state::State, me: PlayerIdx) -> Option<&BeatGrant> {
         if !self.has_beat {
             return None;
@@ -486,7 +481,6 @@ impl World {
     }
 
     /// The accent player `me`'s style gives; none after one bool test for a run that names none.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub(crate) fn accent_of(&self, s: &super::state::State, me: PlayerIdx) -> Option<&AccentGrant> {
         if !self.has_accent {
             return None;
