@@ -326,12 +326,12 @@ fn play(setup: &Setup) -> Played {
     }
 }
 
-/// A style naming the Recorder's stored finisher, which no rule reads yet, plays as one naming none: the same events, the same
-/// state hash after each script part and at the end, the same streams. The dormant kinds are built
-/// without the pack check. The named world does hold every grant, and the script does exercise the
+/// A style naming the Recorder's stored finisher, which no rule reads yet, plays as one naming
+/// none: the same events, the same state hash after each script part and at the end, the same
+/// streams. The dormant kinds are built without the pack check. The named world does hold every grant, and the script does exercise the
 /// rules they sit beside, so the comparison is never vacuous.
 #[test]
-fn a_style_naming_the_recorder_kinds_plays_as_one_naming_none() {
+fn a_style_naming_the_stored_finisher_plays_as_one_naming_none() {
     assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 19);
     let beat = json!({ "type": "beat", "period_ticks": 30, "window_ticks": 4, "snap_ticks": 6,
         "on_beat_pct": 20,

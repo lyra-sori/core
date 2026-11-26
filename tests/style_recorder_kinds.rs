@@ -722,8 +722,8 @@ fn the_views_print_the_new_kinds_with_only_named_fields() {
 }
 
 /// A tick after load allocates and frees what it did without the new kinds, and an idle tick
-/// nothing (T1b): the beat is read but allocates nothing, the stored finisher is read by no rule. The kinds are built without the pack
-/// check; the style is picked as a player would (`TreePick`), then a script presses and idles.
+/// nothing (T1b): the beat is read but allocates nothing, the stored finisher is read by no
+/// rule. The kinds are built without the pack check; the style is picked as a player would (`TreePick`), then a script presses and idles.
 #[test]
 fn a_style_naming_the_recorder_kinds_allocates_as_one_naming_none() {
     use stella_rain_core::id::PlayerIdx;
