@@ -165,6 +165,7 @@ impl World {
         let grant_downs = grant_downs(main, weapon.as_ref(), content);
         let grant_culls = grant_culls(main, weapon.as_ref(), content);
         let grant_statuses = grant_statuses(main, weapon.as_ref(), content);
+        let status_table = super::StatusTable::of(content.statuses().rows());
         let grant_areas = grant_areas(main, weapon.as_ref(), content);
         let grant_triggers = grant_triggers(main, weapon.as_ref(), content);
         let grant_breakers = grant_breakers(main, weapon.as_ref(), content);
@@ -248,6 +249,8 @@ impl World {
             grant_culls,
             has_status_row: grant_statuses.iter().any(Option::is_some),
             grant_statuses,
+            has_status_table: !status_table.is_empty(),
+            status_table,
             has_area: grant_areas.iter().any(Option::is_some),
             grant_areas,
             has_trigger: grant_triggers.iter().any(Option::is_some),

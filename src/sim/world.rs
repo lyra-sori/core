@@ -30,8 +30,10 @@ use super::{VIEW_HALF_HEIGHT, VIEW_HALF_WIDTH, entity, snapshot, state};
 mod compile;
 mod defs;
 mod grants;
+mod status_table;
 #[cfg(test)]
 pub(crate) use grants::SpiritFx;
+pub(crate) use status_table::StatusTable;
 mod tuning;
 pub(crate) use defs::{AgentDef, AgentDefs, BossDef, HordeDefs, HordeSpec};
 #[cfg(test)]
@@ -279,6 +281,10 @@ pub(crate) struct World {
     grant_statuses: Vec<Option<StatusGrant>>,
     /// Some style names a status kind: a rule reads the grant only then.
     pub has_status_row: bool,
+    /// The content rows of the statuses table (empty when the pack names none).
+    pub status_table: StatusTable,
+    /// The table holds a content row: a combo hit looks for one to apply only then.
+    pub has_status_table: bool,
     /// The area bonus each of those copies has (the `area_bonus` kinds along the style's own level
     /// and the path levels taken, folded), at the same index; empty when no style names one.
     grant_areas: Vec<Option<AreaGrant>>,

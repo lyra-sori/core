@@ -57,3 +57,197 @@ fn a_pack_naming_content_rows_loads_and_the_world_sees_none_without_them() {
     };
     assert_eq!(FIRST as usize, crate::limits::MAX_BUILTIN_SLOTS);
 }
+
+// ---- A. The apply, direct ----
+
+use crate::sim::entity::{Applied, Who};
+use crate::sim::world::World;
+
+const MARK: u8 = FIRST;
+const LULL: u8 = FIRST + 1;
+const INFECTION: u8 = FIRST + 2;
+const R1: u8 = FIRST + 3;
+
+fn with<R>(r: &mut Rig, f: impl FnOnce(&World, &mut State) -> R) -> R {
+    match r.e.run_mut() {
+        Run::V2 { world, state } => f(world, state),
+        Run::V1 { .. } => panic!("the live rules"),
+    }
+}
+
+fn id_of(r: &mut Rig, player: u8) -> EntityId {
+    st(&mut r.e).players.id(slot(player))
+}
+
+/// One application, with the events it reported.
+fn apply(
+    r: &mut Rig,
+    who: Who,
+    row: u8,
+    stacks: u8,
+    source: EntityId,
+    power: u32,
+) -> (Applied, Vec<DomainEvent>) {
+    with(r, |w, s| {
+        let mut ev = Vec::new();
+        let got = s.apply_content_row(w, who, row, stacks, source, power, &mut ev);
+        (got, ev)
+    })
+}
+
+fn rows_of(r: &mut Rig, who: Who) -> Vec<u8> {
+    content_of(r, who).iter().map(|c| c.row).collect()
+}
+
+fn make_hidden(r: &mut Rig, i: usize) {
+    make_elite(r, i);
+    st(&mut r.e).enemies[i]
+        .elite
+        .as_mut()
+        .expect("an elite")
+        .disguised = true;
+}
+
+#[test]
+fn a_first_application_writes_the_slot_and_reports_it() {
+    let mut r = rig(&setup(vec![]), 1);
+    let me = id_of(&mut r, 0);
+    let (got, ev) = apply(&mut r, Who::Enemy(0), MARK, 1, me, 1000);
+    assert_eq!(got, Applied::Applied);
+    assert_eq!(
+        content_of(&mut r, Who::Enemy(0)),
+        vec![ContentStatus {
+            row: 8,
+            stacks: 1,
+            variant: 0,
+            source: me,
+            ticks_left: 300,
+            total: 300,
+            value_pct: 0,
+            next_pulse: 0,
+            power: 1000,
+        }]
+    );
+    let [
+        DomainEvent::StatusApplied {
+            target,
+            status,
+            stacks,
+            duration_ticks,
+            source,
+        },
+    ] = &ev[..]
+    else {
+        panic!("one StatusApplied: {ev:?}");
+    };
+    assert_eq!(*target, st(&mut r.e).enemies[0].id);
+    assert_eq!(status.as_str(), "mark");
+    assert_eq!((*stacks, *duration_ticks), (1, 300));
+    assert_eq!(*source, Some(me));
+}
+
+#[test]
+fn stacks_rise_to_the_cap_and_a_refresh_restarts_the_timer() {
+    let mut r = rig(&setup(vec![]), 1);
+    let me = id_of(&mut r, 0);
+    for _ in 0..4 {
+        apply(&mut r, Who::Enemy(0), MARK, 1, me, 1);
+    }
+    assert_eq!(
+        content_of(&mut r, Who::Enemy(0))[0].stacks,
+        3,
+        "the cap is 3"
+    );
+    st(&mut r.e).enemies[0].statuses.content[0].ticks_left = 120;
+    apply(&mut r, Who::Enemy(0), MARK, 1, me, 1);
+    let c = content_of(&mut r, Who::Enemy(0))[0];
+    assert_eq!((c.ticks_left, c.total), (300, 300));
+}
+
+#[test]
+fn the_last_applier_holds_source_and_power() {
+    let mut r = rig_party(&setup(vec![]), 1, 2);
+    let (p0, p1) = (id_of(&mut r, 0), id_of(&mut r, 1));
+    apply(&mut r, Who::Enemy(0), MARK, 1, p0, 1000);
+    apply(&mut r, Who::Enemy(0), MARK, 1, p1, 700);
+    let c = content_of(&mut r, Who::Enemy(0))[0];
+    assert_eq!((c.source, c.power), (p1, 700));
+    apply(&mut r, Who::Enemy(0), MARK, 1, p0, 1000);
+    let c = content_of(&mut r, Who::Enemy(0))[0];
+    assert_eq!((c.source, c.power), (p0, 1000));
+}
+
+#[test]
+fn a_row_stands_only_on_the_targets_it_lists() {
+    let mut r = rig(&setup(vec![]), 2);
+    make_elite(&mut r, 1);
+    let me = id_of(&mut r, 0);
+    let (got, ev) = apply(&mut r, Who::Enemy(1), LULL, 1, me, 1);
+    assert_eq!((got, ev.len()), (Applied::NotThere, 0));
+    assert!(content_of(&mut r, Who::Enemy(1)).is_empty());
+    let (got, _) = apply(&mut r, Who::Enemy(1), MARK, 1, me, 1);
+    assert_eq!(got, Applied::Applied, "mark lists elites");
+    assert_eq!(rows_of(&mut r, Who::Enemy(1)), vec![MARK]);
+}
+
+#[test]
+fn a_boss_takes_a_row_that_lists_it() {
+    let mut r = boss_rig(&setup(vec![]), 40, 1, 0, 0);
+    let me = id_of(&mut r, 0);
+    let (got, ev) = apply(&mut r, Who::Boss, LULL, 1, me, 1);
+    assert_eq!((got, ev.len()), (Applied::NotThere, 0));
+    let (got, _) = apply(&mut r, Who::Boss, MARK, 1, me, 1);
+    assert_eq!(got, Applied::Applied);
+    assert_eq!(rows_of(&mut r, Who::Boss), vec![MARK]);
+}
+
+#[test]
+fn six_places_then_a_drop_and_a_refresh_is_not_a_drop() {
+    let mut r = rig(&setup(vec![]), 1);
+    let me = id_of(&mut r, 0);
+    for row in [MARK, LULL, INFECTION, R1, R1 + 1, R1 + 2] {
+        assert_eq!(
+            apply(&mut r, Who::Enemy(0), row, 1, me, 1).0,
+            Applied::Applied
+        );
+    }
+    assert_eq!(
+        rows_of(&mut r, Who::Enemy(0)),
+        vec![MARK, LULL, INFECTION, R1, R1 + 1, R1 + 2]
+    );
+    let before = content_of(&mut r, Who::Enemy(0));
+    let (got, ev) = apply(&mut r, Who::Enemy(0), R1 + 3, 1, me, 1);
+    assert_eq!((got, ev.len()), (Applied::Dropped, 0));
+    assert_eq!(content_of(&mut r, Who::Enemy(0)), before);
+    assert_eq!(
+        apply(&mut r, Who::Enemy(0), MARK, 1, me, 1).0,
+        Applied::Applied
+    );
+}
+
+#[test]
+fn a_player_a_companion_and_a_hidden_enemy_take_nothing() {
+    let mut r = rig(&setup(vec![]), 2);
+    make_hidden(&mut r, 1);
+    let me = id_of(&mut r, 0);
+    let s = st(&mut r.e);
+    let mut c = s.enemies[0].clone();
+    c.id = EntityId(s.next_id);
+    s.next_id += 1;
+    s.companions.push(c);
+    for who in [Who::Player(slot(0)), Who::Companion(0), Who::Enemy(1)] {
+        let (got, ev) = apply(&mut r, who, MARK, 1, me, 1);
+        assert_eq!((got, ev.len()), (Applied::NotThere, 0), "{who:?}");
+    }
+}
+
+#[test]
+fn a_dead_target_takes_nothing() {
+    let mut r = rig(&setup(vec![]), 1);
+    let me = id_of(&mut r, 0);
+    st(&mut r.e).enemies[0].hp = 0;
+    assert_eq!(
+        apply(&mut r, Who::Enemy(0), MARK, 1, me, 1).0,
+        Applied::NotThere
+    );
+}

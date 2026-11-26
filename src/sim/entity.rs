@@ -363,6 +363,35 @@ impl State {
     }
 }
 
+/// What putting a content row on an entity came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Applied {
+    /// The row stands on the target now (new, or refreshed).
+    Applied,
+    /// A seventh row with six held: nothing was written (ADR-SIM-5 point 2).
+    Dropped,
+    /// The target cannot hold it: not in the row's targets, an ally, dead or not damageable.
+    NotThere,
+}
+
+impl State {
+    /// Puts `stacks` stacks of the content row at table index `row` on `target`, applied by
+    /// `source` with `power` damage.
+    #[allow(clippy::too_many_arguments, reason = "stub until the rule lands")]
+    pub(super) fn apply_content_row(
+        &mut self,
+        _stage: &World,
+        _target: Who,
+        _row: u8,
+        _stacks: u8,
+        _source: EntityId,
+        _power: u32,
+        _events: &mut Vec<DomainEvent>,
+    ) -> Applied {
+        Applied::NotThere
+    }
+}
+
 /// The damage-over-time statuses tick, in step 6 before any hit lands: on the boss,
 /// its unbroken parts, then the enemies in entity-ID order. Each counts down to its next tick,
 /// and on it deals its damage a stack times its stacks, raised by the multipliers fixed when it
