@@ -352,9 +352,8 @@ fn a_style_naming_the_dormant_kinds_plays_as_one_naming_none() {
         "steps": "smashes", "stacks": 1 });
     let status_tune = json!({ "type": "status_tune", "row": "infection", "spread_count": 3,
         "vulnerable_pct": true, "burst_soul": 5 });
-    let harvest = json!({ "type": "smash_effect", "effect": { "type": "harvest" } });
     let none = Setup::new(vec![fed_gauge(None)]).smash_effect(Value::Null);
-    let named = Setup::new(vec![fed_gauge(Some(5)), harvest, status_apply, status_tune])
+    let named = Setup::new(vec![fed_gauge(None), status_apply, status_tune])
         .smash_effect(Value::Null)
         .unchecked();
     let base = play(&none);

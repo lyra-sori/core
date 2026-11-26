@@ -9749,6 +9749,16 @@
             "null"
           ]
         },
+        "harvest_heal_pct": {
+          "description": "The harvest soul's heal (`sim_version` 2): the percent of the killer's maximum hit points\none soul heals, 1 to 100. Absent: a soul heals nothing.",
+          "format": "uint32",
+          "maximum": 100,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "hit_invulnerable_ticks": {
           "description": "Ticks of invulnerability after the main character is hit: 0 to 600.",
           "format": "uint32",

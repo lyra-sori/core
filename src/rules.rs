@@ -31,6 +31,10 @@
 //! again into `Tuning.orb_clear_radius`; `sim_version` 2): absent, a full-gauge smash clears
 //! nothing beyond what its hit box covers.
 //!
+//! The harvest soul's heal is one optional key, `harvest_heal_pct` (1 to 100, clamped again into
+//! `Tuning.harvest_heal_pct`; `sim_version` 2): the percent of the killer's maximum hit points
+//! one soul heals; absent, a soul heals nothing.
+//!
 //! Unlike `stardust`, the simulation reads this file, so the pack must hold it (a required slot)
 //! and the derived content hash covers it: a replay never depends on the client's build.
 //!
@@ -352,6 +356,11 @@ pub struct RulesFile {
     /// 1/256 px, 1 px to `MAX_ORB_CLEAR_RADIUS` (420) px, the edge included. Absent: no clear.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub orb_clear_radius: Option<Fx>,
+    /// The harvest soul's heal (`sim_version` 2): the percent of the killer's maximum hit points
+    /// one soul heals, 1 to 100. Absent: a soul heals nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 100))]
+    pub harvest_heal_pct: Option<u32>,
 }
 
 /// The perfect evade's numbers (ADR-CONT-3), read once into `Tuning` and clamped to the caps
@@ -464,6 +473,15 @@ impl Rules {
                         message: "needs sim_version 2".into(),
                     });
                 }
+            }
+            // sim_version >= 2: the harvest soul's heal is a rule of the open version too.
+            if file.harvest_heal_pct.is_some()
+                && !issues.iter().any(|i| i.path == "$.harvest_heal_pct")
+            {
+                issues.push(Issue {
+                    path: "$.harvest_heal_pct".into(),
+                    message: "needs sim_version 2".into(),
+                });
             }
             // sim_version >= 2: the orb clear is a rule of the open version too.
             if file.orb_clear_radius.is_some()
@@ -779,6 +797,12 @@ impl Rules {
                 .map_or(MAX_RALLY_TICKS, |v| v.min(MAX_RALLY_TICKS)),
             regain_pct: f.rally_regain_pct?.min(MAX_PCT),
         })
+    }
+
+    /// The percent of the killer's maximum hit points one harvest soul heals, clamped to 100;
+    /// 0 when the pack names none (ADR-SVC-1).
+    pub fn harvest_heal_pct(&self) -> u32 {
+        self.file.harvest_heal_pct.map_or(0, |p| p.min(100))
     }
 
     /// The orb clear's radius, clamped to the cap; `None` when the pack names none (ADR-SVC-1).
@@ -1127,6 +1151,9 @@ fn validate_rules(file: &RulesFile, issues: &mut Vec<Issue>) {
     validate_combat_keys(file, issues);
     validate_perfect_evade(file, issues);
     validate_rally(file, issues);
+    if let Some(pct) = file.harvest_heal_pct {
+        within(issues, "harvest_heal_pct", i64::from(pct), 1, 100);
+    }
     if let Some(radius) = file.orb_clear_radius {
         within(
             issues,
@@ -1504,4 +1531,25 @@ fn validate_perfect_evade(file: &RulesFile, issues: &mut Vec<Issue>) {
         2,
         i64::from(MAX_PERFECT_SLOW_EVERY),
     );
+}
+
+#[cfg(test)]
+mod harvest_tests {
+    use super::*;
+
+    /// A value past the bound that reached the reader through an unchecked file is clamped
+    /// again to 100 (ADR-SVC-1); an absent key reads 0.
+    #[test]
+    fn harvest_heal_pct_reads_back_clamped_to_100() {
+        let mut v: serde_json::Value =
+            serde_json::from_slice(crate::pack::ContentFiles::bundled_file("rules"))
+                .expect("the bundled rules are json");
+        v["harvest_heal_pct"] = serde_json::json!(250);
+        let file: RulesFile = serde_json::from_value(v).expect("the key reads");
+        let rules = Rules {
+            file,
+            sha256: [0; 32],
+        };
+        assert_eq!(rules.harvest_heal_pct(), 100);
+    }
 }

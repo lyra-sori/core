@@ -524,6 +524,41 @@ pub(in crate::sim) fn cull_plan(
     })
 }
 
+/// Whether a kill by `me`'s combo swing right now is a harvested one: the live combo's last press
+/// is a smash and the player's effective weapon (the base's, or the style's copy) names the smash
+/// effect `harvest`. Cold: the caller has checked `World::has_harvest`.
+#[inline(never)]
+pub(in crate::sim) fn harvest_smash(stage: &World, s: &State, me: PlayerIdx) -> bool {
+    last_press_smash(&s.players[me].combo)
+        && stage
+            .weapon_of(s, me)
+            .and_then(|w| w.smash.as_ref())
+            .is_some_and(|e| matches!(e, crate::weapon::SmashEffect::Harvest {}))
+}
+
+/// One soul fills `me`'s weapon gauge by the style gauge's `per_soul`, up to its `max`, never
+/// past it. It is no step fill: it ignores `step_cap` and `smash_cap` and adds nothing to
+/// `gauge_step_fill`. Cold, like every gauge event.
+#[cold]
+#[inline(never)]
+pub(in crate::sim) fn harvest_fill(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    events: &mut Vec<DomainEvent>,
+) {
+    let Some(g) = stage.gauge_of(s, me) else {
+        return;
+    };
+    let (max, per_soul) = (g.max, g.per_soul);
+    let c = &mut s.players[me].combat;
+    let added = per_soul.min(max.saturating_sub(c.weapon_gauge));
+    if added > 0 {
+        c.weapon_gauge += added;
+        gauge_filled(events, stage, s, me, added);
+    }
+}
+
 /// The hit of `plan` has landed on enemy `i`: a culled one that the hit left standing is finished,
 /// `Culled` is pushed, and the killer's gauge fill and the crowd's vulnerability follow.
 #[inline(never)]
