@@ -583,10 +583,14 @@ fn smash_effect(effect: Value) -> Value {
 fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
     assert_eq!(DormantName::ALL.len(), 15);
     for (i, a) in DormantName::ALL.iter().enumerate() {
-        // The harvest soul and the status row engine have shipped.
+        // The harvest soul, the status row engine and the death bursts have shipped.
         let ships = matches!(
             a.tag(),
-            "status_apply" | "smash_effect.apply_row" | "smash_effect.harvest" | "gauge.per_soul"
+            "status_apply"
+                | "status_tune"
+                | "smash_effect.apply_row"
+                | "smash_effect.harvest"
+                | "gauge.per_soul"
         );
         assert_eq!(
             a.shipped(),
@@ -645,7 +649,6 @@ fn a_pack_naming_a_dormant_kind_is_refused_at_its_path() {
         (pack, k.replace("weapons[0]", &format!("weapons[{at}]")))
     };
     let cases = [
-        (tune(), "", "the kind status_tune is not built yet"),
         (
             trigger(vec![json!({ "type": "speed_pct", "pct": 20 })]),
             ".effects[0]",
@@ -1170,5 +1173,32 @@ fn a_style_naming_the_dormant_kinds_allocates_as_one_naming_none() {
         idle.iter().all(|c| c == zero),
         "an idle tick allocates nothing: {:?}",
         idle.iter().find(|c| *c != zero)
+    );
+}
+
+/// `status_tune` has shipped: a pack naming it of a row the table holds, with a row that applies
+/// it, loads; the cross-check refusals of the row's own hooks stay.
+#[test]
+fn a_pack_naming_status_tune_loads() {
+    let pack = with_infection(hammer_pack(vec![apply(), tune()]));
+    assert_eq!(
+        issues_in(&pack, "expertise"),
+        Vec::<(String, String)>::new()
+    );
+    assert!(Pack::from_bytes(&serde_json::to_vec(&pack).unwrap()).is_ok());
+    let refused = with_infection(hammer_pack(vec![
+        with(apply(), "row", json!("plain")),
+        json!({ "type": "status_tune", "row": "plain", "burst_soul": 5 }),
+    ]));
+    let issues = issues_in(&refused, "expertise");
+    assert!(
+        issues
+            .iter()
+            .any(|(p, m)| p.ends_with(".burst_soul") && m.contains("the row has no")),
+        "{issues:?}"
+    );
+    assert!(
+        !issues.iter().any(|(_, m)| m.contains("not built yet")),
+        "{issues:?}"
     );
 }
