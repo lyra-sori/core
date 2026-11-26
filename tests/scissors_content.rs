@@ -887,14 +887,15 @@ fn x_phases() -> Value {
 
 /// Whether the point `(ahead, right)`, in 1/256 pixel from the player, lies inside the `line`
 /// box (offset, angle, length, width). Only the X's two 45 degree angles are handled: the
-/// direction is `(cos, sin)` in `(ahead, right)`, 46341/65536 each, and the box starts at its
+/// direction is `(cos, -sin)` in `(ahead, right)` (a positive angle turns toward -x, to the left
+/// when facing up), 46341/65536 each, and the box starts at its
 /// offset and runs `length` along it.
 fn in_line(point: (i64, i64), line: &Value) -> bool {
     let n = |v: &Value| v.as_i64().unwrap();
     let angle = n(&line["angle"]);
     assert_eq!(angle.abs(), 45 * 256, "only the X's 45 degrees");
     const C: i64 = 46_341;
-    let (dx, dy) = (C, if angle > 0 { C } else { -C });
+    let (dx, dy) = (C, if angle > 0 { -C } else { C });
     let (px, py) = (n(&line["offset"]["forward"]), n(&line["offset"]["right"]));
     let (vx, vy) = ((point.0 - px) * 65_536, (point.1 - py) * 65_536);
     let along = vx * dx + vy * dy;
@@ -914,7 +915,7 @@ fn the_x_crossing_is_covered_by_both_lines_and_the_square_around_it_by_neither()
     assert!(in_line((40 * px, 0), b), "line B");
     // The far ends are 90 degrees apart.
     assert_eq!(
-        a["angle"].as_i64().unwrap() - b["angle"].as_i64().unwrap(),
+        (a["angle"].as_i64().unwrap() - b["angle"].as_i64().unwrap()).abs(),
         90 * 256
     );
     // A point 40 px ahead and 40 px aside is inside the 128-px square and on neither line.
