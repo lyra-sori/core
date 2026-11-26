@@ -1577,4 +1577,22 @@ mod harvest_tests {
         };
         assert_eq!(rules.harvest_heal_pct(), 100);
     }
+
+    /// A `sleep` value past the bound that reached the reader through an unchecked file is
+    /// clamped again to `MAX_STAGGER` (ADR-SVC-1); an absent key reads 0.
+    #[test]
+    fn stagger_sleep_reads_back_clamped_to_the_stagger_cap() {
+        let mut v: serde_json::Value =
+            serde_json::from_slice(crate::pack::ContentFiles::bundled_file("rules"))
+                .expect("the bundled rules are json");
+        let rules_with = |v: &serde_json::Value| Rules {
+            file: serde_json::from_value(v.clone()).expect("the key reads"),
+            sha256: [0; 32],
+        };
+        assert_eq!(rules_with(&v).stagger_sleep(), 0);
+        v["stagger_values"]["sleep"] = serde_json::json!(99_999);
+        assert_eq!(rules_with(&v).stagger_sleep(), 10_000);
+        v["stagger_values"]["sleep"] = serde_json::json!(30);
+        assert_eq!(rules_with(&v).stagger_sleep(), 30);
+    }
 }
