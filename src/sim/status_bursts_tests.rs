@@ -143,3 +143,256 @@ fn the_counter_never_wraps() {
     );
     assert_eq!(st(&mut r.e).status_drops, u32::MAX);
 }
+
+// ---- C. The death queue ----
+
+use crate::sim::state::StatusBurst;
+
+const BLOOM_ROW: u8 = BLOOM;
+
+fn hold(r: &mut Rig, i: usize, row: u8, stacks: u8, power: u32) {
+    let me = id_of(r, 0);
+    assert_eq!(
+        apply(r, Who::Enemy(i), row, stacks, me, power),
+        Applied::Put
+    );
+}
+
+fn set_hp(r: &mut Rig, i: usize, hp: u32) {
+    let s = st(&mut r.e);
+    s.enemies[i].hp = hp;
+    s.enemies[i].max_hp = hp.max(1);
+}
+
+/// A hit of `damage` by player 0 on `who`; `dot` marks a damage-over-time tick.
+fn strike(r: &mut Rig, who: Who, damage: u32, dot: bool) -> Vec<DomainEvent> {
+    with(r, |w, s| {
+        let b = crate::sim::Shot {
+            at: s.at(who),
+            owner: s.players.id(slot(0)),
+            friendly: true,
+            damage,
+            damage_type: None,
+            breaks_charge: false,
+            smash: None,
+            combo: false,
+            rune: None,
+            chain: false,
+            dot,
+        };
+        let mut ev = Vec::new();
+        crate::sim::damage(w, s, slot(0), b, who, &mut ev);
+        ev
+    })
+}
+
+fn queued(r: &mut Rig) -> Vec<StatusBurst> {
+    st(&mut r.e).status_bursts.iter().copied().collect()
+}
+
+fn infected_entry(r: &mut Rig, at: Point) -> StatusBurst {
+    StatusBurst {
+        applier: id_of(r, 0),
+        row: INFECTION,
+        at,
+        power: 1_000,
+        radius: 48,
+        damage_pct: 30,
+        spread_count: 2,
+        spread_radius: 48,
+        spread_stacks: 1,
+    }
+}
+
+fn tuned(kinds: Vec<Value>) -> Setup {
+    setup(kinds)
+}
+
+fn tune(row: &str, fields: Value) -> Value {
+    let mut t = json!({ "type": "status_tune", "row": row });
+    for (k, v) in fields.as_object().expect("fields") {
+        t[k] = v.clone();
+    }
+    t
+}
+
+#[test]
+fn a_holder_that_dies_queues_one_entry_with_the_rows_numbers() {
+    let mut r = rig(&setup(vec![]), 1);
+    set_hp(&mut r, 0, 1_000);
+    hold(&mut r, 0, INFECTION, 1, 1_000);
+    let at = st(&mut r.e).enemies[0].at;
+    strike(&mut r, Who::Enemy(0), 1_000, false);
+    assert_eq!(st(&mut r.e).enemies[0].hp, 0);
+    let want = infected_entry(&mut r, at);
+    assert_eq!(queued(&mut r), vec![want]);
+}
+
+#[test]
+fn a_hit_that_leaves_the_holder_standing_queues_nothing() {
+    let mut r = rig(&setup(vec![]), 1);
+    set_hp(&mut r, 0, 1_000);
+    hold(&mut r, 0, INFECTION, 1, 1_000);
+    strike(&mut r, Who::Enemy(0), 999, false);
+    assert_eq!(queued(&mut r), vec![]);
+    // The corpse is not struck again into a second entry.
+    strike(&mut r, Who::Enemy(0), 1, false);
+    strike(&mut r, Who::Enemy(0), 1, false);
+    assert_eq!(queued(&mut r).len(), 1);
+}
+
+#[test]
+fn one_entry_per_row_with_on_death_in_slot_order() {
+    let mut r = rig(&setup(vec![]), 2);
+    for i in 0..2 {
+        set_hp(&mut r, i, 10);
+    }
+    hold(&mut r, 0, BLAST, 1, 500);
+    hold(&mut r, 0, PLAIN, 1, 500);
+    hold(&mut r, 0, INFECTION, 1, 700);
+    strike(&mut r, Who::Enemy(0), 10, false);
+    let rows: Vec<(u8, u32)> = queued(&mut r).iter().map(|b| (b.row, b.power)).collect();
+    assert_eq!(rows, vec![(BLAST, 500), (INFECTION, 700)], "slot order");
+    // A holder of a row without `on_death` queues nothing.
+    hold(&mut r, 1, PLAIN, 1, 500);
+    strike(&mut r, Who::Enemy(1), 10, false);
+    assert_eq!(queued(&mut r).len(), 2);
+}
+
+#[test]
+fn a_cull_a_dot_tick_each_queue_one() {
+    let mut r = rig(&setup(vec![]), 2);
+    for i in 0..2 {
+        set_hp(&mut r, i, 10);
+        hold(&mut r, i, INFECTION, 1, 1_000);
+    }
+    strike(&mut r, Who::Enemy(0), 10, true);
+    assert_eq!(queued(&mut r).len(), 1, "a dot tick");
+    with(&mut r, |w, s| {
+        let mut ev = Vec::new();
+        crate::sim::damage::cull_kill(w, s, slot(0), 1, &mut ev);
+    });
+    assert_eq!(queued(&mut r).len(), 2, "a cull");
+}
+
+#[test]
+fn the_tune_reads_at_the_death() {
+    let kinds = vec![tune(
+        "infection",
+        json!({ "spread_count": 3, "burst_pct": 200 }),
+    )];
+    let mut r = rig(&tuned(kinds), 1);
+    set_hp(&mut r, 0, 10);
+    hold(&mut r, 0, INFECTION, 1, 1_000);
+    strike(&mut r, Who::Enemy(0), 10, false);
+    let b = queued(&mut r)[0];
+    assert_eq!((b.spread_count, b.damage_pct), (3, 60));
+
+    // A tune of another row, or none: the row's own 2 and 30.
+    let other = vec![tune("blast", json!({ "burst_pct": 500 }))];
+    let mut r = rig(&tuned(other), 1);
+    set_hp(&mut r, 0, 10);
+    hold(&mut r, 0, INFECTION, 1, 1_000);
+    strike(&mut r, Who::Enemy(0), 10, false);
+    let b = queued(&mut r)[0];
+    assert_eq!((b.spread_count, b.damage_pct), (2, 30));
+}
+
+#[test]
+fn a_tuned_percent_is_held_to_the_cap() {
+    let mut rows = table();
+    rows[0]["on_death"]["burst"]["damage_pct"] = json!(300);
+    let kinds = vec![tune("infection", json!({ "burst_pct": 1_000 }))];
+    let mut r = rig(&Setup::new(kinds).status_rows(rows).unchecked(), 1);
+    set_hp(&mut r, 0, 10);
+    hold(&mut r, 0, INFECTION, 1, 1_000);
+    strike(&mut r, Who::Enemy(0), 10, false);
+    assert_eq!(
+        queued(&mut r)[0].damage_pct,
+        1_000,
+        "300 x 1000% held to MAX_PCT"
+    );
+}
+
+#[test]
+fn a_carry_spread_takes_the_holders_stacks_and_has_no_burst() {
+    let mut r = rig(&setup(vec![]), 1);
+    set_hp(&mut r, 0, 10);
+    hold(&mut r, 0, BLOOM_ROW, 4, 1_000);
+    strike(&mut r, Who::Enemy(0), 10, false);
+    let b = queued(&mut r)[0];
+    assert_eq!(
+        (
+            b.spread_stacks,
+            b.damage_pct,
+            b.radius,
+            b.spread_count,
+            b.spread_radius
+        ),
+        (4, 0, 0, 2, 48)
+    );
+}
+
+#[test]
+fn the_entry_power_is_held_to_the_savepoint_bound() {
+    let mut r = rig(&setup(vec![]), 1);
+    set_hp(&mut r, 0, 10);
+    hold(&mut r, 0, INFECTION, 1, 2_000_000);
+    assert_eq!(
+        st(&mut r.e).enemies[0].statuses.content[0].power,
+        2_000_000,
+        "the slot stores it whole"
+    );
+    strike(&mut r, Who::Enemy(0), 10, false);
+    assert_eq!(queued(&mut r)[0].power, 1_000_000);
+}
+
+#[test]
+fn the_boss_and_an_applier_who_left_queue_nothing() {
+    let mut r = rig(&setup(vec![]), 1);
+    set_hp(&mut r, 0, 10);
+    apply(&mut r, Who::Enemy(0), INFECTION, 1, EntityId(9_999), 1_000);
+    strike(&mut r, Who::Enemy(0), 10, false);
+    assert_eq!(queued(&mut r), vec![], "an applier who is not in the party");
+    assert_eq!(st(&mut r.e).status_drops, 0, "not counted");
+
+    let mut r = boss_rig(&setup(vec![]), 40, 0, 0, 0);
+    let me = id_of(&mut r, 0);
+    assert_eq!(
+        apply(&mut r, Who::Boss, INFECTION, 1, me, 1_000),
+        Applied::Put
+    );
+    st(&mut r.e).boss.as_mut().expect("a boss").hp = 10;
+    strike(&mut r, Who::Boss, 10, false);
+    assert_eq!(queued(&mut r), vec![], "a dying boss");
+}
+
+#[test]
+fn a_full_queue_drops_the_new_entry_and_counts_it_in_the_one_counter() {
+    use crate::limits::MAX_PENDING_BURSTS;
+    let mut r = rig(&setup(vec![]), 2);
+    set_hp(&mut r, 0, 10);
+    hold(&mut r, 0, INFECTION, 1, 1_000);
+    {
+        let q = &mut st(&mut r.e).status_bursts;
+        for n in 0..MAX_PENDING_BURSTS {
+            q.push(StatusBurst {
+                power: u32::try_from(n + 1).unwrap(),
+                row: INFECTION,
+                ..StatusBurst::default()
+            });
+        }
+    }
+    let before = queued(&mut r);
+    strike(&mut r, Who::Enemy(0), 10, false);
+    assert_eq!(queued(&mut r), before, "byte for byte");
+    assert_eq!(st(&mut r.e).status_drops, 1);
+
+    // A seventh row dropped too: one shared counter.
+    let me = id_of(&mut r, 0);
+    for row in [INFECTION, BLOOM, BLAST, R1, R1 + 1, R1 + 2] {
+        apply(&mut r, Who::Enemy(1), row, 1, me, 1);
+    }
+    apply(&mut r, Who::Enemy(1), PLAIN, 1, me, 1);
+    assert_eq!(st(&mut r.e).status_drops, 2);
+}
