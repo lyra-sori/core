@@ -386,6 +386,9 @@ fn node(a_presses: u32) -> Value {
     json!({ "attack": attack(), "next": next })
 }
 
+/// Where the inline weapon's `songs` sits in a stage.
+const STAGE_SONGS: &str = "$.player.weapon.inline.songs";
+
 fn inline_stage(songs: Value, sim_version: u32) -> stella_rain_core::stage::Stage {
     use crate::common::*;
     let weapon = json!({ "inline": { "combo": { "main": node(1), "smash": { "attack": attack() } },
@@ -417,14 +420,14 @@ fn a_stage_weapon_naming_songs_needs_version_two_and_meets_the_guard() {
     assert!(
         found
             .iter()
-            .any(|(p, m)| p.ends_with("songs") && m.contains("needs sim_version 2")),
+            .any(|(p, m)| p == STAGE_SONGS && m.contains("needs sim_version 2")),
         "{found:?}"
     );
     let found = stage_issues(&inline_stage(songs(), 2));
     assert!(
         found
             .iter()
-            .any(|(p, m)| p.ends_with("songs") && m.contains("the field songs is not built yet")),
+            .any(|(p, m)| p == STAGE_SONGS && m.contains("the field songs is not built yet")),
         "{found:?}"
     );
     assert!(
@@ -824,6 +827,11 @@ fn hammer_expertise(kinds: Vec<Value>) -> Expertise {
     for s in w["styles"].as_array_mut().unwrap() {
         s["stats"] = json!([]);
     }
+    if kinds.is_empty() {
+        // A level with no kinds needs a stat of its own.
+        w["styles"][0]["effect"] = json!("attack_pct");
+        w["styles"][0]["amount"] = json!(10);
+    }
     w["styles"][0]["kinds"] = json!(kinds);
     for field in ["upgrade_1", "upgrade_2", "capstone"] {
         let level = &mut w["styles"][0][field][0];
@@ -1019,4 +1027,33 @@ fn a_run_naming_the_second_recorder_set_allocates_as_one_naming_none() {
         "an idle tick allocates nothing: {:?}",
         idle.iter().find(|c| *c != zero)
     );
+}
+
+// ---- Guard and view gaps ----
+
+/// The gauge's `per_song` is refused by the style guard at the field, with the exact message.
+/// A pack that names it also needs songs in its base tree, which the weapons file refuses first,
+/// so the style guard is read through `located` (what `check_dormant_expertise` calls per kind).
+#[test]
+fn a_gauge_naming_per_song_is_refused_by_the_style_guard_at_the_field() {
+    let kind: StyleKind = serde_json::from_value(gauge_with(Some(5))).expect("a gauge");
+    assert_eq!(
+        DormantName::located(&kind),
+        vec![(DormantName::GaugePerSong, ".per_song".to_owned())]
+    );
+    assert_eq!(
+        DormantName::GaugePerSong.message(),
+        "the field per_song is not built yet"
+    );
+    assert_eq!(DormantName::GaugePerSong.tag(), "gauge.per_song");
+    // A gauge that names no per_song is not held by it.
+    let plain: StyleKind = serde_json::from_value(gauge_with(None)).expect("a gauge");
+    assert!(DormantName::located(&plain).is_empty());
+}
+
+/// A level that names no kinds at all prints the Base's bytes: an empty list.
+#[test]
+fn a_level_with_no_kinds_prints_as_the_base_does() {
+    assert_eq!(view_text(vec![]), "[]");
+    assert_eq!(view_of(vec![]), json!([]));
 }
