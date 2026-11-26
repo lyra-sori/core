@@ -798,6 +798,17 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                 song_pct: s.song_pct,
                 with_full_gauge: s.with_full_gauge,
             },
+            // Skeleton: the fields are filled by the view step.
+            StyleKind::MarkCap(_) => StyleKindView::MarkCap {
+                cap: 0,
+                doom: None,
+                vs_status: None,
+                kill_marks: None,
+            },
+            StyleKind::MarkSpread(_) => StyleKindView::MarkSpread {
+                count: 0,
+                radius: 0,
+            },
             StyleKind::DownBonusPct { pct } => StyleKindView::DownBonusPct { pct: *pct },
             StyleKind::SmashDamagePct { pct } => StyleKindView::SmashDamagePct { pct: *pct },
             StyleKind::AreaBonus(a) => StyleKindView::AreaBonus {

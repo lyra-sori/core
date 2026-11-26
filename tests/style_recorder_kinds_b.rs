@@ -457,23 +457,18 @@ fn rules_at_version_one_refuse_sleep_at_the_whole_key() {
 }
 
 #[test]
-fn the_kinds_at_version_one_are_refused_by_the_level_check() {
-    for (kind, tail) in [(mark_cap(), ""), (spread(), "")] {
+fn the_kinds_at_version_one_are_refused_at_the_kinds_list() {
+    // Base trees and style kinds are validated at the live version only, so version one is
+    // tested where it is validated: the style's `kinds` list.
+    for kind in [mark_cap(), spread(), gauge_with(Some(5))] {
         let issues = issues_of(&alone(kind), 1);
         assert!(
             issues
                 .iter()
-                .any(|(p, m)| p == &format!("{K0}[0]{tail}") && m.contains("needs sim_version 2")),
+                .any(|(p, m)| p == K0 && m.contains("need sim_version 2")),
             "{issues:?}"
         );
     }
-    let issues = issues_of(&alone(gauge_with(Some(5))), 1);
-    assert!(
-        issues
-            .iter()
-            .any(|(_, m)| m.contains("needs sim_version 2")),
-        "{issues:?}"
-    );
 }
 
 // ---- per_song, sleep ----

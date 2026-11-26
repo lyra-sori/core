@@ -77,6 +77,15 @@ fn the_beat_and_accent_slots_cover_every_effect() {
     );
 }
 
+/// The once-per-level array of `check_mark_cap` has a slot for every effect variant.
+#[test]
+fn the_mark_slots_cover_every_effect() {
+    assert_eq!(
+        tags_of::<super::MarkEffect>().len(),
+        super::kind_checks::MARK_EFFECT_KINDS
+    );
+}
+
 /// The once-per-level array of `check_counter_bonus` has a slot for every effect variant.
 #[test]
 fn the_counter_slots_cover_every_effect() {
