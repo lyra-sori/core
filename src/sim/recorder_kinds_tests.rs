@@ -209,7 +209,7 @@ fn hits_by_step(log: &[(u32, DomainEvent)]) -> ([usize; 6], usize) {
     (by_depth, smash)
 }
 
-fn fed_gauge() -> Value {
+pub(super) fn fed_gauge() -> Value {
     json!({ "type": "gauge", "max": 100, "per_step": 100, "step_cap": 100,
         "spend": { "type": "full_smash", "attack": { "inline": [
             { "kind": "wind_up", "ticks": 1 },
@@ -227,7 +227,7 @@ fn tempo(extra: Vec<Value>) -> Value {
 
 /// The player takes one hit of 100 (`hurt_player`, the rule of every attack that lands), its
 /// events written to the log as the rig's ticks write theirs.
-fn take_a_hit(r: &mut Rig) {
+pub(super) fn take_a_hit(r: &mut Rig) {
     let Run::V2 { world, state } = r.e.run_mut() else {
         panic!("the live rules");
     };
@@ -326,12 +326,12 @@ fn play(setup: &Setup) -> Played {
     }
 }
 
-/// A style naming the Recorder's dormant kinds plays as one naming none: the same events, the same
-/// state hash after each script part and at the end, the same streams. The dormant kinds are built
-/// without the pack check. The named world does hold every grant, and the script does exercise the
+/// A style naming the Recorder's stored finisher, which no rule reads yet, plays as one naming
+/// none: the same events, the same state hash after each script part and at the end, the same
+/// streams. The dormant kinds are built without the pack check. The named world does hold every grant, and the script does exercise the
 /// rules they sit beside, so the comparison is never vacuous.
 #[test]
-fn a_style_naming_the_recorder_kinds_plays_as_one_naming_none() {
+fn a_style_naming_the_stored_finisher_plays_as_one_naming_none() {
     assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
     let beat = json!({ "type": "beat", "period_ticks": 30, "window_ticks": 4, "snap_ticks": 6,
         "on_beat_pct": 20,
@@ -370,8 +370,10 @@ fn a_style_naming_the_recorder_kinds_plays_as_one_naming_none() {
     assert!(base.smash_hits > 0, "a smash hit lands");
     assert!(base.taken > 0, "a hit is taken");
     assert!(base.kills > 0, "a kill happens");
-    for named in [&with_beat, &with_stored] {
-        let dormant = play(named);
+    // The beat, the accent and `on_beat_only` are read now: the world naming them is no longer
+    // one naming none (the beat's own tests assert where it differs and where it does not).
+    {
+        let dormant = play(&with_stored);
         assert_eq!(dormant.log, base.log, "the same events");
         assert_eq!(dormant.hashes, base.hashes, "the same hash after each part");
         assert_eq!(dormant.hash, base.hash, "the same final hash");

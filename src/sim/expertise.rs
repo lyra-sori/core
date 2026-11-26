@@ -443,6 +443,7 @@ pub(super) fn tree_pick(
     option: u32,
 ) -> Result<(), TreeError> {
     check_tree_pick(stage, expertise, s, me, option)?;
+    let tick = s.tick;
     let (player, career) = s.players.both_mut(me);
     let crate::sim::state::Career {
         progress,
@@ -475,6 +476,11 @@ pub(super) fn tree_pick(
         if was.0 != Some(at) {
             // Whatever the pack names, the old style's step state does not carry over.
             player.combat.restart_step();
+            // The beat counts from the pick, with the accent's count at 0.
+            if stage.has_beat {
+                player.combat.beat_anchor = tick;
+                player.combat.accent_count = 0;
+            }
         }
         if (stage.has_gauge
             || stage.has_spirit

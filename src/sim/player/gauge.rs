@@ -463,10 +463,14 @@ pub(super) fn spend_gauge(
     else {
         return false;
     };
+    let spent = s.players[me].combat.weapon_gauge;
+    s.players[me].combat.weapon_gauge = 0;
+    s.players[me].combat.restart_step();
+    // The full-gauge attack is a step on or off the beat too, stamped after the wipe above.
+    if stage.has_beat {
+        super::stamp_beat(stage, s, me);
+    }
     let c = &mut s.players[me];
-    let spent = c.combat.weapon_gauge;
-    c.combat.weapon_gauge = 0;
-    c.combat.restart_step();
     // No hold begins after it (`begins_hold`).
     c.combo.released = true;
     gauge_spent(events, stage, s, me, spent);

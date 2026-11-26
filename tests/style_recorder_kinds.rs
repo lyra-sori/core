@@ -534,43 +534,43 @@ fn hammer_at(pack: &Value) -> usize {
 }
 
 #[test]
-fn this_tasks_four_names_are_dormant_and_listed_once() {
-    for tag in [
-        "beat",
-        "accent",
-        "stored_finisher",
-        "combo_tempo_pct.on_beat_only",
+fn the_beat_names_ship_and_the_song_and_spin_names_do_not() {
+    for (tag, ships) in [
+        ("beat", true),
+        ("accent", true),
+        ("combo_tempo_pct.on_beat_only", true),
+        ("stored_finisher", false),
+        ("beat.song_ticks", false),
+        ("beat.song_below", false),
+        ("accent.spin", false),
     ] {
         let found: Vec<_> = DormantName::ALL.iter().filter(|n| n.tag() == tag).collect();
         assert_eq!(found.len(), 1, "{tag}");
-        assert!(!found[0].shipped(), "{tag}: flip this when its rule ships");
+        assert_eq!(
+            found[0].shipped(),
+            ships,
+            "{tag}: flip this when its rule ships"
+        );
     }
 }
 
 #[test]
-fn a_pack_naming_a_recorder_kind_is_refused_at_its_path() {
+fn a_pack_naming_an_unbuilt_effect_or_kind_is_refused_at_its_path() {
+    let plain_beat = beat_plain();
     let cases = [
-        (vec![beat_plain()], "[0]", "the kind beat is not built yet"),
+        // A song effect is refused at its own path: first by the songs cross-check (the base
+        // tree names no songs), and the guard's own names are asserted below.
+        (vec![beat()], "[0].effects[0]", "names no songs"),
+        (vec![beat()], "[0].effects[1]", "names no songs"),
         (
-            vec![beat_plain(), accent()],
-            "[1]",
-            "the kind accent is not built yet",
+            vec![plain_beat.clone(), accent()],
+            "[1].effects[0]",
+            "the effect spin is not built yet",
         ),
         (
             vec![gauge(), stored_plain()],
             "[1]",
             "the kind stored_finisher is not built yet",
-        ),
-        (
-            vec![
-                beat_plain(),
-                tempo(vec![
-                    json!({ "type": "speed_pct", "pct": 5 }),
-                    json!({ "type": "on_beat_only" }),
-                ]),
-            ],
-            "[1].effects[1]",
-            "the effect on_beat_only is not built yet",
         ),
     ];
     for (kinds, tail, message) in cases {
@@ -584,6 +584,52 @@ fn a_pack_naming_a_recorder_kind_is_refused_at_its_path() {
                 .any(|(p, m)| *p == path && m.contains(message)),
             "{path} {message}: {issues:?}"
         );
+    }
+}
+
+/// The guard's own names for the song effects and the spin, whatever else the pack check says.
+#[test]
+fn the_guard_names_the_song_effects_and_the_spin_at_their_effects() {
+    let kind = |v: Value| -> stella_rain_core::expertise::StyleKind {
+        serde_json::from_value(v).expect("a style kind")
+    };
+    let located = |v: Value| -> Vec<(DormantName, String)> { DormantName::located(&kind(v)) };
+    assert_eq!(
+        located(beat()),
+        [
+            (DormantName::BeatSongTicks, ".effects[0]".to_owned()),
+            (DormantName::BeatSongBelow, ".effects[1]".to_owned()),
+        ]
+    );
+    assert_eq!(
+        located(accent()),
+        [(DormantName::AccentSpin, ".effects[0]".to_owned())]
+    );
+    assert!(located(beat_plain()).is_empty());
+    assert!(located(with(accent(), "effects", json!([]))).is_empty());
+    assert!(
+        located(tempo(vec![json!({ "type": "on_beat_only" })])).is_empty(),
+        "on_beat_only ships"
+    );
+}
+
+#[test]
+fn a_beat_an_accent_and_on_beat_only_load_when_they_name_no_song_or_spin() {
+    let plain_beat = beat_plain();
+    let plain_accent = with(accent(), "effects", json!([]));
+    for kinds in [
+        vec![plain_beat.clone()],
+        vec![plain_beat.clone(), plain_accent],
+        vec![
+            plain_beat,
+            tempo(vec![
+                json!({ "type": "speed_pct", "pct": 5 }),
+                json!({ "type": "on_beat_only" }),
+            ]),
+        ],
+    ] {
+        let issues = pack_issues(&hammer_pack(kinds));
+        assert!(issues.is_empty(), "{issues:?}");
     }
 }
 
@@ -706,8 +752,8 @@ fn the_views_print_the_new_kinds_with_only_named_fields() {
 }
 
 /// A tick after load allocates and frees what it did without the new kinds, and an idle tick
-/// nothing (T1b): nothing a fold holds is read per tick. The kinds are built without the pack
-/// check; the style is picked as a player would (`TreePick`), then a script presses and idles.
+/// nothing (T1b): the beat is read but allocates nothing, the stored finisher is read by no
+/// rule. The kinds are built without the pack check; the style is picked as a player would (`TreePick`), then a script presses and idles.
 #[test]
 fn a_style_naming_the_recorder_kinds_allocates_as_one_naming_none() {
     use stella_rain_core::id::PlayerIdx;
@@ -769,15 +815,25 @@ fn a_style_naming_the_recorder_kinds_allocates_as_one_naming_none() {
         ]),
     ];
     let with_stored = vec![gauge(), speed, stored()];
-    for kinds in [with_beat, with_stored] {
-        let named = run(kinds);
-        assert_eq!(named.1, none_hashes, "the same hash every tick");
-        assert_eq!(named.0, none_seen, "the same allocations every tick");
-        let idle = &named.0[named.0.len() - 120..];
-        assert!(
-            idle.iter().all(|c| c == zero),
-            "an idle tick allocates nothing: {:?}",
-            idle.iter().find(|c| *c != zero)
-        );
-    }
+    // The stored finisher is still read by no rule: it plays as a style naming none.
+    let named = run(with_stored);
+    assert_eq!(named.1, none_hashes, "the same hash every tick");
+    assert_eq!(named.0, none_seen, "the same allocations every tick");
+    let idle = &named.0[named.0.len() - 120..];
+    assert!(
+        idle.iter().all(|c| c == zero),
+        "an idle tick allocates nothing: {:?}",
+        idle.iter().find(|c| *c != zero)
+    );
+    // The beat is read: its world hashes differently (the anchor is set at the pick), yet every
+    // tick allocates what the world naming none does and an idle tick allocates nothing.
+    let named = run(with_beat);
+    assert_ne!(named.1, none_hashes, "the beat world is not the plain one");
+    assert_eq!(named.0, none_seen, "the same allocations every tick");
+    let idle = &named.0[named.0.len() - 120..];
+    assert!(
+        idle.iter().all(|c| c == zero),
+        "an idle tick allocates nothing: {:?}",
+        idle.iter().find(|c| *c != zero)
+    );
 }

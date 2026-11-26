@@ -581,10 +581,10 @@ fn smash_effect(effect: Value) -> Value {
 
 #[test]
 fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
-    assert_eq!(DormantName::ALL.len(), 20);
+    assert_eq!(DormantName::ALL.len(), 23);
     for (i, a) in DormantName::ALL.iter().enumerate() {
-        // The harvest soul, the status row engine with its death bursts and the reaper form
-        // have shipped.
+        // The harvest soul, the status row engine with its death bursts, the reaper form and the
+        // shared beat have shipped.
         let ships = matches!(
             a.tag(),
             "status_apply"
@@ -592,6 +592,9 @@ fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
                 | "smash_effect.apply_row"
                 | "smash_effect.harvest"
                 | "gauge.per_soul"
+                | "beat"
+                | "accent"
+                | "combo_tempo_pct.on_beat_only"
                 | "giant_trigger.speed_pct"
                 | "giant_trigger.harvest_extend"
                 | "giant_trigger.rally"
@@ -633,6 +636,9 @@ fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
             "giant_trigger.soul_heal_pct",
             "giant_trigger.start_counter",
             "counter_bonus.harvest_on_kill",
+            "beat.song_ticks",
+            "beat.song_below",
+            "accent.spin",
         ]
     );
 }

@@ -1,9 +1,9 @@
 //! The combo of the player's tick.
 
 use super::{
-    begin_hold, begins_hold, charging, counter_take, counter_taken, holding, size_range_pct,
-    spend_gauge, spirit_restart, tempo_carries, tempo_lose, tempo_on_smash, tempo_range_pct,
-    tempo_speed_pct,
+    accent_range_pct, beat_bonus_pct, beat_holds, beat_on, begin_hold, begins_hold, charging,
+    counter_take, counter_taken, holding, size_range_pct, spend_gauge, spirit_restart,
+    tempo_carries, tempo_lose, tempo_on_smash, tempo_range_pct, tempo_speed_pct,
 };
 use crate::attack::AttackRef;
 use crate::event::{DomainEvent, Press};
@@ -221,6 +221,16 @@ pub(super) fn combo(
     if !busy && s.players[me].combo.depth > 0 && s.players[me].combo.window_left == 0 {
         combo_reset(stage, s, me, Reset::Window, events);
     }
+    // A press inside the beat's snap waits for it, whoever pressed (the buffered press stays
+    // buffered, auto's comes again), and the combo's window is held meanwhile: no tick below
+    // is spent on it.
+    if stage.has_beat
+        && (s.players[me].combo.buffered.is_some()
+            || auto_press(&s.players[me].combo, input, s.players[me].target.is_some()).is_some())
+        && beat_holds(stage, s, me)
+    {
+        return;
+    }
     let c = s.players[me].combo;
     let (smash, by_hand) = match (
         c.buffered,
@@ -392,6 +402,10 @@ fn take_step(
     if !spent && stage.has_down_grant {
         stamp_knockdown(stage, s, me);
     }
+    // The beat's stamp too: a step the full-gauge spend played was stamped inside it.
+    if !spent && stage.has_beat {
+        stamp_beat(stage, s, me);
+    }
     if spent {
         if smash {
             tempo_on_smash(stage, s, me, events);
@@ -536,6 +550,14 @@ pub(super) fn strike(
     if let Some(fx) = counter_taken(stage, s, me) {
         bonus_pct = bonus_pct.saturating_add(fx.damage_pct);
     }
+    // An on-beat step's hits all carry the beat's percent, fixed as the attack starts.
+    if stage.has_beat {
+        bonus_pct = bonus_pct.saturating_add(beat_bonus_pct(stage, s, me));
+    }
+    // An accent step's attack starts wider (the sum of range terms is held where the box is built).
+    if stage.has_accent {
+        range_pct = range_pct.saturating_add(accent_range_pct(stage, s, me));
+    }
     if stage.has_trigger && s.players[me].combat.giant_trigger > 0 {
         // Fixed when the attack starts, as the spirit's and the counter's are.
         if let Some(g) = stage.trigger_of(s, me) {
@@ -641,6 +663,31 @@ fn stamp_normal_pull(stage: &World, s: &mut State, me: PlayerIdx) {
         .is_some_and(|fx| fx.normal_pull.is_some())
     {
         s.players[me].combat.step_flags |= crate::limits::STEP_FLAG_NORMAL_PULL;
+    }
+}
+
+/// The step just taken starts on the beat: stamps `STEP_FLAG_ON_BEAT`, counts it toward the
+/// accent and, at the `every`-th, stamps `STEP_FLAG_ACCENT` and starts the count over. The
+/// next step's `restart_step()` clears both. Cold: the caller has checked `World::has_beat`.
+#[inline(never)]
+pub(super) fn stamp_beat(stage: &World, s: &mut State, me: PlayerIdx) {
+    if !beat_on(stage, s, me) {
+        return;
+    }
+    let every = stage.accent_of(s, me).map(|a| a.every);
+    let c = &mut s.players[me].combat;
+    c.step_flags |= crate::limits::STEP_FLAG_ON_BEAT;
+    let Some(every) = every else {
+        return;
+    };
+    // The count is held to the cap where it is read, so a hand-built one never overflows.
+    c.accent_count = c
+        .accent_count
+        .saturating_add(1)
+        .min(crate::limits::MAX_ACCENT_EVERY);
+    if c.accent_count >= every {
+        c.step_flags |= crate::limits::STEP_FLAG_ACCENT;
+        c.accent_count = 0;
     }
 }
 
