@@ -581,9 +581,16 @@ fn smash_effect(effect: Value) -> Value {
 
 #[test]
 fn only_the_harvest_names_are_shipped_and_every_name_is_listed_once() {
-    assert_eq!(DormantName::ALL.len(), 15);
+    assert_eq!(DormantName::ALL.len(), 18);
     for (i, a) in DormantName::ALL.iter().enumerate() {
-        let ships = matches!(a.tag(), "smash_effect.harvest" | "gauge.per_soul");
+        let ships = matches!(
+            a.tag(),
+            "smash_effect.harvest"
+                | "gauge.per_soul"
+                | "beat"
+                | "accent"
+                | "combo_tempo_pct.on_beat_only"
+        );
         assert_eq!(
             a.shipped(),
             ships,
@@ -613,6 +620,9 @@ fn only_the_harvest_names_are_shipped_and_every_name_is_listed_once() {
             "giant_trigger.soul_heal_pct",
             "giant_trigger.start_counter",
             "counter_bonus.harvest_on_kill",
+            "beat.song_ticks",
+            "beat.song_below",
+            "accent.spin",
         ]
     );
 }

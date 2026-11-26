@@ -524,43 +524,49 @@ fn hammer_at(pack: &Value) -> usize {
 }
 
 #[test]
-fn this_tasks_four_names_are_dormant_and_listed_once() {
-    for tag in [
-        "beat",
-        "accent",
-        "stored_finisher",
-        "combo_tempo_pct.on_beat_only",
+fn the_beat_names_ship_and_the_song_and_spin_names_do_not() {
+    for (tag, ships) in [
+        ("beat", true),
+        ("accent", true),
+        ("combo_tempo_pct.on_beat_only", true),
+        ("stored_finisher", false),
+        ("beat.song_ticks", false),
+        ("beat.song_below", false),
+        ("accent.spin", false),
     ] {
         let found: Vec<_> = DormantName::ALL.iter().filter(|n| n.tag() == tag).collect();
         assert_eq!(found.len(), 1, "{tag}");
-        assert!(!found[0].shipped(), "{tag}: flip this when its rule ships");
+        assert_eq!(
+            found[0].shipped(),
+            ships,
+            "{tag}: flip this when its rule ships"
+        );
     }
 }
 
 #[test]
-fn a_pack_naming_a_recorder_kind_is_refused_at_its_path() {
+fn a_pack_naming_an_unbuilt_effect_or_kind_is_refused_at_its_path() {
+    let plain_beat = with(beat(), "effects", json!([]));
     let cases = [
-        (vec![beat()], "[0]", "the kind beat is not built yet"),
         (
-            vec![beat(), accent()],
-            "[1]",
-            "the kind accent is not built yet",
+            vec![beat()],
+            "[0].effects[0]",
+            "the effect song_ticks is not built yet",
+        ),
+        (
+            vec![beat()],
+            "[0].effects[1]",
+            "the effect song_below is not built yet",
+        ),
+        (
+            vec![plain_beat.clone(), accent()],
+            "[1].effects[0]",
+            "the effect spin is not built yet",
         ),
         (
             vec![gauge(), stored()],
             "[1]",
             "the kind stored_finisher is not built yet",
-        ),
-        (
-            vec![
-                beat(),
-                tempo(vec![
-                    json!({ "type": "speed_pct", "pct": 5 }),
-                    json!({ "type": "on_beat_only" }),
-                ]),
-            ],
-            "[1].effects[1]",
-            "the effect on_beat_only is not built yet",
         ),
     ];
     for (kinds, tail, message) in cases {
@@ -574,6 +580,26 @@ fn a_pack_naming_a_recorder_kind_is_refused_at_its_path() {
                 .any(|(p, m)| *p == path && m.contains(message)),
             "{path} {message}: {issues:?}"
         );
+    }
+}
+
+#[test]
+fn a_beat_an_accent_and_on_beat_only_load_when_they_name_no_song_or_spin() {
+    let plain_beat = with(beat(), "effects", json!([]));
+    let plain_accent = with(accent(), "effects", json!([]));
+    for kinds in [
+        vec![plain_beat.clone()],
+        vec![plain_beat.clone(), plain_accent],
+        vec![
+            plain_beat,
+            tempo(vec![
+                json!({ "type": "speed_pct", "pct": 5 }),
+                json!({ "type": "on_beat_only" }),
+            ]),
+        ],
+    ] {
+        let issues = pack_issues(&hammer_pack(kinds));
+        assert!(issues.is_empty(), "{issues:?}");
     }
 }
 
