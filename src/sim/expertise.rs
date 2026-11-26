@@ -600,6 +600,9 @@ fn gauge_fills(g: &crate::expertise::Gauge) -> Vec<GaugeFillView> {
     if g.per_soul != 0 {
         fills.push(GaugeFillView::PerSoul { amount: g.per_soul });
     }
+    if g.per_song != 0 {
+        fills.push(GaugeFillView::PerSong { amount: g.per_song });
+    }
     fills
 }
 
@@ -798,16 +801,48 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                 song_pct: s.song_pct,
                 with_full_gauge: s.with_full_gauge,
             },
-            // Skeleton: the fields are filled by the view step.
-            StyleKind::MarkCap(_) => StyleKindView::MarkCap {
-                cap: 0,
-                doom: None,
-                vs_status: None,
-                kill_marks: None,
-            },
-            StyleKind::MarkSpread(_) => StyleKindView::MarkSpread {
-                count: 0,
-                radius: 0,
+            StyleKind::MarkCap(m) => {
+                let mut view = StyleKindView::MarkCap {
+                    cap: m.cap,
+                    doom: None,
+                    vs_status: None,
+                    kill_marks: None,
+                };
+                if let StyleKindView::MarkCap {
+                    doom,
+                    vs_status,
+                    kill_marks,
+                    ..
+                } = &mut view
+                {
+                    for e in &m.effects {
+                        match e {
+                            crate::expertise::MarkEffect::Doom { delay_ticks, pct } => {
+                                *doom = Some(crate::snapshot::DoomView {
+                                    delay_ticks: *delay_ticks,
+                                    pct: *pct,
+                                });
+                            }
+                            crate::expertise::MarkEffect::VsStatus { row, pct } => {
+                                *vs_status = Some(crate::snapshot::VsStatusView {
+                                    row: row.as_str().to_owned(),
+                                    pct: *pct,
+                                });
+                            }
+                            crate::expertise::MarkEffect::KillMarks { radius, stacks } => {
+                                *kill_marks = Some(crate::snapshot::KillMarksView {
+                                    radius: *radius,
+                                    stacks: *stacks,
+                                });
+                            }
+                        }
+                    }
+                }
+                view
+            }
+            StyleKind::MarkSpread(m) => StyleKindView::MarkSpread {
+                count: m.count,
+                radius: m.radius,
             },
             StyleKind::DownBonusPct { pct } => StyleKindView::DownBonusPct { pct: *pct },
             StyleKind::SmashDamagePct { pct } => StyleKindView::SmashDamagePct { pct: *pct },
