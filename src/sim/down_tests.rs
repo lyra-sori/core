@@ -163,6 +163,9 @@ mod harvest_tests;
 #[path = "scythe_kinds_tests.rs"]
 mod scythe_kinds_tests;
 
+#[path = "recorder_kinds_tests.rs"]
+mod recorder_kinds_tests;
+
 // ---- The play: a rig on the Sword ----
 
 use super::state::{PlayerIdx, State};
