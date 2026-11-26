@@ -1992,6 +1992,20 @@
             "type"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A kill by the counter's step harvests (a soul rises from the enemy it leaves dead). A flag\nwith no field. Dormant until its rule ships.",
+          "properties": {
+            "type": {
+              "const": "harvest_on_kill",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -2054,6 +2068,20 @@
           "properties": {
             "type": {
               "const": "fire_runes",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A kill by the counter's step harvests.",
+          "properties": {
+            "type": {
+              "const": "harvest_on_kill",
               "type": "string"
             }
           },
@@ -6262,6 +6290,26 @@
             "cap"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Each soul the player's harvest raises adds `amount`.",
+          "properties": {
+            "amount": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "per_soul",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "amount"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -6345,6 +6393,29 @@
         "enemy",
         "count",
         "radius"
+      ],
+      "type": "object"
+    },
+    "HarvestExtendView": {
+      "additionalProperties": false,
+      "description": "A giant trigger's harvest extension: `ticks` more, to `max_ticks` in all.",
+      "properties": {
+        "max_ticks": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ticks": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ticks",
+        "max_ticks"
       ],
       "type": "object"
     },
@@ -11230,6 +11301,45 @@
             "boss_pct"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The enemy a smash hit leaves dead is harvested: a soul rises from it. No numbers: the\nsoul's fill and heal come from the style's `per_soul` and the rules. Dormant until its\nrule ships (the pack check refuses it). Needs `sim_version` 2 (ADR-SIM-9).",
+          "properties": {
+            "type": {
+              "const": "harvest",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The enemy hit takes `stacks` stacks of the statuses-table row `row`, a content row (not one\nof the eight built-ins); the row's own cap holds them again. 1 to\n`MAX_ROW_STACK_CAP`. Dormant until its rule ships. Needs `sim_version` 2 (ADR-SIM-9).",
+          "properties": {
+            "row": {
+              "$ref": "#/$defs/ContentId"
+            },
+            "stacks": {
+              "format": "uint32",
+              "maximum": 10,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "apply_row",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "row",
+            "stacks"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -11240,7 +11350,9 @@
         "knockback",
         "bleed",
         "stun",
-        "reap"
+        "reap",
+        "harvest",
+        "apply_row"
       ],
       "type": "string"
     },
@@ -12809,6 +12921,26 @@
       ],
       "type": "object"
     },
+    "StatusApplyOn": {
+      "description": "Which hits a `status_apply` rides.",
+      "oneOf": [
+        {
+          "const": "normal_hit",
+          "description": "A hit of a normal combo step.",
+          "type": "string"
+        },
+        {
+          "const": "smash_hit",
+          "description": "A hit of a smash step.",
+          "type": "string"
+        },
+        {
+          "const": "counter",
+          "description": "A hit of a taken counter's step.",
+          "type": "string"
+        }
+      ]
+    },
     "StatusRow": {
       "additionalProperties": false,
       "description": "One row of the table.",
@@ -13509,6 +13641,12 @@
               "minimum": 0,
               "type": "integer"
             },
+            "per_soul": {
+              "description": "Each soul the player's harvest raises adds this to the gauge; absent (0): no rule. At most\n`max`. Dormant until its rule ships.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
             "per_step": {
               "description": "Added once to a normal step the first time one of its hit boxes hits an enemy; absent\n(0): no rule. At most `max`.",
               "format": "uint32",
@@ -13657,6 +13795,17 @@
                 "$ref": "#/$defs/TriggerEffect"
               },
               "type": "array"
+            },
+            "start": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TriggerStart"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What starts the state: absent at the path's first naming is `full_gauge` (the full-gauge\nsmash); a later level that names it names the path's own source. Dormant: `counter` is not\nbuilt yet."
             },
             "ticks": {
               "description": "How long the state runs, in ticks. 1 to `MAX_TRIGGER_TICKS`.",
@@ -14003,6 +14152,124 @@
           "required": [
             "type",
             "poise_damage"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A hit of the class `on` (narrowed by `steps`) puts `stacks` stacks of the statuses-table row\n`row`, a content row, on the enemy it lands on. At most `MAX_STATUS_APPLIES` per style path,\none per (`row`, `on`) pair. Dormant until its rule ships. `sim_version` 2 only.",
+          "properties": {
+            "on": {
+              "$ref": "#/$defs/StatusApplyOn"
+            },
+            "row": {
+              "$ref": "#/$defs/ContentId",
+              "description": "The statuses-table row, a content row (the pack check refuses a built-in or a missing one)."
+            },
+            "stacks": {
+              "description": "1 to `MAX_ROW_STACK_CAP`; the row's own cap holds it again.",
+              "format": "uint32",
+              "maximum": 10,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "steps": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/StepRef"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The hits that apply (a path of presses or the group `normals` or `smashes`); absent: every\nhit of the class. Not with `on: counter` (a counter is one step)."
+            },
+            "type": {
+              "const": "status_apply",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "row",
+            "on",
+            "stacks"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The style changes how the content row `row` runs for the enemies it applied it to: each\nfield it names replaces the same field of an earlier level, the flags stay on once named.\nAt least one field besides `row`. Dormant until its rule ships. `sim_version` 2 only.",
+          "properties": {
+            "burst_pct": {
+              "description": "A percent of the row's death burst (100 changes nothing): 1 to `MAX_PCT`.",
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "burst_soul": {
+              "description": "A burst that hits at least this many enemies drops a soul: 2 to `MAX_BURST_SOUL_HITS`.",
+              "format": "uint32",
+              "maximum": 32,
+              "minimum": 2,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "pulse": {
+              "description": "Switches on the row's own `pulse`; the key is absent when false.",
+              "type": "boolean"
+            },
+            "row": {
+              "$ref": "#/$defs/ContentId"
+            },
+            "spread_count": {
+              "description": "How many enemies the row's death spread reaches: 1 to `MAX_SPREAD_COUNT`.",
+              "format": "uint32",
+              "maximum": 4,
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "stack_cap": {
+              "description": "The row's stack cap: 1 to `MAX_ROW_STACK_CAP`.",
+              "format": "uint32",
+              "maximum": 10,
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "ticks_pct": {
+              "description": "A percent of the row's ticks (100 changes nothing): 1 to `MAX_PCT`.",
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "status_tune",
+              "type": "string"
+            },
+            "vulnerable_pct": {
+              "description": "Switches on the row's own `vulnerable_pct`; the key is absent when false.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "row"
           ],
           "type": "object"
         }
@@ -14438,6 +14705,108 @@
         },
         {
           "additionalProperties": false,
+          "description": "A hit of the class `on` (the `steps` that apply, absent: all) puts `stacks` stacks of the\nstatuses-table row `row` on the enemy.",
+          "properties": {
+            "on": {
+              "$ref": "#/$defs/StatusApplyOn"
+            },
+            "row": {
+              "type": "string"
+            },
+            "stacks": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "steps": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/StepRef"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "const": "status_apply",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "row",
+            "on",
+            "stacks"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The style tunes the content row `row`: only the fields it names are set.",
+          "properties": {
+            "burst_pct": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "burst_soul": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "pulse": {
+              "type": "boolean"
+            },
+            "row": {
+              "type": "string"
+            },
+            "spread_count": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "stack_cap": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "ticks_pct": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "status_tune",
+              "type": "string"
+            },
+            "vulnerable_pct": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "row"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Each hit of the step fires a ready on-hit rune only at `proc_pct` percent.",
           "properties": {
             "proc_pct": {
@@ -14633,10 +15002,30 @@
             "end_ring": {
               "type": "boolean"
             },
+            "harvest_extend": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/HarvestExtendView"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "hold_move_pct": {
               "format": "uint32",
               "minimum": 0,
               "type": "integer"
+            },
+            "rally": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TriggerRallyView"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "rally_pct": {
               "format": "uint32",
@@ -14652,6 +15041,22 @@
               "format": "uint32",
               "minimum": 0,
               "type": "integer"
+            },
+            "soul_heal_pct": {
+              "description": "The factor on a soul's heal (0 where the kind names none).",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "speed_pct": {
+              "description": "Added attack speed percent (0 where the kind names none).",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "start": {
+              "$ref": "#/$defs/TriggerStartView",
+              "description": "What starts the state; `full_gauge` where the kind names none."
             },
             "super_armour": {
               "type": "boolean"
@@ -15368,8 +15773,164 @@
             "type"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Added to the attack speed percent while the state runs, the total held to\n`MAX_ATTACK_SPEED_PCT`. 1 to `MAX_ATTACK_SPEED_PCT`. Dormant until its rule ships.",
+          "properties": {
+            "pct": {
+              "format": "uint32",
+              "maximum": 800,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "speed_pct",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "pct"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "While the state runs, a harvest lasts `ticks` longer, to at most `max_ticks` in all.\nBoth 1 to `MAX_HARVEST_EXTEND_TICKS`, `ticks` at most `max_ticks`. Dormant.",
+          "properties": {
+            "max_ticks": {
+              "format": "uint16",
+              "maximum": 300,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "ticks": {
+              "format": "uint16",
+              "maximum": 300,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "harvest_extend",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "ticks",
+            "max_ticks"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The state's own rally: a hit adds `add_pct` percent of the damage to the rally for `ticks`,\nand the rally regains `regain_pct` percent. Excludes `rally_pct`. Dormant.",
+          "properties": {
+            "add_pct": {
+              "format": "uint32",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "regain_pct": {
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "ticks": {
+              "format": "uint16",
+              "maximum": 600,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "rally",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "add_pct",
+            "ticks",
+            "regain_pct"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A factor, in percent, on the hit points a soul heals while the state runs (150 is \"50%\nmore\"). 101 to `MAX_PCT`. Dormant.",
+          "properties": {
+            "pct": {
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 101,
+              "type": "integer"
+            },
+            "type": {
+              "const": "soul_heal_pct",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "pct"
+          ],
+          "type": "object"
         }
       ]
+    },
+    "TriggerRallyView": {
+      "additionalProperties": false,
+      "description": "A giant trigger's own rally.",
+      "properties": {
+        "add_pct": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "regain_pct": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ticks": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "add_pct",
+        "ticks",
+        "regain_pct"
+      ],
+      "type": "object"
+    },
+    "TriggerStart": {
+      "description": "What starts a giant trigger's state.",
+      "oneOf": [
+        {
+          "const": "full_gauge",
+          "description": "The full-gauge smash spends the gauge and starts it (the only start there was).",
+          "type": "string"
+        },
+        {
+          "const": "counter",
+          "description": "A taken counter starts it; the style needs a `counter_bonus` and no gauge.",
+          "type": "string"
+        }
+      ]
+    },
+    "TriggerStartView": {
+      "description": "What starts a giant trigger's state, by name only.",
+      "enum": [
+        "full_gauge",
+        "counter"
+      ],
+      "type": "string"
     },
     "TriggerView": {
       "additionalProperties": false,
