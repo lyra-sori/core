@@ -249,9 +249,19 @@ pub(crate) struct Stagger {
 }
 
 /// A companion or an enemy: a movement and a rule list (ADR-SIM-4 tier 1).
+///
+/// `repr(C)` keeps the fields in the order declared. With the compiler's free reordering, the
+/// hand-written `clone` built the status store in a temporary and copied it into the slot: one
+/// more `memcpy` per agent on the first fill of a rollback ring (ADR-SIM-6, ADR-NET-1). In
+/// declared order the clone is built in the slot, which cut `clone_ring_save` by about 8%.
+/// `statuses` is first because that order measured best across the save, re-save and tick cases.
+/// Memory layout only: the hash, the savepoint and the codec name each field, so no encoded byte
+/// moves. A field added or moved can undo the gain; re-measure `rollback_session`.
 #[derive(Debug)]
 #[cfg_attr(test, derive(PartialEq))]
+#[repr(C)]
 pub(crate) struct AgentState {
+    pub statuses: StatusStore,
     pub id: EntityId,
     /// Its definition in the run's `AgentDefs`.
     pub def: DefIndex,
@@ -267,7 +277,6 @@ pub(crate) struct AgentState {
     pub age: u32,
     /// One per rule of its agent, in order.
     pub rules: Rules,
-    pub statuses: StatusStore,
     /// Companions only; enemies stay at 0.
     pub aggro: u32,
     /// A `move_to` in progress, which replaces its movement.

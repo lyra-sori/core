@@ -360,7 +360,7 @@ fn dir(n: i32) -> Dir {
     Dir { x: n, y: -n }
 }
 
-fn status() -> StatusState {
+pub(super) fn status() -> StatusState {
     StatusState {
         kind: StatusKind::Bleed,
         source: EntityId(3),
@@ -397,7 +397,7 @@ fn statuses() -> StatusStore {
     }
 }
 
-fn content_status() -> ContentStatus {
+pub(super) fn content_status() -> ContentStatus {
     ContentStatus {
         row: 9,
         stacks: 2,
@@ -439,7 +439,7 @@ fn smash() -> Smash {
     })
 }
 
-fn agent() -> AgentState {
+pub(super) fn agent() -> AgentState {
     AgentState {
         id: EntityId(10),
         def: DefIndex(0),
