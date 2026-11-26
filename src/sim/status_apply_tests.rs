@@ -339,3 +339,186 @@ fn an_expired_row_closes_up_and_frees_its_place() {
         vec![MARK, INFECTION, R1, R1 + 1, R1 + 2, R1 + 3]
     );
 }
+
+// ---- C. The hit wiring (a played swing) ----
+
+fn apply_kind(row: &str, on: &str, steps: Option<Value>, stacks: u32) -> Value {
+    let mut k = json!({ "type": "status_apply", "row": row, "on": on, "stacks": stacks });
+    if let Some(steps) = steps {
+        k["steps"] = steps;
+    }
+    k
+}
+
+/// A setup whose style names `kinds`; built without the dormancy check, which refuses them until
+/// the rule ships.
+fn styled(kinds: Vec<Value>) -> Setup {
+    setup(kinds).unchecked()
+}
+
+fn applied_events(r: &Rig) -> Vec<(EntityId, String, u16)> {
+    r.log
+        .iter()
+        .filter_map(|(_, e)| match e {
+            DomainEvent::StatusApplied {
+                target,
+                status,
+                stacks,
+                ..
+            } => Some((*target, status.as_str().to_owned(), *stacks)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The hits the player dealt, in order.
+fn hit_damages(r: &Rig) -> Vec<u32> {
+    r.log
+        .iter()
+        .filter_map(|(_, e)| match e {
+            DomainEvent::Hit { damage, .. } => Some(*damage),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_normal_hit_applies_the_row_with_the_hits_damage_as_power() {
+    let mut r = rig(&styled(vec![apply_kind("mark", "normal_hit", None, 1)]), 1);
+    r.walk("A", 30);
+    let c = content_of(&mut r, Who::Enemy(0));
+    assert_eq!(c.len(), 1, "{c:?}");
+    assert_eq!((c[0].row, c[0].stacks), (MARK, 1));
+    let hits = hit_damages(&r);
+    assert_eq!(hits.len(), 1, "one hit");
+    assert_eq!(c[0].power, hits[0]);
+    assert_eq!(c[0].source, id_of(&mut r, 0));
+}
+
+#[test]
+fn the_class_of_the_hit_decides() {
+    // A smash hit puts no normal-hit row.
+    let mut r = rig(&styled(vec![apply_kind("mark", "normal_hit", None, 1)]), 1);
+    r.walk("B", 30);
+    assert!(content_of(&mut r, Who::Enemy(0)).is_empty());
+    // A smash-hit row puts one on a smash hit only.
+    let kinds = vec![apply_kind("mark", "smash_hit", Some(json!("smashes")), 1)];
+    let mut r = rig(&styled(kinds.clone()), 1);
+    r.walk("A", 30);
+    assert!(content_of(&mut r, Who::Enemy(0)).is_empty(), "a normal hit");
+    let mut r = rig(&styled(kinds), 1);
+    r.walk("B", 30);
+    assert_eq!(rows_of(&mut r, Who::Enemy(0)), vec![MARK]);
+}
+
+#[test]
+fn a_step_list_names_the_hits_that_apply() {
+    let kinds = vec![apply_kind("mark", "smash_hit", Some(path("B")), 1)];
+    let mut r = rig(&styled(kinds.clone()), 1);
+    r.walk("B", 30);
+    assert_eq!(rows_of(&mut r, Who::Enemy(0)), vec![MARK], "B");
+    let mut r = rig(&styled(kinds), 1);
+    r.walk("AB", 30);
+    assert!(content_of(&mut r, Who::Enemy(0)).is_empty(), "AB");
+}
+
+#[test]
+fn a_counter_applies_on_the_step_that_took_the_bonus() {
+    let kinds = vec![apply_kind("mark", "counter", None, 1)];
+    let mut r = rig(&styled(kinds.clone()), 1);
+    r.walk("A", 30);
+    assert!(
+        content_of(&mut r, Who::Enemy(0)).is_empty(),
+        "no counter taken"
+    );
+    let mut r = rig(&styled(kinds), 1);
+    r.tick(Input::default());
+    r.tick(press(false));
+    st(&mut r.e).players[slot(0)].combat.counter_bonus_step = 1;
+    r.idle(30);
+    assert_eq!(rows_of(&mut r, Who::Enemy(0)), vec![MARK], "counter taken");
+}
+
+fn base_smash(row: &str) -> Value {
+    json!({ "type": "apply_row", "row": row, "stacks": 1 })
+}
+
+#[test]
+fn the_base_smash_applies_its_row_on_a_smash_hit() {
+    let s = setup(vec![]).smash_effect(base_smash("lull")).unchecked();
+    let mut r = rig(&s, 1);
+    r.walk("B", 30);
+    assert_eq!(rows_of(&mut r, Who::Enemy(0)), vec![LULL]);
+    let mut r = rig(&s, 1);
+    r.walk("A", 30);
+    assert!(content_of(&mut r, Who::Enemy(0)).is_empty(), "a normal hit");
+}
+
+#[test]
+fn a_replaced_unknown_or_built_in_smash_row_applies_nothing() {
+    let replaced = setup(vec![
+        json!({ "type": "smash_effect", "effect": { "type": "bleed" } }),
+    ])
+    .smash_effect(base_smash("lull"))
+    .unchecked();
+    for s in [
+        replaced,
+        setup(vec![])
+            .smash_effect(base_smash("no_such_row"))
+            .unchecked(),
+        setup(vec![]).smash_effect(base_smash("bleed")).unchecked(),
+    ] {
+        let mut r = rig(&s, 1);
+        r.walk("B", 30);
+        assert!(content_of(&mut r, Who::Enemy(0)).is_empty());
+        assert!(applied_events(&r).iter().all(|(_, row, _)| row == "bleed"));
+    }
+}
+
+#[test]
+fn a_hit_that_kills_applies_nothing() {
+    let mut r = rig(&styled(vec![apply_kind("mark", "normal_hit", None, 1)]), 1);
+    r.hps = vec![1];
+    r.walk("A", 30);
+    assert!(applied_events(&r).is_empty(), "{:?}", applied_events(&r));
+}
+
+#[test]
+fn a_hit_on_a_boss_part_puts_the_row_on_the_boss() {
+    let kinds = vec![apply_kind("mark", "normal_hit", None, 1)];
+    let mut r = boss_rig(&styled(kinds), 24, 1, 0, 0);
+    r.boss = Some(BossMode {
+        part: true,
+        ..r.boss.unwrap()
+    });
+    r.walk("A", 30);
+    assert_eq!(rows_of(&mut r, Who::Boss), vec![MARK]);
+    assert!(content_of(&mut r, Who::BossPart(0)).is_empty());
+    let boss = st(&mut r.e).boss.as_ref().expect("a boss").id;
+    assert!(applied_events(&r).iter().all(|(t, _, _)| *t == boss));
+    assert!(!applied_events(&r).is_empty());
+}
+
+#[test]
+fn a_part_hit_with_a_row_that_skips_the_boss_applies_nothing() {
+    let kinds = vec![apply_kind("lull", "normal_hit", None, 1)];
+    let mut r = boss_rig(&styled(kinds), 24, 1, 0, 0);
+    r.boss = Some(BossMode {
+        part: true,
+        ..r.boss.unwrap()
+    });
+    r.walk("A", 30);
+    assert!(content_of(&mut r, Who::Boss).is_empty());
+}
+
+#[test]
+fn a_party_of_two_leaves_the_last_player_as_source() {
+    let kinds = vec![apply_kind("mark", "normal_hit", None, 1)];
+    let mut r = rig_party(&styled(kinds), 1, 2);
+    r.tick_who(&[0, 1], Input::default());
+    r.tick_who(&[0, 1], press(false));
+    r.idle(30);
+    let c = content_of(&mut r, Who::Enemy(0));
+    assert_eq!(c.len(), 1, "{c:?}");
+    assert_eq!(c[0].source, id_of(&mut r, 1), "the last in index order");
+}
