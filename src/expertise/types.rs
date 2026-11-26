@@ -424,8 +424,8 @@ pub enum StyleKind {
     /// B releases. Dormant until its rule ships. `sim_version` 2 only.
     StoredFinisher(StoredFinisher),
     /// The owner marks with normal hits at its own numbers: `cap` is the mark row's stack cap for
-    /// its owner, and the effects say what a detonation does. Named at every level of a path; its
-    /// numbers are restated at each naming (`cap` never lower than the earlier level's) and an
+    /// its owner, and the effects say what a detonation does. May be named at any level of a path (a
+    /// level only once); a later naming restates `cap`, never lower than the earlier level's, and an
     /// effect a level lists replaces the same effect of an earlier one. Dormant until its rule
     /// ships. `sim_version` 2 only.
     MarkCap(MarkCap),

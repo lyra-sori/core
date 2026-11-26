@@ -14846,7 +14846,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The owner marks with normal hits at its own numbers: `cap` is the mark row's stack cap for\nits owner, and the effects say what a detonation does. Named at every level of a path; its\nnumbers are restated at each naming (`cap` never lower than the earlier level's) and an\neffect a level lists replaces the same effect of an earlier one. Dormant until its rule\nships. `sim_version` 2 only.",
+          "description": "The owner marks with normal hits at its own numbers: `cap` is the mark row's stack cap for\nits owner, and the effects say what a detonation does. May be named at any level of a path (a\nlevel only once); a later naming restates `cap`, never lower than the earlier level's, and an\neffect a level lists replaces the same effect of an earlier one. Dormant until its rule\nships. `sim_version` 2 only.",
           "properties": {
             "cap": {
               "description": "The mark row's stack cap for its owner: 1 to `MAX_ROW_STACK_CAP`.",
