@@ -572,11 +572,14 @@ pub(super) fn strike(
 }
 
 /// The attack speed percent a step starts with: the levels' own, plus the style's terms under the
-/// run's cap (the tempo's stacks and the encore's window, both as held when the attack starts,
-/// ADR-SIM-9); the levels' alone when no style names either.
+/// run's cap (the tempo's stacks, the encore's window and the running giant trigger's
+/// `speed_pct`, all as held when the attack starts, ADR-SIM-9); the levels' alone when no style
+/// names any.
 fn style_speed_pct(stage: &World, s: &State, me: PlayerIdx) -> u32 {
-    if stage.has_tempo || stage.has_encore {
-        let styled = tempo_speed_pct(stage, s, me).saturating_add(encore_speed_pct(stage, s, me));
+    if stage.has_tempo || stage.has_encore || stage.has_trigger {
+        let styled = tempo_speed_pct(stage, s, me)
+            .saturating_add(encore_speed_pct(stage, s, me))
+            .saturating_add(super::gauge::trigger_speed_pct(stage, s, me));
         crate::run_stats::capped_attack_speed_pct(
             levels::attack_speed(s, me).saturating_add(styled),
             s.max_attack_speed_pct,

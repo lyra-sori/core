@@ -328,6 +328,16 @@ pub(in crate::sim) fn trigger_soul_pct(stage: &World, s: &State, me: PlayerIdx) 
     }
 }
 
+/// The attack speed percent `me`'s running giant trigger adds: 0 while no trigger runs or it names
+/// none.
+pub(super) fn trigger_speed_pct(stage: &World, s: &State, me: PlayerIdx) -> u32 {
+    if stage.has_trigger && s.players[me].combat.giant_trigger > 0 {
+        stage.trigger_of(s, me).map_or(0, |g| g.speed_pct)
+    } else {
+        0
+    }
+}
+
 /// One soul lengthens `me`'s running giant trigger by the grant's `harvest_extend` ticks: at most
 /// what is left of `max_ticks` in all, and never past `MAX_TRIGGER_TICKS`. Nothing while no trigger
 /// runs or it names none. Cold: only a soul calls it.
