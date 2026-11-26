@@ -509,6 +509,11 @@ impl World {
         self.grant_areas.get(self.grant_slot(s, me)?)?.as_ref()
     }
 
+    /// Whether any rally rule exists in this run.
+    pub(crate) fn has_rally(&self) -> bool {
+        self.tuning.rally.is_some()
+    }
+
     /// The giant trigger player `me`'s style gives, read from the same slot as `weapon_of`; none
     /// after one bool test for a run that names no giant trigger.
     pub(crate) fn trigger_of(

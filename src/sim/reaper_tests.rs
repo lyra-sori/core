@@ -534,3 +534,239 @@ fn p4_per_player() {
     let lens = step_lens(&mut r, &[0, 1], |_| {});
     assert!(lens[0] < lens[1], "{lens:?}");
 }
+
+// ---- The state's own rally ----
+
+use crate::rules::Rally;
+
+fn own_rally(add: u32, ticks: u32, regain: u32) -> Vec<Value> {
+    vec![json!({ "type": "rally", "add_pct": add, "ticks": ticks, "regain_pct": regain })]
+}
+
+fn rally_setup(effects: Vec<Value>) -> Setup {
+    Setup::new(vec![
+        json!({ "type": "giant_trigger", "ticks": 600, "effects": effects }),
+    ])
+    .unchecked()
+}
+
+fn rules_rally(r: &mut Rig, pct: u8, ticks: u16, regain_pct: u32) {
+    let Run::V2 { world, .. } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    std::sync::Arc::make_mut(world).tuning.rally = Some(Rally {
+        pct,
+        ticks,
+        regain_pct,
+    });
+}
+
+/// A hit of `damage` on player `i`, as the hit pass reports it: the hit points it took.
+fn hurt(r: &mut Rig, i: u8, damage: u32) -> u32 {
+    use crate::sim::{Blame, Culprit, Shot, hurt_player};
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let before = state.players[slot(i)].hp;
+    let shot = Shot {
+        at: state.players[slot(i)].at,
+        owner: EntityId(99),
+        friendly: false,
+        damage,
+        damage_type: None,
+        breaks_charge: false,
+        smash: None,
+        combo: false,
+        rune: None,
+        chain: false,
+        dot: false,
+    };
+    let by = Blame {
+        kind: crate::event::HitKind::Attack,
+        by: Culprit::Run(crate::sim::world::AttackIndex(0)),
+    };
+    let mut events = Vec::new();
+    hurt_player(world, state, slot(i), shot, by, &mut events);
+    let after = state.players[slot(i)].hp;
+    for e in events {
+        r.log.push((r.ticks, e));
+    }
+    before - after
+}
+
+fn rally_of(r: &mut Rig, i: u8) -> (u32, u16) {
+    let c = &st(&mut r.e).players[slot(i)].combat;
+    (c.rally, c.rally_ticks)
+}
+
+fn gained(r: &Rig) -> usize {
+    r.log
+        .iter()
+        .filter(|(_, e)| matches!(e, DomainEvent::RallyGained { .. }))
+        .count()
+}
+
+#[test]
+fn r1_the_states_rally_replaces_the_rules() {
+    let s = rally_setup(own_rally(50, 180, 100));
+    let mut r = arena(&s, 1, &[MAX], 5);
+    run_state(&mut r, 600);
+    let lost = hurt(&mut r, 0, 100);
+    assert!(lost > 0);
+    assert_eq!(rally_of(&mut r, 0), (lost * 50 / 100, 180));
+    assert_eq!(gained(&r), 1);
+    // Outside the state the same hit leaves none.
+    let mut r = arena(&s, 1, &[MAX], 5);
+    hurt(&mut r, 0, 100);
+    assert_eq!(rally_of(&mut r, 0), (0, 0));
+    assert_eq!(gained(&r), 0);
+    // A combo hit inside the state wins back its damage.
+    let mut r = arena(&s, 1, &[MAX], 5);
+    run_state(&mut r, 600);
+    {
+        let c = &mut st(&mut r.e).players[ME];
+        c.max_hp = 1_000_000;
+        c.hp = 500;
+        c.combat.rally = 900_000;
+        c.combat.rally_ticks = 180;
+    }
+    r.play_keep(&[0], "A", 10);
+    let won: u32 = r
+        .log
+        .iter()
+        .filter_map(|(_, e)| match e {
+            DomainEvent::RallyWon { amount, .. } => Some(*amount),
+            _ => None,
+        })
+        .sum();
+    assert!(won > 0, "a combo hit won rally back inside the state");
+}
+
+#[test]
+fn r2_the_numbers_swap_while_it_runs() {
+    let s = rally_setup(own_rally(50, 180, 100));
+    let mut inside = arena(&s, 1, &[MAX], 5);
+    rules_rally(&mut inside, 20, 300, 50);
+    run_state(&mut inside, 600);
+    let lost = hurt(&mut inside, 0, 100);
+    assert_eq!(rally_of(&mut inside, 0), (lost * 50 / 100, 180));
+    let mut outside = arena(&s, 1, &[MAX], 5);
+    rules_rally(&mut outside, 20, 300, 50);
+    let lost = hurt(&mut outside, 0, 100);
+    assert_eq!(rally_of(&mut outside, 0), (lost * 20 / 100, 300));
+    // A rally taken inside keeps its own clock after the state ends.
+    run_state(&mut inside, 1);
+    for _ in 0..5 {
+        inside.tick_keep(&[0], Input::default());
+    }
+    let (held, ticks) = rally_of(&mut inside, 0);
+    assert!(held > 0, "the state's rally outlives the state");
+    assert!(
+        ticks < 180 && ticks >= 170,
+        "counting down on its own clock: {ticks}"
+    );
+}
+
+#[test]
+fn r3_rally_pct_still_scales_the_rules() {
+    let s = rally_setup(vec![json!({ "type": "rally_pct", "pct": 200 })]);
+    let mut inside = arena(&s, 1, &[MAX], 5);
+    rules_rally(&mut inside, 20, 300, 50);
+    run_state(&mut inside, 600);
+    let lost = hurt(&mut inside, 0, 100);
+    assert_eq!(rally_of(&mut inside, 0).0, lost * 40 / 100);
+    let mut outside = arena(&s, 1, &[MAX], 5);
+    rules_rally(&mut outside, 20, 300, 50);
+    let lost = hurt(&mut outside, 0, 100);
+    assert_eq!(rally_of(&mut outside, 0).0, lost * 20 / 100);
+}
+
+#[test]
+fn r4_the_cap() {
+    let s = rally_setup(own_rally(100, 180, 100));
+    let mut r = arena(&s, 1, &[MAX], 5);
+    run_state(&mut r, 600);
+    hurt(&mut r, 0, 200);
+    st(&mut r.e).players[ME].hp = 900;
+    hurt(&mut r, 0, 10);
+    let c = &st(&mut r.e).players[ME];
+    assert!(c.combat.rally <= c.max_hp - c.hp);
+    assert!(c.combat.rally > 0);
+}
+
+#[test]
+fn r5_a_down_lapses_the_rally_and_ends_the_state() {
+    let s = rally_setup(own_rally(100, 180, 100));
+    let mut r = arena(&s, 2, &[MAX], 5);
+    run_state(&mut r, 600);
+    hurt(&mut r, 0, 200);
+    assert!(rally_of(&mut r, 0).0 > 0);
+    hurt(&mut r, 0, 1_000_000);
+    r.tick_keep(&[1], Input::default());
+    assert_eq!(rally_of(&mut r, 0), (0, 0));
+    assert_eq!(count(&mut r), (0, 0));
+}
+
+#[test]
+fn r6_the_flag() {
+    let world =
+        crate::sim::World::for_test(crate::run_content::RunContent::bundled().trial().clone());
+    assert!(!world.has_rally());
+    assert!(!world.has_harvest_on_kill);
+    let mut r = arena(&rally_setup(own_rally(50, 180, 100)), 1, &[], 5);
+    let Run::V2 { world, .. } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    assert!(world.tuning.rally.is_none() && world.has_rally());
+    let mut r = arena(&rally_setup(armour()), 1, &[], 5);
+    let Run::V2 { world, .. } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    assert!(!world.has_rally());
+}
+
+#[test]
+fn r7_the_view() {
+    let s = rally_setup(own_rally(50, 180, 100));
+    let mut r = arena(&s, 1, &[MAX], 5);
+    assert!(r.e.snapshot().players[0].rally.is_none());
+    run_state(&mut r, 600);
+    hurt(&mut r, 0, 100);
+    r.tick_keep(&[0], Input::default());
+    assert!(r.e.snapshot().players[0].rally.is_some());
+}
+
+#[test]
+fn r8_each_player() {
+    let s = rally_setup(own_rally(50, 180, 100));
+    let mut r = arena(&s, 2, &[MAX], 5);
+    run_state(&mut r, 600);
+    hurt(&mut r, 0, 100);
+    hurt(&mut r, 1, 100);
+    assert!(rally_of(&mut r, 0).0 > 0);
+    assert_eq!(rally_of(&mut r, 1), (0, 0));
+}
+
+#[test]
+fn s9_a_style_change_zeroes_the_extension() {
+    use crate::input::EquipAction;
+    let mut s = setup(extend_effect(12, 300));
+    s.second = Some(vec![]);
+    let mut r = arena(&s, 1, &[MAX], 5);
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    std::sync::Arc::make_mut(world).stage.try_styles = true;
+    state
+        .players
+        .career_mut(ME)
+        .expertise
+        .as_mut()
+        .expect("a gauge")
+        .level = 99;
+    let c = &mut state.players[ME].combat;
+    (c.giant_trigger, c.harvest_extended) = (100, 12);
+    r.e.act(ME, EquipAction::TreePick { option: 1 })
+        .expect("a style pick");
+    assert_eq!(count(&mut r), (0, 0));
+}
