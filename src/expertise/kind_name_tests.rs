@@ -55,6 +55,15 @@ fn the_trigger_slots_cover_every_effect() {
     );
 }
 
+/// The once-per-level array of `check_combo_tempo` has a slot for every effect variant.
+#[test]
+fn the_tempo_slots_cover_every_effect() {
+    assert_eq!(
+        tags_of::<super::TempoEffect>().len(),
+        super::kind_checks::TEMPO_EFFECT_KINDS
+    );
+}
+
 /// The once-per-level array of `check_counter_bonus` has a slot for every effect variant.
 #[test]
 fn the_counter_slots_cover_every_effect() {

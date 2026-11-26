@@ -979,8 +979,9 @@ pub struct ComboTempo {
     /// The most stacks the player holds. 1 to `MAX_TEMPO_STACKS`.
     #[schemars(range(min = 1, max = MAX_TEMPO_STACKS))]
     pub max_stacks: u32,
-    /// What the stacks do, each variant at most once; 1 to `MAX_TEMPO_EFFECTS` entries, `speed_pct` among them
-    /// (0 to `MAX_TEMPO_EFFECTS` and no `speed_pct` needed at a level after one that names the kind).
+    /// What the stacks do, each variant at most once; 1 to `MAX_TEMPO_EFFECTS` entries (a per-list
+    /// cap, not the number of variants), `speed_pct` among them (0 to `MAX_TEMPO_EFFECTS` and no
+    /// `speed_pct` needed at a level after one that names the kind).
     pub effects: Vec<TempoEffect>,
 }
 
@@ -1012,6 +1013,10 @@ pub enum TempoEffect {
     /// auto combo's restart and an evade. The next combo then starts at full stacks. Needs
     /// `keep_on_smash` to have any effect (a smash below full ends the stacks at the press).
     CarryAtFull {},
+    /// A stack comes only from an on-beat step (the Recorder's beat, shared with the Bike's Beat
+    /// Rider). The pack check refuses it where the style names no `beat` at or before its level.
+    /// Dormant until its rule ships. `sim_version` 2 only.
+    OnBeatOnly {},
 }
 
 impl TempoEffect {
@@ -1022,6 +1027,7 @@ impl TempoEffect {
             TempoEffect::SuperArmourAtFull {} => 2,
             TempoEffect::RangePctAtFull { .. } => 3,
             TempoEffect::CarryAtFull {} => 4,
+            TempoEffect::OnBeatOnly {} => 5,
         }
     }
 }

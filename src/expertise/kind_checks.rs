@@ -123,6 +123,10 @@ pub(super) const TRIGGER_EFFECT_KINDS: usize = 10;
 /// One slot per `CounterEffect` variant (`name()` is the slot; a test keeps it equal to the schema's).
 pub(super) const COUNTER_EFFECT_KINDS: usize = 11;
 
+/// One slot per `TempoEffect` variant (`name()` is the slot; a test keeps it equal to the schema's).
+/// The per-list cap `MAX_TEMPO_EFFECTS` is a design bound, not this count.
+pub(super) const TEMPO_EFFECT_KINDS: usize = 6;
+
 /// A spirit's numbers, each in its own range; a level names an effect once.
 pub(super) fn check_spirit(issue: &mut impl FnMut(String, String), at: &str, s: &Spirit) {
     if !(1..=u32::from(MAX_SPIRIT_DECAY_TICKS)).contains(&s.decay_ticks) {
@@ -287,7 +291,7 @@ pub(super) fn check_combo_tempo(
             ),
         );
     }
-    let mut seen = [false; MAX_TEMPO_EFFECTS];
+    let mut seen = [false; TEMPO_EFFECT_KINDS];
     let mut speed = None;
     for (e, effect) in t.effects.iter().enumerate().take(MAX_TEMPO_EFFECTS) {
         let at = format!("{at}.effects[{e}]");

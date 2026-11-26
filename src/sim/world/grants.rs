@@ -177,6 +177,8 @@ pub(crate) struct TempoGrant {
     /// A combo that ends on a full-stack smash leaves the stacks at a reset that is not the window
     /// running out (`player::tempo_carries`).
     pub carry_at_full: bool,
+    /// A stack comes only from an on-beat step. Read by no rule yet.
+    pub on_beat_only: bool,
 }
 
 /// A style's counter bonus resolved once: the window and each effect folded into its field, 0
@@ -1159,6 +1161,7 @@ impl TempoGrant {
             hold_armour: false,
             range_pct_at_full: 0,
             carry_at_full: false,
+            on_beat_only: false,
         }
     }
 }
@@ -1179,6 +1182,7 @@ pub(in crate::sim) fn tempo_fold(g: &mut TempoGrant, t: &crate::expertise::Combo
             }
             // Read by `player::tempo_carries`.
             TempoEffect::CarryAtFull {} => g.carry_at_full = true,
+            TempoEffect::OnBeatOnly {} => g.on_beat_only = true,
         }
     }
 }
