@@ -3,7 +3,8 @@
     { "id": "giant_hammer", "price": 12000 },
     { "id": "giant_yo_yo", "price": 12000 },
     { "id": "giant_umbrella", "price": 12000 },
-    { "id": "giant_tuna", "price": 12000 }
+    { "id": "giant_tuna", "price": 12000 },
+    { "id": "giant_scissors", "price": 12000 }
   ],
   "perk_sets": [
     { "id": "vanguard", "price": 8000 },
@@ -49,6 +50,11 @@
       { "id": "spring_tide", "price": 25000 },
       { "id": "encore", "price": 25000 },
       { "id": "down_specialist", "price": 25000 }
+    ] },
+    { "weapon": "giant_scissors", "styles": [
+      { "id": "cutting_edge", "price": 25000 },
+      { "id": "twin_blades", "price": 25000 },
+      { "id": "cross_cut", "price": 25000 }
     ] }
   ],
   "expertise_levels": 5,
