@@ -423,7 +423,7 @@ fn play(setup: &Setup) -> Played {
 /// script does reach every dormant path, and no song timer rises: nothing reads the songs.
 #[test]
 fn a_run_naming_the_second_recorder_set_plays_as_one_naming_none() {
-    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 19);
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
     let table = table_rows();
     let none = Setup::new(vec![fed_gauge(None)])
         .smash_effect(Value::Null)
