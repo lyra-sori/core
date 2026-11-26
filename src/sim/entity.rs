@@ -494,6 +494,9 @@ impl State {
                     power,
                 };
                 if !list.try_push(fresh) {
+                    // The seventh row: counted in the run's one shared drop counter, whoever
+                    // applied it (a hit or a spread copy).
+                    self.status_drops = self.status_drops.saturating_add(1);
                     return Applied::Dropped;
                 }
                 stacks
