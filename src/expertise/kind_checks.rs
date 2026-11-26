@@ -48,6 +48,12 @@ pub(super) fn check_gauge(issue: &mut impl FnMut(String, String), at: &str, g: &
             format!("0 to the gauge's max {most} (found {})", g.per_soul),
         );
     }
+    if g.per_song > most {
+        issue(
+            format!("{at}.per_song"),
+            format!("0 to the gauge's max {most} (found {})", g.per_song),
+        );
+    }
     if g.per_rune > most {
         issue(
             format!("{at}.per_rune"),

@@ -486,10 +486,10 @@ fn per_song_is_held_to_the_bar() {
     refused_at(
         &alone(gauge_with(Some(101))),
         &format!("{at}.per_song"),
-        "0 to 100",
+        "max 100",
     );
     // A `max` out of range reads its own issue only.
-    let bad = with(gauge_with(Some(5)), "max", json!(0));
+    let bad = with(gauge_with(Some(5)), "max", json!(10_001));
     let issues = issues_of(&alone(bad), 2);
     assert!(
         issues.iter().any(|(p, _)| p == &format!("{at}.max")),

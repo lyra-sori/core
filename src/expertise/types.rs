@@ -1450,6 +1450,11 @@ pub struct Gauge {
     /// `max`. Dormant until its rule ships.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub per_soul: u32,
+    /// The gauge fills this much for each song the player plays, a song that reaches allies
+    /// counting once; the full-gauge smash's songs fill nothing; absent (0): no rule. At most
+    /// `max`. Dormant until its rule ships.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub per_song: u32,
     /// A normal step that hits an enemy beyond half of its reach, on any hitting tick, adds this
     /// percent of `per_step` more (floored), once to the step, inside the step's cap; absent (0):
     /// no rule. At most `MAX_PCT`, and it needs `per_step`.
