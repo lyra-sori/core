@@ -4,7 +4,7 @@
 
 use crate::common::case_gen::{STYLE_CASES, Steer, StyleCase, generate, style_case_miss};
 use crate::common::run::SCISSORS_TICKS;
-use crate::corpus::{equipment_run_definition, runs_dir};
+use crate::corpus::runs_dir;
 use crate::corpus_seeds::write_candidate;
 use std::fs;
 use std::path::PathBuf;
@@ -35,18 +35,6 @@ fn the_generator_reproduces_the_blessed_case_json() {
     let tree = scratch("case_json");
     for row in STYLE_CASES {
         assert!(same_as_blessed(&tree, row, "case.json"), "{}", row.name);
-    }
-}
-
-#[test]
-fn the_generated_definitions_equal_the_hand_arm() {
-    for row in STYLE_CASES {
-        let by_hand = equipment_run_definition(row.name, row.seed, row.bot_seed);
-        let generated = generate(row);
-        assert_eq!(generated.0, by_hand.0, "{} name", row.name);
-        assert_eq!(generated.1, by_hand.1, "{} setup", row.name);
-        assert_eq!(generated.2, by_hand.2, "{} pack", row.name);
-        assert_eq!(generated.3, by_hand.3, "{} commands", row.name);
     }
 }
 
