@@ -3,13 +3,16 @@
 //! them.
 
 use super::World;
+use super::world::status_table::{BOSS, ELITE, REGULAR};
 use crate::event::DomainEvent;
 use crate::fixed::Point;
 use crate::id::EntityId;
+use crate::limits::MAX_STATUS_TICKS;
 use crate::rewards::MAX_TYPE_BONUS_PCT;
 use crate::rune::Rune;
 use crate::sim::state::PlayerIdx;
-use crate::sim::state::{Builtins, DotState, State, StatusKind, StatusState};
+use crate::sim::state::{Builtins, ContentStatus, DotState, State, StatusKind, StatusState};
+use crate::statuses::MAX_ROW_STACK_CAP;
 
 use super::{MAX_AGGRO, Shot};
 
@@ -375,20 +378,102 @@ pub(crate) enum Applied {
 }
 
 impl State {
-    /// Puts `stacks` stacks of the content row at table index `row` on `target`, applied by
-    /// `source` with `power` damage.
-    #[allow(clippy::too_many_arguments, reason = "stub until the rule lands")]
+    /// The content slots of an enemy or the boss; none for anyone else (a player, a companion and
+    /// a boss part hold none, the decoder refuses them).
+    fn content_mut(
+        &mut self,
+        who: Who,
+    ) -> Option<&mut crate::inline::InlineVec<ContentStatus, { crate::limits::MAX_CONTENT_SLOTS }>>
+    {
+        match who {
+            Who::Enemy(i) => Some(&mut self.enemies[i].statuses.content),
+            Who::Boss => self.boss.as_mut().map(|b| &mut b.statuses.content),
+            Who::Player(_) | Who::Companion(_) | Who::BossPart(_) => None,
+        }
+    }
+
+    /// Puts `stacks` stacks of the content row at table index `row` on `target` (a boss part's
+    /// row goes on the boss), applied by `source` with `power` damage (ADR-SIM-5 point 2, ADR-SIM-9
+    /// point 3): the stacks rise to the cap, a refresh restarts the timer and takes the new source
+    /// and power, at most six rows stand in the order applied and a seventh is dropped.
     pub(super) fn apply_content_row(
         &mut self,
-        _stage: &World,
-        _target: Who,
-        _row: u8,
-        _stacks: u8,
-        _source: EntityId,
-        _power: u32,
-        _events: &mut Vec<DomainEvent>,
+        stage: &World,
+        target: Who,
+        row: u8,
+        stacks: u8,
+        source: EntityId,
+        power: u32,
+        events: &mut Vec<DomainEvent>,
     ) -> Applied {
-        Applied::NotThere
+        let Some(def) = stage.status_table.get(row) else {
+            return Applied::NotThere;
+        };
+        let target = if matches!(target, Who::BossPart(_)) {
+            Who::Boss
+        } else {
+            target
+        };
+        if !super::kills::damageable(self, target) || !self.is_alive(target) {
+            return Applied::NotThere;
+        }
+        let kind = match target {
+            Who::Enemy(i) if self.enemies[i].elite.is_some() => ELITE,
+            Who::Enemy(_) => REGULAR,
+            Who::Boss => BOSS,
+            Who::Player(_) | Who::Companion(_) | Who::BossPart(_) => return Applied::NotThere,
+        };
+        if def.targets & kind == 0 {
+            return Applied::NotThere;
+        }
+        let cap = def.stack_cap.clamp(1, MAX_ROW_STACK_CAP);
+        let duration = def.ticks.clamp(1, MAX_STATUS_TICKS);
+        let first_pulse = def
+            .pulse
+            .map_or(0, |p| u16::try_from(p.every_ticks).unwrap_or(u16::MAX));
+        let id = def.id.clone();
+        let target_id = self.id_of(target);
+        let event_source = self.players.of_id(source).map(|i| self.players.id(i));
+        let Some(list) = self.content_mut(target) else {
+            return Applied::NotThere;
+        };
+        let held = match list.iter_mut().find(|c| c.row == row) {
+            Some(c) => {
+                // A stack count above this cap (another player's higher tune) stays.
+                c.stacks = c.stacks.max(c.stacks.saturating_add(stacks).min(cap));
+                c.ticks_left = duration;
+                c.total = duration;
+                c.source = source;
+                c.power = power;
+                c.stacks
+            }
+            None => {
+                let stacks = stacks.clamp(1, cap);
+                let fresh = ContentStatus {
+                    row,
+                    stacks,
+                    variant: 0,
+                    source,
+                    ticks_left: duration,
+                    total: duration,
+                    value_pct: 0,
+                    next_pulse: first_pulse,
+                    power,
+                };
+                if !list.try_push(fresh) {
+                    return Applied::Dropped;
+                }
+                stacks
+            }
+        };
+        events.push(DomainEvent::StatusApplied {
+            target: target_id,
+            status: id,
+            stacks: u16::from(held),
+            duration_ticks: duration,
+            source: event_source,
+        });
+        Applied::Applied
     }
 }
 

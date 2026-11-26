@@ -30,7 +30,7 @@ use super::{VIEW_HALF_HEIGHT, VIEW_HALF_WIDTH, entity, snapshot, state};
 mod compile;
 mod defs;
 mod grants;
-mod status_table;
+pub(crate) mod status_table;
 #[cfg(test)]
 pub(crate) use grants::SpiritFx;
 pub(crate) use status_table::StatusTable;
