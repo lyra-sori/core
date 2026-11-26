@@ -366,6 +366,530 @@
       ]
     },
     {
+      "id": "giant_scissors",
+      "trees": [
+        {
+          "id": "giant_scissors_base",
+          "weapon": {
+            "assist_range": 40960,
+            "combo": {
+              "main": {
+                "attack": {
+                  "inline": [
+                    {
+                      "kind": "wind_up",
+                      "ticks": 8
+                    },
+                    {
+                      "hit_box": {
+                        "half_angle": 20480,
+                        "offset": {
+                          "forward": 2048,
+                          "right": 0
+                        },
+                        "radius": 10240,
+                        "type": "arc"
+                      },
+                      "kind": "active",
+                      "ticks": 5,
+                      "type": "slash"
+                    },
+                    {
+                      "kind": "recovery",
+                      "ticks": 14
+                    }
+                  ]
+                },
+                "next": {
+                  "main": {
+                    "attack": {
+                      "inline": [
+                        {
+                          "kind": "wind_up",
+                          "ticks": 8
+                        },
+                        {
+                          "hit_box": {
+                            "half_angle": 20480,
+                            "offset": {
+                              "forward": 2048,
+                              "right": 0
+                            },
+                            "radius": 11264,
+                            "type": "arc"
+                          },
+                          "kind": "active",
+                          "ticks": 5,
+                          "type": "slash"
+                        },
+                        {
+                          "kind": "recovery",
+                          "ticks": 15
+                        }
+                      ]
+                    },
+                    "next": {
+                      "main": {
+                        "attack": {
+                          "inline": [
+                            {
+                              "kind": "wind_up",
+                              "ticks": 9
+                            },
+                            {
+                              "hit_box": {
+                                "half_angle": 20480,
+                                "offset": {
+                                  "forward": 2048,
+                                  "right": 0
+                                },
+                                "radius": 12288,
+                                "type": "arc"
+                              },
+                              "kind": "active",
+                              "ticks": 5,
+                              "type": "slash"
+                            },
+                            {
+                              "kind": "recovery",
+                              "ticks": 16
+                            }
+                          ]
+                        },
+                        "next": {
+                          "main": {
+                            "attack": {
+                              "inline": [
+                                {
+                                  "kind": "wind_up",
+                                  "ticks": 10
+                                },
+                                {
+                                  "hit_box": {
+                                    "half_angle": 20480,
+                                    "offset": {
+                                      "forward": 2048,
+                                      "right": 0
+                                    },
+                                    "radius": 13312,
+                                    "type": "arc"
+                                  },
+                                  "kind": "active",
+                                  "ticks": 5,
+                                  "type": "slash"
+                                },
+                                {
+                                  "kind": "recovery",
+                                  "ticks": 18
+                                }
+                              ]
+                            },
+                            "next": {
+                              "main": {
+                                "attack": {
+                                  "inline": [
+                                    {
+                                      "kind": "wind_up",
+                                      "ticks": 12
+                                    },
+                                    {
+                                      "hit_box": {
+                                        "half_angle": 24576,
+                                        "offset": {
+                                          "forward": 2048,
+                                          "right": 0
+                                        },
+                                        "radius": 14336,
+                                        "type": "arc"
+                                      },
+                                      "kind": "active",
+                                      "ticks": 6,
+                                      "type": "slash"
+                                    },
+                                    {
+                                      "kind": "recovery",
+                                      "ticks": 22
+                                    }
+                                  ]
+                                },
+                                "next": {
+                                  "smash": {
+                                    "attack": {
+                                      "inline": [
+                                        {
+                                          "kind": "wind_up",
+                                          "ticks": 18
+                                        },
+                                        {
+                                          "damage": 26000,
+                                          "hit_box": {
+                                            "half_angle": 24576,
+                                            "offset": {
+                                              "forward": 2048,
+                                              "right": 0
+                                            },
+                                            "radius": 16384,
+                                            "type": "arc"
+                                          },
+                                          "kind": "active",
+                                          "ticks": 5,
+                                          "type": "slash"
+                                        },
+                                        {
+                                          "damage": 42000,
+                                          "hit_box": {
+                                            "angle": 0,
+                                            "length": 20480,
+                                            "offset": {
+                                              "forward": 0,
+                                              "right": 0
+                                            },
+                                            "type": "line",
+                                            "width": 6144
+                                          },
+                                          "kind": "active",
+                                          "ticks": 3,
+                                          "type": "pierce",
+                                          "vulnerable": {
+                                            "pct": 20,
+                                            "ticks": 120
+                                          }
+                                        },
+                                        {
+                                          "kind": "recovery",
+                                          "ticks": 32
+                                        }
+                                      ]
+                                    }
+                                  }
+                                }
+                              },
+                              "smash": {
+                                "attack": {
+                                  "inline": [
+                                    {
+                                      "kind": "wind_up",
+                                      "ticks": 16
+                                    },
+                                    {
+                                      "damage": 20000,
+                                      "hit_box": {
+                                        "half_angle": 22528,
+                                        "offset": {
+                                          "forward": 2048,
+                                          "right": 0
+                                        },
+                                        "radius": 15360,
+                                        "type": "arc"
+                                      },
+                                      "kind": "active",
+                                      "ticks": 5,
+                                      "type": "slash"
+                                    },
+                                    {
+                                      "damage": 32000,
+                                      "hit_box": {
+                                        "angle": 0,
+                                        "length": 18432,
+                                        "offset": {
+                                          "forward": 0,
+                                          "right": 0
+                                        },
+                                        "type": "line",
+                                        "width": 6144
+                                      },
+                                      "kind": "active",
+                                      "ticks": 3,
+                                      "type": "pierce",
+                                      "vulnerable": {
+                                        "pct": 20,
+                                        "ticks": 120
+                                      }
+                                    },
+                                    {
+                                      "kind": "recovery",
+                                      "ticks": 28
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          },
+                          "smash": {
+                            "attack": {
+                              "inline": [
+                                {
+                                  "kind": "wind_up",
+                                  "ticks": 15
+                                },
+                                {
+                                  "damage": 16000,
+                                  "hit_box": {
+                                    "half_angle": 22528,
+                                    "offset": {
+                                      "forward": 2048,
+                                      "right": 0
+                                    },
+                                    "radius": 14336,
+                                    "type": "arc"
+                                  },
+                                  "kind": "active",
+                                  "ticks": 4,
+                                  "type": "slash"
+                                },
+                                {
+                                  "damage": 26000,
+                                  "hit_box": {
+                                    "angle": 0,
+                                    "length": 17408,
+                                    "offset": {
+                                      "forward": 0,
+                                      "right": 0
+                                    },
+                                    "type": "line",
+                                    "width": 5120
+                                  },
+                                  "kind": "active",
+                                  "ticks": 3,
+                                  "type": "pierce",
+                                  "vulnerable": {
+                                    "pct": 20,
+                                    "ticks": 120
+                                  }
+                                },
+                                {
+                                  "kind": "recovery",
+                                  "ticks": 26
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "smash": {
+                        "attack": {
+                          "inline": [
+                            {
+                              "kind": "wind_up",
+                              "ticks": 14
+                            },
+                            {
+                              "damage": 14000,
+                              "hit_box": {
+                                "half_angle": 20480,
+                                "offset": {
+                                  "forward": 2048,
+                                  "right": 0
+                                },
+                                "radius": 13312,
+                                "type": "arc"
+                              },
+                              "kind": "active",
+                              "ticks": 4,
+                              "type": "slash"
+                            },
+                            {
+                              "damage": 22000,
+                              "hit_box": {
+                                "angle": 0,
+                                "length": 16384,
+                                "offset": {
+                                  "forward": 0,
+                                  "right": 0
+                                },
+                                "type": "line",
+                                "width": 5120
+                              },
+                              "kind": "active",
+                              "ticks": 3,
+                              "type": "pierce",
+                              "vulnerable": {
+                                "pct": 20,
+                                "ticks": 120
+                              }
+                            },
+                            {
+                              "kind": "recovery",
+                              "ticks": 24
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "smash": {
+                    "attack": {
+                      "inline": [
+                        {
+                          "kind": "wind_up",
+                          "ticks": 13
+                        },
+                        {
+                          "damage": 12000,
+                          "hit_box": {
+                            "half_angle": 20480,
+                            "offset": {
+                              "forward": 2048,
+                              "right": 0
+                            },
+                            "radius": 12288,
+                            "type": "arc"
+                          },
+                          "kind": "active",
+                          "ticks": 4,
+                          "type": "slash"
+                        },
+                        {
+                          "damage": 20000,
+                          "hit_box": {
+                            "angle": 0,
+                            "length": 15360,
+                            "offset": {
+                              "forward": 0,
+                              "right": 0
+                            },
+                            "type": "line",
+                            "width": 4096
+                          },
+                          "kind": "active",
+                          "ticks": 3,
+                          "type": "pierce",
+                          "vulnerable": {
+                            "pct": 20,
+                            "ticks": 120
+                          }
+                        },
+                        {
+                          "kind": "recovery",
+                          "ticks": 22
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "smash": {
+                "attack": {
+                  "inline": [
+                    {
+                      "kind": "wind_up",
+                      "ticks": 12
+                    },
+                    {
+                      "damage": 10000,
+                      "hit_box": {
+                        "half_angle": 20480,
+                        "offset": {
+                          "forward": 2048,
+                          "right": 0
+                        },
+                        "radius": 11264,
+                        "type": "arc"
+                      },
+                      "kind": "active",
+                      "ticks": 4,
+                      "type": "slash"
+                    },
+                    {
+                      "damage": 16000,
+                      "hit_box": {
+                        "angle": 0,
+                        "length": 14336,
+                        "offset": {
+                          "forward": 0,
+                          "right": 0
+                        },
+                        "type": "line",
+                        "width": 4096
+                      },
+                      "kind": "active",
+                      "ticks": 3,
+                      "type": "pierce",
+                      "vulnerable": {
+                        "pct": 20,
+                        "ticks": 120
+                      }
+                    },
+                    {
+                      "kind": "recovery",
+                      "ticks": 20
+                    }
+                  ]
+                }
+              }
+            },
+            "dash": {
+              "main": {
+                "attack": {
+                  "inline": [
+                    {
+                      "kind": "wind_up",
+                      "ticks": 4
+                    },
+                    {
+                      "hit_box": {
+                        "angle": 0,
+                        "length": 16384,
+                        "offset": {
+                          "forward": 0,
+                          "right": 0
+                        },
+                        "type": "line",
+                        "width": 4096
+                      },
+                      "kind": "active",
+                      "ticks": 5,
+                      "type": "pierce"
+                    },
+                    {
+                      "kind": "recovery",
+                      "ticks": 12
+                    }
+                  ]
+                }
+              },
+              "smash": {
+                "attack": {
+                  "inline": [
+                    {
+                      "kind": "wind_up",
+                      "ticks": 8
+                    },
+                    {
+                      "damage": 14000,
+                      "hit_box": {
+                        "angle": 0,
+                        "length": 18432,
+                        "offset": {
+                          "forward": 0,
+                          "right": 0
+                        },
+                        "type": "line",
+                        "width": 5120
+                      },
+                      "kind": "active",
+                      "ticks": 4,
+                      "type": "pierce",
+                      "vulnerable": {
+                        "pct": 20,
+                        "ticks": 120
+                      }
+                    },
+                    {
+                      "kind": "recovery",
+                      "ticks": 16
+                    }
+                  ]
+                }
+              }
+            },
+            "dash_strike_ticks": 12,
+            "window_ticks": 40
+          }
+        }
+      ]
+    },
+    {
       "id": "giant_sword",
       "trees": [
         {
