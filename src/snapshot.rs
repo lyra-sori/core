@@ -243,6 +243,8 @@ pub enum SmashEffectKind {
     Bleed,
     Stun,
     Reap,
+    Harvest,
+    ApplyRow,
 }
 
 /// What a gauge kind spends its full gauge on, by name only.

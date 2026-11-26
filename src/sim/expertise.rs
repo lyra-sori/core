@@ -680,6 +680,8 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                     SmashEffect::Bleed {} => SmashEffectKind::Bleed,
                     SmashEffect::Stun { .. } => SmashEffectKind::Stun,
                     SmashEffect::Reap { .. } => SmashEffectKind::Reap,
+                    SmashEffect::Harvest {} => SmashEffectKind::Harvest,
+                    SmashEffect::ApplyRow { .. } => SmashEffectKind::ApplyRow,
                 },
             },
             StyleKind::Repeat {

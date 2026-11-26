@@ -135,11 +135,14 @@ fn the_kinds_round_trip() {
             .get("per_soul")
             .is_none()
     );
-    let parsed: StyleKind = serde_json::from_value(trigger(vec![
-        json!({ "type": "super_armour" }),
-    ]))
-    .unwrap();
-    assert!(serde_json::to_value(&parsed).unwrap().get("start").is_none());
+    let parsed: StyleKind =
+        serde_json::from_value(trigger(vec![json!({ "type": "super_armour" })])).unwrap();
+    assert!(
+        serde_json::to_value(&parsed)
+            .unwrap()
+            .get("start")
+            .is_none()
+    );
 }
 
 /// The schema names each new bound.
@@ -186,7 +189,11 @@ fn status_apply_is_bounded() {
         "steps",
         json!("smashes"),
     );
-    refused_at(&alone(normal_smashes), &format!("{at}.steps"), "selects no hit");
+    refused_at(
+        &alone(normal_smashes),
+        &format!("{at}.steps"),
+        "selects no hit",
+    );
     parse_error(&alone(with(apply(), "on", json!("sometimes"))));
     parse_error(&alone(with(apply(), "extra", json!(1))));
     assert!(
@@ -206,7 +213,9 @@ fn status_apply_is_once_per_row_and_hit_and_at_most_four() {
         .collect();
     let issues = issues_of(&file_with(five, None), 2);
     assert!(
-        issues.iter().any(|(_, m)| m.contains("already applies") || m.contains("at most 4")),
+        issues
+            .iter()
+            .any(|(_, m)| m.contains("already applies") || m.contains("at most 4")),
         "{issues:?}"
     );
     let four: Vec<Value> = (0..4)
@@ -240,7 +249,9 @@ fn status_tune_is_bounded() {
     );
     valid(&file_with(
         vec![tune()],
-        Some(vec![json!({ "type": "status_tune", "row": "infection", "pulse": true })]),
+        Some(vec![
+            json!({ "type": "status_tune", "row": "infection", "pulse": true }),
+        ]),
     ));
     let _ = U1;
 }
@@ -255,9 +266,15 @@ fn the_smash_effects_are_bounded() {
     valid(&alone(apply_row(1)));
     valid(&alone(apply_row(10)));
     for stacks in [0, 11] {
-        refused_at(&alone(apply_row(stacks)), &format!("{at}.stacks"), "1 to 10");
+        refused_at(
+            &alone(apply_row(stacks)),
+            &format!("{at}.stacks"),
+            "1 to 10",
+        );
     }
-    valid(&alone(json!({ "type": "smash_effect", "effect": { "type": "harvest" } })));
+    valid(&alone(
+        json!({ "type": "smash_effect", "effect": { "type": "harvest" } }),
+    ));
     parse_error(&alone(
         json!({ "type": "smash_effect", "effect": { "type": "harvest", "x": 1 } }),
     ));
@@ -291,14 +308,28 @@ fn the_trigger_additions_are_bounded() {
     let at = format!("{K0}[0].effects[0]");
     let one = |e: Value| alone(trigger(vec![e]));
     for (effect, key, good, bad) in [
-        (json!({ "type": "speed_pct", "pct": 1 }), "pct", [1, 800], [0, 801]),
-        (json!({ "type": "soul_heal_pct", "pct": 1 }), "pct", [101, 1000], [100, 1001]),
+        (
+            json!({ "type": "speed_pct", "pct": 1 }),
+            "pct",
+            [1, 800],
+            [0, 801],
+        ),
+        (
+            json!({ "type": "soul_heal_pct", "pct": 1 }),
+            "pct",
+            [101, 1000],
+            [100, 1001],
+        ),
     ] {
         for g in good {
             valid(&one(with(effect.clone(), key, json!(g))));
         }
         for b in bad {
-            refused_at(&one(with(effect.clone(), key, json!(b))), &format!("{at}.{key}"), "");
+            refused_at(
+                &one(with(effect.clone(), key, json!(b))),
+                &format!("{at}.{key}"),
+                "",
+            );
         }
     }
     let extend = |ticks: u32, max_ticks: u32| {
@@ -360,7 +391,11 @@ fn the_trigger_names_each_effect_once_and_never_panics() {
     valid(&alone(trigger(six.clone())));
     let mut seven = six;
     seven.push(all[8].clone());
-    refused_at(&alone(trigger(seven)), &format!("{K0}[0].effects"), "1 to 6 effects");
+    refused_at(
+        &alone(trigger(seven)),
+        &format!("{K0}[0].effects"),
+        "1 to 6 effects",
+    );
     refused_at(
         &alone(trigger(vec![all[3].clone(), all[8].clone()])),
         &format!("{K0}[0]"),
@@ -370,10 +405,18 @@ fn the_trigger_names_each_effect_once_and_never_panics() {
 
 #[test]
 fn the_trigger_start_is_the_paths() {
-    let counter_start = with(trigger(vec![json!({ "type": "super_armour" })]), "start", json!("counter"));
+    let counter_start = with(
+        trigger(vec![json!({ "type": "super_armour" })]),
+        "start",
+        json!("counter"),
+    );
     valid(&alone(counter_start.clone()));
-    let later_same = json!({ "type": "giant_trigger", "ticks": 700, "start": "counter", "effects": [] });
-    valid(&file_with(vec![counter_start.clone()], Some(vec![later_same])));
+    let later_same =
+        json!({ "type": "giant_trigger", "ticks": 700, "start": "counter", "effects": [] });
+    valid(&file_with(
+        vec![counter_start.clone()],
+        Some(vec![later_same]),
+    ));
     let later_other =
         json!({ "type": "giant_trigger", "ticks": 700, "start": "full_gauge", "effects": [] });
     refused_at(

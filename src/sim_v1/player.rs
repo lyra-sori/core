@@ -564,8 +564,8 @@ fn strike(
     let smash = if last_press_smash(&s.player.combo) {
         stage
             .weapon()
-            .and_then(|w| w.smash)
-            .map(|effect| match effect {
+            .and_then(|w| w.smash.as_ref())
+            .map(|effect| match *effect {
                 SmashEffect::Pull { distance, ticks } => Smash::Pull(Pull {
                     distance: distance.0,
                     ticks,
@@ -579,6 +579,8 @@ fn strike(
                 // Never reached: `reap` needs sim_version 2 (the weapon validator refuses it
                 // below), so no frozen run holds it. The arm keeps the closed list exhaustive.
                 SmashEffect::Reap { .. } => Smash::Bleed,
+                // Never reached either: `harvest` and `apply_row` need sim_version 2 as well.
+                SmashEffect::Harvest {} | SmashEffect::ApplyRow { .. } => Smash::Bleed,
             })
     } else {
         None

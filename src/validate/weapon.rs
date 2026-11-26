@@ -189,6 +189,25 @@ impl<'a> Ctx<'a> {
             SmashEffect::Stun { ticks } => {
                 self.within("ticks", i64::from(ticks), 1, i64::from(MAX_STUN_TICKS));
             }
+            SmashEffect::Harvest {} => {
+                if self.sim_version < 2 {
+                    self.fail("harvest needs sim_version 2");
+                }
+            }
+            SmashEffect::ApplyRow { ref row, stacks } => {
+                if self.sim_version < 2 {
+                    self.fail("apply_row needs sim_version 2");
+                }
+                if !registry::is_well_formed(row.as_str()) {
+                    self.key("row", |c| c.fail("not a valid ID (lowercase snake_case)"));
+                }
+                self.within(
+                    "stacks",
+                    i64::from(stacks),
+                    1,
+                    i64::from(crate::statuses::MAX_ROW_STACK_CAP),
+                );
+            }
             SmashEffect::Reap { stacks, boss_pct } => {
                 if self.sim_version < 2 {
                     self.fail("reap needs sim_version 2");

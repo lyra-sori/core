@@ -491,19 +491,23 @@ pub(super) fn strike(
     let smash = if last_press_smash(&s.players[me].combo) {
         stage
             .weapon_of(s, me)
-            .and_then(|w| w.smash)
-            .map(|effect| match effect {
-                SmashEffect::Pull { distance, ticks } => Smash::Pull(Pull {
+            .and_then(|w| w.smash.as_ref())
+            .and_then(|effect| match *effect {
+                SmashEffect::Pull { distance, ticks } => Some(Smash::Pull(Pull {
                     distance: distance.0,
                     ticks,
-                }),
-                SmashEffect::Knockback { distance, ticks } => Smash::Knockback(Pull {
+                })),
+                SmashEffect::Knockback { distance, ticks } => Some(Smash::Knockback(Pull {
                     distance: distance.0,
                     ticks,
-                }),
-                SmashEffect::Bleed {} => Smash::Bleed,
-                SmashEffect::Stun { ticks } => Smash::Stun { ticks },
-                SmashEffect::Reap { stacks, boss_pct } => Smash::Reap { stacks, boss_pct },
+                })),
+                SmashEffect::Bleed {} => Some(Smash::Bleed),
+                SmashEffect::Stun { ticks } => Some(Smash::Stun { ticks }),
+                SmashEffect::Reap { stacks, boss_pct } => Some(Smash::Reap { stacks, boss_pct }),
+                // Dormant (ADR-SIM-9 point 5): no `Smash` state carries them, so the swing has no
+                // smash effect; the pack check refuses a pack that names either until its rule
+                // ships.
+                SmashEffect::Harvest {} | SmashEffect::ApplyRow { .. } => None,
             })
     } else {
         None

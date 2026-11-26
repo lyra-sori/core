@@ -507,7 +507,7 @@ pub(super) fn check_style_grants(
                             continue;
                         }
                         StyleKind::SmashEffect { effect } => {
-                            tree.smash = Some(*effect);
+                            tree.smash = Some(effect.clone());
                             "effect"
                         }
                         StyleKind::ChargeSooner { step, pct } => {

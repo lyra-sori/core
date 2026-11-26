@@ -128,7 +128,7 @@ pub(crate) fn weapon_with_style(base: &Weapon, style: &Style, taken: usize) -> W
                 StyleKind::ReplaceStep { step, grant } => {
                     grant_step(&mut weapon, step, grant);
                 }
-                StyleKind::SmashEffect { effect } => weapon.smash = Some(*effect),
+                StyleKind::SmashEffect { effect } => weapon.smash = Some(effect.clone()),
                 StyleKind::Repeat {
                     step,
                     after_ticks,

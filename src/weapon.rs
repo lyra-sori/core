@@ -296,7 +296,7 @@ fn is_zero_u16(v: &u16) -> bool {
 
 /// What a smash (a step reached by `smash`) does to every enemy it hits: one
 /// of a closed list built into `core`, its numbers in JSON (ADR-CONT-1).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SmashEffect {
     /// The enemy hit is drawn toward the main character, at most `distance`, over `ticks`, and
@@ -334,5 +334,17 @@ pub enum SmashEffect {
         stacks: u32,
         #[schemars(range(min = 0, max = crate::validate::limits::MAX_REAP_BOSS_PCT))]
         boss_pct: u32,
+    },
+    /// The enemy a smash hit leaves dead is harvested: a soul rises from it. No numbers: the
+    /// soul's fill and heal come from the style's `per_soul` and the rules. Dormant until its
+    /// rule ships (the pack check refuses it). Needs `sim_version` 2 (ADR-SIM-9).
+    Harvest {},
+    /// The enemy hit takes `stacks` stacks of the statuses-table row `row`, a content row (not one
+    /// of the eight built-ins); the row's own cap holds them again. 1 to
+    /// `MAX_ROW_STACK_CAP`. Dormant until its rule ships. Needs `sim_version` 2 (ADR-SIM-9).
+    ApplyRow {
+        row: ContentId,
+        #[schemars(range(min = 1, max = crate::statuses::MAX_ROW_STACK_CAP))]
+        stacks: u32,
     },
 }

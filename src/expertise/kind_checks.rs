@@ -110,6 +110,13 @@ pub(super) fn check_gauge(issue: &mut impl FnMut(String, String), at: &str, g: &
 /// One slot per `SpiritEffect` variant (`name()` is the slot; a test keeps it equal to the schema's).
 pub(super) const SPIRIT_EFFECT_KINDS: usize = 11;
 
+/// One slot per `TriggerEffect` variant (`name()` is the slot; a test keeps it equal to the schema's).
+/// The per-list cap `MAX_TRIGGER_EFFECTS` is a design bound, not this count.
+pub(super) const TRIGGER_EFFECT_KINDS: usize = 10;
+
+/// One slot per `CounterEffect` variant (`name()` is the slot; a test keeps it equal to the schema's).
+pub(super) const COUNTER_EFFECT_KINDS: usize = 11;
+
 /// A spirit's numbers, each in its own range; a level names an effect once.
 pub(super) fn check_spirit(issue: &mut impl FnMut(String, String), at: &str, s: &Spirit) {
     if !(1..=u32::from(MAX_SPIRIT_DECAY_TICKS)).contains(&s.decay_ticks) {
