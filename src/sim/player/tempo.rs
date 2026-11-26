@@ -3,8 +3,69 @@
 use super::last_press_smash;
 use crate::event::DomainEvent;
 use crate::id::EntityId;
+use crate::limits::{STEP_FLAG_ACCENT, STEP_FLAG_ON_BEAT};
 use crate::sim::World;
 use crate::sim::state::{PlayerIdx, State};
+
+/// Where `me`'s own beat is now: the ticks since its anchor, modulo the period (`period` is at
+/// least 3, `beat_fold` holds it). A step that starts reads it as the player's update sees the
+/// tick (ADR-SIM-9).
+fn beat_phase(s: &State, me: PlayerIdx, period: u16) -> u16 {
+    let ticks = s.tick.saturating_sub(s.players[me].combat.beat_anchor);
+    // The remainder is below the period, a `u16`.
+    u16::try_from(ticks % u32::from(period.max(1))).unwrap_or(0)
+}
+
+/// Whether a step that starts now is on the beat: its phase is 0 to `window` ticks after the
+/// beat, both ends in. None after one bool test for a run that names no beat.
+pub(super) fn beat_on(stage: &World, s: &State, me: PlayerIdx) -> bool {
+    stage
+        .beat_of(s, me)
+        .is_some_and(|b| beat_phase(s, me, b.period) <= b.window)
+}
+
+/// Whether a press taken now waits for the next beat: the `snap` ticks before it (the beat's own
+/// tick is not among them). None after one bool test for a run that names no beat.
+pub(super) fn beat_holds(stage: &World, s: &State, me: PlayerIdx) -> bool {
+    stage.beat_of(s, me).is_some_and(|b| {
+        b.snap > 0 && beat_phase(s, me, b.period) >= b.period.saturating_sub(b.snap)
+    })
+}
+
+/// The percent an on-beat step adds to every hit it deals (additive, as the spirit's and the
+/// counter's terms are), 0 for a step that is not on the beat.
+pub(super) fn beat_bonus_pct(stage: &World, s: &State, me: PlayerIdx) -> u32 {
+    if s.players[me].combat.step_flags & STEP_FLAG_ON_BEAT == 0 {
+        return 0;
+    }
+    stage.beat_of(s, me).map_or(0, |b| b.on_beat_pct)
+}
+
+/// The percent an accent step widens the box its attack starts with, 0 for any other step.
+pub(super) fn accent_range_pct(stage: &World, s: &State, me: PlayerIdx) -> u32 {
+    if s.players[me].combat.step_flags & STEP_FLAG_ACCENT == 0 {
+        return 0;
+    }
+    stage.accent_of(s, me).map_or(0, |a| a.range_pct)
+}
+
+/// The percent an accent step adds to every stagger fill it credits (100 doubles it), 0 for any
+/// other step. None after one bool test for a run that names no accent.
+pub(in crate::sim) fn accent_stagger_pct(stage: &World, s: &State, me: PlayerIdx) -> u32 {
+    if !stage.has_accent || s.players[me].combat.step_flags & STEP_FLAG_ACCENT == 0 {
+        return 0;
+    }
+    stage.accent_of(s, me).map_or(0, |a| a.stagger_pct)
+}
+
+/// `me`'s beat and count start over: at a style pick and at every tick the player is not up, so
+/// the beat counts from the tick of the stand to within one tick.
+pub(in crate::sim) fn beat_restart(s: &mut State, me: PlayerIdx) {
+    let tick = s.tick;
+    let c = &mut s.players[me].combat;
+    c.beat_anchor = tick;
+    c.accent_count = 0;
+}
 
 /// Whether the combo of `me` ends on a smash pressed at full stacks and its tempo carries them:
 /// the smash is the last press, the stacks are full (a smash below full has ended them at the
@@ -118,7 +179,8 @@ pub(super) fn tempo_on_smash(
 
 /// A friendly swing of player `owner`'s combo hit `n` enemies this tick: a step that hit adds one
 /// stack to the combo tempo its style grants, up to `max_stacks`, however many it hit. A smash,
-/// a downed player and a style without a tempo add none.
+/// a downed player and a style without a tempo add none; with `on_beat_only` a step off the
+/// beat adds none either.
 pub(in crate::sim) fn tempo_from_hits(
     stage: &World,
     s: &mut State,
@@ -136,6 +198,10 @@ pub(in crate::sim) fn tempo_from_hits(
     let Some(g) = stage.tempo_of(s, me) else {
         return;
     };
+    // A tempo that counts only the beat gets no stack from a step off it, whatever it hit.
+    if g.on_beat_only && p.combat.step_flags & STEP_FLAG_ON_BEAT == 0 {
+        return;
+    }
     let max = g.max_stacks;
     let c = &mut s.players[me].combat;
     if c.combo_tempo < max {

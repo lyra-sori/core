@@ -421,7 +421,13 @@ pub(super) fn fill(
         Some(fx) if fx.stagger_pct > 100 => value.saturating_mul(fx.stagger_pct) / 100,
         _ => value,
     };
-    // The breaker's factor composes with it, the counter's first, each truncated.
+    // An accent step's fill is larger by its percent, after the counter's factor and before the
+    // breaker's, each truncated.
+    let value = match super::player::accent_stagger_pct(stage, s, me) {
+        0 => value,
+        pct => value.saturating_mul(100u32.saturating_add(pct)) / 100,
+    };
+    // The breaker's factor composes with them, the counter's first, each truncated.
     let value = super::player::breaker_fill(stage, s, me, value);
     let t = &stage.tuning;
     let Some(g) = gauge_of(s, target) else {

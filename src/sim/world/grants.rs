@@ -180,12 +180,13 @@ pub(crate) struct TempoGrant {
     /// A combo that ends on a full-stack smash leaves the stacks at a reset that is not the window
     /// running out (`player::tempo_carries`).
     pub carry_at_full: bool,
-    /// A stack comes only from an on-beat step. Read by no rule yet.
+    /// A stack comes only from an on-beat step (`player::tempo_from_hits`).
     pub on_beat_only: bool,
 }
 
 /// A style's beat resolved once: the latest naming's numbers and each effect folded into its field,
-/// every number inside its cap (ADR-SVC-1). Read by no rule yet.
+/// every number inside its cap (ADR-SVC-1). The rules read all but `song_ticks` and `song_below`,
+/// which no rule reads yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct BeatGrant {
     pub period: u16,
@@ -196,7 +197,8 @@ pub(crate) struct BeatGrant {
     pub song_below: bool,
 }
 
-/// A style's accent resolved once, every number inside its cap. Read by no rule yet.
+/// A style's accent resolved once, every number inside its cap. The rules read all but `spin`,
+/// which no rule reads yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AccentGrant {
     pub every: u8,

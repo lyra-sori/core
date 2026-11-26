@@ -1688,11 +1688,14 @@ pub enum DormantName {
     TriggerSoulHealPct,
     TriggerStartCounter,
     CounterHarvestOnKill,
+    BeatSongTicks,
+    BeatSongBelow,
+    AccentSpin,
 }
 
 impl DormantName {
     /// Every name, in the order of `tag`.
-    pub const ALL: [DormantName; 20] = [
+    pub const ALL: [DormantName; 23] = [
         DormantName::StatusApply,
         DormantName::StatusTune,
         DormantName::Beat,
@@ -1713,6 +1716,9 @@ impl DormantName {
         DormantName::TriggerSoulHealPct,
         DormantName::TriggerStartCounter,
         DormantName::CounterHarvestOnKill,
+        DormantName::BeatSongTicks,
+        DormantName::BeatSongBelow,
+        DormantName::AccentSpin,
     ];
 
     /// The name as a guard test lists it: the kind, then `.` and the effect or field.
@@ -1738,21 +1744,25 @@ impl DormantName {
             DormantName::TriggerSoulHealPct => "giant_trigger.soul_heal_pct",
             DormantName::TriggerStartCounter => "giant_trigger.start_counter",
             DormantName::CounterHarvestOnKill => "counter_bonus.harvest_on_kill",
+            DormantName::BeatSongTicks => "beat.song_ticks",
+            DormantName::BeatSongBelow => "beat.song_below",
+            DormantName::AccentSpin => "accent.spin",
         }
     }
 
     /// Whether its rule has shipped: `true` for `StatusApply` and `SmashApplyRow` (the status row
-    /// engine), `SmashHarvest` and `GaugePerSoul` (the harvest soul) and the six names of the
-    /// reaper form (the trigger's `speed_pct`, `harvest_extend`, `rally` and `soul_heal_pct`, the
-    /// counter start and `harvest_on_kill`), `false` for the other five today.
+    /// engine), `SmashHarvest` and `GaugePerSoul` (the harvest soul), the six names of the reaper
+    /// form (the trigger's `speed_pct`, `harvest_extend`, `rally` and `soul_heal_pct`, the counter
+    /// start and `harvest_on_kill`) and `Beat`, `Accent` and `TempoOnBeatOnly` (the shared beat),
+    /// `false` for the others today, the song effects and the accent's spin among them.
     pub fn shipped(self) -> bool {
         match self {
             DormantName::StatusApply => true,
             DormantName::StatusTune => false,
-            DormantName::Beat => false,
-            DormantName::Accent => false,
+            DormantName::Beat => true,
+            DormantName::Accent => true,
             DormantName::StoredFinisher => false,
-            DormantName::TempoOnBeatOnly => false,
+            DormantName::TempoOnBeatOnly => true,
             DormantName::WeaponSongs => false,
             DormantName::GaugePerSong => false,
             DormantName::MarkCap => false,
@@ -1767,6 +1777,9 @@ impl DormantName {
             DormantName::TriggerSoulHealPct => true,
             DormantName::TriggerStartCounter => true,
             DormantName::CounterHarvestOnKill => true,
+            DormantName::BeatSongTicks => false,
+            DormantName::BeatSongBelow => false,
+            DormantName::AccentSpin => false,
         }
     }
 
@@ -1793,6 +1806,9 @@ impl DormantName {
             DormantName::TriggerSoulHealPct => "the effect soul_heal_pct is not built yet",
             DormantName::TriggerStartCounter => "the field start counter is not built yet",
             DormantName::CounterHarvestOnKill => "the effect harvest_on_kill is not built yet",
+            DormantName::BeatSongTicks => "the effect song_ticks is not built yet",
+            DormantName::BeatSongBelow => "the effect song_below is not built yet",
+            DormantName::AccentSpin => "the effect spin is not built yet",
         }
     }
 
@@ -1828,8 +1844,23 @@ impl DormantName {
         match kind {
             StyleKind::StatusApply(_) => found.push((DormantName::StatusApply, String::new())),
             StyleKind::StatusTune(_) => found.push((DormantName::StatusTune, String::new())),
-            StyleKind::Beat(_) => found.push((DormantName::Beat, String::new())),
-            StyleKind::Accent(_) => found.push((DormantName::Accent, String::new())),
+            StyleKind::Beat(b) => {
+                found.push((DormantName::Beat, String::new()));
+                for (i, effect) in b.effects.iter().enumerate() {
+                    let name = match effect {
+                        BeatEffect::SongTicks { .. } => DormantName::BeatSongTicks,
+                        BeatEffect::SongBelow {} => DormantName::BeatSongBelow,
+                    };
+                    found.push((name, format!(".effects[{i}]")));
+                }
+            }
+            StyleKind::Accent(a) => {
+                found.push((DormantName::Accent, String::new()));
+                for (i, effect) in a.effects.iter().enumerate() {
+                    let AccentEffect::Spin { .. } = effect;
+                    found.push((DormantName::AccentSpin, format!(".effects[{i}]")));
+                }
+            }
             StyleKind::StoredFinisher(_) => {
                 found.push((DormantName::StoredFinisher, String::new()));
             }
