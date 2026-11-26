@@ -249,8 +249,15 @@ pub(crate) struct Stagger {
 }
 
 /// A companion or an enemy: a movement and a rule list (ADR-SIM-4 tier 1).
+///
+/// `repr(C)` keeps the fields in the order declared. With the compiler's free reordering the
+/// hand-written `clone` built the 520-byte status store in a temporary and copied it into the
+/// slot: one more `memcpy` per agent on the first fill of a rollback ring (ADR-SIM-6, ADR-NET-1).
+/// In declared order the clone is built in the slot. Memory layout only: the hash, the savepoint
+/// and the codec name each field, so no encoded byte moves.
 #[derive(Debug)]
 #[cfg_attr(test, derive(PartialEq))]
+#[repr(C)]
 pub(crate) struct AgentState {
     pub id: EntityId,
     /// Its definition in the run's `AgentDefs`.
