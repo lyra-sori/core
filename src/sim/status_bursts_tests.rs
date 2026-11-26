@@ -983,3 +983,190 @@ fn an_entry_whose_row_the_table_lacks_bursts_but_spreads_and_reports_nothing() {
         0
     );
 }
+
+// ---- K. The tuned fields through a checked pack ----
+
+fn apply_r1() -> Value {
+    json!({ "type": "status_apply", "row": "r1", "on": "normal_hit", "stacks": 1 })
+}
+
+/// A pack the check accepts: `r1` is applied by a normal hit and tuned by `fields`; `edit` may
+/// change the table first.
+fn checked(fields: Value, edit: impl FnOnce(&mut Vec<Value>)) -> Setup {
+    let mut rows = table();
+    edit(&mut rows);
+    Setup::new(vec![apply_r1(), tune("r1", fields)]).status_rows(rows)
+}
+
+fn r1_slots(r: &mut Rig) -> Vec<(u8, u32)> {
+    st(&mut r.e).enemies[0]
+        .statuses
+        .content
+        .iter()
+        .map(|c| (c.stacks, c.ticks_left))
+        .collect()
+}
+
+#[test]
+fn a_tuned_stack_cap_and_ticks_hold_through_a_checked_pack() {
+    let mut r = rig(
+        &checked(json!({ "stack_cap": 5, "ticks_pct": 150 }), |_| {}),
+        1,
+    );
+    let me = id_of(&mut r, 0);
+    for _ in 0..6 {
+        apply(&mut r, Who::Enemy(0), R1, 1, me, 1);
+    }
+    assert_eq!(
+        r1_slots(&mut r),
+        vec![(5, 150)],
+        "cap 5 (untuned 1), 100 ticks x 150%"
+    );
+    let mut plain = rig(&Setup::new(vec![]).status_rows(table()), 1);
+    let me = id_of(&mut plain, 0);
+    for _ in 0..6 {
+        apply(&mut plain, Who::Enemy(0), R1, 1, me, 1);
+    }
+    assert_eq!(r1_slots(&mut plain), vec![(1, 100)], "untuned");
+}
+
+#[test]
+fn a_tuned_vulnerability_raises_the_next_hit() {
+    let rows = |t: &mut Vec<Value>| t[4]["vulnerable_pct"] = json!(20);
+    let mut r = rig(&checked(json!({ "vulnerable_pct": true }), rows), 1);
+    let me = id_of(&mut r, 0);
+    apply(&mut r, Who::Enemy(0), R1, 1, me, 1);
+    let ev = strike(&mut r, Who::Enemy(0), 1_000, false);
+    let dealt = ev.iter().find_map(|e| match e {
+        DomainEvent::Hit { damage, .. } => Some(*damage),
+        _ => None,
+    });
+    assert_eq!(dealt, Some(1_200), "a 1,000 hit on a vulnerable holder");
+}
+
+#[test]
+fn a_tuned_pulse_hurts_at_sixty_and_one_hundred_twenty() {
+    let rows = |t: &mut Vec<Value>| {
+        t[4]["pulse"] = json!({ "every_ticks": 60, "damage_pct": 30, "targets": ["regular"] })
+    };
+    let mut r = rig(
+        &checked(json!({ "pulse": true, "ticks_pct": 300 }), rows),
+        1,
+    );
+    r.hps = vec![1_000_000];
+    let me = id_of(&mut r, 0);
+    apply(&mut r, Who::Enemy(0), R1, 1, me, 1_000);
+    r.idle(120);
+    let pulses: Vec<u32> = r
+        .log
+        .iter()
+        .filter(|(_, e)| matches!(e, DomainEvent::Hit { damage: 300, .. }))
+        .map(|(t, _)| *t)
+        .collect();
+    assert_eq!(pulses, vec![60, 120]);
+}
+
+// ---- L. Contagion, end to end ----
+
+#[test]
+fn contagion_passes_from_the_dead_to_the_crowd_one_hop_a_tick() {
+    let kinds = vec![
+        json!({ "type": "status_apply", "row": "infection", "on": "normal_hit", "stacks": 1 }),
+        tune("infection", json!({ "spread_count": 3 })),
+    ];
+    let mut r = scene(
+        &Setup::new(kinds).status_rows(table()),
+        &[30, 40, 45],
+        1_000,
+    );
+    r.hps[1] = 200;
+    r.place();
+    hold(&mut r, 1, INFECTION, 1, 500);
+    die(&mut r, 0, &[(INFECTION, 1_000)]);
+    r.tick(Input::default());
+    let p0 = id_of(&mut r, 0).0;
+    let ids: Vec<u32> = r.foes.iter().map(|f| f.0).collect();
+    let id = |k: usize| ids[k];
+    assert_eq!(
+        story(&r, 1),
+        vec![
+            format!("hit {} 300 by Some({p0})", id(1)),
+            format!("died {} by Some({p0})", id(1)),
+            format!("hit {} 300 by Some({p0})", id(2)),
+            format!("hit {} 300 by Some({p0})", id(3)),
+            format!("applied {} infection 1 300 Some({p0})", id(2)),
+            format!("applied {} infection 1 300 Some({p0})", id(3)),
+            format!("burst r12288 infection by {p0} dmg 300 hit 3 spread 2"),
+        ]
+    );
+    let q = queued(&mut r);
+    assert_eq!(
+        q.len(),
+        1,
+        "the dead neighbour's own entry waits for the next tick"
+    );
+    assert_eq!(
+        (q[0].row, q[0].power, q[0].spread_count),
+        (INFECTION, 500, 3)
+    );
+    r.tick(Input::default());
+    assert_eq!(
+        story(&r, 2),
+        vec![
+            format!("hit {} 150 by Some({p0})", id(2)),
+            format!("hit {} 150 by Some({p0})", id(3)),
+            format!("burst r12288 infection by {p0} dmg 150 hit 2 spread 0"),
+        ]
+    );
+    assert_eq!(queued(&mut r), vec![]);
+}
+
+// ---- M. Dormancy and the savepoint ----
+
+#[test]
+fn the_bundled_pack_names_no_content_row() {
+    let mut r = rig(&Setup::new(vec![]), 1);
+    assert!(!with(&mut r, |w, _| w.has_status_table));
+    assert_eq!(
+        crate::statuses::Statuses::bundled().rows().len(),
+        crate::limits::MAX_BUILTIN_SLOTS
+    );
+}
+
+#[test]
+fn entries_at_every_decoder_maximum_survive_a_savepoint_and_play_alike() {
+    let setup = setup(vec![]);
+    let mut a = scene(&setup, &[30, 40], 1_000_000);
+    a.hps[0] = 0;
+    a.place();
+    let me = id_of(&mut a, 0);
+    let at = st(&mut a.e).enemies[0].at;
+    for row in [INFECTION, 63] {
+        push_entry(
+            &mut a,
+            StatusBurst {
+                applier: me,
+                row,
+                at,
+                power: 1_000_000,
+                radius: 128,
+                damage_pct: 1_000,
+                spread_count: 4,
+                spread_radius: 128,
+                spread_stacks: 20,
+            },
+        );
+    }
+    st(&mut a.e).status_drops = 9;
+    let mut b = restored_rig(&a, &setup);
+    assert_eq!(st(&mut b.e).status_drops, 9);
+    assert_eq!(queued(&mut b), queued(&mut a));
+    assert_eq!(a.e.state_hash(), b.e.state_hash());
+    for tick in 0..120 {
+        a.e.step(&[Input::default(); 3]);
+        b.e.step(&[Input::default(); 3]);
+        assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
+    }
+    assert_eq!(queued(&mut a), vec![], "both resolved the entries");
+    assert_eq!(queued(&mut b), vec![]);
+}
