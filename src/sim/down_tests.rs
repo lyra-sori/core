@@ -157,6 +157,9 @@ mod snip_tests;
 #[path = "cull_tests.rs"]
 mod cull_tests;
 
+#[path = "scythe_kinds_tests.rs"]
+mod scythe_kinds_tests;
+
 // ---- The play: a rig on the Sword ----
 
 use super::state::{PlayerIdx, State};
