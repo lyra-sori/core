@@ -5,10 +5,10 @@ use serde::{Deserialize, Serialize};
 
 use super::style::step_ref;
 use super::{
-    MAX_CHARGE_SOONER_PCT, MAX_COUNTED_PRESSES, MAX_CULL_PCT, MAX_CULL_VULNERABLE_TICKS,
-    MAX_HOLD_MOVE_PCT, MAX_ORB_BREAK_PCT, MAX_PROC_PCT, MAX_REPEAT_AFTER_TICKS,
-    MAX_REPEAT_BLEED_STACKS, MAX_RUNE_SURGE_STEPS, MAX_SMASH_REPEATS, MAX_SPIRIT_BLEED_STACKS,
-    MAX_VULNERABLE_AFTER_TICKS, REPEAT_BLEED_INTERVAL_TICKS,
+    MAX_BEAT_PERIOD, MAX_CHARGE_SOONER_PCT, MAX_COUNTED_PRESSES, MAX_CULL_PCT,
+    MAX_CULL_VULNERABLE_TICKS, MAX_HOLD_MOVE_PCT, MAX_ORB_BREAK_PCT, MAX_PROC_PCT,
+    MAX_REPEAT_AFTER_TICKS, MAX_REPEAT_BLEED_STACKS, MAX_RUNE_SURGE_STEPS, MAX_SMASH_REPEATS,
+    MAX_SPIRIT_BLEED_STACKS, MAX_VULNERABLE_AFTER_TICKS, REPEAT_BLEED_INTERVAL_TICKS,
 };
 use crate::attack::AttackRef;
 use crate::event::Press;
@@ -410,6 +410,142 @@ pub enum StyleKind {
     /// field it names replaces the same field of an earlier level, the flags stay on once named.
     /// At least one field besides `row`. Dormant until its rule ships. `sim_version` 2 only.
     StatusTune(StatusTune),
+    /// The Recorder's beat: a tick pulse of `period_ticks`, an on-beat window and a snap, and a
+    /// percent more damage on every hit of an on-beat step. Its numbers are restated at every
+    /// level that names it (a level validates alone) and replace the earlier ones; its effects
+    /// each replace the same effect of an earlier level. Dormant until its rule ships.
+    /// `sim_version` 2 only.
+    Beat(Beat),
+    /// Every `every`th on-beat step is an accent: a wider, staggering hit, and with the `spin`
+    /// effect a ring around the player. Needs a `beat` at or before its level. Dormant until
+    /// its rule ships. `sim_version` 2 only.
+    Accent(Accent),
+    /// A smash path the style stores instead of releasing: up to `slots` stored finishers a lone
+    /// B releases. Dormant until its rule ships. `sim_version` 2 only.
+    StoredFinisher(StoredFinisher),
+}
+
+/// The beat's numbers, every one bounded by the validator and clamped again when the world is
+/// built (ADR-SVC-1).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Beat {
+    /// Ticks between two beats: 3 to `MAX_BEAT_PERIOD`.
+    #[schemars(range(min = 3, max = MAX_BEAT_PERIOD))]
+    pub period_ticks: u32,
+    /// Ticks either side of a beat that count as on the beat: 1 to `MAX_BEAT_PERIOD`, below half
+    /// the period.
+    #[schemars(range(min = 1, max = MAX_BEAT_PERIOD))]
+    pub window_ticks: u32,
+    /// Ticks either side of a beat a press is pulled onto it (0: no snap): 0 to
+    /// `MAX_BEAT_PERIOD`, below half the period.
+    #[schemars(range(min = 0, max = MAX_BEAT_PERIOD))]
+    pub snap_ticks: u32,
+    /// The percent more damage on every hit of an on-beat step: 1 to `MAX_PCT`.
+    #[schemars(range(min = 1, max = MAX_PCT))]
+    pub on_beat_pct: u32,
+    /// What the beat adds, each variant at most once; 0 to `MAX_BEAT_EFFECTS` entries.
+    pub effects: Vec<BeatEffect>,
+}
+
+/// What a beat adds: a closed list built into `core`, each bounded alone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum BeatEffect {
+    /// The ticks a played song gains: 1 to `MAX_SONG_TICKS`.
+    SongTicks {
+        #[schemars(range(min = 1, max = crate::limits::MAX_SONG_TICKS))]
+        ticks: u32,
+    },
+    /// The on-beat smash also plays the song one step shorter.
+    SongBelow {},
+}
+
+impl BeatEffect {
+    pub(super) fn name(&self) -> usize {
+        match self {
+            BeatEffect::SongTicks { .. } => 0,
+            BeatEffect::SongBelow {} => 1,
+        }
+    }
+}
+
+/// What an accent counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AccentCounts {
+    /// The on-beat steps.
+    OnBeat,
+}
+
+/// The accent's numbers, every one bounded by the validator and clamped again when the world is
+/// built (ADR-SVC-1).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Accent {
+    /// Every this many counted steps: 2 to `MAX_ACCENT_EVERY`.
+    #[schemars(range(min = 2, max = u32::from(crate::limits::MAX_ACCENT_EVERY)))]
+    pub every: u32,
+    pub counts: AccentCounts,
+    /// A percent wider hit box: 0 to `MAX_RANGE_PCT`; absent when 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[schemars(range(min = 0, max = MAX_RANGE_PCT))]
+    pub range_pct: u32,
+    /// A percent more stagger fill (100 is double): 0 to `MAX_PCT`; absent when 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[schemars(range(min = 0, max = MAX_PCT))]
+    pub stagger_pct: u32,
+    /// What the accent adds, each variant at most once; 0 to `MAX_ACCENT_EFFECTS` entries.
+    pub effects: Vec<AccentEffect>,
+}
+
+/// What an accent adds: a closed list built into `core`, each bounded alone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AccentEffect {
+    /// A ring around the player of `damage_pct` percent of the hit's damage.
+    Spin {
+        #[schemars(range(min = 1, max = MAX_BURST_RADIUS_PX))]
+        radius_px: u32,
+        #[schemars(range(min = 1, max = MAX_PCT))]
+        damage_pct: u32,
+        damage_type: crate::attack::DamageType,
+    },
+}
+
+impl AccentEffect {
+    pub(super) fn name(&self) -> usize {
+        match self {
+            AccentEffect::Spin { .. } => 0,
+        }
+    }
+}
+
+/// The stored finisher's numbers, every one bounded by the validator and clamped again when the
+/// world is built (ADR-SVC-1).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StoredFinisher {
+    /// The one path stored: 2 to `MAX_COMBO_DEPTH` presses, ending in a smash. Later levels
+    /// restate the first naming's.
+    pub step: StepRef,
+    /// The stored finishers held at most: 1 to `MAX_STORED_SLOTS`. Never lower at a later level.
+    #[schemars(range(min = 1, max = u32::from(crate::limits::MAX_STORED_SLOTS)))]
+    pub slots: u32,
+    /// The release also puts the foes to sleep (present only when true).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub counter_lull: bool,
+    /// A percent more ticks on the stored release's song: 1 to `MAX_PCT`; absent when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = MAX_PCT))]
+    pub song_pct: Option<u32>,
+    /// A full gauge keeps the slot (present only when true); needs a gauge at or before the level.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub with_full_gauge: bool,
+}
+
+fn is_zero(v: &u32) -> bool {
+    *v == 0
 }
 
 /// Which hits a `status_apply` rides.
@@ -674,11 +810,14 @@ pub enum StyleKindName {
     RepeatPoise,
     StatusApply,
     StatusTune,
+    Beat,
+    Accent,
+    StoredFinisher,
 }
 
 impl StyleKindName {
     /// Every kind, in `StyleKind`'s declaration order (a test keeps it equal to the schema's).
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 28] = [
         Self::ReplaceStep,
         Self::SmashEffect,
         Self::Repeat,
@@ -704,6 +843,9 @@ impl StyleKindName {
         Self::RepeatPoise,
         Self::StatusApply,
         Self::StatusTune,
+        Self::Beat,
+        Self::Accent,
+        Self::StoredFinisher,
     ];
 
     /// The kind's `type` tag in the JSON.
@@ -734,6 +876,9 @@ impl StyleKindName {
             Self::RepeatPoise => "repeat_poise",
             Self::StatusApply => "status_apply",
             Self::StatusTune => "status_tune",
+            Self::Beat => "beat",
+            Self::Accent => "accent",
+            Self::StoredFinisher => "stored_finisher",
         }
     }
 }
@@ -767,6 +912,9 @@ impl StyleKind {
             Self::RepeatPoise { .. } => StyleKindName::RepeatPoise,
             Self::StatusApply(_) => StyleKindName::StatusApply,
             Self::StatusTune(_) => StyleKindName::StatusTune,
+            Self::Beat(_) => StyleKindName::Beat,
+            Self::Accent(_) => StyleKindName::Accent,
+            Self::StoredFinisher(_) => StyleKindName::StoredFinisher,
         }
     }
 }
@@ -979,8 +1127,9 @@ pub struct ComboTempo {
     /// The most stacks the player holds. 1 to `MAX_TEMPO_STACKS`.
     #[schemars(range(min = 1, max = MAX_TEMPO_STACKS))]
     pub max_stacks: u32,
-    /// What the stacks do, each variant at most once; 1 to `MAX_TEMPO_EFFECTS` entries, `speed_pct` among them
-    /// (0 to `MAX_TEMPO_EFFECTS` and no `speed_pct` needed at a level after one that names the kind).
+    /// What the stacks do, each variant at most once; 1 to `MAX_TEMPO_EFFECTS` entries (a per-list
+    /// cap, not the number of variants), `speed_pct` among them (0 to `MAX_TEMPO_EFFECTS` and no
+    /// `speed_pct` needed at a level after one that names the kind).
     pub effects: Vec<TempoEffect>,
 }
 
@@ -1012,6 +1161,10 @@ pub enum TempoEffect {
     /// auto combo's restart and an evade. The next combo then starts at full stacks. Needs
     /// `keep_on_smash` to have any effect (a smash below full ends the stacks at the press).
     CarryAtFull {},
+    /// A stack comes only from an on-beat step (the Recorder's beat, shared with the Bike's Beat
+    /// Rider). The pack check refuses it where the style names no `beat` at or before its level.
+    /// Dormant until its rule ships. `sim_version` 2 only.
+    OnBeatOnly {},
 }
 
 impl TempoEffect {
@@ -1022,6 +1175,7 @@ impl TempoEffect {
             TempoEffect::SuperArmourAtFull {} => 2,
             TempoEffect::RangePctAtFull { .. } => 3,
             TempoEffect::CarryAtFull {} => 4,
+            TempoEffect::OnBeatOnly {} => 5,
         }
     }
 }
@@ -1321,10 +1475,6 @@ pub enum GaugeSpend {
     /// gauge. It is checked as a player's attack and differs from every attack of the weapon's
     /// base tree (the orb clear tells it by its compiled index).
     FullSmash { attack: AttackRef },
-}
-
-fn is_zero(v: &u32) -> bool {
-    *v == 0
 }
 
 /// One option: a candidate of a common offer, or a fixed choice of a style.

@@ -29,9 +29,9 @@
 
 use super::World;
 use crate::expertise::{
-    BreakerEffect, BurstEffect, CounterEffect, Expertise, ExpertiseEffect, ExpertiseOption,
-    GaugeSpend, SetStat, StepGrant, Style, StyleKind, TABLE_LEVELS, TempoEffect, TriggerEffect,
-    WeaponExpertise,
+    AccentEffect, BeatEffect, BreakerEffect, BurstEffect, CounterEffect, Expertise,
+    ExpertiseEffect, ExpertiseOption, GaugeSpend, SetStat, StepGrant, Style, StyleKind,
+    TABLE_LEVELS, TempoEffect, TriggerEffect, WeaponExpertise,
 };
 use crate::id::ContentId;
 use crate::run_stats::StatEffect;
@@ -39,7 +39,7 @@ use crate::sim::state::PlayerIdx;
 use crate::sim::state::{AgentSource, ExpertiseGauge, PlayerState, Progress, State};
 use crate::snapshot::{
     CounterEffectView, ExpertiseOfferKind, GaugeFillView, GaugeSpendKind, HarvestExtendView,
-    LevelKindsView, SmashEffectKind, SmashRepeatView, SpiritEffectAt, SpiritEffectView,
+    LevelKindsView, SmashEffectKind, SmashRepeatView, SpinView, SpiritEffectAt, SpiritEffectView,
     StaggerBurstView, StatValueView, StepGrantKind, StyleKindView, TreeReadyView, TreeStatsView,
     TriggerRallyView, TriggerStartView, WeaponStatsView,
 };
@@ -761,6 +761,43 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                 pulse: t.pulse,
                 burst_soul: t.burst_soul,
             },
+            StyleKind::Beat(b) => StyleKindView::Beat {
+                period_ticks: b.period_ticks,
+                window_ticks: b.window_ticks,
+                snap_ticks: b.snap_ticks,
+                on_beat_pct: b.on_beat_pct,
+                song_ticks: b.effects.iter().find_map(|e| match e {
+                    BeatEffect::SongTicks { ticks } => Some(*ticks),
+                    BeatEffect::SongBelow {} => None,
+                }),
+                song_below: b
+                    .effects
+                    .iter()
+                    .any(|e| matches!(e, BeatEffect::SongBelow {})),
+            },
+            StyleKind::Accent(a) => StyleKindView::Accent {
+                every: a.every,
+                range_pct: a.range_pct,
+                stagger_pct: a.stagger_pct,
+                spin: a.effects.first().map(
+                    |AccentEffect::Spin {
+                         radius_px,
+                         damage_pct,
+                         damage_type,
+                     }| SpinView {
+                        radius_px: *radius_px,
+                        damage_pct: *damage_pct,
+                        damage_type: *damage_type,
+                    },
+                ),
+            },
+            StyleKind::StoredFinisher(s) => StyleKindView::StoredFinisher {
+                step: s.step.clone(),
+                slots: s.slots,
+                counter_lull: s.counter_lull,
+                song_pct: s.song_pct,
+                with_full_gauge: s.with_full_gauge,
+            },
             StyleKind::DownBonusPct { pct } => StyleKindView::DownBonusPct { pct: *pct },
             StyleKind::SmashDamagePct { pct } => StyleKindView::SmashDamagePct { pct: *pct },
             StyleKind::AreaBonus(a) => StyleKindView::AreaBonus {
@@ -848,6 +885,10 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                     .effects
                     .iter()
                     .any(|e| matches!(e, TempoEffect::CarryAtFull {})),
+                on_beat_only: t
+                    .effects
+                    .iter()
+                    .any(|e| matches!(e, TempoEffect::OnBeatOnly {})),
             },
             StyleKind::GiantTrigger(t) => {
                 let mut view = StyleKindView::GiantTrigger {
