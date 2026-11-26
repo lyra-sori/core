@@ -3,8 +3,8 @@
 //! style locked in the setup, and these promises read the picks and the style's visible effect
 //! from the replay and its re-simulated events and snapshots, never from the seed. The promise is
 //! `style_case_miss` (`tests/common/case_gen.rs`): the generic promise, then the style's
-//! effect predicate below, as a message; the seed search and the corpus tests use it. The numbers a promise compares with are read from the bundled pack,
-//! never typed here.
+//! effect predicate below, as a message; the seed search and the corpus tests use it. The numbers a
+//! promise compares with are read from the bundled pack, never typed here.
 //!
 //! Cutting Edge's X is a full-bar smash: its two slash lines cross ahead of the player, and a foe
 //! on the crossing is on both lines, so it is hit once (`keeps_hits`). The hits come a few ticks
