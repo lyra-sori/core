@@ -743,14 +743,11 @@ fn a_stages_inline_weapon_naming_a_dormant_effect_is_refused() {
         weapon(json!({ "type": "apply_row", "row": "lull", "stacks": 1 })),
     );
     stage.sim_version = 2;
-    if let Err(Error::Invalid(issues)) = stella_rain_core::validate::validate(&stage) {
-        assert!(
-            !issues
-                .iter()
-                .any(|i| i.message.contains("is not built yet")),
-            "{issues:?}"
-        );
-    }
+    let shipped = stella_rain_core::validate::validate(&stage);
+    assert!(
+        shipped.is_ok(),
+        "an inline apply_row is accepted: {shipped:?}"
+    );
     {
         let mut stage = armed(
             stage_full(600, Some(far_boss()), vec![], vec![]),
@@ -1106,15 +1103,25 @@ fn the_smash_effects_need_sim_version_2_in_a_stage_weapon() {
                 && i.message.contains(word)),
             "{word}: {issues:?}"
         );
-        // And at version 2 the same weapon is refused only by the dormant guard.
+        // And at version 2 the same weapon is no longer refused for its version.
         stage.sim_version = 2;
-        if let Err(Error::Invalid(issues)) = stella_rain_core::validate::validate(&stage) {
-            assert!(
-                !issues
-                    .iter()
-                    .any(|i| i.message.contains("needs sim_version 2")),
-                "{issues:?}"
-            );
+        match stella_rain_core::validate::validate(&stage) {
+            // `apply_row` has shipped: at version 2 the same weapon is accepted.
+            Ok(()) => assert!(
+                word.starts_with("apply_row"),
+                "{word} is refused at version 2"
+            ),
+            // `harvest` is refused only by the dormant guard.
+            Err(Error::Invalid(issues)) => {
+                assert!(word.starts_with("harvest"), "{word}: {issues:?}");
+                assert!(
+                    !issues
+                        .iter()
+                        .any(|i| i.message.contains("needs sim_version 2")),
+                    "{issues:?}"
+                );
+            }
+            Err(other) => panic!("{word}: {other:?}"),
         }
     }
 }

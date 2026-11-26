@@ -513,7 +513,8 @@ impl State {
 /// The percent more damage `who` takes from statuses: the built-in `vulnerable`'s (value times
 /// stacks) plus every content row on it whose `vulnerable_pct` the slot's source tunes on (flat,
 /// not per stack; a boss part reads the boss's rows), the sum held to `MAX_BONUS_PCT`. A row that
-/// no style tunes on is inert (ADR-SIM-9 point 3).
+/// no style tunes on is inert (ADR-SIM-9 point 3). `status_tune` is still dormant (a pack naming it
+/// is refused), so only a world built without the pack check reaches a tuned read today.
 pub(super) fn vulnerable_of(stage: &World, s: &State, who: Who) -> u32 {
     let base = status_pct(s.statuses(who), StatusKind::Vulnerable);
     if !stage.has_status_table {
