@@ -293,6 +293,9 @@ pub(super) fn damage(
         if let Some(Smash::Stun { ticks }) = b.smash.filter(|_| !dead) {
             stun::apply(stage, s, target, b.owner, ticks, events);
         }
+        if !dead && stage.has_status_table && b.friendly && !State::is_ally(target) {
+            apply_rows(stage, s, me, b.owner, target, dealt, events);
+        }
         if !s.players[me].runes.is_empty() {
             if !dead {
                 runes::apply_dots(s, me, target, events);
@@ -310,6 +313,64 @@ pub(super) fn damage(
         if s.players[me].combat.rune_fire_owed != 0 {
             let at = s.at(target);
             runes::fire_owed(stage, s, me, id, at, events);
+        }
+    }
+}
+
+/// The content rows a combo hit of player `me` puts on the foe it left standing (ADR-SIM-9
+/// point 3): the style's `status_apply` entries whose hit class and step list the hit meets, and
+/// the weapon's `apply_row` smash on a smash hit. The classes are read from the hashed combo state:
+/// `counter` when the step took the counter bonus, `smash_hit` when the last press was a smash,
+/// `normal_hit` when neither (a counter step that is also a smash press meets both entries'
+/// classes). `power` is the damage the hit dealt. A boss part's hit puts the row on the boss.
+fn apply_rows(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    owner: crate::id::EntityId,
+    target: Who,
+    power: u32,
+    events: &mut Vec<DomainEvent>,
+) {
+    use crate::expertise::StatusApplyOn;
+    let by = super::entity::Applier {
+        source: owner,
+        power,
+    };
+    let (counter, smash, path, depth, dash) = {
+        let p = &s.players[me];
+        (
+            p.combat.counter_bonus_step == 1,
+            crate::sim::player::last_press_smash(&p.combo),
+            p.combo.path,
+            p.combo.depth,
+            p.combo.dash,
+        )
+    };
+    if let Some(grant) = stage.status_of(s, me) {
+        for e in &grant.applies {
+            let class = match e.on {
+                StatusApplyOn::Counter => counter,
+                StatusApplyOn::SmashHit => smash,
+                StatusApplyOn::NormalHit => !smash && !counter,
+            };
+            let named = e.on == StatusApplyOn::Counter
+                || e.steps.as_ref().is_none_or(|r| r.names(path, depth, dash));
+            if class && named {
+                s.apply_content_row(stage, target, e.row, e.stacks, by, events);
+            }
+        }
+    }
+    if smash {
+        if let Some(crate::weapon::SmashEffect::ApplyRow { row, stacks }) =
+            stage.weapon_of(s, me).and_then(|w| w.smash.as_ref())
+        {
+            if let Some(at) = stage.status_table.row_of(row) {
+                let stacks = u8::try_from(*stacks)
+                    .unwrap_or(u8::MAX)
+                    .clamp(1, crate::statuses::MAX_ROW_STACK_CAP);
+                s.apply_content_row(stage, target, at, stacks, by, events);
+            }
         }
     }
 }

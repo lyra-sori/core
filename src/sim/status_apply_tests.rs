@@ -60,7 +60,7 @@ fn a_pack_naming_content_rows_loads_and_the_world_sees_none_without_them() {
 
 // ---- A. The apply, direct ----
 
-use crate::sim::entity::{Applied, Who};
+use crate::sim::entity::{Applied, Applier, Who};
 use crate::sim::world::World;
 
 const MARK: u8 = FIRST;
@@ -90,7 +90,7 @@ fn apply(
 ) -> (Applied, Vec<DomainEvent>) {
     with(r, |w, s| {
         let mut ev = Vec::new();
-        let got = s.apply_content_row(w, who, row, stacks, source, power, &mut ev);
+        let got = s.apply_content_row(w, who, row, stacks, Applier { source, power }, &mut ev);
         (got, ev)
     })
 }
@@ -471,7 +471,12 @@ fn a_replaced_unknown_or_built_in_smash_row_applies_nothing() {
         let mut r = rig(&s, 1);
         r.walk("B", 30);
         assert!(content_of(&mut r, Who::Enemy(0)).is_empty());
-        assert!(applied_events(&r).iter().all(|(_, row, _)| row == "bleed"));
+        let rows = applied_events(&r);
+        assert!(
+            rows.iter()
+                .all(|(_, row, _)| !["mark", "lull", "infection"].contains(&row.as_str())),
+            "{rows:?}"
+        );
     }
 }
 

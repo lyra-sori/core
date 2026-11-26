@@ -377,6 +377,14 @@ pub(crate) enum Applied {
     NotThere,
 }
 
+/// Who put a content row on an entity and how hard the hit that did it was.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Applier {
+    pub source: EntityId,
+    /// The damage the hit dealt.
+    pub power: u32,
+}
+
 impl State {
     /// The content slots of an enemy or the boss; none for anyone else (a player, a companion and
     /// a boss part hold none, the decoder refuses them).
@@ -393,7 +401,7 @@ impl State {
     }
 
     /// Puts `stacks` stacks of the content row at table index `row` on `target` (a boss part's
-    /// row goes on the boss), applied by `source` with `power` damage (ADR-SIM-5 point 2, ADR-SIM-9
+    /// row goes on the boss), applied `by` a source with the hit's power (ADR-SIM-5 point 2, ADR-SIM-9
     /// point 3): the stacks rise to the cap, a refresh restarts the timer and takes the new source
     /// and power, at most six rows stand in the order applied and a seventh is dropped.
     pub(super) fn apply_content_row(
@@ -402,10 +410,10 @@ impl State {
         target: Who,
         row: u8,
         stacks: u8,
-        source: EntityId,
-        power: u32,
+        by: Applier,
         events: &mut Vec<DomainEvent>,
     ) -> Applied {
+        let Applier { source, power } = by;
         let Some(def) = stage.status_table.get(row) else {
             return Applied::NotThere;
         };

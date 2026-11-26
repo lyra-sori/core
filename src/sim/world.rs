@@ -483,7 +483,6 @@ impl World {
 
     /// The status applications and tunes player `me`'s style gives, read from the same slot as
     /// `weapon_of`; none after one bool test for a run that names none.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub(crate) fn status_of(&self, s: &super::state::State, me: PlayerIdx) -> Option<&StatusGrant> {
         if !self.has_status_row {
             return None;
