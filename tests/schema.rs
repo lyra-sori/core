@@ -427,7 +427,7 @@ fn the_status_burst_event_keeps_its_json() {
     assert_eq!(
         variant["properties"]["data"]["required"],
         serde_json::json!([
-            "at", "damage", "hit", "radius", "source", "spread", "status"
+            "at", "radius", "status", "source", "damage", "hit", "spread"
         ])
     );
 }
