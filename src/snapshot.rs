@@ -266,6 +266,8 @@ pub enum GaugeFillView {
     PerSmashHit { amount: u32, cap: u32 },
     /// Each soul the player's harvest raises adds `amount`.
     PerSoul { amount: u32 },
+    /// Each song the player plays adds `amount`.
+    PerSong { amount: u32 },
 }
 
 /// What a counter bonus gives beyond the six effects it always had, in the compact form a snapshot
@@ -342,6 +344,30 @@ pub struct SpinView {
     pub radius_px: u32,
     pub damage_pct: u32,
     pub damage_type: crate::attack::DamageType,
+}
+
+/// A mark cap's doom, in the compact form a snapshot carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DoomView {
+    pub delay_ticks: u32,
+    pub pct: u32,
+}
+
+/// A mark cap's bonus against a status row, in the compact form a snapshot carries.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VsStatusView {
+    pub row: String,
+    pub pct: u32,
+}
+
+/// A mark cap's marks on a killing detonation, in the compact form a snapshot carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct KillMarksView {
+    pub radius: u32,
+    pub stacks: u32,
 }
 
 fn is_zero_u32(v: &u32) -> bool {
@@ -490,6 +516,18 @@ pub enum StyleKindView {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         with_full_gauge: bool,
     },
+    /// The owner marks with normal hits up to `cap` stacks, with the effects it names.
+    MarkCap {
+        cap: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        doom: Option<DoomView>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vs_status: Option<VsStatusView>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kill_marks: Option<KillMarksView>,
+    },
+    /// A dying marked enemy passes its marks to `count` enemies within `radius`.
+    MarkSpread { count: u32, radius: u32 },
     /// Each hit of the step fires a ready on-hit rune only at `proc_pct` percent.
     ProcFactor {
         step: crate::expertise::StepRef,

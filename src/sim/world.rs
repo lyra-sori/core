@@ -40,13 +40,13 @@ pub(crate) use defs::{AgentDef, AgentDefs, BossDef, HordeDefs, HordeSpec};
 use defs::{leash_eligible, roams};
 pub(crate) use grants::{
     AccentGrant, AreaGrant, BeatGrant, BreakerGrant, BurstGrant, CounterGrant, CullGrant,
-    DownGrant, EncoreGrant, OrbBreakGrant, RallyGrant, SpiritGrant, StatusGrant, StatusTuneGrant,
-    StoredGrant, TempoGrant, TriggerGrant,
+    DownGrant, EncoreGrant, MarkGrant, OrbBreakGrant, RallyGrant, SongsGrant, SpiritGrant,
+    StatusGrant, StatusTuneGrant, StoredGrant, TempoGrant, TriggerGrant,
 };
 #[cfg(test)]
 pub(super) use grants::{
     accent_fold, area_fold, beat_fold, clamped, counter_fold, cull_fold, down_fold, encore_fold,
-    spirit_fold, status_fold, stored_fold, tempo_fold, trigger_fold,
+    mark_fold, songs_fold, spirit_fold, status_fold, stored_fold, tempo_fold, trigger_fold,
 };
 pub(crate) use tuning::Tuning;
 
@@ -268,6 +268,15 @@ pub(crate) struct World {
     grant_accents: Vec<Option<AccentGrant>>,
     #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     grant_storeds: Vec<Option<StoredGrant>>,
+    /// The base weapon's songs, folded (none when its base tree names none), and the marks each of
+    /// those copies has (the `mark_cap` and `mark_spread` kinds along the path, folded), at the
+    /// same index; empty when no style names one. Read by no rule yet.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    songs: Option<SongsGrant>,
+    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    grant_marks: Vec<Option<MarkGrant>>,
+    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    pub has_marks: bool,
     /// Some style names a beat, an accent or a stored finisher: one bool test each.
     #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub has_beat: bool,
@@ -503,6 +512,21 @@ impl World {
             return None;
         }
         self.grant_accents.get(self.grant_slot(s, me)?)?.as_ref()
+    }
+
+    /// The base weapon's songs, folded; none for a base tree that names none.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    pub(crate) fn songs(&self) -> Option<&SongsGrant> {
+        self.songs.as_ref()
+    }
+
+    /// The marks player `me`'s style gives; none after one bool test for a run that names none.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    pub(crate) fn mark_of(&self, s: &super::state::State, me: PlayerIdx) -> Option<&MarkGrant> {
+        if !self.has_marks {
+            return None;
+        }
+        self.grant_marks.get(self.grant_slot(s, me)?)?.as_ref()
     }
 
     /// The stored finisher player `me`'s style gives; none after one bool test for a run that

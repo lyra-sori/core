@@ -79,6 +79,10 @@ pub struct Parts {
     pub runes: Option<Runes>,
     /// The expertise file of the run (`RunContent::with_expertise`); `None` is the bundled one.
     pub expertise: Option<Expertise>,
+    /// The weapons file of the run (`RunContent::with_weapons`); `None` is the old bundled one.
+    pub weapons: Option<stella_rain_core::weapons::Weapons>,
+    /// The rules file of the run (`RunContent::with_rules`); `None` keeps the run's default.
+    pub rules: Option<stella_rain_core::rules::Rules>,
     /// Each rune and the layout slot (`rune_slot`) it is equipped into, after the stars.
     pub equip_runes: Vec<(Rune, usize)>,
     /// Weapon expertise points seeded before the first tick (`Engine::script_expertise`); the
@@ -172,6 +176,12 @@ fn build(
     }
     if let Some(expertise) = parts.expertise {
         content = content.with_expertise(expertise);
+    }
+    if let Some(weapons) = parts.weapons {
+        content = content.with_weapons(weapons);
+    }
+    if let Some(rules) = parts.rules {
+        content = content.with_rules(rules);
     }
     let mut setup = RunSetup {
         perk_set: "plain".into(),

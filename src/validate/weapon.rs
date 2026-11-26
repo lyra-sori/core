@@ -12,6 +12,9 @@ use crate::weapon::{Branches, Charge, Hold, SmashEffect, Weapon, WeaponRef};
 pub(crate) const TREE_ID_PROBLEM: &str =
     "not a valid ID (lowercase snake_case, at most 32 characters)";
 
+/// A song's path, ticks, percent and the most that percent may be.
+type SongRow<'s> = (&'s crate::expertise::StepRef, u32, u32, u32);
+
 impl<'a> Ctx<'a> {
     /// A weapon preset's ID, or an inline weapon checked by `inline`.
     pub(super) fn weapon_ref<W>(&mut self, w: &WeaponRef<W>, inline: impl FnOnce(&mut Self, &W)) {
@@ -43,6 +46,9 @@ impl<'a> Ctx<'a> {
             .filter(|n| !n.shipped())
         {
             self.key("smash", |c| c.fail(name.message()));
+        }
+        if let Some(name) = crate::expertise::DormantName::of_weapon(w).filter(|n| !n.shipped()) {
+            self.key("songs", |c| c.fail(name.message()));
         }
         if self.sim_version < 2 {
             for key in w.named_fields() {
@@ -88,6 +94,9 @@ impl<'a> Ctx<'a> {
         if let Some(s) = &w.size_stacks {
             self.key("size_stacks", |c| c.size_stacks(s));
         }
+        if let Some(songs) = &w.songs {
+            self.key("songs", |c| c.songs(songs, &w.combo));
+        }
         if let Some(f) = &w.press_factor {
             self.key("press_factor", |c| {
                 c.within(
@@ -97,6 +106,88 @@ impl<'a> Ctx<'a> {
                     i64::from(crate::limits::MAX_PCT),
                 )
             });
+        }
+    }
+
+    /// A range that reads "lo to hi (found v)" at the current path's `key`.
+    fn range(&mut self, key: &'static str, value: u32, lo: u32, hi: u32) {
+        if value < lo || value > hi {
+            self.key(key, |c| c.fail(format!("{lo} to {hi} (found {value})")));
+        }
+    }
+
+    /// The songs: the reach, at least one song, and for each song its path (one smash path of the
+    /// weapon's combo no other song takes), ticks and percent.
+    fn songs(&mut self, s: &crate::weapon::Songs, combo: &Branches) {
+        use crate::weapon::{MAX_SONG_REACH_PX, MAX_SONG_REGEN_PCT};
+        let song_ticks = u32::from(crate::limits::MAX_SONG_TICKS);
+        self.range("reach_px", s.reach_px, 0, MAX_SONG_REACH_PX);
+        if s.attack.is_none() && s.speed.is_none() && s.regen.is_none() {
+            self.fail("names at least one song");
+        }
+        let mut taken: Vec<&crate::expertise::StepRef> = Vec::new();
+        let named: [(&'static str, Option<SongRow<'_>>); 3] = [
+            (
+                "attack",
+                s.attack
+                    .as_ref()
+                    .map(|a| (&a.step, a.ticks, a.pct, crate::limits::MAX_PCT)),
+            ),
+            (
+                "speed",
+                s.speed.as_ref().map(|a| {
+                    (
+                        &a.step,
+                        a.ticks,
+                        a.pct,
+                        crate::run_stats::MAX_ATTACK_SPEED_PCT,
+                    )
+                }),
+            ),
+            (
+                "regen",
+                s.regen
+                    .as_ref()
+                    .map(|a| (&a.step, a.ticks, a.pct, MAX_SONG_REGEN_PCT)),
+            ),
+        ];
+        for (name, song) in named {
+            let Some((step, ticks, pct, most)) = song else {
+                continue;
+            };
+            self.key(name, |c| {
+                c.key("step", |c| c.song_step(step, combo, &taken));
+                c.range("ticks", ticks, 1, song_ticks);
+                c.range("pct", pct, 1, most);
+            });
+            taken.push(step);
+        }
+    }
+
+    /// A song's path: one path of 1 to `MAX_COMBO_DEPTH` presses ending in a smash, a step of the
+    /// combo, not another song's.
+    fn song_step(
+        &mut self,
+        step: &crate::expertise::StepRef,
+        combo: &Branches,
+        taken: &[&crate::expertise::StepRef],
+    ) {
+        use crate::event::Press;
+        let crate::expertise::StepRef::Path(p) = step else {
+            self.fail("a song names one path");
+            return;
+        };
+        if p.is_empty() || p.len() > MAX_COMBO_DEPTH as usize {
+            self.fail(format!(
+                "1 to {MAX_COMBO_DEPTH} presses (found {})",
+                p.len()
+            ));
+        } else if p.last() != Some(&Press::Smash) {
+            self.fail("a song path ends in a smash");
+        } else if step.members_in(combo).is_empty() {
+            self.fail("no such step in the weapon's combo");
+        } else if taken.contains(&step) {
+            self.fail("a path plays one song");
         }
     }
 

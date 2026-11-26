@@ -148,6 +148,11 @@ pub struct StaggerValues {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = crate::limits::MAX_STAGGER))]
     pub counter: Option<u32>,
+    /// What a sleep a regular enemy would take adds to an elite's or the boss's stagger gauge
+    /// instead. Read at `sim_version` 2; absent: nothing. Dormant until its rule ships.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = crate::limits::MAX_STAGGER))]
+    pub sleep: Option<u32>,
 }
 
 /// The rules file.
@@ -648,6 +653,25 @@ impl Rules {
             .as_ref()
             .and_then(|v| v.counter)
             .unwrap_or(0)
+    }
+
+    /// What a sleep a regular enemy would take adds to an elite's or the boss's stagger gauge,
+    /// held to `MAX_STAGGER` again (ADR-SVC-1); 0 when absent.
+    pub fn stagger_sleep(&self) -> u32 {
+        self.file
+            .stagger_values
+            .as_ref()
+            .and_then(|v| v.sleep)
+            .unwrap_or(0)
+            .min(MAX_STAGGER)
+    }
+
+    /// Whether the file names `stagger_values.sleep` (the pack guard's question).
+    pub fn stagger_sleep_named(&self) -> bool {
+        self.file
+            .stagger_values
+            .as_ref()
+            .is_some_and(|v| v.sleep.is_some())
     }
 
     /// The crowd target of a run that overrides nothing.
@@ -1359,6 +1383,7 @@ fn validate_stagger_keys(file: &RulesFile, issues: &mut Vec<Issue>) {
             ("stagger_values.stun", v.stun),
             ("stagger_values.pull", v.pull),
             ("stagger_values.knockback", v.knockback),
+            ("stagger_values.sleep", v.sleep),
         ] {
             if let Some(n) = value {
                 within(issues, field, i64::from(n), 1, i64::from(MAX_STAGGER));
@@ -1551,5 +1576,23 @@ mod harvest_tests {
             sha256: [0; 32],
         };
         assert_eq!(rules.harvest_heal_pct(), 100);
+    }
+
+    /// A `sleep` value past the bound that reached the reader through an unchecked file is
+    /// clamped again to `MAX_STAGGER` (ADR-SVC-1); an absent key reads 0.
+    #[test]
+    fn stagger_sleep_reads_back_clamped_to_the_stagger_cap() {
+        let mut v: serde_json::Value =
+            serde_json::from_slice(crate::pack::ContentFiles::bundled_file("rules"))
+                .expect("the bundled rules are json");
+        let rules_with = |v: &serde_json::Value| Rules {
+            file: serde_json::from_value(v.clone()).expect("the key reads"),
+            sha256: [0; 32],
+        };
+        assert_eq!(rules_with(&v).stagger_sleep(), 0);
+        v["stagger_values"]["sleep"] = serde_json::json!(99_999);
+        assert_eq!(rules_with(&v).stagger_sleep(), 10_000);
+        v["stagger_values"]["sleep"] = serde_json::json!(30);
+        assert_eq!(rules_with(&v).stagger_sleep(), 30);
     }
 }

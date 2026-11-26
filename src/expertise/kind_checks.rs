@@ -6,10 +6,11 @@ use super::{
     GaugeSpend, GiantTrigger, KnockdownSteps, MAX_ACCENT_EFFECTS, MAX_BEAT_EFFECTS,
     MAX_BEAT_PERIOD, MAX_COUNTED_PRESSES, MAX_COUNTER_EFFECTS, MAX_CULL_EFFECTS, MAX_CULL_PCT,
     MAX_CULL_VULNERABLE_TICKS, MAX_HOLD_MOVE_PCT, MAX_KNOCKDOWN_STEPS, MAX_LEVEL_KINDS,
-    MAX_PROC_PCT, MAX_REPEAT_AFTER_TICKS, MAX_RUNE_SURGE_STEPS, MAX_SMASH_REPEATS,
-    MAX_SPIRIT_BLEED_STACKS, MAX_TEMPO_EFFECTS, MAX_TRIGGER_EFFECTS, MAX_VULNERABLE_AFTER_TICKS,
-    SmashRepeat, Spirit, SpiritEffect, StatusApply, StatusApplyOn, StatusTune, StepGroup, StepRef,
-    StoredFinisher, Style, StyleKind, TempoEffect, TriggerEffect, TriggerStart, style_levels,
+    MAX_MARK_EFFECTS, MAX_PROC_PCT, MAX_REPEAT_AFTER_TICKS, MAX_RUNE_SURGE_STEPS,
+    MAX_SMASH_REPEATS, MAX_SPIRIT_BLEED_STACKS, MAX_TEMPO_EFFECTS, MAX_TRIGGER_EFFECTS,
+    MAX_VULNERABLE_AFTER_TICKS, MarkCap, MarkEffect, MarkSpread, SmashRepeat, Spirit, SpiritEffect,
+    StatusApply, StatusApplyOn, StatusTune, StepGroup, StepRef, StoredFinisher, Style, StyleKind,
+    TempoEffect, TriggerEffect, TriggerStart, style_levels,
 };
 use crate::event::Press;
 use crate::fixed::Fx;
@@ -46,6 +47,12 @@ pub(super) fn check_gauge(issue: &mut impl FnMut(String, String), at: &str, g: &
         issue(
             format!("{at}.per_soul"),
             format!("0 to the gauge's max {most} (found {})", g.per_soul),
+        );
+    }
+    if g.per_song > most {
+        issue(
+            format!("{at}.per_song"),
+            format!("0 to the gauge's max {most} (found {})", g.per_song),
         );
     }
     if g.per_rune > most {
@@ -133,6 +140,87 @@ pub(super) const BEAT_EFFECT_KINDS: usize = 2;
 
 /// One slot per `AccentEffect` variant (a test keeps it equal to the schema's).
 pub(super) const ACCENT_EFFECT_KINDS: usize = 1;
+
+/// One slot per `MarkEffect` variant (a test keeps it equal to the schema's).
+pub(super) const MARK_EFFECT_KINDS: usize = 3;
+
+/// The mark cap's numbers, each in its own range; an effect is named once.
+pub(super) fn check_mark_cap(issue: &mut impl FnMut(String, String), at: &str, m: &MarkCap) {
+    check_range(
+        issue,
+        at,
+        "cap",
+        m.cap,
+        (1, u32::from(crate::statuses::MAX_ROW_STACK_CAP)),
+    );
+    if m.effects.len() > MAX_MARK_EFFECTS {
+        issue(
+            format!("{at}.effects"),
+            format!(
+                "0 to {MAX_MARK_EFFECTS} effects (found {})",
+                m.effects.len()
+            ),
+        );
+    }
+    let mut seen = [false; MARK_EFFECT_KINDS];
+    for (e, effect) in m.effects.iter().enumerate().take(MAX_MARK_EFFECTS) {
+        let at = format!("{at}.effects[{e}]");
+        match effect {
+            MarkEffect::Doom { delay_ticks, pct } => {
+                check_range(
+                    issue,
+                    &at,
+                    "delay_ticks",
+                    *delay_ticks,
+                    (1, super::MAX_REPEAT_AFTER_TICKS),
+                );
+                check_range(issue, &at, "pct", *pct, (1, MAX_PCT));
+            }
+            MarkEffect::VsStatus { row, pct } => {
+                check_row_id(issue, &at, row);
+                check_range(issue, &at, "pct", *pct, (1, MAX_PCT));
+            }
+            MarkEffect::KillMarks { radius, stacks } => {
+                check_range(
+                    issue,
+                    &at,
+                    "radius",
+                    *radius,
+                    (1, crate::statuses::MAX_STATUS_RADIUS_PX),
+                );
+                check_range(
+                    issue,
+                    &at,
+                    "stacks",
+                    *stacks,
+                    (1, u32::from(crate::statuses::MAX_ROW_STACK_CAP)),
+                );
+            }
+        }
+        if std::mem::replace(&mut seen[effect.name()], true) {
+            issue(at, "the kind already names this effect".into());
+        }
+    }
+}
+
+/// The mark spread's numbers, each in its own range. Its mark cap prerequisite is
+/// `check_step_once`'s.
+pub(super) fn check_mark_spread(issue: &mut impl FnMut(String, String), at: &str, m: &MarkSpread) {
+    check_range(
+        issue,
+        at,
+        "count",
+        m.count,
+        (1, u32::from(crate::statuses::MAX_SPREAD_COUNT)),
+    );
+    check_range(
+        issue,
+        at,
+        "radius",
+        m.radius,
+        (1, crate::statuses::MAX_STATUS_RADIUS_PX),
+    );
+}
 
 /// The beat's numbers, each in its own range; the window and the snap are each below half the
 /// period, so the two never overlap; an effect is named once.
@@ -1079,6 +1167,8 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
     let mut stack_set = false;
     let mut gauge_set = false;
     let mut beat_set = false;
+    // The most `cap` an earlier level's mark cap named, once one did.
+    let mut mark_cap: Option<u32> = None;
     // The stored finisher's first step and the most slots an earlier level named.
     let mut stored: Option<(&StepRef, u32)> = None;
     let mut down_bonus_set = false;
@@ -1114,6 +1204,8 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
         let mut beat_here = false;
         let mut accent_here = false;
         let mut stored_here = false;
+        let mut mark_cap_here = false;
+        let mut mark_spread_here = false;
         let mut tuned_here: Vec<&crate::id::ContentId> = Vec::new();
         let knocked_before = knocked.clone();
         for (k, kind) in kinds.iter().enumerate().take(MAX_LEVEL_KINDS) {
@@ -1463,6 +1555,42 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                         );
                     }
                 }
+                StyleKind::MarkCap(m) => {
+                    if mark_cap_here {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the level already names a mark cap".into(),
+                        );
+                    }
+                    mark_cap_here = true;
+                    if let Some(earlier) = mark_cap
+                        && m.cap < earlier
+                    {
+                        issue(
+                            format!("{path}[{k}].cap"),
+                            format!(
+                                "never lower than the earlier level's {earlier} (found {})",
+                                m.cap
+                            ),
+                        );
+                    }
+                    mark_cap = Some(mark_cap.map_or(m.cap, |e| e.max(m.cap)));
+                }
+                StyleKind::MarkSpread(_) => {
+                    if mark_spread_here {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the level already names a mark spread".into(),
+                        );
+                    }
+                    mark_spread_here = true;
+                    if mark_cap.is_none() {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the kind needs a mark_cap at or before the level".into(),
+                        );
+                    }
+                }
                 StyleKind::Cull(c) => {
                     if cull_here {
                         issue(
@@ -1546,6 +1674,11 @@ pub enum DormantName {
     Accent,
     StoredFinisher,
     TempoOnBeatOnly,
+    WeaponSongs,
+    GaugePerSong,
+    MarkCap,
+    MarkSpread,
+    StaggerSleep,
     SmashHarvest,
     SmashApplyRow,
     GaugePerSoul,
@@ -1559,13 +1692,18 @@ pub enum DormantName {
 
 impl DormantName {
     /// Every name, in the order of `tag`.
-    pub const ALL: [DormantName; 15] = [
+    pub const ALL: [DormantName; 20] = [
         DormantName::StatusApply,
         DormantName::StatusTune,
         DormantName::Beat,
         DormantName::Accent,
         DormantName::StoredFinisher,
         DormantName::TempoOnBeatOnly,
+        DormantName::WeaponSongs,
+        DormantName::GaugePerSong,
+        DormantName::MarkCap,
+        DormantName::MarkSpread,
+        DormantName::StaggerSleep,
         DormantName::SmashHarvest,
         DormantName::SmashApplyRow,
         DormantName::GaugePerSoul,
@@ -1586,6 +1724,11 @@ impl DormantName {
             DormantName::Accent => "accent",
             DormantName::StoredFinisher => "stored_finisher",
             DormantName::TempoOnBeatOnly => "combo_tempo_pct.on_beat_only",
+            DormantName::WeaponSongs => "weapon.songs",
+            DormantName::GaugePerSong => "gauge.per_song",
+            DormantName::MarkCap => "mark_cap",
+            DormantName::MarkSpread => "mark_spread",
+            DormantName::StaggerSleep => "stagger_values.sleep",
             DormantName::SmashHarvest => "smash_effect.harvest",
             DormantName::SmashApplyRow => "smash_effect.apply_row",
             DormantName::GaugePerSoul => "gauge.per_soul",
@@ -1610,6 +1753,11 @@ impl DormantName {
             DormantName::Accent => false,
             DormantName::StoredFinisher => false,
             DormantName::TempoOnBeatOnly => false,
+            DormantName::WeaponSongs => false,
+            DormantName::GaugePerSong => false,
+            DormantName::MarkCap => false,
+            DormantName::MarkSpread => false,
+            DormantName::StaggerSleep => false,
             DormantName::SmashHarvest => true,
             DormantName::SmashApplyRow => true,
             DormantName::GaugePerSoul => true,
@@ -1631,6 +1779,11 @@ impl DormantName {
             DormantName::Accent => "the kind accent is not built yet",
             DormantName::StoredFinisher => "the kind stored_finisher is not built yet",
             DormantName::TempoOnBeatOnly => "the effect on_beat_only is not built yet",
+            DormantName::WeaponSongs => "the field songs is not built yet",
+            DormantName::GaugePerSong => "the field per_song is not built yet",
+            DormantName::MarkCap => "the kind mark_cap is not built yet",
+            DormantName::MarkSpread => "the kind mark_spread is not built yet",
+            DormantName::StaggerSleep => "the key sleep is not built yet",
             DormantName::SmashHarvest => "the effect harvest is not built yet",
             DormantName::SmashApplyRow => "the effect apply_row is not built yet",
             DormantName::GaugePerSoul => "the field per_soul is not built yet",
@@ -1655,6 +1808,17 @@ impl DormantName {
             | SmashEffect::Stun { .. }
             | SmashEffect::Reap { .. } => None,
         }
+    }
+
+    /// The dormant name a base tree's or a stage weapon's own field is, if it names one
+    /// (`songs`; the smash is `of_smash`'s).
+    pub fn of_weapon(w: &crate::weapon::Weapon) -> Option<DormantName> {
+        w.songs.as_ref().map(|_| DormantName::WeaponSongs)
+    }
+
+    /// The dormant name a rules file's key is, if it names one (`stagger_values.sleep`).
+    pub fn of_rules(r: &crate::rules::Rules) -> Option<DormantName> {
+        r.stagger_sleep_named().then_some(DormantName::StaggerSleep)
     }
 
     /// Each dormant name `kind` holds, with the path below the kind's own where the refusal goes
@@ -1685,7 +1849,12 @@ impl DormantName {
                 if g.per_soul != 0 {
                     found.push((DormantName::GaugePerSoul, ".per_soul".into()));
                 }
+                if g.per_song != 0 {
+                    found.push((DormantName::GaugePerSong, ".per_song".into()));
+                }
             }
+            StyleKind::MarkCap(_) => found.push((DormantName::MarkCap, String::new())),
+            StyleKind::MarkSpread(_) => found.push((DormantName::MarkSpread, String::new())),
             StyleKind::GiantTrigger(t) => {
                 for (i, effect) in t.effects.iter().enumerate() {
                     let name = match effect {
