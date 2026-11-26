@@ -1608,9 +1608,10 @@ impl DormantName {
     }
 
     /// Whether its rule has shipped: `true` for `StatusApply` and `SmashApplyRow` (the status row
-    /// engine), for `SmashHarvest` and `GaugePerSoul` (the harvest soul) and for `Beat`, `Accent`
-    /// and `TempoOnBeatOnly` (the shared beat), `false` for the others today, the song effects
-    /// and the accent's spin among them.
+    /// engine), `SmashHarvest` and `GaugePerSoul` (the harvest soul), the six names of the reaper
+    /// form (the trigger's `speed_pct`, `harvest_extend`, `rally` and `soul_heal_pct`, the counter
+    /// start and `harvest_on_kill`) and `Beat`, `Accent` and `TempoOnBeatOnly` (the shared beat),
+    /// `false` for the others today, the song effects and the accent's spin among them.
     pub fn shipped(self) -> bool {
         match self {
             DormantName::StatusApply => true,
@@ -1622,12 +1623,12 @@ impl DormantName {
             DormantName::SmashHarvest => true,
             DormantName::SmashApplyRow => true,
             DormantName::GaugePerSoul => true,
-            DormantName::TriggerSpeedPct => false,
-            DormantName::TriggerHarvestExtend => false,
-            DormantName::TriggerRally => false,
-            DormantName::TriggerSoulHealPct => false,
-            DormantName::TriggerStartCounter => false,
-            DormantName::CounterHarvestOnKill => false,
+            DormantName::TriggerSpeedPct => true,
+            DormantName::TriggerHarvestExtend => true,
+            DormantName::TriggerRally => true,
+            DormantName::TriggerSoulHealPct => true,
+            DormantName::TriggerStartCounter => true,
+            DormantName::CounterHarvestOnKill => true,
             DormantName::BeatSongTicks => false,
             DormantName::BeatSongBelow => false,
             DormantName::AccentSpin => false,

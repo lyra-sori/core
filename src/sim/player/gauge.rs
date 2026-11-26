@@ -227,12 +227,28 @@ pub(super) fn spirit_restart(stage: &World, s: &mut State, me: PlayerIdx) {
 
 /// `me`'s full-gauge smash started its giant trigger: it runs the grant's ticks from now (a second
 /// one while it runs starts the count again) (ADR-SIM-9).
-fn trigger_start(stage: &World, s: &mut State, me: PlayerIdx, events: &mut Vec<DomainEvent>) {
+pub(super) fn trigger_start(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    events: &mut Vec<DomainEvent>,
+) {
     let Some(g) = stage.trigger_of(s, me) else {
         return;
     };
     s.players[me].combat.giant_trigger = g.ticks;
+    s.players[me].combat.harvest_extended = 0;
     trigger_started(events, me, g.ticks);
+}
+
+/// Whether `me`'s giant trigger is started by `source`.
+pub(super) fn trigger_starts_from(
+    stage: &World,
+    s: &State,
+    me: PlayerIdx,
+    source: crate::expertise::TriggerStart,
+) -> bool {
+    stage.trigger_of(s, me).is_some_and(|g| g.start == source)
 }
 
 /// One tick of the giant trigger: it ends on the tick it reaches 0, and a trigger that names
@@ -249,6 +265,7 @@ pub(super) fn trigger_tick(
     }
     c.giant_trigger -= 1;
     if c.giant_trigger == 0 {
+        c.harvest_extended = 0;
         trigger_ended(events, me);
         trigger_ring(stage, s, me, events);
     }
@@ -292,8 +309,54 @@ pub(super) fn trigger_end(s: &mut State, me: PlayerIdx, events: &mut Vec<DomainE
     let c = &mut s.players[me].combat;
     if c.giant_trigger > 0 {
         c.giant_trigger = 0;
+        c.harvest_extended = 0;
         trigger_ended(events, me);
     }
+}
+
+/// The factor, in percent, on a soul's heal: the running giant trigger's `soul_heal_pct`, 100
+/// while no trigger runs or it names none. Cold: only a soul asks.
+#[cold]
+#[inline(never)]
+pub(in crate::sim) fn trigger_soul_pct(stage: &World, s: &State, me: PlayerIdx) -> u64 {
+    if stage.has_trigger && s.players[me].combat.giant_trigger > 0 {
+        stage
+            .trigger_of(s, me)
+            .map_or(100, |g| u64::from(g.soul_heal_pct))
+    } else {
+        100
+    }
+}
+
+/// The attack speed percent `me`'s running giant trigger adds: 0 while no trigger runs or it names
+/// none.
+pub(super) fn trigger_speed_pct(stage: &World, s: &State, me: PlayerIdx) -> u32 {
+    if stage.has_trigger && s.players[me].combat.giant_trigger > 0 {
+        stage.trigger_of(s, me).map_or(0, |g| g.speed_pct)
+    } else {
+        0
+    }
+}
+
+/// One soul lengthens `me`'s running giant trigger by the grant's `harvest_extend` ticks: at most
+/// what is left of `max_ticks` in all since the state last started (a restart starts the budget
+/// again), and never past `MAX_TRIGGER_TICKS`. Nothing while no trigger
+/// runs or it names none. Cold: only a soul calls it.
+#[cold]
+#[inline(never)]
+pub(in crate::sim) fn trigger_extend(stage: &World, s: &mut State, me: PlayerIdx) {
+    if !stage.has_trigger || s.players[me].combat.giant_trigger == 0 {
+        return;
+    }
+    let Some((ticks, max_ticks)) = stage.trigger_of(s, me).and_then(|g| g.harvest_extend) else {
+        return;
+    };
+    let c = &mut s.players[me].combat;
+    let add = ticks
+        .min(max_ticks.saturating_sub(c.harvest_extended))
+        .min(crate::limits::MAX_TRIGGER_TICKS.saturating_sub(c.giant_trigger));
+    c.giant_trigger += add;
+    c.harvest_extended += add;
 }
 
 /// Whether `me`'s giant trigger runs and names super armour: the one more condition of
@@ -416,7 +479,9 @@ pub(super) fn spend_gauge(
         spirit_raise(stage, s, me, events);
     }
     strike(stage, s, me, attack, 0, aim, events);
-    if stage.has_trigger {
+    if stage.has_trigger
+        && trigger_starts_from(stage, s, me, crate::expertise::TriggerStart::FullGauge)
+    {
         // After the slam's own attack began: the first slam carries none of the state's range or
         // damage (a restart's, made while it runs, does: `strike` reads the field).
         trigger_start(stage, s, me, events);
