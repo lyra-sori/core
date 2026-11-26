@@ -175,6 +175,38 @@ struct Played {
     smashes: usize,
     raised: usize,
     full_gauge: usize,
+    /// Hits landed on each step of the first script part's AAAAAB path, by depth (1 to 6; the
+    /// sixth is the smash), each credited to the latest `ComboStep` before it.
+    path_hits: [usize; 6],
+    /// Hits landed after any smash step, hits the player took, and deaths.
+    smash_hits: usize,
+    taken: usize,
+    kills: usize,
+}
+
+/// The hits of `log` credited to the step each followed, by depth, and the hits that followed a
+/// smash step.
+fn hits_by_step(log: &[(u32, DomainEvent)]) -> ([usize; 6], usize) {
+    let mut by_depth = [0; 6];
+    let mut smash = 0;
+    let mut step: Option<(Press, u8)> = None;
+    for (_, e) in log {
+        match e {
+            DomainEvent::ComboStep { press, depth } => step = Some((*press, *depth)),
+            DomainEvent::Hit { repeat: false, .. } => {
+                if let Some((press, depth)) = step {
+                    if let Some(n) = by_depth.get_mut(usize::from(depth).wrapping_sub(1)) {
+                        *n += 1;
+                    }
+                    if press == Press::Smash {
+                        smash += 1;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    (by_depth, smash)
 }
 
 fn fed_gauge() -> Value {
@@ -193,21 +225,64 @@ fn tempo(extra: Vec<Value>) -> Value {
     json!({ "type": "combo_tempo_pct", "max_stacks": 3, "effects": effects })
 }
 
+/// The player takes one hit of 100 (`hurt_player`, the rule of every attack that lands), its
+/// events written to the log as the rig's ticks write theirs.
+fn take_a_hit(r: &mut Rig) {
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let shot = crate::sim::Shot {
+        at: state.players[ME].at,
+        owner: EntityId(99),
+        friendly: false,
+        damage: 100,
+        damage_type: None,
+        breaks_charge: false,
+        smash: None,
+        combo: false,
+        rune: None,
+        chain: false,
+        dot: false,
+    };
+    let by = crate::sim::Blame {
+        kind: crate::event::HitKind::Attack,
+        by: crate::sim::Culprit::Run(crate::sim::world::AttackIndex(0)),
+    };
+    let mut events = Vec::new();
+    crate::sim::hurt_player(world, state, ME, shot, by, &mut events);
+    let ticks = r.ticks;
+    r.log.extend(events.into_iter().map(|e| (ticks, e)));
+}
+
 /// A fixed script: a full combo, a smash path, a lone smash with a full gauge, a hit on the
 /// foes, then idle; written to a savepoint and restored, the copy hashes alike on.
 fn play(setup: &Setup) -> Played {
     let mut r = rig(setup, 2);
     let mut hashes = Vec::new();
-    for (path, tail) in [
+    let mut first_part = 0;
+    for (i, (path, tail)) in [
         ("AAAAAB", 90),
         ("AB", 60),
         ("B", 60),
         ("AAB", 60),
         ("AAAAB", 90),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if i == 1 {
+            // The first foe stands at one hit point: the smash part kills it.
+            r.hps = vec![1];
+        }
+        if i == 3 {
+            take_a_hit(&mut r);
+        }
         r.walk(path, tail);
         r.reset_combo();
         hashes.push(r.e.state_hash());
+        if i == 0 {
+            first_part = r.log.len();
+        }
     }
     let mut b = restored_rig(&r, setup);
     assert_eq!(r.e.state_hash(), b.e.state_hash(), "restored");
@@ -217,7 +292,13 @@ fn play(setup: &Setup) -> Played {
         assert_eq!(r.e.state_hash(), b.e.state_hash(), "restored, tick {tick}");
     }
     let count = |f: fn(&DomainEvent) -> bool| r.log.iter().filter(|(_, e)| f(e)).count();
+    let (path_hits, _) = hits_by_step(&r.log[..first_part]);
+    let (_, smash_hits) = hits_by_step(&r.log);
     Played {
+        path_hits,
+        smash_hits,
+        taken: count(|e| matches!(e, DomainEvent::PlayerHit { .. })),
+        kills: count(|e| matches!(e, DomainEvent::Died { .. })),
         steps: count(|e| {
             matches!(
                 e,
@@ -281,6 +362,14 @@ fn a_style_naming_the_recorder_kinds_plays_as_one_naming_none() {
     );
     assert!(base.raised > 0, "the tempo stacks rise");
     assert!(base.full_gauge > 0, "the full-gauge attack plays");
+    assert!(
+        base.path_hits.iter().all(|&n| n > 0),
+        "a hit lands on each step of the AAAAAB path: {:?}",
+        base.path_hits
+    );
+    assert!(base.smash_hits > 0, "a smash hit lands");
+    assert!(base.taken > 0, "a hit is taken");
+    assert!(base.kills > 0, "a kill happens");
     for named in [&with_beat, &with_stored] {
         let dormant = play(named);
         assert_eq!(dormant.log, base.log, "the same events");
@@ -298,6 +387,10 @@ fn a_style_naming_the_recorder_kinds_plays_as_one_naming_none() {
         let Run::V2 { world, state } = r.e.run_mut() else {
             panic!("the live rules");
         };
+        assert_eq!(
+            (world.has_beat, world.has_accent, world.has_stored),
+            (beat, accent, stored)
+        );
         assert_eq!(world.beat_of(state, ME).is_some(), beat);
         assert_eq!(world.accent_of(state, ME).is_some(), accent);
         assert_eq!(world.stored_of(state, ME).is_some(), stored);
