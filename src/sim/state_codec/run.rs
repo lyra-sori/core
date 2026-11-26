@@ -458,7 +458,7 @@ impl State {
             repeats,
             lingers,
             status_bursts,
-            status_drops: _, // not coded: stub until the counter's format step
+            status_drops,
         } = self;
         tick.encode(w);
         encode_streams(rng, w);
@@ -487,6 +487,7 @@ impl State {
         repeats.encode(w);
         lingers.encode(w);
         status_bursts.encode(w);
+        status_drops.encode(w);
         // The presence byte, then the block of each present player in slot order, as the hash.
         w.u8(players.mask());
         for g in players.generations() {
@@ -594,7 +595,7 @@ impl State {
             repeats: decode_vec(r, cap_u32(crate::limits::MAX_REPEATS_QUEUED))?,
             lingers: Decode::decode(r)?,
             status_bursts: decode_vec(r, cap_u32(crate::limits::MAX_PENDING_BURSTS))?,
-            status_drops: 0,
+            status_drops: Decode::decode(r)?,
         };
         for b in &state.status_bursts {
             use super::foes::within;

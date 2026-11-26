@@ -347,7 +347,7 @@ fn same(named: &Played, none: &Played) {
 /// Each scenario shows the rules it sits beside do fire, so the comparison is never vacuous.
 #[test]
 fn a_style_naming_the_dormant_kinds_plays_as_one_naming_none() {
-    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 19);
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
     let status_tune = json!({ "type": "status_tune", "row": "infection", "spread_count": 3,
         "vulnerable_pct": true, "burst_soul": 5 });
     let none = Setup::new(vec![fed_gauge(None)]).smash_effect(Value::Null);
