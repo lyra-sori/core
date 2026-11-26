@@ -254,3 +254,88 @@ fn the_world_has_a_status_row_only_when_a_style_names_one() {
     assert!(!world.has_status_row);
     assert!(world.status_of(state, ME).is_none());
 }
+
+// ---- No outcome moves ----
+
+/// A gauge that fills on the first normal step and a full-gauge attack that reaches the rig's
+/// foes; `per_soul` added when named.
+fn fed_gauge(per_soul: Option<u32>) -> Value {
+    let mut g = json!({ "type": "gauge", "max": 100, "per_step": 100, "step_cap": 100,
+        "spend": { "type": "full_smash", "attack": { "inline": [
+            { "kind": "wind_up", "ticks": 1 },
+            { "kind": "active", "ticks": 2, "type": "slash", "damage": 9000,
+              "hit_box": { "type": "circle", "radius": 12000,
+                           "offset": { "forward": 0, "right": 0 } } },
+            { "kind": "recovery", "ticks": 6 }] } } });
+    if let Some(n) = per_soul {
+        g["per_soul"] = json!(n);
+    }
+    g
+}
+
+/// A fixed script: fill the gauge, spend it on the full-gauge smash, two more combos and a smash,
+/// then idle. Returns the events, the final hash and the rng streams.
+fn play(setup: &Setup) -> (Vec<(u32, DomainEvent)>, u64, String) {
+    let mut r = rig(setup, 2);
+    r.walk("AB", 60);
+    r.reset_combo();
+    r.walk("AAB", 60);
+    r.reset_combo();
+    r.walk("AB", 120);
+    let hash = r.e.state_hash();
+    let rng = format!("{:?}", st(&mut r.e).rng);
+    (r.log, hash, rng)
+}
+
+/// A style naming every dormant kind plays as one naming none: no state, hash or event moves
+/// (ADR-SIM-9 point 5). The dormant kinds are built without the pack check, which refuses them.
+#[test]
+fn a_style_naming_the_dormant_kinds_plays_as_one_naming_none() {
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 19);
+    let status_apply = json!({ "type": "status_apply", "row": "infection", "on": "smash_hit",
+        "steps": "smashes", "stacks": 1 });
+    let status_tune = json!({ "type": "status_tune", "row": "infection", "spread_count": 3,
+        "vulnerable_pct": true, "burst_soul": 5 });
+    let harvest = json!({ "type": "smash_effect", "effect": { "type": "harvest" } });
+    let none = Setup::new(vec![fed_gauge(None)]).smash_effect(Value::Null);
+    let named = Setup::new(vec![fed_gauge(Some(5)), harvest, status_apply, status_tune])
+        .smash_effect(Value::Null)
+        .unchecked();
+    let (log, hash, rng) = play(&none);
+    assert!(!log.is_empty(), "the script does something");
+    let (named_log, named_hash, named_rng) = play(&named);
+    assert_eq!(named_log, log, "the same events");
+    assert_eq!(named_hash, hash, "the same final hash");
+    assert_eq!(named_rng, rng, "the same streams");
+
+    // The trigger's and the counter's dormant effects, beside the effects that run.
+    let live = |extra: Vec<Value>| {
+        let mut effects = vec![json!({ "type": "range_pct", "pct": 10 })];
+        effects.extend(extra);
+        json!({ "type": "giant_trigger", "ticks": 600, "effects": effects })
+    };
+    let bonus = |extra: Vec<Value>| {
+        let mut effects = vec![json!({ "type": "damage_pct", "pct": 10 })];
+        effects.extend(extra);
+        json!({ "type": "counter_bonus", "window_ticks": 30, "effects": effects })
+    };
+    let none =
+        Setup::new(vec![fed_gauge(None), live(vec![]), bonus(vec![])]).smash_effect(Value::Null);
+    let named = Setup::new(vec![
+        fed_gauge(None),
+        live(vec![
+            json!({ "type": "speed_pct", "pct": 20 }),
+            json!({ "type": "harvest_extend", "ticks": 12, "max_ticks": 300 }),
+            json!({ "type": "rally", "add_pct": 50, "ticks": 180, "regain_pct": 100 }),
+            json!({ "type": "soul_heal_pct", "pct": 150 }),
+        ]),
+        bonus(vec![json!({ "type": "harvest_on_kill" })]),
+    ])
+    .smash_effect(Value::Null)
+    .unchecked();
+    let (log, hash, rng) = play(&none);
+    let (named_log, named_hash, named_rng) = play(&named);
+    assert_eq!(named_log, log, "the same events");
+    assert_eq!(named_hash, hash, "the same final hash");
+    assert_eq!(named_rng, rng, "the same streams");
+}
