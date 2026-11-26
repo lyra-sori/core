@@ -517,7 +517,9 @@ fn a_solo_time_limit_run_and_a_trial_with_the_scissors_step_600_ticks() {
 /// The B smash of the bundled base tree against an elite and a regular enemy standing on the
 /// facing axis: the elite 54 pixels ahead (inside the snip's 56, past the sweep's 46) and the
 /// regular one 20 pixels ahead (inside both). Returns each one's statuses after `ticks`.
-fn snip_run(ticks: u32, presses: &[u32]) -> (Vec<(String, u32)>, Vec<(String, u32)>) {
+type Statuses = Vec<(String, u32)>;
+
+fn snip_run(ticks: u32, presses: &[u32]) -> (Statuses, Statuses) {
     use common::{START_X, START_Y};
     use serde_json::json;
     use stella_rain_core::snapshot::EntityKind;
