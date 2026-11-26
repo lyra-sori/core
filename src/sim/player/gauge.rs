@@ -232,6 +232,7 @@ fn trigger_start(stage: &World, s: &mut State, me: PlayerIdx, events: &mut Vec<D
         return;
     };
     s.players[me].combat.giant_trigger = g.ticks;
+    s.players[me].combat.harvest_extended = 0;
     trigger_started(events, me, g.ticks);
 }
 
@@ -249,6 +250,7 @@ pub(super) fn trigger_tick(
     }
     c.giant_trigger -= 1;
     if c.giant_trigger == 0 {
+        c.harvest_extended = 0;
         trigger_ended(events, me);
         trigger_ring(stage, s, me, events);
     }
@@ -292,8 +294,43 @@ pub(super) fn trigger_end(s: &mut State, me: PlayerIdx, events: &mut Vec<DomainE
     let c = &mut s.players[me].combat;
     if c.giant_trigger > 0 {
         c.giant_trigger = 0;
+        c.harvest_extended = 0;
         trigger_ended(events, me);
     }
+}
+
+/// The factor, in percent, on a soul's heal: the running giant trigger's `soul_heal_pct`, 100
+/// while no trigger runs or it names none. Cold: only a soul asks.
+#[cold]
+#[inline(never)]
+pub(in crate::sim) fn trigger_soul_pct(stage: &World, s: &State, me: PlayerIdx) -> u64 {
+    if stage.has_trigger && s.players[me].combat.giant_trigger > 0 {
+        stage
+            .trigger_of(s, me)
+            .map_or(100, |g| u64::from(g.soul_heal_pct))
+    } else {
+        100
+    }
+}
+
+/// One soul lengthens `me`'s running giant trigger by the grant's `harvest_extend` ticks: at most
+/// what is left of `max_ticks` in all, and never past `MAX_TRIGGER_TICKS`. Nothing while no trigger
+/// runs or it names none. Cold: only a soul calls it.
+#[cold]
+#[inline(never)]
+pub(in crate::sim) fn trigger_extend(stage: &World, s: &mut State, me: PlayerIdx) {
+    if !stage.has_trigger || s.players[me].combat.giant_trigger == 0 {
+        return;
+    }
+    let Some((ticks, max_ticks)) = stage.trigger_of(s, me).and_then(|g| g.harvest_extend) else {
+        return;
+    };
+    let c = &mut s.players[me].combat;
+    let add = ticks
+        .min(max_ticks.saturating_sub(c.harvest_extended))
+        .min(crate::limits::MAX_TRIGGER_TICKS.saturating_sub(c.giant_trigger));
+    c.giant_trigger += add;
+    c.harvest_extended += add;
 }
 
 /// Whether `me`'s giant trigger runs and names super armour: the one more condition of

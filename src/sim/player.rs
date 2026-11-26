@@ -148,7 +148,7 @@ use rally::{rally_lapse, rally_tick};
 mod gauge;
 pub(super) use gauge::{
     CullPlan, Hits, cull_after, cull_plan, gauge_from_damage, gauge_from_hits, harvest_fill,
-    harvest_smash, spirit_bleed_stacks,
+    harvest_smash, spirit_bleed_stacks, trigger_extend, trigger_soul_pct,
 };
 use gauge::{
     gauge_filled, spend_gauge, spirit_restart, spirit_tick, trigger_armoured, trigger_end,

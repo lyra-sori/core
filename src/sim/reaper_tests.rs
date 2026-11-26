@@ -117,9 +117,11 @@ fn s5_the_ceiling() {
     let s = setup(extend_effect(12, 300));
     let mut r = arena(&s, 1, &[1], 5);
     run_state(&mut r, crate::limits::MAX_TRIGGER_TICKS - 5);
-    r.smash_kill();
-    assert!(count(&mut r).0 <= crate::limits::MAX_TRIGGER_TICKS);
-    assert_eq!(count(&mut r).1, 5);
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    crate::sim::player::trigger_extend(world, state, ME);
+    assert_eq!(count(&mut r), (crate::limits::MAX_TRIGGER_TICKS, 5));
 }
 
 #[test]
