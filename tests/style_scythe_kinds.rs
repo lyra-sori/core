@@ -1041,3 +1041,49 @@ fn a_steps_group_naming_no_step_of_the_tree_is_refused() {
         "no such step in the weapon's base tree",
     );
 }
+
+/// A stage's inline weapon naming `harvest` or `apply_row` at `sim_version` 1 is refused, at its
+/// `smash`, for needing `sim_version` 2 (the validator's arms, which the dormant guard sits beside).
+#[test]
+fn the_smash_effects_need_sim_version_2_in_a_stage_weapon() {
+    use crate::common::*;
+    let weapon = |effect: Value| {
+        json!({ "inline": {
+            "combo": { "smash": { "attack": { "preset": { "id": "slash" } } } },
+            "window_ticks": 30, "assist_range": 0, "smash": effect,
+        } })
+    };
+    for (effect, word) in [
+        (json!({ "type": "harvest" }), "harvest needs sim_version 2"),
+        (
+            json!({ "type": "apply_row", "row": "lull", "stacks": 1 }),
+            "apply_row needs sim_version 2",
+        ),
+    ] {
+        let mut stage = armed(
+            stage_full(600, Some(far_boss()), vec![], vec![]),
+            weapon(effect),
+        );
+        stage.sim_version = 1;
+        let Err(Error::Invalid(issues)) = stella_rain_core::validate::validate(&stage) else {
+            panic!("the stage is refused");
+        };
+        assert!(
+            issues.iter().any(|i| i.path.starts_with("$.player.weapon")
+                && i.path.ends_with(".smash")
+                && i.message.contains(word)),
+            "{word}: {issues:?}"
+        );
+        // And at version 2 the same weapon is refused only by the dormant guard.
+        stage.sim_version = 2;
+        let Err(Error::Invalid(issues)) = stella_rain_core::validate::validate(&stage) else {
+            panic!("the stage is refused");
+        };
+        assert!(
+            !issues
+                .iter()
+                .any(|i| i.message.contains("needs sim_version 2")),
+            "{issues:?}"
+        );
+    }
+}
