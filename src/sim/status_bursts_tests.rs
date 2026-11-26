@@ -729,7 +729,7 @@ fn a_burst_kills_credit_the_applier_and_the_victims_own_entry_waits_a_tick() {
 fn the_party_credit_follows_the_applier_and_a_gone_applier_is_dropped() {
     let mut r = rig_party(&setup(vec![]), 2, 2);
     r.at = vec![100, 130];
-    r.hps = vec![0, 1_000];
+    r.hps = vec![0, 200];
     r.place();
     let p1 = id_of(&mut r, 1);
     let at = st(&mut r.e).enemies[0].at;
@@ -750,9 +750,10 @@ fn the_party_credit_follows_the_applier_and_a_gone_applier_is_dropped() {
         story(&r, 1),
         vec![
             format!("hit {} 300 by Some({})", r.foes[1].0, p1.0),
+            format!("died {} by Some({})", r.foes[1].0, p1.0),
             format!("burst r12288 blast by {} dmg 300 hit 1 spread 0", p1.0),
         ],
-        "the departed applier's entry is dropped, uncounted"
+        "player 1's burst kill is player 1's; the departed applier's entry is dropped, uncounted"
     );
     assert_eq!(st(&mut r.e).status_drops, 0);
 }
@@ -1186,8 +1187,12 @@ fn soul_setup(burst_soul: Option<u32>) -> Setup {
 /// An arena of `players` with a dead holder and `hit` living enemies, and one queued burst entry
 /// of `applier`'s at the holder; the heal of a soul is 10 percent of 1,000.
 fn soul_arena(setup: &Setup, players: u8, hit: usize, applier: u8) -> Rig {
+    soul_arena_hp(setup, players, hit, applier, MAX)
+}
+
+fn soul_arena_hp(setup: &Setup, players: u8, hit: usize, applier: u8, hp: u32) -> Rig {
     let mut hps = vec![0];
-    hps.extend(std::iter::repeat_n(MAX, hit));
+    hps.extend(std::iter::repeat_n(hp, hit));
     let mut r = arena(setup, players, &hps, 10);
     r.place();
     let who = id_of(&mut r, applier);
@@ -1251,18 +1256,746 @@ fn the_soul_fills_only_up_to_the_bar() {
 }
 
 #[test]
-fn a_downed_applier_hurts_but_gets_no_soul() {
-    let mut r = soul_arena(&soul_setup(Some(3)), 2, 3, 0);
+fn a_downed_applier_hurts_and_keeps_the_kills_but_gets_no_soul() {
+    let mut r = soul_arena_hp(&soul_setup(Some(3)), 2, 3, 0, 200);
     set_heal(&mut r, 10);
     st(&mut r.e).players[slot(0)].hp = 0;
+    let p0 = id_of(&mut r, 0);
     r.tick_keep(&[0, 1], Input::default());
-    let hurt = st(&mut r.e)
-        .enemies
+    let killers: Vec<Option<EntityId>> = r
+        .log
         .iter()
-        .filter(|e| e.hp == MAX - 300)
-        .count();
-    assert_eq!(hurt, 3, "the damage lands");
+        .filter_map(|(_, e)| match e {
+            DomainEvent::Died { killer, .. } => Some(*killer),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        killers,
+        vec![Some(p0); 3],
+        "the burst kills, the downed applier's"
+    );
     assert_eq!(bar_of(&mut r, 0), 0);
     assert_eq!(bar_of(&mut r, 1), 0, "nobody else is credited");
     assert!(heals(&r).is_empty() && fills(&r, 0).is_empty());
 }
+
+// ---- Gaps closed after the plan check ----
+
+/// Where each enemy stands, to put it back before every tick (a plain tick would also refill
+/// the hit points).
+struct Pins(Vec<(EntityId, Point)>);
+
+fn pin(r: &mut Rig) -> Pins {
+    r.place();
+    Pins(st(&mut r.e).enemies.iter().map(|e| (e.id, e.at)).collect())
+}
+
+/// Moves enemy `k` (the rig's order) and its pin.
+fn put_at(r: &mut Rig, pins: &mut Pins, k: usize, at: Point) {
+    let id = r.foes[k];
+    for e in &mut st(&mut r.e).enemies {
+        if e.id == id {
+            e.at = at;
+        }
+    }
+    for p in &mut pins.0 {
+        if p.0 == id {
+            p.1 = at;
+        }
+    }
+}
+
+/// One tick with every foe back where `pins` says and the hit points left as they are.
+fn step_pinned(r: &mut Rig, pins: &Pins) {
+    let ids = r.foes.clone();
+    let s = st(&mut r.e);
+    s.enemies.retain(|e| ids.contains(&e.id));
+    for e in &mut s.enemies {
+        if let Some((_, at)) = pins.0.iter().find(|(i, _)| *i == e.id) {
+            e.at = *at;
+        }
+    }
+    for i in 0..3 {
+        if let Some(me) = PlayerIdx::new(i) {
+            if usize::from(i) < s.players.len() && s.players[me].hp > 0 {
+                s.players[me].hp = 1_000_000;
+            }
+        }
+    }
+    r.e.step(&[Input::default(); 3]);
+    r.ticks += 1;
+    for ev in r.e.events() {
+        r.log.push((r.ticks, ev.clone()));
+    }
+}
+
+fn blast_entry(applier: EntityId, at: Point, power: u32) -> StatusBurst {
+    StatusBurst {
+        applier,
+        row: BLAST,
+        at,
+        power,
+        radius: 48,
+        damage_pct: 100,
+        ..StatusBurst::default()
+    }
+}
+
+// C4: what queues and what does not.
+
+#[test]
+fn a_pulse_kill_queues_one_entry() {
+    let mut rows = table();
+    rows[0]["pulse"] =
+        json!({ "every_ticks": 5, "damage_pct": 30, "targets": ["regular", "elite", "boss"] });
+    let kinds = vec![tune("infection", json!({ "pulse": true }))];
+    let mut r = rig(&Setup::new(kinds).status_rows(rows).unchecked(), 1);
+    let pins = pin(&mut r);
+    set_hp(&mut r, 0, 300);
+    hold(&mut r, 0, INFECTION, 1, 1_000);
+    for _ in 0..12 {
+        step_pinned(&mut r, &pins);
+        if !queued(&mut r).is_empty() {
+            break;
+        }
+    }
+    let q = queued(&mut r);
+    assert_eq!(q.len(), 1, "the pulse's 300 killed the 300-point holder");
+    assert_eq!((q[0].row, q[0].power), (INFECTION, 1_000));
+    assert!(
+        r.log
+            .iter()
+            .any(|(_, e)| matches!(e, DomainEvent::Died { entity, .. } if *entity == r.foes[0])),
+        "it died"
+    );
+}
+
+#[test]
+fn a_rune_burst_kill_queues_one_entry() {
+    let mut r = scene(&setup(vec![]), &[30], 1_000);
+    hold(&mut r, 1, INFECTION, 1, 1_000);
+    set_hp(&mut r, 1, 10);
+    with(&mut r, |w, s| {
+        let p = &mut s.players[slot(0)];
+        p.burst_pct = 100;
+        p.burst_radius = 48;
+        p.burst_depth = 1;
+        s.enemies[0].hp = 0;
+        s.enemies[0].max_hp = 1_000;
+        let mut gone_off = 0;
+        let mut ev = Vec::new();
+        crate::sim::combat::bursts(w, s, slot(0), &mut gone_off, &mut ev);
+        assert_eq!(gone_off, 1, "the kill burst went off");
+    });
+    assert_eq!(st(&mut r.e).enemies[1].hp, 0);
+    let q = queued(&mut r);
+    assert_eq!(q.len(), 1);
+    assert_eq!(q[0].row, INFECTION);
+}
+
+#[test]
+fn a_self_destruct_queues_nothing() {
+    let mut r = rig(&setup(vec![]), 1);
+    set_hp(&mut r, 0, 1_000);
+    hold(&mut r, 0, INFECTION, 1, 1_000);
+    let rule: crate::behaviour::Rule = serde_json::from_value(json!({
+        "when": { "type": "always" }, "target": "self",
+        "do": { "type": "telegraph", "ticks": 4 }, "self_destruct": true }))
+    .expect("a rule");
+    with(&mut r, |w, s| {
+        s.enemies[0].rules.clear();
+        s.enemies[0].rules.push(crate::sim::state::RuleState {
+            cooldown_left: 0,
+            charges_left: crate::sim::state::UNLIMITED,
+            fired: false,
+        });
+        let mut ev = Vec::new();
+        crate::sim::agents::fire_first_rule(w, s, Who::Enemy(0), &[rule], &mut ev);
+    });
+    let e = &st(&mut r.e).enemies[0];
+    assert_eq!((e.hp, e.burst), (0, true), "the exploder removed itself");
+    assert_eq!(queued(&mut r), vec![]);
+    assert_eq!(st(&mut r.e).status_drops, 0);
+}
+
+#[test]
+fn a_shrine_clearing_queues_nothing() {
+    let mut r = rig(&setup(vec![]), 1);
+    let me = id_of(&mut r, 0);
+    {
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        let def = state.enemies[0].def;
+        let w = std::sync::Arc::make_mut(world);
+        let enemy = w.defs.agent(def).clone();
+        w.defs.agent_mut(def).movement = crate::behaviour::Movement::Shrine {
+            fight_ticks: 600,
+            guardians: crate::behaviour::Guardians {
+                enemy: Box::new(enemy),
+                count: 1,
+                radius: Fx::px(10),
+            },
+        };
+        let e = &mut state.enemies[0];
+        e.shrine = Some(Box::new(crate::sim::state::ShrineState {
+            fight: Some(0),
+            guardians: vec![],
+        }));
+        e.statuses.content.push(crate::sim::state::ContentStatus {
+            row: INFECTION,
+            stacks: 1,
+            variant: 0,
+            source: me,
+            ticks_left: 300,
+            total: 300,
+            value_pct: 0,
+            next_pulse: 0,
+            power: 1_000,
+        });
+    }
+    let pins = pin(&mut r);
+    step_pinned(&mut r, &pins);
+    let id = r.foes[0];
+    assert!(
+        r.log.iter().any(|(_, e)| matches!(
+            e,
+            DomainEvent::Died { entity, killer: None, .. } if *entity == id
+        )),
+        "the shrine was cleared (a Died with no killer)"
+    );
+    assert_eq!(queued(&mut r), vec![]);
+    assert_eq!(st(&mut r.e).status_drops, 0);
+}
+
+#[test]
+fn a_shrine_that_leaves_unkilled_queues_nothing() {
+    let mut r = rig(&setup(vec![]), 2);
+    let me = id_of(&mut r, 0);
+    let guardian = r.foes[1];
+    {
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        let def = state.enemies[0].def;
+        let w = std::sync::Arc::make_mut(world);
+        let enemy = w.defs.agent(def).clone();
+        w.defs.agent_mut(def).movement = crate::behaviour::Movement::Shrine {
+            fight_ticks: 600,
+            guardians: crate::behaviour::Guardians {
+                enemy: Box::new(enemy),
+                count: 1,
+                radius: Fx::px(10),
+            },
+        };
+        let e = &mut state.enemies[0];
+        // One tick short of the timer, with a guardian still alive: the shrine leaves.
+        e.shrine = Some(Box::new(crate::sim::state::ShrineState {
+            fight: Some(599),
+            guardians: vec![guardian],
+        }));
+        e.statuses.content.push(crate::sim::state::ContentStatus {
+            row: INFECTION,
+            stacks: 1,
+            variant: 0,
+            source: me,
+            ticks_left: 300,
+            total: 300,
+            value_pct: 0,
+            next_pulse: 0,
+            power: 1_000,
+        });
+    }
+    let pins = pin(&mut r);
+    let id = r.foes[0];
+    step_pinned(&mut r, &pins);
+    assert!(
+        r.log
+            .iter()
+            .any(|(_, e)| matches!(e, DomainEvent::EliteLeft { elite } if *elite == id)),
+        "the shrine left, alive"
+    );
+    assert_eq!(queued(&mut r), vec![]);
+    assert_eq!(st(&mut r.e).status_drops, 0);
+}
+
+#[test]
+fn a_boss_part_breaking_queues_nothing() {
+    let mut r = boss_rig(&setup(vec![]), 40, 1, 0, 0);
+    let me = id_of(&mut r, 0);
+    assert_eq!(
+        apply(&mut r, Who::Boss, INFECTION, 1, me, 1_000),
+        Applied::Put
+    );
+    st(&mut r.e).boss.as_mut().expect("a boss").parts[0].hp = 10;
+    let ev = strike(&mut r, Who::BossPart(0), 10, false);
+    assert!(
+        ev.iter()
+            .any(|e| matches!(e, DomainEvent::PartBroken { .. })),
+        "the part broke"
+    );
+    assert_eq!(queued(&mut r), vec![]);
+    assert_eq!(
+        st(&mut r.e).boss.as_ref().unwrap().statuses.content.len(),
+        1
+    );
+}
+
+// B: a living elite is no place for a regular-only row.
+
+fn regular_only_bloom() -> Vec<Value> {
+    let mut rows = table();
+    rows[1]["targets"] = json!(["regular"]);
+    rows
+}
+
+#[test]
+fn a_living_elite_takes_no_regular_only_row_and_it_is_not_counted() {
+    let mut r = rig(
+        &Setup::new(vec![])
+            .status_rows(regular_only_bloom())
+            .unchecked(),
+        2,
+    );
+    super::make_elite(&mut r, 1);
+    let me = id_of(&mut r, 0);
+    for row in [INFECTION, BLAST, PLAIN, R1, R1 + 1, R1 + 2] {
+        assert_eq!(apply(&mut r, Who::Enemy(1), row, 1, me, 1), Applied::Put);
+    }
+    assert_eq!(
+        apply(&mut r, Who::Enemy(1), BLOOM, 1, me, 1),
+        Applied::NotThere,
+        "the elite is the wrong kind, though its six slots are full"
+    );
+    assert_eq!(st(&mut r.e).status_drops, 0);
+    assert_eq!(apply(&mut r, Who::Enemy(0), BLOOM, 1, me, 1), Applied::Put);
+}
+
+// G: the target mask and the carry clamp.
+
+#[test]
+fn a_regular_only_rows_spread_skips_a_living_elite() {
+    let setup = Setup::new(vec![])
+        .status_rows(regular_only_bloom())
+        .unchecked();
+    let mut r = entry_scene(&setup, &[30, 40], 1_000, spread_only(BLOOM, 1, 1));
+    super::make_elite(&mut r, 1);
+    r.tick(Input::default());
+    let p0 = id_of(&mut r, 0).0;
+    assert_eq!(
+        story(&r, 1),
+        vec![
+            format!("applied {} bloom 1 300 Some({p0})", r.foes[2].0),
+            format!("burst r0 bloom by {p0} dmg 0 hit 0 spread 1"),
+        ],
+        "the elite 30 px out is passed over, the regular 40 px out takes it"
+    );
+}
+
+#[test]
+fn a_carry_of_twenty_is_held_to_the_rows_cap() {
+    let mut r = entry_scene(&setup(vec![]), &[30], 1_000, spread_only(BLOOM, 1, 20));
+    r.tick(Input::default());
+    let p0 = id_of(&mut r, 0).0;
+    assert_eq!(
+        story(&r, 1)[0],
+        format!("applied {} bloom 5 300 Some({p0})", r.foes[1].0),
+        "bloom's cap is 5"
+    );
+}
+
+// The entry's reach is the row's, inside the savepoint's bound by the statuses file's own check.
+
+#[test]
+fn an_entrys_radii_are_the_rows_at_their_maximum_and_a_wider_row_is_refused() {
+    let mut rows = table();
+    rows[0]["on_death"]["burst"]["radius"] = json!(128);
+    rows[0]["on_death"]["spread"]["radius"] = json!(128);
+    let mut r = rig(&Setup::new(vec![]).status_rows(rows).unchecked(), 1);
+    set_hp(&mut r, 0, 10);
+    hold(&mut r, 0, INFECTION, 1, 1_000);
+    strike(&mut r, Who::Enemy(0), 10, false);
+    let b = queued(&mut r)[0];
+    assert_eq!((b.radius, b.spread_radius), (128, 128));
+    assert!(
+        u32::from(b.radius) <= crate::rewards::MAX_BURST_RADIUS_PX
+            && u32::from(b.spread_radius) <= crate::rewards::MAX_BURST_RADIUS_PX,
+        "inside the decoder's bound (240 px), the row's own 128 px being the file's"
+    );
+    // One past it never reaches the engine: the statuses file is refused at the row.
+    let mut rows = table();
+    rows[0]["on_death"]["burst"]["radius"] = json!(129);
+    let refused =
+        std::panic::catch_unwind(|| rig(&Setup::new(vec![]).status_rows(rows).unchecked(), 1));
+    assert!(refused.is_err(), "radius 129 is refused by the pack check");
+}
+
+// E7: the burst's type reaches the hit and the match-up applies.
+
+#[test]
+fn the_burst_carries_its_damage_type_and_the_match_up_applies() {
+    let hit_of = |weak: bool| {
+        let mut r = entry_scene(&setup(vec![]), &[30], 1_000_000, |applier, at| {
+            blast_entry(applier, at, 1_000)
+        });
+        if weak {
+            let Run::V2 { world, state } = r.e.run_mut() else {
+                panic!("the live rules");
+            };
+            let def = state.enemies[1].def;
+            std::sync::Arc::make_mut(world).defs.agent_mut(def).profile =
+                Some(crate::attack::Profile {
+                    weak: vec![crate::attack::DamageType::Pyro],
+                    ..Default::default()
+                });
+        }
+        r.tick(Input::default());
+        r.log
+            .iter()
+            .find_map(|(_, e)| match e {
+                DomainEvent::Hit {
+                    damage,
+                    damage_type,
+                    match_up,
+                    ..
+                } => Some((*damage, *damage_type, *match_up)),
+                _ => None,
+            })
+            .expect("a hit")
+    };
+    use crate::attack::{DamageType, MatchUp};
+    assert_eq!(
+        hit_of(false),
+        (1_000, Some(DamageType::Pyro), MatchUp::None)
+    );
+    let (weak, ty, up) = hit_of(true);
+    assert_eq!((ty, up), (Some(DamageType::Pyro), MatchUp::Weak));
+    assert_eq!(weak, WEAK_PYRO_OF_1000);
+}
+
+/// What a 1,000 pyro hit deals to an enemy weak to pyro under the bundled match-up percent.
+const WEAK_PYRO_OF_1000: u32 = 1_200;
+
+// E4: a chain of five infected enemies takes five ticks, one hop a tick.
+
+#[test]
+fn a_chain_of_five_takes_five_ticks_one_hop_a_tick() {
+    let mut r = rig(&setup(vec![]), 5);
+    let mut pins = pin(&mut r);
+    let base = st(&mut r.e).players[slot(0)].at;
+    for k in 0..5 {
+        let at = Point {
+            x: Fx(base.x.0 + Fx::px(100 + 40 * i32::try_from(k).unwrap()).0),
+            y: base.y,
+        };
+        put_at(&mut r, &mut pins, k, at);
+    }
+    for k in 1..5 {
+        set_hp(&mut r, k, 200);
+        hold(&mut r, k, BLAST, 1, 1_000);
+    }
+    // The first holder is already dead, its entry queued.
+    set_hp(&mut r, 0, 0);
+    let me = id_of(&mut r, 0);
+    let at = st(&mut r.e).enemies[0].at;
+    push_entry(&mut r, blast_entry(me, at, 1_000));
+    let ids: Vec<u32> = r.foes.iter().map(|f| f.0).collect();
+    let p0 = me.0;
+    for tick in 1..=5u32 {
+        step_pinned(&mut r, &pins);
+        let deaths: Vec<String> = story(&r, tick)
+            .into_iter()
+            .filter(|l| l.starts_with("died"))
+            .collect();
+        let want = if tick <= 4 {
+            vec![format!(
+                "died {} by Some({p0})",
+                ids[usize::try_from(tick).unwrap()]
+            )]
+        } else {
+            vec![]
+        };
+        assert_eq!(deaths, want, "tick {tick}");
+        let last = story(&r, tick).pop().unwrap();
+        let hit = if tick <= 4 { 1 } else { 0 };
+        assert_eq!(
+            last,
+            format!("burst r12288 blast by {p0} dmg 1000 hit {hit} spread 0"),
+            "tick {tick}"
+        );
+    }
+    assert_eq!(queued(&mut r), vec![], "the last link found nobody");
+}
+
+// E3: twelve entries, each aimed at its own enemy.
+
+#[test]
+fn twelve_entries_each_at_its_own_enemy_resolve_eight_then_four_in_order() {
+    let mut r = rig(&setup(vec![]), 12);
+    let mut pins = pin(&mut r);
+    let base = st(&mut r.e).players[slot(0)].at;
+    for k in 0..12usize {
+        let (col, row) = (i32::try_from(k % 4).unwrap(), i32::try_from(k / 4).unwrap());
+        let at = Point {
+            x: Fx(base.x.0 + Fx::px(150 * col - 225).0),
+            y: Fx(base.y.0 + Fx::px(200 * row - 200).0),
+        };
+        put_at(&mut r, &mut pins, k, at);
+    }
+    let me = id_of(&mut r, 0);
+    for k in 0..12usize {
+        let at = st(&mut r.e).enemies[k].at;
+        push_entry(
+            &mut r,
+            blast_entry(me, at, 100 * u32::try_from(k + 1).unwrap()),
+        );
+    }
+    let ids: Vec<u32> = r.foes.iter().map(|f| f.0).collect();
+    let hits = |r: &Rig, tick: u32| -> Vec<String> {
+        story(r, tick)
+            .into_iter()
+            .filter(|l| l.starts_with("hit"))
+            .collect()
+    };
+    for k in 0..12 {
+        set_hp(&mut r, k, 1_000_000);
+    }
+    step_pinned(&mut r, &pins);
+    let p0 = me.0;
+    let want = |range: std::ops::Range<usize>| -> Vec<String> {
+        range
+            .map(|k| format!("hit {} {} by Some({p0})", ids[k], 100 * (k + 1)))
+            .collect()
+    };
+    assert_eq!(
+        hits(&r, 1),
+        want(0..8),
+        "the first eight, each on its own enemy"
+    );
+    assert_eq!(queued(&mut r).len(), 4);
+    step_pinned(&mut r, &pins);
+    assert_eq!(hits(&r, 2), want(8..12));
+    assert_eq!(queued(&mut r), vec![]);
+}
+
+// F: the dots pass runs for a queued entry and for nothing else.
+
+#[test]
+fn the_dots_pass_runs_only_for_a_queued_entry() {
+    let mut r = rig(&Setup::new(vec![]), 3);
+    let (idle, busy) = with(&mut r, |w, s| {
+        let mut ev = Vec::new();
+        let tick = |s: &mut State, ev: &mut Vec<DomainEvent>| {
+            crate::sim::entity::tick_statuses_and_aggro(
+                s,
+                w.tuning.aggro_decay,
+                crate::sim::entity::ControlTick::of(&w.tuning),
+                ev,
+            )
+        };
+        let idle = tick(s, &mut ev);
+        s.status_bursts.push(StatusBurst::default());
+        (idle, tick(s, &mut ev))
+    });
+    assert!(!idle, "no dot, no entry: the pass is skipped");
+    assert!(busy, "an entry queued: the pass runs and resolves it");
+}
+
+// D: the frozen rules never emit the event.
+
+#[test]
+fn a_version_one_run_emits_no_status_burst() {
+    let pack = crate::pack::Pack::from_bytes(include_bytes!(
+        "../../tests/corpus/v1/packs/32ec7296e6d6391476878f95571c434f7a15ed74236d26988dd8d88573bc3dd5.json"
+    ))
+    .expect("the version 1 pack");
+    let content = pack.content();
+    let bytes: &[u8] = include_bytes!("../../tests/corpus/v1/runs/trial/run.replay");
+    let recorded = crate::run_replay::RunReplay::from_bytes(bytes).expect("a run replay");
+    let stage = crate::run_setup::stage_in(&recorded.setup, content).expect("a stage");
+    let inputs = recorded
+        .unpack_inputs(crate::run_setup::max_replay_ticks(
+            &recorded.setup,
+            &stage,
+            content.time_limit(),
+        ))
+        .expect("inputs");
+    let commands = recorded.unpack_commands().expect("commands");
+    let mut e = Engine::start_with(&recorded.setup, content).expect("the run starts");
+    let mut next = commands.iter().peekable();
+    let mut events = 0usize;
+    for input in inputs.into_iter().take(300) {
+        while let Some(c) = next.next_if(|c| c.tick == e.tick()) {
+            e.v1_pick_step(&[Some(c.index), None, None])
+                .expect("a recorded choice");
+        }
+        e.step(&[input, Default::default(), Default::default()]);
+        for event in e.events() {
+            events += 1;
+            assert!(
+                !matches!(event, DomainEvent::StatusBurst { .. }),
+                "{event:?}"
+            );
+        }
+    }
+    assert_eq!(e.tick(), 300, "the 300 ticks were played");
+    assert!(events > 0, "the run did something");
+}
+
+// K: the tuned fields through a checked pack and six real hits.
+
+const MARK: u8 = FIRST + 7;
+
+fn mark_table() -> Vec<Value> {
+    let mut rows = table();
+    rows.push(row("mark", 3, 300, &["regular", "elite", "boss"]));
+    rows
+}
+
+/// Six normal swings on `mark` applied by `status_apply`, tuned by `fields` when given: the stacks
+/// and the total duration of the one slot the enemy holds.
+fn six_hits(fields: Option<Value>) -> (u8, u32) {
+    let mut kinds = vec![json!({ "type": "status_apply", "row": "mark",
+        "on": "normal_hit", "stacks": 1 })];
+    if let Some(f) = fields {
+        kinds.push(tune("mark", f));
+    }
+    let mut r = rig(&Setup::new(kinds).status_rows(mark_table()), 1);
+    for _ in 0..6 {
+        r.walk("A", 30);
+        r.reset_combo();
+    }
+    let hits = r
+        .log
+        .iter()
+        .filter(|(_, e)| matches!(e, DomainEvent::Hit { .. }))
+        .count();
+    assert!(hits >= 6, "six swings landed ({hits} hits)");
+    let slots = &st(&mut r.e).enemies[0].statuses.content;
+    assert_eq!(slots.len(), 1);
+    let c = slots.iter().next().copied().unwrap();
+    assert_eq!(c.row, MARK);
+    (c.stacks, c.total)
+}
+
+#[test]
+fn six_hits_give_three_stacks_untuned_five_with_a_tuned_cap_and_450_ticks_tuned() {
+    assert_eq!(
+        six_hits(None),
+        (3, 300),
+        "untuned: the row's cap 3 and 300 ticks"
+    );
+    assert_eq!(six_hits(Some(json!({ "stack_cap": 5 }))), (5, 300));
+    assert_eq!(six_hits(Some(json!({ "ticks_pct": 150 }))), (3, 450));
+}
+
+// L: Contagion end to end, from a smash hit.
+
+/// A smash of one short active phase whose box is narrow enough to reach one enemy.
+fn narrow_smash() -> Value {
+    json!({ "inline": [
+        { "kind": "wind_up", "ticks": 1 },
+        { "kind": "active", "ticks": 1, "damage": 1_000,
+          "hit_box": { "type": "circle", "radius": 3_000,
+                       "offset": { "forward": 0, "right": 0 } } },
+        { "kind": "recovery", "ticks": 4 }] })
+}
+
+#[test]
+fn contagion_from_a_smash_hit_through_the_second_swing_to_the_crowd() {
+    let kinds = vec![
+        json!({ "type": "status_apply", "row": "infection", "on": "smash_hit",
+            "steps": "smashes", "stacks": 1 }),
+        tune("infection", json!({ "spread_count": 3 })),
+    ];
+    let setup = Setup::new(kinds)
+        .status_rows(table())
+        .attack("B", narrow_smash());
+    // The holder 16 px ahead of the player; its neighbours 30, 40 and 45 px beyond it.
+    let mut r = rig(&setup, 4);
+    r.at = vec![REACH, REACH + 30, REACH + 40, REACH + 45];
+    let pins = pin(&mut r);
+    set_hp(&mut r, 0, 1_500);
+    set_hp(&mut r, 1, 200);
+    for k in 2..4 {
+        set_hp(&mut r, k, 1_000);
+    }
+    // The first swing (a smash press) infects the holder with the hit's damage as power.
+    let swing = |r: &mut Rig, smash: bool| {
+        for n in 0..20 {
+            let input = if n == 1 {
+                press(smash)
+            } else {
+                Input::default()
+            };
+            // Step with the foes pinned and the hit points kept: a swing in two presses.
+            let ids = r.foes.clone();
+            let s = st(&mut r.e);
+            s.enemies.retain(|e| ids.contains(&e.id));
+            for e in &mut s.enemies {
+                if let Some((_, at)) = pins.0.iter().find(|(i, _)| *i == e.id) {
+                    e.at = *at;
+                }
+            }
+            s.players[slot(0)].hp = 1_000_000;
+            r.e.step(&[input, Input::default(), Input::default()]);
+            r.ticks += 1;
+            for ev in r.e.events() {
+                r.log.push((r.ticks, ev.clone()));
+            }
+        }
+    };
+    swing(&mut r, true);
+    let holder = &st(&mut r.e).enemies[0];
+    let slots: Vec<_> = holder
+        .statuses
+        .content
+        .iter()
+        .map(|c| (c.row, c.power))
+        .collect();
+    let dealt = r
+        .log
+        .iter()
+        .find_map(|(_, e)| match e {
+            DomainEvent::Hit { target, damage, .. } if *target == r.foes[0] => Some(*damage),
+            _ => None,
+        })
+        .expect("the smash hit the holder");
+    assert_eq!(
+        slots,
+        vec![(INFECTION, dealt)],
+        "the row stands with the hit's damage as power"
+    );
+    assert_eq!(dealt, SMASH_DEALT);
+    assert_eq!(st(&mut r.e).enemies[0].hp, 1_500 - dealt);
+    // A second swing kills it.
+    swing(&mut r, true);
+    let died_at = r
+        .log
+        .iter()
+        .find_map(|(t, e)| {
+            matches!(e, DomainEvent::Died { entity, .. } if *entity == r.foes[0]).then_some(*t)
+        })
+        .expect("the second swing killed the holder");
+    let ids: Vec<u32> = r.foes.iter().map(|f| f.0).collect();
+    let p = id_of(&mut r, 0).0;
+    // The burst tick: all three neighbours hit, the 200-point one dies, the copies go to the two
+    // survivors (the dead one cannot hold the row: spread 2 of the tuned 3).
+    let tick_after = died_at + 1;
+    assert_eq!(
+        story(&r, tick_after),
+        vec![
+            format!("hit {} 300 by Some({p})", ids[1]),
+            format!("died {} by Some({p})", ids[1]),
+            format!("hit {} 300 by Some({p})", ids[2]),
+            format!("hit {} 300 by Some({p})", ids[3]),
+            format!("applied {} infection 1 300 Some({p})", ids[2]),
+            format!("applied {} infection 1 300 Some({p})", ids[3]),
+            format!("burst r12288 infection by {p} dmg 300 hit 3 spread 2"),
+        ]
+    );
+}
+
+/// What the narrow smash deals the holder: its `damage`, no vulnerability or defence on a bare rig.
+const SMASH_DEALT: u32 = 1_000;
