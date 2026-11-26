@@ -38,7 +38,7 @@ pub(crate) use defs::{AgentDef, AgentDefs, BossDef, HordeDefs, HordeSpec};
 use defs::{leash_eligible, roams};
 pub(crate) use grants::{
     AreaGrant, BreakerGrant, BurstGrant, CounterGrant, CullGrant, DownGrant, EncoreGrant,
-    OrbBreakGrant, SpiritGrant, StatusGrant, TempoGrant, TriggerGrant,
+    OrbBreakGrant, RallyGrant, SpiritGrant, StatusGrant, TempoGrant, TriggerGrant,
 };
 #[cfg(test)]
 pub(super) use grants::{
@@ -299,6 +299,8 @@ pub(crate) struct World {
     grant_rings: Vec<Option<AttackRef>>,
     /// Some style names a giant trigger: the tick looks for one only then.
     pub has_trigger: bool,
+    /// Some style's giant trigger names its own `rally`.
+    has_trigger_rally: bool,
     /// The breaker each of those copies has (the `breaker` kinds of the style's own level and the
     /// path levels taken, folded in path order), at the same index; empty when no style names one.
     grant_breakers: Vec<Option<BreakerGrant>>,
@@ -509,9 +511,24 @@ impl World {
         self.grant_areas.get(self.grant_slot(s, me)?)?.as_ref()
     }
 
-    /// Whether any rally rule exists in this run.
+    /// Whether any rally rule exists in this run: the rules name one, or a giant trigger carries
+    /// its own. A run with neither skips every rally site.
+    #[inline]
     pub(crate) fn has_rally(&self) -> bool {
-        self.tuning.rally.is_some()
+        self.tuning.rally.is_some() || self.has_trigger_rally
+    }
+
+    /// The rally `me`'s running giant trigger carries, none while no trigger runs or it names none.
+    /// One bool test for a run whose triggers carry none.
+    pub(crate) fn trigger_rally_of(
+        &self,
+        s: &super::state::State,
+        me: PlayerIdx,
+    ) -> Option<RallyGrant> {
+        if !self.has_trigger_rally || s.players[me].combat.giant_trigger == 0 {
+            return None;
+        }
+        self.trigger_of(s, me)?.rally
     }
 
     /// The giant trigger player `me`'s style gives, read from the same slot as `weapon_of`; none

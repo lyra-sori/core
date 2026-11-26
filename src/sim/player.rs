@@ -255,7 +255,7 @@ pub(super) fn update(
         trigger_tick(stage, s, me, events);
     }
     // The rally's countdown too (ADR-SIM-9).
-    if stage.tuning.rally.is_some() {
+    if stage.has_rally() {
         rally_tick(s, me, events);
     }
     if !s.players[me].is_up() {

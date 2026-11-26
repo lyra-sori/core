@@ -257,6 +257,7 @@ impl World {
             has_area: grant_areas.iter().any(Option::is_some),
             grant_areas,
             has_trigger: grant_triggers.iter().any(Option::is_some),
+            has_trigger_rally: grant_triggers.iter().flatten().any(|g| g.rally.is_some()),
             grant_triggers,
             grant_rings: Vec::new(),
             has_breaker: grant_breakers.iter().any(Option::is_some),
