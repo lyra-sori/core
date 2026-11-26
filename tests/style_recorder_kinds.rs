@@ -722,7 +722,7 @@ fn the_views_print_the_new_kinds_with_only_named_fields() {
 }
 
 /// A tick after load allocates and frees what it did without the new kinds, and an idle tick
-/// nothing (T1b): nothing a fold holds is read per tick. The kinds are built without the pack
+/// nothing (T1b): the beat is read but allocates nothing, the stored finisher is read by no rule. The kinds are built without the pack
 /// check; the style is picked as a player would (`TreePick`), then a script presses and idles.
 #[test]
 fn a_style_naming_the_recorder_kinds_allocates_as_one_naming_none() {
@@ -785,15 +785,25 @@ fn a_style_naming_the_recorder_kinds_allocates_as_one_naming_none() {
         ]),
     ];
     let with_stored = vec![gauge(), speed, stored()];
-    for kinds in [with_beat, with_stored] {
-        let named = run(kinds);
-        assert_eq!(named.1, none_hashes, "the same hash every tick");
-        assert_eq!(named.0, none_seen, "the same allocations every tick");
-        let idle = &named.0[named.0.len() - 120..];
-        assert!(
-            idle.iter().all(|c| c == zero),
-            "an idle tick allocates nothing: {:?}",
-            idle.iter().find(|c| *c != zero)
-        );
-    }
+    // The stored finisher is still read by no rule: it plays as a style naming none.
+    let named = run(with_stored);
+    assert_eq!(named.1, none_hashes, "the same hash every tick");
+    assert_eq!(named.0, none_seen, "the same allocations every tick");
+    let idle = &named.0[named.0.len() - 120..];
+    assert!(
+        idle.iter().all(|c| c == zero),
+        "an idle tick allocates nothing: {:?}",
+        idle.iter().find(|c| *c != zero)
+    );
+    // The beat is read: its world hashes differently (the anchor is set at the pick), yet every
+    // tick allocates what the world naming none does and an idle tick allocates nothing.
+    let named = run(with_beat);
+    assert_ne!(named.1, none_hashes, "the beat world is not the plain one");
+    assert_eq!(named.0, none_seen, "the same allocations every tick");
+    let idle = &named.0[named.0.len() - 120..];
+    assert!(
+        idle.iter().all(|c| c == zero),
+        "an idle tick allocates nothing: {:?}",
+        idle.iter().find(|c| *c != zero)
+    );
 }

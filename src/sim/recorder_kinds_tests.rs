@@ -326,7 +326,7 @@ fn play(setup: &Setup) -> Played {
     }
 }
 
-/// A style naming the Recorder's dormant kinds plays as one naming none: the same events, the same
+/// A style naming the Recorder's stored finisher, which no rule reads yet, plays as one naming none: the same events, the same
 /// state hash after each script part and at the end, the same streams. The dormant kinds are built
 /// without the pack check. The named world does hold every grant, and the script does exercise the
 /// rules they sit beside, so the comparison is never vacuous.
@@ -370,7 +370,9 @@ fn a_style_naming_the_recorder_kinds_plays_as_one_naming_none() {
     assert!(base.smash_hits > 0, "a smash hit lands");
     assert!(base.taken > 0, "a hit is taken");
     assert!(base.kills > 0, "a kill happens");
-    for named in [&with_beat, &with_stored] {
+    // The beat, the accent and `on_beat_only` are read now: the world naming them is no longer
+    // one naming none (the beat's own tests assert where it differs and where it does not).
+    for named in [&with_stored] {
         let dormant = play(named);
         assert_eq!(dormant.log, base.log, "the same events");
         assert_eq!(dormant.hashes, base.hashes, "the same hash after each part");
