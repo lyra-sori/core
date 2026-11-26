@@ -5,7 +5,6 @@
 //! The tests are a child of `down_tests` and play on its rig.
 
 use super::*;
-use crate::sim::state::PlayerIdx;
 
 const MAX: u32 = 10_000_000;
 
@@ -166,7 +165,7 @@ fn a_smash_kill_raises_one_soul() {
     let mut r = arena(&setup(5), 1, &[1], 5);
     let step_fill = st(&mut r.e).players[ME].combat.gauge_step_fill;
     r.smash_kill();
-    // In the kill's own tick, in order: the death, the fill, the heal.
+    // In the kill's own tick, in order: the death, the heal, the fill.
     let tick = r
         .log
         .iter()
@@ -183,7 +182,7 @@ fn a_smash_kill_raises_one_soul() {
             _ => None,
         })
         .collect();
-    assert_eq!(kinds, ["died", "fill", "heal"]);
+    assert_eq!(kinds, ["died", "heal", "fill"]);
     assert_eq!(fills(&r, 0), [(5, 5, false)]);
     assert_eq!(heals(&r), [50]);
     assert_eq!(hp_of(&mut r, 0), 550);
@@ -287,7 +286,10 @@ fn the_bundled_content_names_no_harvest() {
 fn the_heal() {
     // Floored: 5 percent of 99 is 4.
     let mut r = arena(&setup(5), 1, &[1], 5);
-    st(&mut r.e).players[ME].max_hp = 99;
+    {
+        let p = &mut st(&mut r.e).players[ME];
+        (p.max_hp, p.hp) = (99, 50);
+    }
     r.smash_kill();
     assert_eq!(heals(&r), [4]);
 
@@ -306,7 +308,10 @@ fn the_heal() {
 
     // A key whose share floors to nothing still reports the heal, of 0.
     let mut r = arena(&setup(5), 1, &[1], 1);
-    st(&mut r.e).players[ME].max_hp = 99;
+    {
+        let p = &mut st(&mut r.e).players[ME];
+        (p.max_hp, p.hp) = (99, 50);
+    }
     r.smash_kill();
     assert_eq!(heals(&r), [0]);
 

@@ -25,6 +25,30 @@ pub(super) fn record_kill(s: &mut State, i: usize, me: PlayerIdx) {
     }
 }
 
+/// One harvest soul, credited to `me` at once: the heal of `harvest_heal_pct` percent of its
+/// maximum hit points (floored, no carry; none when the key is absent), then the gauge's
+/// `per_soul` fill. A player who is not up gets neither. No party percent applies (ADR-SIM-8
+/// scales damage). Cold: only a smash kill of a style that names `harvest` calls it.
+#[cold]
+#[inline(never)]
+pub(in crate::sim) fn raise_soul(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    events: &mut Vec<DomainEvent>,
+) {
+    if !s.players[me].is_up() {
+        return;
+    }
+    let pct = u64::from(stage.tuning.harvest_heal_pct);
+    if pct > 0 {
+        let want = u64::from(s.players[me].max_hp) * pct / 100;
+        let who = s.players.id(me);
+        super::heal::heal(&mut s.players[me], who, want, events);
+    }
+    crate::sim::player::harvest_fill(stage, s, me, events);
+}
+
 /// The player that defeated enemy `i` this tick. An enemy at 0 hit points no hit defeated (a
 /// shrine's win) is credited to the lowest present slot.
 pub(super) fn killer_of(s: &State, i: usize) -> PlayerIdx {

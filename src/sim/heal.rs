@@ -120,7 +120,12 @@ pub(super) fn kills_heal(s: &mut State, me: PlayerIdx, events: &mut Vec<DomainEv
 }
 
 /// Heals `player`, the entity `who`, by `want` hit points, as far as its most allows, and reports what it healed.
-fn heal(player: &mut PlayerState, who: EntityId, want: u64, events: &mut Vec<DomainEvent>) {
+pub(in crate::sim) fn heal(
+    player: &mut PlayerState,
+    who: EntityId,
+    want: u64,
+    events: &mut Vec<DomainEvent>,
+) {
     let before = player.hp;
     let healed = (u64::from(before) + want).min(u64::from(player.max_hp));
     player.hp = u32::try_from(healed).unwrap_or(player.max_hp);
