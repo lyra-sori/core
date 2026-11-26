@@ -198,6 +198,14 @@ pub fn time_limit_setup() -> RunSetup {
     }
 }
 
+/// `time_limit_setup` on the world seed `seed`: the setup every solo equipment run case starts from.
+pub fn limited_setup(seed: u64) -> RunSetup {
+    RunSetup {
+        seed,
+        ..time_limit_setup()
+    }
+}
+
 /// Side to side, and the `giant_sword`'s combos in a 60-tick cycle: `main` on its ticks 0, 8 and 16
 /// (slash, slash, thrust), the thrust held to tick 40 in every other cycle (a charge released at
 /// level 1, inside its perfect window), and `smash` on 44 and 52 (two smashes from the root, each a

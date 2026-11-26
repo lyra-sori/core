@@ -388,6 +388,21 @@ pub(crate) fn scissors_miss(case: &Path, style: &str) -> Option<String> {
     })
 }
 
+/// Cutting Edge's effect promise, for the case table.
+pub(crate) fn cutting_edge_effect(replay: &RunReplay, content: &RunContent) -> Option<String> {
+    cutting_edge_miss(&scissors_reach_of(replay, content), &bundled_numbers())
+}
+
+/// Twin Blades' effect promise, for the case table.
+pub(crate) fn twin_blades_effect(replay: &RunReplay, content: &RunContent) -> Option<String> {
+    twin_blades_miss(&scissors_reach_of(replay, content))
+}
+
+/// Cross-cut's effect promise, for the case table.
+pub(crate) fn cross_cut_effect(replay: &RunReplay, content: &RunContent) -> Option<String> {
+    cross_cut_miss(&scissors_reach_of(replay, content), &bundled_numbers())
+}
+
 /// The four picks of a style, in order: `Style`, `Upgrade` `_up_1`, `Upgrade` `_up_2`, `Capstone`
 /// `_cap`.
 fn picks_miss(r: &ScissorsReach, style: &str) -> Option<String> {

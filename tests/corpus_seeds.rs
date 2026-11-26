@@ -67,7 +67,7 @@ fn promise(name: &str, case: &Path) {
 
 /// Writes the case `def` into the scratch tree `tree` (`runs/<name>/`, `packs/`), as the bless
 /// writes a run case, and returns its folder.
-fn write_candidate(tree: &Path, def: &RunDefinition) -> PathBuf {
+pub(crate) fn write_candidate(tree: &Path, def: &RunDefinition) -> PathBuf {
     let (name, setup, pack_bytes, commands) = def;
     let dir = tree.join("runs").join(name);
     fs::create_dir_all(&dir).unwrap();
