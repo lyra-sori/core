@@ -766,3 +766,220 @@ fn a_run_with_no_content_row_never_queues() {
     }
     assert_eq!(st(&mut r.e).status_drops, 0);
 }
+
+// ---- G. The spread ----
+
+/// A scene whose holder is already dead and a queued entry at its point.
+fn entry_scene(
+    setup: &Setup,
+    near: &[i32],
+    hp: u32,
+    entry: impl FnOnce(EntityId, Point) -> StatusBurst,
+) -> Rig {
+    let mut r = scene(setup, near, hp);
+    r.hps[0] = 0;
+    r.place();
+    let me = id_of(&mut r, 0);
+    let at = st(&mut r.e).enemies[0].at;
+    push_entry(&mut r, entry(me, at));
+    r
+}
+
+fn spread_only(row: u8, count: u8, stacks: u8) -> impl FnOnce(EntityId, Point) -> StatusBurst {
+    move |applier, at| StatusBurst {
+        applier,
+        row,
+        at,
+        power: 1_000,
+        spread_count: count,
+        spread_radius: 48,
+        spread_stacks: stacks,
+        ..StatusBurst::default()
+    }
+}
+
+#[test]
+fn the_burst_runs_first_so_a_burst_kill_holds_no_row_and_the_next_nearest_take_it() {
+    let mut r = scene(&setup(vec![]), &[30, 40, 45], 1_000);
+    r.hps[1] = 200;
+    r.place();
+    die(&mut r, 0, &[(INFECTION, 1_000)]);
+    r.tick(Input::default());
+    let p0 = id_of(&mut r, 0).0;
+    let id = |k: usize| r.foes[k].0;
+    assert_eq!(
+        story(&r, 1),
+        vec![
+            format!("hit {} 300 by Some({p0})", id(1)),
+            format!("died {} by Some({p0})", id(1)),
+            format!("hit {} 300 by Some({p0})", id(2)),
+            format!("hit {} 300 by Some({p0})", id(3)),
+            format!("applied {} infection 1 300 Some({p0})", id(2)),
+            format!("applied {} infection 1 300 Some({p0})", id(3)),
+            format!("burst r12288 infection by {p0} dmg 300 hit 3 spread 2"),
+        ]
+    );
+}
+
+#[test]
+fn a_spread_only_entry_has_no_hits_and_a_tie_goes_to_the_lower_id() {
+    let mut r = entry_scene(&setup(vec![]), &[30, 40], 1_000, spread_only(BLOOM, 1, 1));
+    // Two enemies on the very same point (a tick's push-apart would part them): equal squared
+    // distances, so the lower entity ID takes the copy.
+    let events = with(&mut r, |w, s| {
+        let same = s.enemies[1].at;
+        s.enemies[2].at = same;
+        let mut ev = Vec::new();
+        crate::sim::status_bursts::resolve_pending(w, s, &mut ev);
+        ev
+    });
+    let p0 = id_of(&mut r, 0).0;
+    let id = |k: usize| r.foes[k].0;
+    let lines: Vec<String> = events
+        .iter()
+        .map(|e| match e {
+            DomainEvent::StatusApplied { target, .. } => format!("applied {}", target.0),
+            DomainEvent::StatusBurst {
+                radius,
+                damage,
+                hit,
+                spread,
+                source,
+                ..
+            } => {
+                format!(
+                    "burst r{radius} dmg {damage} hit {hit} spread {spread} by {}",
+                    source.0
+                )
+            }
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        lines,
+        vec![
+            format!("applied {}", id(1)),
+            format!("burst r0 dmg 0 hit 0 spread 1 by {p0}")
+        ]
+    );
+}
+
+#[test]
+fn a_holder_a_shrine_and_a_hidden_mimic_are_skipped() {
+    let mut r = entry_scene(
+        &setup(vec![]),
+        &[30, 30, 30, 40, 45],
+        1_000,
+        spread_only(BLOOM, 2, 1),
+    );
+    {
+        let s = st(&mut r.e);
+        let at = s.enemies[2].at;
+        s.enemies[2].elite = Some(crate::sim::state::EliteState {
+            home: at,
+            called: false,
+            boss_call: Default::default(),
+            disguised: true,
+            stagger: Default::default(),
+        });
+        s.enemies[3].shrine = Some(Box::new(crate::sim::state::ShrineState {
+            fight: None,
+            guardians: vec![],
+        }));
+    }
+    hold(&mut r, 1, BLOOM, 1, 5);
+    r.tick(Input::default());
+    let p0 = id_of(&mut r, 0).0;
+    assert_eq!(
+        story(&r, 1),
+        vec![
+            format!("applied {} bloom 1 300 Some({p0})", r.foes[4].0),
+            format!("applied {} bloom 1 300 Some({p0})", r.foes[5].0),
+            format!("burst r0 bloom by {p0} dmg 0 hit 0 spread 2"),
+        ],
+        "the enemy that already holds the row, the mimic and the shrine are passed over"
+    );
+}
+
+#[test]
+fn a_carry_entry_places_its_stacks() {
+    let mut r = entry_scene(&setup(vec![]), &[30], 1_000, spread_only(BLOOM, 2, 4));
+    r.tick(Input::default());
+    let p0 = id_of(&mut r, 0).0;
+    assert_eq!(
+        story(&r, 1),
+        vec![
+            format!("applied {} bloom 4 300 Some({p0})", r.foes[1].0),
+            format!("burst r0 bloom by {p0} dmg 0 hit 0 spread 1"),
+        ],
+        "one target in reach: one copy, the event counts what was placed"
+    );
+}
+
+#[test]
+fn a_copy_that_finds_six_rows_held_is_dropped_counted_and_not_in_the_event() {
+    let mut r = entry_scene(
+        &setup(vec![]),
+        &[30, 40],
+        1_000,
+        spread_only(INFECTION, 2, 1),
+    );
+    for row in [BLOOM, BLAST, PLAIN, R1, R1 + 1, R1 + 2] {
+        hold(&mut r, 1, row, 1, 5);
+    }
+    assert_eq!(st(&mut r.e).status_drops, 0);
+    r.tick(Input::default());
+    let p0 = id_of(&mut r, 0).0;
+    assert_eq!(
+        story(&r, 1),
+        vec![
+            format!("applied {} infection 1 300 Some({p0})", r.foes[2].0),
+            format!("burst r0 infection by {p0} dmg 0 hit 0 spread 1"),
+        ]
+    );
+    assert_eq!(st(&mut r.e).status_drops, 1);
+}
+
+#[test]
+fn the_appliers_ticks_tune_lengthens_a_copy() {
+    let kinds = vec![tune("infection", json!({ "ticks_pct": 150 }))];
+    let mut r = entry_scene(&tuned(kinds), &[30], 1_000, spread_only(INFECTION, 1, 1));
+    r.tick(Input::default());
+    let p0 = id_of(&mut r, 0).0;
+    assert_eq!(
+        story(&r, 1),
+        vec![
+            format!("applied {} infection 1 450 Some({p0})", r.foes[1].0),
+            format!("burst r0 infection by {p0} dmg 0 hit 0 spread 1"),
+        ]
+    );
+}
+
+#[test]
+fn an_entry_whose_row_the_table_lacks_bursts_but_spreads_and_reports_nothing() {
+    let mut r = entry_scene(&setup(vec![]), &[30], 1_000, |applier, at| StatusBurst {
+        applier,
+        row: 40,
+        at,
+        power: 1_000,
+        radius: 48,
+        damage_pct: 30,
+        spread_count: 2,
+        spread_radius: 48,
+        spread_stacks: 1,
+    });
+    r.tick(Input::default());
+    let p0 = id_of(&mut r, 0).0;
+    assert_eq!(
+        story(&r, 1),
+        vec![format!("hit {} 300 by Some({p0})", r.foes[1].0)]
+    );
+    assert_eq!(
+        st(&mut r.e)
+            .enemies
+            .iter()
+            .filter(|e| !e.statuses.content.is_empty())
+            .count(),
+        0
+    );
+}
