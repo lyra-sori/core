@@ -808,3 +808,89 @@ fn with_songs_the_song_numbers_pass_the_cross_check() {
     let (file, _) = pack_error(&pack).expect("refused by the guard");
     assert_eq!(file, "weapons");
 }
+
+// ---- Views ----
+
+fn hammer_expertise(kinds: Vec<Value>) -> Expertise {
+    let mut file: Value = serde_json::from_slice(crate::common::bundled_file("expertise")).unwrap();
+    file["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+    let w = file["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["weapon"] == "giant_hammer")
+        .unwrap();
+    w["base"] = json!([]);
+    for s in w["styles"].as_array_mut().unwrap() {
+        s["stats"] = json!([]);
+    }
+    w["styles"][0]["kinds"] = json!(kinds);
+    for field in ["upgrade_1", "upgrade_2", "capstone"] {
+        let level = &mut w["styles"][0][field][0];
+        level["effect"] = json!("attack_pct");
+        level["amount"] = json!(10);
+        level["kinds"] = json!([]);
+    }
+    Expertise::parse(file.to_string().as_bytes(), Versions::CURRENT).expect("the expertise")
+}
+
+/// The first level's kinds as the snapshot serialises them.
+fn view_of(kinds: Vec<Value>) -> Value {
+    let snap = crate::style_grants::build(hammer_expertise(kinds)).snapshot();
+    let ready = serde_json::to_value(snap.players[0].tree_ready.as_ref().unwrap()).unwrap();
+    ready["kinds"][0].clone()
+}
+
+fn view_text(kinds: Vec<Value>) -> String {
+    let snap = crate::style_grants::build(hammer_expertise(kinds)).snapshot();
+    let ready = snap.players[0].tree_ready.as_ref().unwrap();
+    serde_json::to_string(&ready.kinds[0]).unwrap()
+}
+
+#[test]
+fn the_views_print_the_new_kinds_with_only_named_fields() {
+    let all = view_of(vec![mark_cap(), spread()]);
+    assert_eq!(
+        all[0],
+        json!({ "type": "mark_cap", "cap": 5,
+            "doom": { "delay_ticks": 60, "pct": 50 },
+            "vs_status": { "row": "sleep", "pct": 50 },
+            "kill_marks": { "radius": 64, "stacks": 2 } })
+    );
+    assert_eq!(
+        all[1],
+        json!({ "type": "mark_spread", "count": 2, "radius": 48 })
+    );
+    // Only the named effects show.
+    let bare = with(mark_cap(), "effects", json!([]));
+    assert_eq!(
+        view_of(vec![bare])[0],
+        json!({ "type": "mark_cap", "cap": 5 })
+    );
+    let doom_only = with(
+        mark_cap(),
+        "effects",
+        json!([{ "type": "doom", "delay_ticks": 30, "pct": 80 }]),
+    );
+    assert_eq!(
+        view_of(vec![doom_only])[0],
+        json!({ "type": "mark_cap", "cap": 5, "doom": { "delay_ticks": 30, "pct": 80 } })
+    );
+}
+
+#[test]
+fn a_gauge_naming_per_song_shows_the_fill() {
+    assert_eq!(
+        view_of(vec![gauge_with(Some(5))]),
+        json!([{ "fills": [{ "amount": 5, "type": "per_song" }], "max": 100,
+            "spend": "full_smash", "type": "gauge" }])
+    );
+}
+
+#[test]
+fn a_level_naming_none_of_them_prints_as_the_base_does() {
+    // A gauge with no per_song, and the same gauge with `per_song` 0, print the Base's bytes.
+    let base = r#"[{"type":"gauge","max":100,"spend":"full_smash"}]"#;
+    assert_eq!(view_text(vec![gauge_with(None)]), base);
+    assert_eq!(view_text(vec![gauge_with(Some(0))]), base);
+}
