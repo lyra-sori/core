@@ -127,10 +127,19 @@ pub const ENTRIES: &[Entry] = &[
     entry("slow", Kind::Status, 0),
     entry("vulnerable", Kind::Status, 0),
     entry("giant_hammer", Kind::Weapon, 0),
-    entry("giant_sword", Kind::Weapon, 0),
-    // The IDs `sim_version` 2 introduced: a pack of version 1 holds no expertise for them
-    // (`entry` would say 1). Sorted by ID, so the Tuna comes before the Umbrella and the Umbrella
+    // The IDs `sim_version` 2 introduced are the literals below, in ID order wherever they fall: a
+    // pack of version 1 holds no expertise for them (`entry` would say 1). The Scissors sit
+    // between the Hammer and the Sword; the Tuna comes before the Umbrella and the Umbrella
     // before the Yo-Yo.
+    Entry {
+        id: "giant_scissors",
+        kind: Kind::Weapon,
+        introduced: 2,
+        availability: Availability::Active,
+        args: 0,
+        arg_bounds: &[],
+    },
+    entry("giant_sword", Kind::Weapon, 0),
     Entry {
         id: "giant_tuna",
         kind: Kind::Weapon,
