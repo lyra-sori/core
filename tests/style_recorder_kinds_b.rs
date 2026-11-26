@@ -709,7 +709,7 @@ fn this_tasks_five_names_are_dormant_and_listed_once() {
 #[test]
 fn a_pack_naming_one_of_them_is_refused_at_its_path() {
     // songs: the weapons file.
-    let pack = with_songs(hammer_pack(vec![]));
+    let pack = with_songs(hammer_pack(vec![gauge_with(None)]));
     let at = pack["weapons"]["weapons"]
         .as_array()
         .unwrap()
@@ -803,8 +803,7 @@ fn song_numbers_need_a_base_tree_that_names_songs() {
 fn with_songs_the_song_numbers_pass_the_cross_check() {
     let stored = json!({ "type": "stored_finisher",
         "step": ["main","main","main","main","main","smash"], "slots": 2, "song_pct": 50 });
-    let pack = hammer_pack(vec![stored]);
-    let pack = with_songs(pack);
+    let pack = with_songs(hammer_pack(vec![stored]));
     // The weapons file is refused first for the dormant `songs`; the style check passes.
     let (file, _) = pack_error(&pack).expect("refused by the guard");
     assert_eq!(file, "weapons");

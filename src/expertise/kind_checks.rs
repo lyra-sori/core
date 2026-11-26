@@ -1674,6 +1674,11 @@ pub enum DormantName {
     Accent,
     StoredFinisher,
     TempoOnBeatOnly,
+    WeaponSongs,
+    GaugePerSong,
+    MarkCap,
+    MarkSpread,
+    StaggerSleep,
     SmashHarvest,
     SmashApplyRow,
     GaugePerSoul,
@@ -1687,13 +1692,18 @@ pub enum DormantName {
 
 impl DormantName {
     /// Every name, in the order of `tag`.
-    pub const ALL: [DormantName; 15] = [
+    pub const ALL: [DormantName; 20] = [
         DormantName::StatusApply,
         DormantName::StatusTune,
         DormantName::Beat,
         DormantName::Accent,
         DormantName::StoredFinisher,
         DormantName::TempoOnBeatOnly,
+        DormantName::WeaponSongs,
+        DormantName::GaugePerSong,
+        DormantName::MarkCap,
+        DormantName::MarkSpread,
+        DormantName::StaggerSleep,
         DormantName::SmashHarvest,
         DormantName::SmashApplyRow,
         DormantName::GaugePerSoul,
@@ -1714,6 +1724,11 @@ impl DormantName {
             DormantName::Accent => "accent",
             DormantName::StoredFinisher => "stored_finisher",
             DormantName::TempoOnBeatOnly => "combo_tempo_pct.on_beat_only",
+            DormantName::WeaponSongs => "weapon.songs",
+            DormantName::GaugePerSong => "gauge.per_song",
+            DormantName::MarkCap => "mark_cap",
+            DormantName::MarkSpread => "mark_spread",
+            DormantName::StaggerSleep => "stagger_values.sleep",
             DormantName::SmashHarvest => "smash_effect.harvest",
             DormantName::SmashApplyRow => "smash_effect.apply_row",
             DormantName::GaugePerSoul => "gauge.per_soul",
@@ -1736,6 +1751,11 @@ impl DormantName {
             DormantName::Accent => false,
             DormantName::StoredFinisher => false,
             DormantName::TempoOnBeatOnly => false,
+            DormantName::WeaponSongs => false,
+            DormantName::GaugePerSong => false,
+            DormantName::MarkCap => false,
+            DormantName::MarkSpread => false,
+            DormantName::StaggerSleep => false,
             DormantName::SmashHarvest => true,
             DormantName::SmashApplyRow => false,
             DormantName::GaugePerSoul => true,
@@ -1757,6 +1777,11 @@ impl DormantName {
             DormantName::Accent => "the kind accent is not built yet",
             DormantName::StoredFinisher => "the kind stored_finisher is not built yet",
             DormantName::TempoOnBeatOnly => "the effect on_beat_only is not built yet",
+            DormantName::WeaponSongs => "the field songs is not built yet",
+            DormantName::GaugePerSong => "the field per_song is not built yet",
+            DormantName::MarkCap => "the kind mark_cap is not built yet",
+            DormantName::MarkSpread => "the kind mark_spread is not built yet",
+            DormantName::StaggerSleep => "the key sleep is not built yet",
             DormantName::SmashHarvest => "the effect harvest is not built yet",
             DormantName::SmashApplyRow => "the effect apply_row is not built yet",
             DormantName::GaugePerSoul => "the field per_soul is not built yet",
@@ -1781,6 +1806,17 @@ impl DormantName {
             | SmashEffect::Stun { .. }
             | SmashEffect::Reap { .. } => None,
         }
+    }
+
+    /// The dormant name a base tree's or a stage weapon's own field is, if it names one
+    /// (`songs`; the smash is `of_smash`'s).
+    pub fn of_weapon(w: &crate::weapon::Weapon) -> Option<DormantName> {
+        w.songs.as_ref().map(|_| DormantName::WeaponSongs)
+    }
+
+    /// The dormant name a rules file's key is, if it names one (`stagger_values.sleep`).
+    pub fn of_rules(r: &crate::rules::Rules) -> Option<DormantName> {
+        r.stagger_sleep_named().then_some(DormantName::StaggerSleep)
     }
 
     /// Each dormant name `kind` holds, with the path below the kind's own where the refusal goes
@@ -1811,7 +1847,12 @@ impl DormantName {
                 if g.per_soul != 0 {
                     found.push((DormantName::GaugePerSoul, ".per_soul".into()));
                 }
+                if g.per_song != 0 {
+                    found.push((DormantName::GaugePerSong, ".per_song".into()));
+                }
             }
+            StyleKind::MarkCap(_) => found.push((DormantName::MarkCap, String::new())),
+            StyleKind::MarkSpread(_) => found.push((DormantName::MarkSpread, String::new())),
             StyleKind::GiantTrigger(t) => {
                 for (i, effect) in t.effects.iter().enumerate() {
                     let name = match effect {
@@ -1858,8 +1899,6 @@ impl DormantName {
             | StyleKind::Encore(_)
             | StyleKind::KnockdownSteps(_)
             | StyleKind::Cull(_)
-            | StyleKind::MarkCap(_)
-            | StyleKind::MarkSpread(_)
             | StyleKind::DownBonusPct { .. }
             | StyleKind::SmashDamagePct { .. }
             | StyleKind::AreaBonus(_) => {}

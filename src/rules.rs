@@ -666,6 +666,14 @@ impl Rules {
             .min(MAX_STAGGER)
     }
 
+    /// Whether the file names `stagger_values.sleep` (the pack guard's question).
+    pub fn stagger_sleep_named(&self) -> bool {
+        self.file
+            .stagger_values
+            .as_ref()
+            .is_some_and(|v| v.sleep.is_some())
+    }
+
     /// The crowd target of a run that overrides nothing.
     pub fn crowd_target(&self) -> u16 {
         self.file.crowd_target

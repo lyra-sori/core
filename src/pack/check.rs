@@ -470,6 +470,28 @@ pub(super) fn check_style_grants(
                 });
                 for (k, kind) in kinds.iter().enumerate() {
                     let at = format!("{path}[{k}]");
+                    // The song numbers need a base tree that names songs (ADR-SVC-1: data a rule
+                    // could never read is refused, not carried).
+                    if base.songs.is_none() {
+                        let mut songless = |tail: String| {
+                            issues.push(validate::Issue {
+                                path: format!("{at}{tail}"),
+                                message: "the weapon's base tree names no songs".into(),
+                            });
+                        };
+                        match kind {
+                            StyleKind::Beat(b) => {
+                                for e in 0..b.effects.len() {
+                                    songless(format!(".effects[{e}]"));
+                                }
+                            }
+                            StyleKind::StoredFinisher(sf) if sf.song_pct.is_some() => {
+                                songless(".song_pct".into());
+                            }
+                            StyleKind::Gauge(g) if g.per_song != 0 => songless(".per_song".into()),
+                            _ => {}
+                        }
+                    }
                     let field = match kind {
                         StyleKind::ReplaceStep { step, grant } => {
                             if !grant_step(&mut tree, step, grant) {
@@ -904,11 +926,17 @@ pub(super) fn dormant_expertise_issues(expertise: &Expertise) -> Vec<validate::I
     issues
 }
 
-/// A weapon base tree's `smash` that names an effect whose rule has not shipped.
-pub(super) fn check_dormant_smash(weapons: &Weapons) -> Result<(), PackError> {
+/// A weapon base tree's `smash` effect or own field (`songs`) whose rule has not shipped.
+pub(super) fn check_dormant_weapon(weapons: &Weapons) -> Result<(), PackError> {
     let mut issues = Vec::new();
     for (w, entry) in weapons.list().iter().enumerate() {
         for (t, tree) in entry.trees.iter().enumerate() {
+            if let Some(name) = DormantName::of_weapon(&tree.weapon).filter(|n| !n.shipped()) {
+                issues.push(validate::Issue {
+                    path: format!("$.weapons[{w}].trees[{t}].weapon.songs"),
+                    message: name.message().into(),
+                });
+            }
             if let Some(name) = tree.weapon.smash.as_ref().and_then(DormantName::of_smash) {
                 if !name.shipped() {
                     issues.push(validate::Issue {
@@ -926,6 +954,20 @@ pub(super) fn check_dormant_smash(weapons: &Weapons) -> Result<(), PackError> {
             file: "weapons",
             error: validate::Error::Invalid(issues),
         })
+    }
+}
+
+/// A rules key whose rule has not shipped (`stagger_values.sleep`), refused in the file `rules`.
+pub(super) fn check_dormant_rules(rules: &crate::rules::Rules) -> Result<(), PackError> {
+    match DormantName::of_rules(rules).filter(|n| !n.shipped()) {
+        None => Ok(()),
+        Some(name) => Err(PackError::File {
+            file: "rules",
+            error: validate::Error::Invalid(vec![validate::Issue {
+                path: "$.stagger_values.sleep".into(),
+                message: name.message().into(),
+            }]),
+        }),
     }
 }
 
@@ -982,6 +1024,15 @@ pub(super) fn check_status_rows(
                             effect: SmashEffect::ApplyRow { row, .. },
                         } if content_row(row.as_str()).is_none() => {
                             issues.push(not_content(format!("{at}.effect.row")));
+                        }
+                        StyleKind::MarkCap(m) => {
+                            for (e, effect) in m.effects.iter().enumerate() {
+                                if let crate::expertise::MarkEffect::VsStatus { row, .. } = effect
+                                    && content_row(row.as_str()).is_none()
+                                {
+                                    issues.push(not_content(format!("{at}.effects[{e}].row")));
+                                }
+                            }
                         }
                         StyleKind::StatusTune(t) => {
                             let Some(row) = content_row(t.row.as_str()) else {
