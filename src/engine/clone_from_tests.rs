@@ -354,11 +354,19 @@ fn full_agent() -> crate::sim::state::AgentState {
     a.statuses.builtin.push(crate::sim::state::StatusState {
         kind: StatusKind::Poison,
         remaining: 9,
+        total: 15,
+        stacks: 3,
+        value_pct: 17,
+        source: crate::id::EntityId(31),
         ..status()
     });
     a.statuses.builtin.push(crate::sim::state::StatusState {
         kind: StatusKind::Slow,
         remaining: 11,
+        total: 25,
+        stacks: 4,
+        value_pct: 27,
+        source: crate::id::EntityId(32),
         ..status()
     });
     a.statuses.content.push(crate::sim::state::ContentStatus {
@@ -374,6 +382,30 @@ fn full_agent() -> crate::sim::state::AgentState {
 macro_rules! assert_fields {
     ($got:expr, $want:expr) => {{
         let (g, w) = (&$got, &$want);
+        // Names every field, no `..`: a field added later does not compile until it is asserted.
+        let crate::sim::state::AgentState {
+            id: _,
+            def: _,
+            kind: _,
+            key: _,
+            at: _,
+            hp: _,
+            max_hp: _,
+            defence: _,
+            age: _,
+            rules: _,
+            statuses: _,
+            aggro: _,
+            order: _,
+            orbit_angle: _,
+            crowded: _,
+            burst: _,
+            stun_immune: _,
+            control: _,
+            elite: _,
+            leave: _,
+            shrine: _,
+        } = g;
         assert_eq!(g.id, w.id, "id");
         assert_eq!(g.def, w.def, "def");
         assert_eq!(g.kind, w.kind, "kind");
@@ -485,4 +517,13 @@ fn an_agent_clone_from_equals_its_source_over_a_different_agent() {
     assert_eq!(held, longer);
     held.clone_from(&shorter);
     assert_eq!(held, shorter);
+}
+
+/// `repr(C)` fixes the order of the agent's fields, so padding is part of its size: a field added
+/// or reordered moves this figure and the per-agent copy cost with it (ADR-SIM-6).
+#[test]
+fn an_agent_keeps_its_size_and_alignment() {
+    use crate::sim::state::AgentState;
+    assert_eq!(size_of::<AgentState>(), 752);
+    assert_eq!(align_of::<AgentState>(), 8);
 }
