@@ -827,3 +827,104 @@ fn a_counter_trigger_needs_a_counter_bonus_not_a_gauge() {
         "{issues:?}"
     );
 }
+
+// ---- The views ----
+
+/// The kinds of the Hammer's first style's own level as the snapshot's tree-ready view prints
+/// them: the file is parsed alone (the pack guard does not run), so the views can show each kind.
+fn view_of(kinds: Vec<Value>) -> Value {
+    let mut file: Value = serde_json::from_slice(crate::common::bundled_file("expertise")).unwrap();
+    file["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+    let w = file["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["weapon"] == "giant_hammer")
+        .unwrap();
+    w["base"] = json!([]);
+    for s in w["styles"].as_array_mut().unwrap() {
+        s["stats"] = json!([]);
+    }
+    w["styles"][0]["kinds"] = json!(kinds);
+    for field in ["upgrade_1", "upgrade_2", "capstone"] {
+        let level = &mut w["styles"][0][field][0];
+        level["effect"] = json!("attack_pct");
+        level["amount"] = json!(10);
+        level["kinds"] = json!([]);
+    }
+    let expertise =
+        Expertise::parse(file.to_string().as_bytes(), Versions::CURRENT).expect("the expertise");
+    let snap = crate::style_grants::build(expertise).snapshot();
+    let ready = serde_json::to_value(snap.players[0].tree_ready.as_ref().unwrap()).unwrap();
+    ready["kinds"][0].clone()
+}
+
+#[test]
+fn the_views_print_the_new_kinds() {
+    assert_eq!(
+        view_of(vec![apply()]),
+        json!([{ "on": "smash_hit", "row": "infection", "stacks": 1, "steps": "smashes",
+            "type": "status_apply" }])
+    );
+    // A tune prints only the fields it names.
+    assert_eq!(
+        view_of(vec![tune()]),
+        json!([{ "burst_soul": 5, "row": "infection", "spread_count": 3,
+            "type": "status_tune", "vulnerable_pct": true }])
+    );
+    assert_eq!(
+        view_of(vec![smash_effect(json!({ "type": "harvest" }))]),
+        json!([{ "effect": "harvest", "type": "smash_effect" }])
+    );
+    assert_eq!(
+        view_of(vec![smash_effect(
+            json!({ "type": "apply_row", "row": "lull", "stacks": 1 })
+        )]),
+        json!([{ "effect": "apply_row", "type": "smash_effect" }])
+    );
+    // A fill of per_soul shows only when non-zero.
+    assert_eq!(
+        view_of(vec![with(gauge(), "per_soul", json!(5))]),
+        json!([{ "fills": [{ "amount": 5, "type": "per_soul" }], "max": 100,
+            "spend": "full_smash", "type": "gauge" }])
+    );
+    assert_eq!(
+        view_of(vec![gauge()]),
+        json!([{ "max": 100, "spend": "full_smash", "type": "gauge" }])
+    );
+    assert_eq!(
+        view_of(vec![counter(vec![json!({ "type": "harvest_on_kill" })])]),
+        json!([{ "effects": [{ "type": "harvest_on_kill" }], "type": "counter_bonus",
+            "window_ticks": 30 }])
+    );
+}
+
+#[test]
+fn the_trigger_view_carries_the_new_fields_and_keeps_its_old_shape() {
+    let named = trigger(vec![
+        json!({ "type": "speed_pct", "pct": 20 }),
+        json!({ "type": "soul_heal_pct", "pct": 150 }),
+        json!({ "type": "harvest_extend", "ticks": 12, "max_ticks": 300 }),
+        json!({ "type": "rally", "add_pct": 50, "ticks": 180, "regain_pct": 100 }),
+    ]);
+    let seen = view_of(vec![with(named, "start", json!("counter"))]);
+    let t = &seen[0];
+    assert_eq!(t["speed_pct"], 20);
+    assert_eq!(t["soul_heal_pct"], 150);
+    assert_eq!(
+        t["harvest_extend"],
+        json!({ "ticks": 12, "max_ticks": 300 })
+    );
+    assert_eq!(
+        t["rally"],
+        json!({ "add_pct": 50, "ticks": 180, "regain_pct": 100 })
+    );
+    assert_eq!(t["start"], "counter");
+    // A trigger naming none of them prints none of the five keys: the JSON is the old shape.
+    let plain = view_of(vec![trigger(vec![json!({ "type": "super_armour" })])]);
+    assert_eq!(
+        plain,
+        json!([{ "end_ring": false, "hold_move_pct": 0, "rally_pct": 0, "range_pct": 0,
+            "smash_pct": 0, "super_armour": true, "ticks": 600, "type": "giant_trigger" }])
+    );
+}

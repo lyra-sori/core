@@ -167,6 +167,13 @@ pub(crate) fn drop_empty_added_fields(text: &str) -> String {
             ", gauge: None, spirit: None, counter: None, tempo: None, trigger: None, rally: None, perfect_evade: None",
             "",
         )
+        // A giant trigger view's five fields (speed, soul heal, harvest extension, own rally,
+        // start), at their defaults where the kind names none. Matched as one run: `rally` is
+        // also a player view's key, which stays printed.
+        .replace(
+            ", speed_pct: 0, soul_heal_pct: 0, harvest_extend: None, rally: None, start: FullGauge",
+            "",
+        )
         .replace(", player: Some(First) }", " }")
         .replace(", player: Some(Second) }", " }")
         .replace(", player: Some(Third) }", " }");
@@ -232,6 +239,17 @@ fn drop_field(text: &str, key: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// O1: the mask removes a trigger view's five default fields and nothing around them.
+#[test]
+fn the_mask_removes_the_trigger_views_defaults() {
+    let before = "GiantTrigger { ticks: 600, range_pct: 0, smash_pct: 0, rally_pct: 0, hold_move_pct: 0, end_ring: false }, rally: None }";
+    let after = "GiantTrigger { ticks: 600, range_pct: 0, smash_pct: 0, rally_pct: 0, hold_move_pct: 0, end_ring: false, speed_pct: 0, soul_heal_pct: 0, harvest_extend: None, rally: None, start: FullGauge }, rally: None }";
+    assert_eq!(drop_empty_added_fields(after), before);
+    // A trigger that names one of them keeps the whole run printed.
+    let named = "end_ring: false, speed_pct: 20, soul_heal_pct: 0, harvest_extend: None, rally: None, start: FullGauge }";
+    assert_eq!(drop_empty_added_fields(named), named);
 }
 
 /// O1: the mask removes the new view fields and leaves the text as the Base printed it.
