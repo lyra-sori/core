@@ -18,6 +18,16 @@ fn beat() -> Value {
         "effects": [ { "type": "song_ticks", "ticks": 60 }, { "type": "song_below" } ] })
 }
 
+/// A beat that names no song effect: the pack's songs cross-check leaves it to the guard.
+fn beat_plain() -> Value {
+    with(beat(), "effects", json!([]))
+}
+
+/// A stored finisher with no `song_pct`, for the same reason.
+fn stored_plain() -> Value {
+    without(stored(), "song_pct")
+}
+
 fn accent() -> Value {
     json!({ "type": "accent", "every": 4, "counts": "on_beat", "range_pct": 60,
         "stagger_pct": 100,
@@ -546,25 +556,19 @@ fn the_beat_names_ship_and_the_song_and_spin_names_do_not() {
 
 #[test]
 fn a_pack_naming_an_unbuilt_effect_or_kind_is_refused_at_its_path() {
-    let plain_beat = with(beat(), "effects", json!([]));
+    let plain_beat = beat_plain();
     let cases = [
-        (
-            vec![beat()],
-            "[0].effects[0]",
-            "the effect song_ticks is not built yet",
-        ),
-        (
-            vec![beat()],
-            "[0].effects[1]",
-            "the effect song_below is not built yet",
-        ),
+        // A song effect is refused at its own path: first by the songs cross-check (the base
+        // tree names no songs), and the guard's own names are asserted below.
+        (vec![beat()], "[0].effects[0]", "names no songs"),
+        (vec![beat()], "[0].effects[1]", "names no songs"),
         (
             vec![plain_beat.clone(), accent()],
             "[1].effects[0]",
             "the effect spin is not built yet",
         ),
         (
-            vec![gauge(), stored()],
+            vec![gauge(), stored_plain()],
             "[1]",
             "the kind stored_finisher is not built yet",
         ),
@@ -583,9 +587,35 @@ fn a_pack_naming_an_unbuilt_effect_or_kind_is_refused_at_its_path() {
     }
 }
 
+/// The guard's own names for the song effects and the spin, whatever else the pack check says.
+#[test]
+fn the_guard_names_the_song_effects_and_the_spin_at_their_effects() {
+    let kind = |v: Value| -> stella_rain_core::expertise::StyleKind {
+        serde_json::from_value(v).expect("a style kind")
+    };
+    let located = |v: Value| -> Vec<(DormantName, String)> { DormantName::located(&kind(v)) };
+    assert_eq!(
+        located(beat()),
+        [
+            (DormantName::BeatSongTicks, ".effects[0]".to_owned()),
+            (DormantName::BeatSongBelow, ".effects[1]".to_owned()),
+        ]
+    );
+    assert_eq!(
+        located(accent()),
+        [(DormantName::AccentSpin, ".effects[0]".to_owned())]
+    );
+    assert!(located(beat_plain()).is_empty());
+    assert!(located(with(accent(), "effects", json!([]))).is_empty());
+    assert!(
+        located(tempo(vec![json!({ "type": "on_beat_only" })])).is_empty(),
+        "on_beat_only ships"
+    );
+}
+
 #[test]
 fn a_beat_an_accent_and_on_beat_only_load_when_they_name_no_song_or_spin() {
-    let plain_beat = with(beat(), "effects", json!([]));
+    let plain_beat = beat_plain();
     let plain_accent = with(accent(), "effects", json!([]));
     for kinds in [
         vec![plain_beat.clone()],

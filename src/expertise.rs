@@ -72,6 +72,8 @@ pub const MAX_BEAT_PERIOD: u32 = 120;
 pub const MAX_BEAT_EFFECTS: usize = 2;
 /// The most effects an `accent` names (a placeholder).
 pub const MAX_ACCENT_EFFECTS: usize = 1;
+/// The most effects a `mark_cap` names (a placeholder: one per `MarkEffect` variant).
+pub const MAX_MARK_EFFECTS: usize = 3;
 /// The largest `pct` of a giant trigger's `hold_move_pct`: full speed, the `Hold.move_pct` ceiling.
 pub const MAX_HOLD_MOVE_PCT: u32 = 100;
 /// The longest delay of a `repeat` kind, in ticks (a tuning placeholder: 2 seconds).
@@ -147,9 +149,10 @@ pub use types::{
     Accent, AccentCounts, AccentEffect, AreaBonus, Beat, BeatEffect, Breaker, BreakerEffect,
     BurstEffect, ComboTempo, CounterBonus, CounterEffect, Cull, CullEffect, CullThreshold, Encore,
     ExpertiseEffect, ExpertiseFile, ExpertiseOption, Gauge, GaugeSpend, GiantTrigger,
-    KnockdownSteps, SecondHit, SetStat, SmashRepeat, Spirit, SpiritEffect, StatusApply,
-    StatusApplyOn, StatusTune, StepGrant, StepGroup, StepRef, StoredFinisher, Style, StyleKind,
-    StyleKindName, TempoEffect, TriggerEffect, TriggerStart, WeaponExpertise,
+    KnockdownSteps, MarkCap, MarkEffect, MarkSpread, SecondHit, SetStat, SmashRepeat, Spirit,
+    SpiritEffect, StatusApply, StatusApplyOn, StatusTune, StepGrant, StepGroup, StepRef,
+    StoredFinisher, Style, StyleKind, StyleKindName, TempoEffect, TriggerEffect, TriggerStart,
+    WeaponExpertise,
 };
 
 /// Expertise content that passed validation, and the SHA-256 of the bytes it came from.

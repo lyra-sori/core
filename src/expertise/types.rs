@@ -423,6 +423,75 @@ pub enum StyleKind {
     /// A smash path the style stores instead of releasing: up to `slots` stored finishers a lone
     /// B releases. Dormant until its rule ships. `sim_version` 2 only.
     StoredFinisher(StoredFinisher),
+    /// The owner marks with normal hits at its own numbers: `cap` is the mark row's stack cap for
+    /// its owner, and the effects say what a detonation does. May be named at any level of a path (a
+    /// level only once); a later naming restates `cap`, never lower than the earlier level's, and an
+    /// effect a level lists replaces the same effect of an earlier one. Dormant until its rule
+    /// ships. `sim_version` 2 only.
+    MarkCap(MarkCap),
+    /// The mark row's death spread: `count` enemies within `radius` take the marks. Needs a
+    /// `mark_cap` at or before its level. Dormant until its rule ships. `sim_version` 2 only.
+    MarkSpread(MarkSpread),
+}
+
+/// The mark cap's numbers, every one bounded by the validator and clamped again when the world
+/// is built (ADR-SVC-1).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MarkCap {
+    /// The mark row's stack cap for its owner: 1 to `MAX_ROW_STACK_CAP`.
+    #[schemars(range(min = 1, max = u32::from(crate::statuses::MAX_ROW_STACK_CAP)))]
+    pub cap: u32,
+    /// What a detonation adds, each variant at most once; 0 to `MAX_MARK_EFFECTS` entries.
+    pub effects: Vec<MarkEffect>,
+}
+
+/// What a mark cap adds: a closed list built into `core`, each bounded alone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MarkEffect {
+    /// A repeat of the burst, `delay_ticks` later at `pct` percent.
+    Doom {
+        #[schemars(range(min = 1, max = MAX_REPEAT_AFTER_TICKS))]
+        delay_ticks: u32,
+        #[schemars(range(min = 1, max = MAX_PCT))]
+        pct: u32,
+    },
+    /// A detonation on an enemy carrying the content row `row` deals `pct` percent more.
+    VsStatus {
+        row: crate::id::ContentId,
+        #[schemars(range(min = 1, max = MAX_PCT))]
+        pct: u32,
+    },
+    /// A detonation that kills puts `stacks` marks on every enemy within `radius`.
+    KillMarks {
+        #[schemars(range(min = 1, max = crate::statuses::MAX_STATUS_RADIUS_PX))]
+        radius: u32,
+        #[schemars(range(min = 1, max = u32::from(crate::statuses::MAX_ROW_STACK_CAP)))]
+        stacks: u32,
+    },
+}
+
+impl MarkEffect {
+    pub(super) fn name(&self) -> usize {
+        match self {
+            MarkEffect::Doom { .. } => 0,
+            MarkEffect::VsStatus { .. } => 1,
+            MarkEffect::KillMarks { .. } => 2,
+        }
+    }
+}
+
+/// The mark spread's numbers.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MarkSpread {
+    /// The enemies a dying marked enemy passes its marks to: 1 to `MAX_SPREAD_COUNT`.
+    #[schemars(range(min = 1, max = u32::from(crate::statuses::MAX_SPREAD_COUNT)))]
+    pub count: u32,
+    /// How far from it: 1 to `MAX_STATUS_RADIUS_PX`.
+    #[schemars(range(min = 1, max = crate::statuses::MAX_STATUS_RADIUS_PX))]
+    pub radius: u32,
 }
 
 /// The beat's numbers, every one bounded by the validator and clamped again when the world is
@@ -813,11 +882,13 @@ pub enum StyleKindName {
     Beat,
     Accent,
     StoredFinisher,
+    MarkCap,
+    MarkSpread,
 }
 
 impl StyleKindName {
     /// Every kind, in `StyleKind`'s declaration order (a test keeps it equal to the schema's).
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 30] = [
         Self::ReplaceStep,
         Self::SmashEffect,
         Self::Repeat,
@@ -846,6 +917,8 @@ impl StyleKindName {
         Self::Beat,
         Self::Accent,
         Self::StoredFinisher,
+        Self::MarkCap,
+        Self::MarkSpread,
     ];
 
     /// The kind's `type` tag in the JSON.
@@ -879,6 +952,8 @@ impl StyleKindName {
             Self::Beat => "beat",
             Self::Accent => "accent",
             Self::StoredFinisher => "stored_finisher",
+            Self::MarkCap => "mark_cap",
+            Self::MarkSpread => "mark_spread",
         }
     }
 }
@@ -915,6 +990,8 @@ impl StyleKind {
             Self::Beat(_) => StyleKindName::Beat,
             Self::Accent(_) => StyleKindName::Accent,
             Self::StoredFinisher(_) => StyleKindName::StoredFinisher,
+            Self::MarkCap(_) => StyleKindName::MarkCap,
+            Self::MarkSpread(_) => StyleKindName::MarkSpread,
         }
     }
 }
@@ -1450,6 +1527,11 @@ pub struct Gauge {
     /// `max`. Dormant until its rule ships.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub per_soul: u32,
+    /// The gauge fills this much for each song the player plays, a song that reaches allies
+    /// counting once; the full-gauge smash's songs fill nothing; absent (0): no rule. At most
+    /// `max`. Dormant until its rule ships.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub per_song: u32,
     /// A normal step that hits an enemy beyond half of its reach, on any hitting tick, adds this
     /// percent of `per_step` more (floored), once to the step, inside the step's cap; absent (0):
     /// no rule. At most `MAX_PCT`, and it needs `per_step`.

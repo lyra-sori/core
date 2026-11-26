@@ -581,7 +581,7 @@ fn smash_effect(effect: Value) -> Value {
 
 #[test]
 fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
-    assert_eq!(DormantName::ALL.len(), 18);
+    assert_eq!(DormantName::ALL.len(), 23);
     for (i, a) in DormantName::ALL.iter().enumerate() {
         // The harvest soul, the status row engine, the reaper form and the shared beat have
         // shipped.
@@ -621,6 +621,11 @@ fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
             "accent",
             "stored_finisher",
             "combo_tempo_pct.on_beat_only",
+            "weapon.songs",
+            "gauge.per_song",
+            "mark_cap",
+            "mark_spread",
+            "stagger_values.sleep",
             "smash_effect.harvest",
             "smash_effect.apply_row",
             "gauge.per_soul",

@@ -13,8 +13,9 @@ use serde::{Deserialize, Serialize};
 use crate::attack::AttackRef;
 use crate::fixed::Fx;
 use crate::id::ContentId;
-use crate::limits::{MAX_PCT, MAX_SIZE_STACKS, MAX_SIZE_TICKS};
+use crate::limits::{MAX_PCT, MAX_SIZE_STACKS, MAX_SIZE_TICKS, MAX_SONG_TICKS};
 use crate::rewards::MAX_RANGE_PCT;
+use crate::run_stats::MAX_ATTACK_SPEED_PCT;
 
 /// A weapon preset by ID, or an inline weapon.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -70,6 +71,79 @@ pub struct Weapon {
     /// branch restarts it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub press_factor: Option<PressFactor>,
+    /// The base tree's songs: three named buffs, each played by one smash path of the tree, and
+    /// how far a song reaches allies. A path's buff, never a `SmashEffect`. Dormant until its
+    /// rule ships. `sim_version` 2 only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub songs: Option<Songs>,
+}
+
+/// The farthest a song reaches allies, in pixels (a placeholder; combat.md 6.4).
+pub const MAX_SONG_REACH_PX: u32 = 160;
+/// The most a regen song heals a second, as a percent of maximum hit points (a placeholder).
+pub const MAX_SONG_REGEN_PCT: u32 = 10;
+
+/// A weapon's songs: at least one of the three, on distinct paths (ADR-SIM-9 points 3 and 4,
+/// ADR-SVC-1).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Songs {
+    /// How far a song reaches allies up: 0 to `MAX_SONG_REACH_PX` (0: the singer alone).
+    #[serde(default)]
+    #[schemars(range(min = 0, max = MAX_SONG_REACH_PX))]
+    pub reach_px: u32,
+    /// The attack song: a percent more damage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attack: Option<AttackSong>,
+    /// The speed song: a percent more attack speed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<SpeedSong>,
+    /// The regen song: a percent of maximum hit points a second.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regen: Option<RegenSong>,
+}
+
+/// The attack song.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AttackSong {
+    /// The one smash path that plays it: 1 to `MAX_COMBO_DEPTH` presses ending in a smash, a step
+    /// of the weapon's own combo.
+    pub step: crate::expertise::StepRef,
+    /// How long it lasts: 1 to `MAX_SONG_TICKS`.
+    #[schemars(range(min = 1, max = u32::from(MAX_SONG_TICKS)))]
+    pub ticks: u32,
+    /// The percent more damage: 1 to `MAX_PCT`.
+    #[schemars(range(min = 1, max = MAX_PCT))]
+    pub pct: u32,
+}
+
+/// The speed song.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SpeedSong {
+    /// The one smash path that plays it (as `AttackSong.step`).
+    pub step: crate::expertise::StepRef,
+    /// How long it lasts: 1 to `MAX_SONG_TICKS`.
+    #[schemars(range(min = 1, max = u32::from(MAX_SONG_TICKS)))]
+    pub ticks: u32,
+    /// The percent more attack speed: 1 to `MAX_ATTACK_SPEED_PCT`.
+    #[schemars(range(min = 1, max = MAX_ATTACK_SPEED_PCT))]
+    pub pct: u32,
+}
+
+/// The regen song.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RegenSong {
+    /// The one smash path that plays it (as `AttackSong.step`).
+    pub step: crate::expertise::StepRef,
+    /// How long it lasts: 1 to `MAX_SONG_TICKS`.
+    #[schemars(range(min = 1, max = u32::from(MAX_SONG_TICKS)))]
+    pub ticks: u32,
+    /// The percent of maximum hit points healed a second: 1 to `MAX_SONG_REGEN_PCT`.
+    #[schemars(range(min = 1, max = MAX_SONG_REGEN_PCT))]
+    pub pct: u32,
 }
 
 /// A weapon's size stacks (ADR-SIM-9 points 3 and 4, ADR-SVC-1): each stack widens the weapon's
@@ -112,6 +186,7 @@ impl Weapon {
             smash: _,
             size_stacks,
             press_factor,
+            songs,
         } = self;
         let mut out = Vec::new();
         if size_stacks.is_some() {
@@ -119,6 +194,9 @@ impl Weapon {
         }
         if press_factor.is_some() {
             out.push("press_factor");
+        }
+        if songs.is_some() {
+            out.push("songs");
         }
         // A phase's lingering node is no field of the weapon, but the rider it may name is a
         // decided optional field of its attacks: the one list a stage's inline weapon and a
