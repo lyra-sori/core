@@ -3,7 +3,8 @@
 use super::kind_checks::{
     check_area_bonus, check_breaker, check_combo_tempo, check_counter_bonus, check_cull,
     check_down_bonus, check_encore, check_gauge, check_giant_trigger, check_knockdown,
-    check_proc_pct, check_smash_damage, check_spirit, check_step_len, check_step_once,
+    check_proc_pct, check_smash_damage, check_spirit, check_status_apply, check_status_tune,
+    check_step_len, check_step_once,
 };
 use super::types::set_stat_most;
 use super::{
@@ -404,6 +405,8 @@ fn check_level(
             StyleKind::SmashDamagePct { pct } => check_smash_damage(issue, &at, *pct),
             StyleKind::AreaBonus(a) => check_area_bonus(issue, &at, a),
             StyleKind::Cull(c) => check_cull(issue, &at, c, earlier.cull),
+            StyleKind::StatusApply(a) => check_status_apply(issue, &at, a),
+            StyleKind::StatusTune(t) => check_status_tune(issue, &at, t),
         }
     }
 }

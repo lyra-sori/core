@@ -402,6 +402,77 @@ pub enum StyleKind {
         #[schemars(range(min = 1, max = crate::validate::limits::MAX_POISE_DAMAGE))]
         poise_damage: u32,
     },
+    /// A hit of the class `on` (narrowed by `steps`) puts `stacks` stacks of the statuses-table row
+    /// `row`, a content row, on the enemy it lands on. At most `MAX_STATUS_APPLIES` per style path,
+    /// one per (`row`, `on`) pair. Dormant until its rule ships. `sim_version` 2 only.
+    StatusApply(StatusApply),
+    /// The style changes how the content row `row` runs for the enemies it applied it to: each
+    /// field it names replaces the same field of an earlier level, the flags stay on once named.
+    /// At least one field besides `row`. Dormant until its rule ships. `sim_version` 2 only.
+    StatusTune(StatusTune),
+}
+
+/// Which hits a `status_apply` rides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StatusApplyOn {
+    /// A hit of a normal combo step.
+    NormalHit,
+    /// A hit of a smash step.
+    SmashHit,
+    /// A hit of a taken counter's step.
+    Counter,
+}
+
+/// A style's status application: `stacks` stacks of `row` on a hit of the class `on`, each number
+/// bounded by the validator and clamped again when the world is built (ADR-SVC-1).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StatusApply {
+    /// The statuses-table row, a content row (the pack check refuses a built-in or a missing one).
+    pub row: ContentId,
+    pub on: StatusApplyOn,
+    /// The hits that apply (a path of presses or the group `normals` or `smashes`); absent: every
+    /// hit of the class. Not with `on: counter` (a counter is one step).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steps: Option<StepRef>,
+    /// 1 to `MAX_ROW_STACK_CAP`; the row's own cap holds it again.
+    #[schemars(range(min = 1, max = crate::statuses::MAX_ROW_STACK_CAP))]
+    pub stacks: u32,
+}
+
+/// A style's tuning of a content status row: every field but `row` is optional and absent when
+/// unset (ADR-SVC-1).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StatusTune {
+    pub row: ContentId,
+    /// The row's stack cap: 1 to `MAX_ROW_STACK_CAP`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = crate::statuses::MAX_ROW_STACK_CAP))]
+    pub stack_cap: Option<u32>,
+    /// A percent of the row's ticks (100 changes nothing): 1 to `MAX_PCT`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = MAX_PCT))]
+    pub ticks_pct: Option<u32>,
+    /// How many enemies the row's death spread reaches: 1 to `MAX_SPREAD_COUNT`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = crate::statuses::MAX_SPREAD_COUNT))]
+    pub spread_count: Option<u32>,
+    /// A percent of the row's death burst (100 changes nothing): 1 to `MAX_PCT`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = MAX_PCT))]
+    pub burst_pct: Option<u32>,
+    /// Switches on the row's own `vulnerable_pct`; the key is absent when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub vulnerable_pct: bool,
+    /// Switches on the row's own `pulse`; the key is absent when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub pulse: bool,
+    /// A burst that hits at least this many enemies drops a soul: 2 to `MAX_BURST_SOUL_HITS`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 2, max = crate::expertise::MAX_BURST_SOUL_HITS))]
+    pub burst_soul: Option<u32>,
 }
 
 /// The cull's numbers, every one bounded by the validator and clamped again when the world is
@@ -601,11 +672,13 @@ pub enum StyleKindName {
     AreaBonus,
     Cull,
     RepeatPoise,
+    StatusApply,
+    StatusTune,
 }
 
 impl StyleKindName {
     /// Every kind, in `StyleKind`'s declaration order (a test keeps it equal to the schema's).
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 25] = [
         Self::ReplaceStep,
         Self::SmashEffect,
         Self::Repeat,
@@ -629,6 +702,8 @@ impl StyleKindName {
         Self::AreaBonus,
         Self::Cull,
         Self::RepeatPoise,
+        Self::StatusApply,
+        Self::StatusTune,
     ];
 
     /// The kind's `type` tag in the JSON.
@@ -657,6 +732,8 @@ impl StyleKindName {
             Self::AreaBonus => "area_bonus",
             Self::Cull => "cull",
             Self::RepeatPoise => "repeat_poise",
+            Self::StatusApply => "status_apply",
+            Self::StatusTune => "status_tune",
         }
     }
 }
@@ -688,6 +765,8 @@ impl StyleKind {
             Self::AreaBonus(_) => StyleKindName::AreaBonus,
             Self::Cull(_) => StyleKindName::Cull,
             Self::RepeatPoise { .. } => StyleKindName::RepeatPoise,
+            Self::StatusApply(_) => StyleKindName::StatusApply,
+            Self::StatusTune(_) => StyleKindName::StatusTune,
         }
     }
 }

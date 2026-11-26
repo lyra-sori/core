@@ -108,6 +108,11 @@ pub const MAX_VULNERABLE_AFTER_TICKS: u32 = 300;
 /// The most effects one counter bonus kind names (a design bound, at most one per `CounterEffect`
 /// variant).
 pub const MAX_COUNTER_EFFECTS: usize = 10;
+/// The most `status_apply` kinds one style path names (a tuning placeholder).
+pub const MAX_STATUS_APPLIES: usize = 4;
+/// The most hits a `status_tune`'s `burst_soul` asks of a burst (a tuning placeholder: the
+/// design's burst target cap).
+pub const MAX_BURST_SOUL_HITS: u32 = 32;
 /// The most extra bleed stacks a spirit level's `smash_bleed_stacks` adds to a smash hit (a
 /// tuning placeholder).
 pub const MAX_SPIRIT_BLEED_STACKS: u32 = 4;
@@ -134,8 +139,8 @@ pub use types::{
     AreaBonus, Breaker, BreakerEffect, BurstEffect, ComboTempo, CounterBonus, CounterEffect, Cull,
     CullEffect, CullThreshold, Encore, ExpertiseEffect, ExpertiseFile, ExpertiseOption, Gauge,
     GaugeSpend, GiantTrigger, KnockdownSteps, SecondHit, SetStat, SmashRepeat, Spirit,
-    SpiritEffect, StepGrant, StepGroup, StepRef, Style, StyleKind, StyleKindName, TempoEffect,
-    TriggerEffect, TriggerStart, WeaponExpertise,
+    SpiritEffect, StatusApply, StatusApplyOn, StatusTune, StepGrant, StepGroup, StepRef, Style,
+    StyleKind, StyleKindName, TempoEffect, TriggerEffect, TriggerStart, WeaponExpertise,
 };
 
 /// Expertise content that passed validation, and the SHA-256 of the bytes it came from.

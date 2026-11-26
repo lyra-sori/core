@@ -7,8 +7,8 @@ use super::{
     MAX_CULL_VULNERABLE_TICKS, MAX_HOLD_MOVE_PCT, MAX_KNOCKDOWN_STEPS, MAX_LEVEL_KINDS,
     MAX_PROC_PCT, MAX_REPEAT_AFTER_TICKS, MAX_RUNE_SURGE_STEPS, MAX_SMASH_REPEATS,
     MAX_SPIRIT_BLEED_STACKS, MAX_TEMPO_EFFECTS, MAX_TRIGGER_EFFECTS, MAX_VULNERABLE_AFTER_TICKS,
-    SmashRepeat, Spirit, SpiritEffect, StepRef, Style, StyleKind, TempoEffect, TriggerEffect,
-    TriggerStart, style_levels,
+    SmashRepeat, Spirit, SpiritEffect, StatusApply, StatusApplyOn, StatusTune, StepGroup, StepRef,
+    Style, StyleKind, TempoEffect, TriggerEffect, TriggerStart, style_levels,
 };
 use crate::event::Press;
 use crate::fixed::Fx;
@@ -715,6 +715,77 @@ pub(super) fn check_area_bonus(issue: &mut impl FnMut(String, String), at: &str,
 /// The cull's numbers; `later` is whether an earlier level of the path names the kind (it may
 /// then leave out the threshold, and every selector and effect). A first naming states a
 /// threshold and a selector, a smash step or the full-gauge attack.
+/// A `status_apply`: a well formed row, 1 to `MAX_ROW_STACK_CAP` stacks, a step selector that
+/// selects a hit of its class.
+pub(super) fn check_status_apply(
+    issue: &mut impl FnMut(String, String),
+    at: &str,
+    a: &StatusApply,
+) {
+    check_row_id(issue, at, &a.row);
+    check_range(
+        issue,
+        at,
+        "stacks",
+        a.stacks,
+        (1, u32::from(crate::statuses::MAX_ROW_STACK_CAP)),
+    );
+    let Some(step) = &a.steps else {
+        return;
+    };
+    check_step_len_at(issue, &format!("{at}.steps"), step);
+    let (here, want) = match (a.on, step) {
+        (StatusApplyOn::Counter, _) => {
+            issue(format!("{at}.steps"), "a counter is one step".into());
+            return;
+        }
+        (StatusApplyOn::NormalHit, StepRef::Group(StepGroup::Smashes)) => ("smashes", "normal"),
+        (StatusApplyOn::SmashHit, StepRef::Group(StepGroup::Normals)) => ("normals", "smash"),
+        _ => return,
+    };
+    issue(
+        format!("{at}.steps"),
+        format!("the group {here} selects no hit of that class ({want} hits)"),
+    );
+}
+
+/// A `status_tune`: a well formed row, at least one field, each number in its range.
+pub(super) fn check_status_tune(issue: &mut impl FnMut(String, String), at: &str, t: &StatusTune) {
+    check_row_id(issue, at, &t.row);
+    let most_stack = u32::from(crate::statuses::MAX_ROW_STACK_CAP);
+    let most_spread = u32::from(crate::statuses::MAX_SPREAD_COUNT);
+    for (key, v, range) in [
+        ("stack_cap", t.stack_cap, (1, most_stack)),
+        ("ticks_pct", t.ticks_pct, (1, MAX_PCT)),
+        ("spread_count", t.spread_count, (1, most_spread)),
+        ("burst_pct", t.burst_pct, (1, MAX_PCT)),
+        ("burst_soul", t.burst_soul, (2, super::MAX_BURST_SOUL_HITS)),
+    ] {
+        if let Some(v) = v {
+            check_range(issue, at, key, v, range);
+        }
+    }
+    let names_nothing = t.stack_cap.is_none()
+        && t.ticks_pct.is_none()
+        && t.spread_count.is_none()
+        && t.burst_pct.is_none()
+        && t.burst_soul.is_none()
+        && !t.vulnerable_pct
+        && !t.pulse;
+    if names_nothing {
+        issue(at.to_string(), "a tune that tunes nothing".into());
+    }
+}
+
+fn check_row_id(issue: &mut impl FnMut(String, String), at: &str, row: &crate::id::ContentId) {
+    if !registry::is_well_formed(row.as_str()) {
+        issue(
+            format!("{at}.row"),
+            "not a valid ID (lowercase snake_case, at most 32 characters)".into(),
+        );
+    }
+}
+
 pub(super) fn check_cull(issue: &mut impl FnMut(String, String), at: &str, c: &Cull, later: bool) {
     match c.threshold {
         Some(CullThreshold::MaxPct(v) | CullThreshold::Pct(v)) => {
@@ -857,6 +928,7 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
     let mut smash_damage_set = false;
     // Where the path's giant trigger starts (set at its first naming) and which rally rule it names.
     let mut start_of_path: Option<TriggerStart> = None;
+    let mut applied: Vec<(&crate::id::ContentId, StatusApplyOn)> = Vec::new();
     let mut rally_pct_named = false;
     let mut rally_named = false;
     // The rows the path applies, by (row, hit), and the statuses a path may apply.
@@ -882,6 +954,7 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
         let mut knockdown_here = false;
         let mut area_here = false;
         let mut cull_here = false;
+        let mut tuned_here: Vec<&crate::id::ContentId> = Vec::new();
         let knocked_before = knocked.clone();
         for (k, kind) in kinds.iter().enumerate().take(MAX_LEVEL_KINDS) {
             match kind {
@@ -1130,6 +1203,32 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                         );
                     }
                     area_here = true;
+                }
+                StyleKind::StatusApply(a) => {
+                    if applied.contains(&(&a.row, a.on)) {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the style already applies this row on this hit".into(),
+                        );
+                    } else if applied.len() >= super::MAX_STATUS_APPLIES {
+                        issue(
+                            format!("{path}[{k}]"),
+                            format!(
+                                "at most {} status_apply kinds on a style path",
+                                super::MAX_STATUS_APPLIES
+                            ),
+                        );
+                    }
+                    applied.push((&a.row, a.on));
+                }
+                StyleKind::StatusTune(t) => {
+                    if tuned_here.contains(&&t.row) {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the level already tunes this row".into(),
+                        );
+                    }
+                    tuned_here.push(&t.row);
                 }
                 StyleKind::Cull(c) => {
                     if cull_here {

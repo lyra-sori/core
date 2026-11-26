@@ -176,7 +176,7 @@ fn status_apply_is_bounded() {
         refused_at(
             &alone(with(apply(), "stacks", json!(stacks))),
             &format!("{at}.stacks"),
-            "between 1 and 10",
+            "1 to 10",
         );
     }
     refused_at(

@@ -745,6 +745,22 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                 full_gauge: c.full_gauge,
                 effects: c.effects.clone(),
             },
+            StyleKind::StatusApply(a) => StyleKindView::StatusApply {
+                row: a.row.as_str().to_string(),
+                on: a.on,
+                steps: a.steps.clone(),
+                stacks: a.stacks,
+            },
+            StyleKind::StatusTune(t) => StyleKindView::StatusTune {
+                row: t.row.as_str().to_string(),
+                stack_cap: t.stack_cap,
+                ticks_pct: t.ticks_pct,
+                spread_count: t.spread_count,
+                burst_pct: t.burst_pct,
+                vulnerable_pct: t.vulnerable_pct,
+                pulse: t.pulse,
+                burst_soul: t.burst_soul,
+            },
             StyleKind::DownBonusPct { pct } => StyleKindView::DownBonusPct { pct: *pct },
             StyleKind::SmashDamagePct { pct } => StyleKindView::SmashDamagePct { pct: *pct },
             StyleKind::AreaBonus(a) => StyleKindView::AreaBonus {

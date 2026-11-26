@@ -663,6 +663,20 @@ pub(super) fn check_style_grants(
                             }
                             continue;
                         }
+                        // Each step a status application selects must reach a step of the tree.
+                        StyleKind::StatusApply(a) => {
+                            if let Some(step) = &a.steps {
+                                if step.members_in(&tree.combo).is_empty() {
+                                    issues.push(validate::Issue {
+                                        path: format!("{at}.steps"),
+                                        message: "no such step in the weapon's base tree".into(),
+                                    });
+                                }
+                            }
+                            continue;
+                        }
+                        // A tune changes no step.
+                        StyleKind::StatusTune(_) => continue,
                         // The down bonus changes no step.
                         StyleKind::DownBonusPct { .. } => continue,
                         // Nor does the smash damage percent.

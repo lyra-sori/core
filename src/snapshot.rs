@@ -417,6 +417,33 @@ pub enum StyleKindView {
         full_gauge: bool,
         effects: Vec<crate::expertise::CullEffect>,
     },
+    /// A hit of the class `on` (the `steps` that apply, absent: all) puts `stacks` stacks of the
+    /// statuses-table row `row` on the enemy.
+    StatusApply {
+        row: String,
+        on: crate::expertise::StatusApplyOn,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        steps: Option<crate::expertise::StepRef>,
+        stacks: u32,
+    },
+    /// The style tunes the content row `row`: only the fields it names are set.
+    StatusTune {
+        row: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stack_cap: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ticks_pct: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        spread_count: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        burst_pct: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        vulnerable_pct: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pulse: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        burst_soul: Option<u32>,
+    },
     /// Each hit of the step fires a ready on-hit rune only at `proc_pct` percent.
     ProcFactor {
         step: crate::expertise::StepRef,
