@@ -157,13 +157,13 @@ pub const SCISSORS_TICKS: u32 = 14_400;
 /// world seed in 1..=20 (with `SCISSORS_CUTTING_EDGE_BOT_SEED`) whose run keeps the promise of the case.
 pub const SCISSORS_CUTTING_EDGE_SEED: u64 = 1;
 /// The building bot's seed of the `scissors_cutting_edge` run case.
-pub const SCISSORS_CUTTING_EDGE_BOT_SEED: u64 = 1;
+pub const SCISSORS_CUTTING_EDGE_BOT_SEED: u64 = 11;
 
 /// The world seed of the `scissors_twin_blades` run case, found by `search_corpus_run_seeds`: the first
 /// world seed in 1..=20 (with `SCISSORS_TWIN_BLADES_BOT_SEED`) whose run keeps the promise of the case.
 pub const SCISSORS_TWIN_BLADES_SEED: u64 = 1;
 /// The building bot's seed of the `scissors_twin_blades` run case.
-pub const SCISSORS_TWIN_BLADES_BOT_SEED: u64 = 1;
+pub const SCISSORS_TWIN_BLADES_BOT_SEED: u64 = 3;
 
 /// The world seed of the `scissors_cross_cut` run case, found by `search_corpus_run_seeds`: the first
 /// world seed in 1..=20 (with `SCISSORS_CROSS_CUT_BOT_SEED`) whose run keeps the promise of the case.
