@@ -196,6 +196,7 @@ mod style_cull;
 mod style_encore_down_area;
 mod style_gauge_fills;
 mod style_grants;
+mod style_harvest;
 mod style_observable_events;
 mod style_repeat_poise;
 mod style_scythe_kinds;

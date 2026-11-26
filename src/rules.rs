@@ -1505,3 +1505,24 @@ fn validate_perfect_evade(file: &RulesFile, issues: &mut Vec<Issue>) {
         i64::from(MAX_PERFECT_SLOW_EVERY),
     );
 }
+
+#[cfg(test)]
+mod harvest_tests {
+    use super::*;
+
+    /// A value past the bound that reached the reader through an unchecked file is clamped
+    /// again to 100 (ADR-SVC-1); an absent key reads 0.
+    #[test]
+    fn harvest_heal_pct_reads_back_clamped_to_100() {
+        let mut v: serde_json::Value =
+            serde_json::from_slice(crate::pack::ContentFiles::bundled_file("rules"))
+                .expect("the bundled rules are json");
+        v["harvest_heal_pct"] = serde_json::json!(250);
+        let file: RulesFile = serde_json::from_value(v).expect("the key reads");
+        let rules = Rules {
+            file,
+            sha256: [0; 32],
+        };
+        assert_eq!(rules.harvest_heal_pct(), 100);
+    }
+}
