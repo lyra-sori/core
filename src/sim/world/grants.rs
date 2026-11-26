@@ -1596,30 +1596,117 @@ pub(crate) struct MarkGrant {
     pub kill_marks: Option<KillMarksGrant>,
 }
 
-/// The songs of the run's base weapon, folded and clamped (ADR-SVC-1).
-#[cfg_attr(not(test), expect(dead_code, reason = "wired with the fold"))]
-pub(in crate::sim) fn songs_fold(_songs: &crate::weapon::Songs) -> SongsGrant {
-    SongsGrant::default()
+/// The songs of the run's base weapon, folded and clamped (ADR-SVC-1): each song's path in the
+/// bit form of `StoredStep`, its ticks held to 1 to `MAX_SONG_TICKS` and its percent to its own
+/// cap. A song whose step is not one path names nothing.
+pub(in crate::sim) fn songs_fold(songs: &crate::weapon::Songs) -> SongsGrant {
+    use crate::expertise::StepRef;
+    use crate::weapon::{MAX_SONG_REACH_PX, MAX_SONG_REGEN_PCT};
+    let song = |step: &StepRef, ticks: u32, pct: u32, max_pct: u32| {
+        let StepRef::Path(presses) = step else {
+            return None;
+        };
+        let (path, depth) = step_bits(presses);
+        Some(SongGrant {
+            path,
+            depth,
+            ticks: u16::try_from(ticks.clamp(1, u32::from(MAX_SONG_TICKS)))
+                .unwrap_or(MAX_SONG_TICKS),
+            pct: pct.min(max_pct),
+        })
+    };
+    SongsGrant {
+        reach_px: u16::try_from(songs.reach_px.min(MAX_SONG_REACH_PX)).unwrap_or(u16::MAX),
+        attack: songs
+            .attack
+            .as_ref()
+            .and_then(|a| song(&a.step, a.ticks, a.pct, MAX_PCT)),
+        speed: songs
+            .speed
+            .as_ref()
+            .and_then(|a| song(&a.step, a.ticks, a.pct, MAX_ATTACK_SPEED_PCT)),
+        regen: songs
+            .regen
+            .as_ref()
+            .and_then(|a| song(&a.step, a.ticks, a.pct, MAX_SONG_REGEN_PCT)),
+    }
 }
 
-/// `kind` laid over the mark grant `g` holds (a `mark_cap` or a `mark_spread`; any other kind
-/// changes nothing).
-#[cfg_attr(not(test), expect(dead_code, reason = "wired with the fold"))]
+/// `kind` laid over the mark grant `g` holds. A `mark_cap` sets the cap and replaces each effect
+/// it lists (one it does not list stays); a `mark_spread` replaces the spread, and names nothing
+/// while no cap has been named (the owner marks nothing without one). A `vs_status` row that is
+/// missing from the table or is a built-in is skipped (the pack check refuses it first). Every
+/// number is clamped again; any other kind changes nothing.
 pub(in crate::sim) fn mark_fold(
-    _g: &mut Option<MarkGrant>,
-    _kind: &StyleKind,
-    _rows: &[crate::statuses::StatusRow],
+    g: &mut Option<MarkGrant>,
+    kind: &StyleKind,
+    rows: &[crate::statuses::StatusRow],
 ) {
+    use crate::expertise::{MAX_MARK_EFFECTS, MAX_REPEAT_AFTER_TICKS, MarkEffect};
+    use crate::statuses::{MAX_ROW_STACK_CAP, MAX_SPREAD_COUNT, MAX_STATUS_RADIUS_PX};
+    let small = |n: u32, max: u8| u8::try_from(n.clamp(1, u32::from(max))).unwrap_or(max);
+    let wide = |n: u32, max: u32| u16::try_from(n.clamp(1, max)).unwrap_or(u16::MAX);
+    match kind {
+        StyleKind::MarkCap(m) => {
+            let grant = g.get_or_insert(MarkGrant {
+                cap: 1,
+                spread: None,
+                doom: None,
+                vs_status: None,
+                kill_marks: None,
+            });
+            grant.cap = small(m.cap, MAX_ROW_STACK_CAP);
+            for e in m.effects.iter().take(MAX_MARK_EFFECTS) {
+                match e {
+                    MarkEffect::Doom { delay_ticks, pct } => {
+                        grant.doom = Some(DoomGrant {
+                            delay_ticks: wide(*delay_ticks, MAX_REPEAT_AFTER_TICKS),
+                            pct: (*pct).clamp(1, MAX_PCT),
+                        });
+                    }
+                    MarkEffect::VsStatus { row, pct } => {
+                        let at = rows
+                            .iter()
+                            .position(|r| r.id.as_str() == row.as_str())
+                            .filter(|i| *i >= crate::limits::MAX_BUILTIN_SLOTS)
+                            .and_then(|i| u8::try_from(i).ok());
+                        if let Some(row) = at {
+                            grant.vs_status = Some(VsStatusGrant {
+                                row,
+                                pct: (*pct).clamp(1, MAX_PCT),
+                            });
+                        }
+                    }
+                    MarkEffect::KillMarks { radius, stacks } => {
+                        grant.kill_marks = Some(KillMarksGrant {
+                            radius: wide(*radius, MAX_STATUS_RADIUS_PX),
+                            stacks: small(*stacks, MAX_ROW_STACK_CAP),
+                        });
+                    }
+                }
+            }
+        }
+        StyleKind::MarkSpread(sp) => {
+            if let Some(grant) = g.as_mut() {
+                grant.spread = Some(SpreadGrant {
+                    count: small(sp.count, MAX_SPREAD_COUNT),
+                    radius: wide(sp.radius, MAX_STATUS_RADIUS_PX),
+                });
+            }
+        }
+        _ => {}
+    }
 }
 
 /// The marks of each style and place of its path (see `grant_along`), `vs_status` rows resolved
 /// against the run's statuses table.
 pub(super) fn grant_marks(
-    _main: &WeaponRef<Weapon>,
-    _base: Option<&Weapon>,
-    _content: &RunContent,
+    main: &WeaponRef<Weapon>,
+    base: Option<&Weapon>,
+    content: &RunContent,
 ) -> Vec<Option<MarkGrant>> {
-    Vec::new()
+    let rows = content.statuses().rows();
+    grant_along(main, base, content, |grant, k| mark_fold(grant, k, rows))
 }
 
 /// `g` with every number inside its cap.

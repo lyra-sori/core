@@ -512,7 +512,7 @@ impl World {
     /// The base weapon's songs, folded; none for a base tree that names none.
     #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub(crate) fn songs(&self) -> Option<&SongsGrant> {
-        None
+        self.songs.as_ref()
     }
 
     /// The marks player `me`'s style gives; none after one bool test for a run that names none.

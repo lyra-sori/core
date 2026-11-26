@@ -167,7 +167,7 @@ impl Tuning {
             stagger_down: rules.knockdown_stagger_value(),
             counter_stun_ticks: rules.counter_stun_ticks(),
             stagger_counter: rules.counter_stagger_value(),
-            stagger_sleep: 0,
+            stagger_sleep: rules.stagger_sleep(),
             ranged_grace_ticks: rules.ranged_grace_ticks(),
         }
     }
