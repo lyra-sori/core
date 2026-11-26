@@ -525,10 +525,17 @@ fn the_accent_widens_the_box_and_enlarges_the_fill() {
 
     let fill = |kinds: Vec<Value>, count: u8| {
         let mut r = boss_rig(&setup_of(kinds), 24, 0, 0, 0);
+        // A smash hit fills the boss's gauge by 20 (the rig's own arming leaves it 0).
+        {
+            let Run::V2 { world, .. } = r.e.run_mut() else {
+                panic!("the live rules");
+            };
+            std::sync::Arc::make_mut(world).tuning.stagger_smash = 20;
+        }
         r.idle(200);
         r.reset_combo();
         st(&mut r.e).players[ME].combat.accent_count = count;
-        r.press_at(PERIOD, 0, false);
+        r.press_at(PERIOD, 0, true);
         r.idle(40);
         boss_gauge(&mut r)
     };

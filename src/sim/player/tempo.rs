@@ -3,7 +3,7 @@
 use super::last_press_smash;
 use crate::event::DomainEvent;
 use crate::id::EntityId;
-use crate::limits::STEP_FLAG_ON_BEAT;
+use crate::limits::{STEP_FLAG_ACCENT, STEP_FLAG_ON_BEAT};
 use crate::sim::World;
 use crate::sim::state::{PlayerIdx, State};
 
@@ -39,6 +39,23 @@ pub(super) fn beat_bonus_pct(stage: &World, s: &State, me: PlayerIdx) -> u32 {
         return 0;
     }
     stage.beat_of(s, me).map_or(0, |b| b.on_beat_pct)
+}
+
+/// The percent an accent step widens the box its attack starts with, 0 for any other step.
+pub(super) fn accent_range_pct(stage: &World, s: &State, me: PlayerIdx) -> u32 {
+    if s.players[me].combat.step_flags & STEP_FLAG_ACCENT == 0 {
+        return 0;
+    }
+    stage.accent_of(s, me).map_or(0, |a| a.range_pct)
+}
+
+/// The percent an accent step adds to every stagger fill it credits (100 doubles it), 0 for any
+/// other step. None after one bool test for a run that names no accent.
+pub(in crate::sim) fn accent_stagger_pct(stage: &World, s: &State, me: PlayerIdx) -> u32 {
+    if !stage.has_accent || s.players[me].combat.step_flags & STEP_FLAG_ACCENT == 0 {
+        return 0;
+    }
+    stage.accent_of(s, me).map_or(0, |a| a.stagger_pct)
 }
 
 /// `me`'s beat and count start over: at a style pick and at every tick the player is not up, so

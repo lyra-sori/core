@@ -1,9 +1,9 @@
 //! The combo of the player's tick.
 
 use super::{
-    beat_bonus_pct, beat_holds, beat_on, begin_hold, begins_hold, charging, counter_take,
-    counter_taken, holding, size_range_pct, spend_gauge, spirit_restart, tempo_carries, tempo_lose,
-    tempo_on_smash, tempo_range_pct, tempo_speed_pct,
+    accent_range_pct, beat_bonus_pct, beat_holds, beat_on, begin_hold, begins_hold, charging,
+    counter_take, counter_taken, holding, size_range_pct, spend_gauge, spirit_restart,
+    tempo_carries, tempo_lose, tempo_on_smash, tempo_range_pct, tempo_speed_pct,
 };
 use crate::attack::AttackRef;
 use crate::event::{DomainEvent, Press};
@@ -553,6 +553,10 @@ pub(super) fn strike(
     // An on-beat step's hits all carry the beat's percent, fixed as the attack starts.
     if stage.has_beat {
         bonus_pct = bonus_pct.saturating_add(beat_bonus_pct(stage, s, me));
+    }
+    // An accent step's attack starts wider (the sum of range terms is held where the box is built).
+    if stage.has_accent {
+        range_pct = range_pct.saturating_add(accent_range_pct(stage, s, me));
     }
     if stage.has_trigger && s.players[me].combat.giant_trigger > 0 {
         // Fixed when the attack starts, as the spirit's and the counter's are.
