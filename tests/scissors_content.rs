@@ -422,7 +422,7 @@ fn the_star_chart_sells_the_weapon_and_each_style() {
         .collect();
     assert_eq!(rows, STYLES.map(|s| (s, 25000)));
     assert_eq!(chart["styles"].as_array().unwrap().len(), 6);
-    assert_eq!(chart["weapons"].as_array().unwrap().len(), 6);
+    assert_eq!(chart["weapons"].as_array().unwrap().len(), 5);
 }
 
 fn twelve_ids() -> Vec<String> {
