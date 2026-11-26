@@ -496,6 +496,7 @@ pub(super) fn tree_pick(
             player.combat.combo_tempo = 0;
             // And its giant trigger's ticks, with no event.
             player.combat.giant_trigger = 0;
+            player.combat.harvest_extended = 0;
         }
         // Under `try_styles` the gauge's path is the log of the picks after the first, so the
         // points held stay derived; the new style's upgrade path starts over (`weapon_of`).

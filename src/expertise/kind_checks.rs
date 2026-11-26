@@ -1742,8 +1742,9 @@ impl DormantName {
     }
 
     /// Whether its rule has shipped: `true` for `StatusApply` and `SmashApplyRow` (the status row
-    /// engine) and for `SmashHarvest` and `GaugePerSoul` (the harvest soul), `false` for the other
-    /// seven today.
+    /// engine), `SmashHarvest` and `GaugePerSoul` (the harvest soul) and the six names of the
+    /// reaper form (the trigger's `speed_pct`, `harvest_extend`, `rally` and `soul_heal_pct`, the
+    /// counter start and `harvest_on_kill`), `false` for the other five today.
     pub fn shipped(self) -> bool {
         match self {
             DormantName::StatusApply => true,
@@ -1760,12 +1761,12 @@ impl DormantName {
             DormantName::SmashHarvest => true,
             DormantName::SmashApplyRow => true,
             DormantName::GaugePerSoul => true,
-            DormantName::TriggerSpeedPct => false,
-            DormantName::TriggerHarvestExtend => false,
-            DormantName::TriggerRally => false,
-            DormantName::TriggerSoulHealPct => false,
-            DormantName::TriggerStartCounter => false,
-            DormantName::CounterHarvestOnKill => false,
+            DormantName::TriggerSpeedPct => true,
+            DormantName::TriggerHarvestExtend => true,
+            DormantName::TriggerRally => true,
+            DormantName::TriggerSoulHealPct => true,
+            DormantName::TriggerStartCounter => true,
+            DormantName::CounterHarvestOnKill => true,
         }
     }
 
