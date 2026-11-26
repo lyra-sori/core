@@ -904,9 +904,7 @@ fn hammer_expertise(kinds: Vec<Value>) -> Expertise {
         level["amount"] = json!(10);
         level["kinds"] = json!([]);
     }
-    let expertise =
-        Expertise::parse(file.to_string().as_bytes(), Versions::CURRENT).expect("the expertise");
-    expertise
+    Expertise::parse(file.to_string().as_bytes(), Versions::CURRENT).expect("the expertise")
 }
 
 fn view_of(kinds: Vec<Value>) -> Value {
