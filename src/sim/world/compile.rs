@@ -22,7 +22,7 @@ use crate::stage::Boss;
 use crate::stage::Stage;
 use crate::threat_colours::ThreatColourIndex;
 use crate::validate::Issue;
-use crate::weapon::WeaponRef;
+use crate::weapon::{SmashEffect, WeaponRef};
 use std::sync::Arc;
 
 impl World {
@@ -144,6 +144,9 @@ impl World {
         }
         let weapon = content.weapons().resolve(main).cloned();
         let grant_weapons = grant_weapons(main, weapon.as_ref(), content);
+        let harvests = |w: &crate::weapon::Weapon| matches!(w.smash, Some(SmashEffect::Harvest {}));
+        let has_harvest =
+            weapon.as_ref().is_some_and(harvests) || grant_weapons.iter().flatten().any(harvests);
         let has_size_stacks = weapon.as_ref().is_some_and(|w| w.size_stacks.is_some())
             || grant_weapons
                 .iter()
@@ -245,6 +248,7 @@ impl World {
             has_down_grant: grant_downs.iter().any(Option::is_some),
             grant_downs,
             has_cull: grant_culls.iter().any(Option::is_some),
+            has_harvest,
             grant_culls,
             has_status_row: grant_statuses.iter().any(Option::is_some),
             grant_statuses,
