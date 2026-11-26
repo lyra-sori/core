@@ -1,5 +1,52 @@
 {
   "$defs": {
+    "AccentCounts": {
+      "description": "What an accent counts.",
+      "oneOf": [
+        {
+          "const": "on_beat",
+          "description": "The on-beat steps.",
+          "type": "string"
+        }
+      ]
+    },
+    "AccentEffect": {
+      "description": "What an accent adds: a closed list built into `core`, each bounded alone.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A ring around the player of `damage_pct` percent of the hit's damage.",
+          "properties": {
+            "damage_pct": {
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "damage_type": {
+              "$ref": "#/$defs/DamageType"
+            },
+            "radius_px": {
+              "format": "uint32",
+              "maximum": 240,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "spin",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "radius_px",
+            "damage_pct",
+            "damage_type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Action": {
       "oneOf": [
         {
@@ -770,6 +817,46 @@
         "apply_cooldowns"
       ],
       "type": "object"
+    },
+    "BeatEffect": {
+      "description": "What a beat adds: a closed list built into `core`, each bounded alone.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The ticks a played song gains: 1 to `MAX_SONG_TICKS`.",
+          "properties": {
+            "ticks": {
+              "format": "uint32",
+              "maximum": 3600,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "song_ticks",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "ticks"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The on-beat smash also plays the song one step shorter.",
+          "properties": {
+            "type": {
+              "const": "song_below",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Blanket": {
       "description": "A blanket resist: every attack type, or every element.",
@@ -11616,6 +11703,31 @@
       },
       "type": "object"
     },
+    "SpinView": {
+      "additionalProperties": false,
+      "description": "An accent's ring, in the compact form a snapshot carries.",
+      "properties": {
+        "damage_pct": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "damage_type": {
+          "$ref": "#/$defs/DamageType"
+        },
+        "radius_px": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "radius_px",
+        "damage_pct",
+        "damage_type"
+      ],
+      "type": "object"
+    },
     "SpiritEffect": {
       "description": "What a spirit level does: a closed list built into `core`, one variant per effect, each\nbounded alone.",
       "oneOf": [
@@ -13770,7 +13882,7 @@
           "description": "The style's combo tempo: each swing of a combo step that hits adds a stack, up to\n`max_stacks`, and each stack makes every attack the player's combo starts afterwards faster;\nthe stacks end when the combo resets, when a smash is pressed (unless the stacks are full\nand the kind keeps them) and when the player is hit or downed (ADR-SIM-9 points 2 to 7).\nOne per level; a path may name it at several levels, the numbers stacking in path order:\na later level's `max_stacks` (never lower) replaces the earlier one, its `speed_pct`\nreplaces the earlier speed, the flag effects are on once any level names them, and the\nfolded `max_stacks` times `speed_pct` stays within the attack speed ceiling.",
           "properties": {
             "effects": {
-              "description": "What the stacks do, each variant at most once; 1 to `MAX_TEMPO_EFFECTS` entries, `speed_pct` among them\n(0 to `MAX_TEMPO_EFFECTS` and no `speed_pct` needed at a level after one that names the kind).",
+              "description": "What the stacks do, each variant at most once; 1 to `MAX_TEMPO_EFFECTS` entries (a per-list\ncap, not the number of variants), `speed_pct` among them (0 to `MAX_TEMPO_EFFECTS` and no\n`speed_pct` needed at a level after one that names the kind).",
               "items": {
                 "$ref": "#/$defs/TempoEffect"
               },
@@ -14280,6 +14392,153 @@
           "required": [
             "type",
             "row"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The Recorder's beat: a tick pulse of `period_ticks`, an on-beat window and a snap, and a\npercent more damage on every hit of an on-beat step. Its numbers are restated at every\nlevel that names it (a level validates alone) and replace the earlier ones; its effects\neach replace the same effect of an earlier level. Dormant until its rule ships.\n`sim_version` 2 only.",
+          "properties": {
+            "effects": {
+              "description": "What the beat adds, each variant at most once; 0 to `MAX_BEAT_EFFECTS` entries.",
+              "items": {
+                "$ref": "#/$defs/BeatEffect"
+              },
+              "type": "array"
+            },
+            "on_beat_pct": {
+              "description": "The percent more damage on every hit of an on-beat step: 1 to `MAX_PCT`.",
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "period_ticks": {
+              "description": "Ticks between two beats: 3 to `MAX_BEAT_PERIOD`.",
+              "format": "uint32",
+              "maximum": 120,
+              "minimum": 3,
+              "type": "integer"
+            },
+            "snap_ticks": {
+              "description": "Ticks either side of a beat a press is pulled onto it (0: no snap): 0 to\n`MAX_BEAT_PERIOD`, below half the period.",
+              "format": "uint32",
+              "maximum": 120,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "beat",
+              "type": "string"
+            },
+            "window_ticks": {
+              "description": "Ticks either side of a beat that count as on the beat: 1 to `MAX_BEAT_PERIOD`, below half\nthe period.",
+              "format": "uint32",
+              "maximum": 120,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "type",
+            "period_ticks",
+            "window_ticks",
+            "snap_ticks",
+            "on_beat_pct",
+            "effects"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Every `every`th on-beat step is an accent: a wider, staggering hit, and with the `spin`\neffect a ring around the player. Needs a `beat` at or before its level. Dormant until\nits rule ships. `sim_version` 2 only.",
+          "properties": {
+            "counts": {
+              "$ref": "#/$defs/AccentCounts"
+            },
+            "effects": {
+              "description": "What the accent adds, each variant at most once; 0 to `MAX_ACCENT_EFFECTS` entries.",
+              "items": {
+                "$ref": "#/$defs/AccentEffect"
+              },
+              "type": "array"
+            },
+            "every": {
+              "description": "Every this many counted steps: 2 to `MAX_ACCENT_EVERY`.",
+              "format": "uint32",
+              "maximum": 8,
+              "minimum": 2,
+              "type": "integer"
+            },
+            "range_pct": {
+              "description": "A percent wider hit box: 0 to `MAX_RANGE_PCT`; absent when 0.",
+              "format": "uint32",
+              "maximum": 100,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "stagger_pct": {
+              "description": "A percent more stagger fill (100 is double): 0 to `MAX_PCT`; absent when 0.",
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "accent",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "every",
+            "counts",
+            "effects"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A smash path the style stores instead of releasing: up to `slots` stored finishers a lone\nB releases. Dormant until its rule ships. `sim_version` 2 only.",
+          "properties": {
+            "counter_lull": {
+              "description": "The release also puts the foes to sleep (present only when true).",
+              "type": "boolean"
+            },
+            "slots": {
+              "description": "The stored finishers held at most: 1 to `MAX_STORED_SLOTS`. Never lower at a later level.",
+              "format": "uint32",
+              "maximum": 2,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "song_pct": {
+              "description": "A percent more ticks on the stored release's song: 1 to `MAX_PCT`; absent when unset.",
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "step": {
+              "$ref": "#/$defs/StepRef",
+              "description": "The one path stored: 2 to `MAX_COMBO_DEPTH` presses, ending in a smash. Later levels\nrestate the first naming's."
+            },
+            "type": {
+              "const": "stored_finisher",
+              "type": "string"
+            },
+            "with_full_gauge": {
+              "description": "A full gauge keeps the slot (present only when true); needs a gauge at or before the level.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "step",
+            "slots"
           ],
           "type": "object"
         }
@@ -14817,6 +15076,133 @@
         },
         {
           "additionalProperties": false,
+          "description": "The style has a beat of `period_ticks`, an on-beat `window_ticks` and `snap_ticks` and\n`on_beat_pct` percent more damage on an on-beat step; the song fields only when named.",
+          "properties": {
+            "on_beat_pct": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "period_ticks": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "snap_ticks": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "song_below": {
+              "type": "boolean"
+            },
+            "song_ticks": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "beat",
+              "type": "string"
+            },
+            "window_ticks": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "type",
+            "period_ticks",
+            "window_ticks",
+            "snap_ticks",
+            "on_beat_pct"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Every `every`th on-beat step is an accent, with the fields it names.",
+          "properties": {
+            "every": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "range_pct": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "spin": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SpinView"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "stagger_pct": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "accent",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "every"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The style stores the smash path `step`, up to `slots` of them.",
+          "properties": {
+            "counter_lull": {
+              "type": "boolean"
+            },
+            "slots": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "song_pct": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "step": {
+              "$ref": "#/$defs/StepRef"
+            },
+            "type": {
+              "const": "stored_finisher",
+              "type": "string"
+            },
+            "with_full_gauge": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "step",
+            "slots"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Each hit of the step fires a ready on-hit rune only at `proc_pct` percent.",
           "properties": {
             "proc_pct": {
@@ -14979,6 +15365,10 @@
               "format": "uint32",
               "minimum": 0,
               "type": "integer"
+            },
+            "on_beat_only": {
+              "description": "A stack only for an on-beat step; absent when false.",
+              "type": "boolean"
             },
             "pct_per_stack": {
               "format": "uint32",
@@ -15223,6 +15613,20 @@
           "properties": {
             "type": {
               "const": "carry_at_full",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A stack comes only from an on-beat step (the Recorder's beat, shared with the Bike's Beat\nRider). The pack check refuses it where the style names no `beat` at or before its level.\nDormant until its rule ships. `sim_version` 2 only.",
+          "properties": {
+            "type": {
+              "const": "on_beat_only",
               "type": "string"
             }
           },
