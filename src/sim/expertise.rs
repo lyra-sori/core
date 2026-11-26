@@ -38,9 +38,10 @@ use crate::run_stats::StatEffect;
 use crate::sim::state::PlayerIdx;
 use crate::sim::state::{AgentSource, ExpertiseGauge, PlayerState, Progress, State};
 use crate::snapshot::{
-    CounterEffectView, ExpertiseOfferKind, GaugeFillView, GaugeSpendKind, LevelKindsView,
-    SmashEffectKind, SmashRepeatView, SpiritEffectAt, SpiritEffectView, StaggerBurstView,
-    StatValueView, StepGrantKind, StyleKindView, TreeReadyView, TreeStatsView, WeaponStatsView,
+    CounterEffectView, ExpertiseOfferKind, GaugeFillView, GaugeSpendKind, HarvestExtendView,
+    LevelKindsView, SmashEffectKind, SmashRepeatView, SpiritEffectAt, SpiritEffectView,
+    StaggerBurstView, StatValueView, StepGrantKind, StyleKindView, TreeReadyView, TreeStatsView,
+    TriggerRallyView, TriggerStartView, WeaponStatsView,
 };
 use crate::stage::{ExpertisePoints, LevelTable};
 use crate::weapon::{SmashEffect, WeaponRef};
@@ -596,6 +597,9 @@ fn gauge_fills(g: &crate::expertise::Gauge) -> Vec<GaugeFillView> {
             cap: g.smash_cap,
         });
     }
+    if g.per_soul != 0 {
+        fills.push(GaugeFillView::PerSoul { amount: g.per_soul });
+    }
     fills
 }
 
@@ -680,6 +684,8 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                     SmashEffect::Bleed {} => SmashEffectKind::Bleed,
                     SmashEffect::Stun { .. } => SmashEffectKind::Stun,
                     SmashEffect::Reap { .. } => SmashEffectKind::Reap,
+                    SmashEffect::Harvest {} => SmashEffectKind::Harvest,
+                    SmashEffect::ApplyRow { .. } => SmashEffectKind::ApplyRow,
                 },
             },
             StyleKind::Repeat {
@@ -739,6 +745,22 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                 full_gauge: c.full_gauge,
                 effects: c.effects.clone(),
             },
+            StyleKind::StatusApply(a) => StyleKindView::StatusApply {
+                row: a.row.as_str().to_string(),
+                on: a.on,
+                steps: a.steps.clone(),
+                stacks: a.stacks,
+            },
+            StyleKind::StatusTune(t) => StyleKindView::StatusTune {
+                row: t.row.as_str().to_string(),
+                stack_cap: t.stack_cap,
+                ticks_pct: t.ticks_pct,
+                spread_count: t.spread_count,
+                burst_pct: t.burst_pct,
+                vulnerable_pct: t.vulnerable_pct,
+                pulse: t.pulse,
+                burst_soul: t.burst_soul,
+            },
             StyleKind::DownBonusPct { pct } => StyleKindView::DownBonusPct { pct: *pct },
             StyleKind::SmashDamagePct { pct } => StyleKindView::SmashDamagePct { pct: *pct },
             StyleKind::AreaBonus(a) => StyleKindView::AreaBonus {
@@ -794,6 +816,9 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                             })
                         }
                         CounterEffect::FireRunes {} => Some(CounterEffectView::FireRunes {}),
+                        CounterEffect::HarvestOnKill {} => {
+                            Some(CounterEffectView::HarvestOnKill {})
+                        }
                     })
                     .collect(),
             },
@@ -833,6 +858,14 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                     super_armour: false,
                     hold_move_pct: 0,
                     end_ring: false,
+                    speed_pct: 0,
+                    soul_heal_pct: 0,
+                    harvest_extend: None,
+                    rally: None,
+                    start: match t.start {
+                        Some(crate::expertise::TriggerStart::Counter) => TriggerStartView::Counter,
+                        _ => TriggerStartView::FullGauge,
+                    },
                 };
                 if let StyleKindView::GiantTrigger {
                     range_pct,
@@ -841,6 +874,10 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                     super_armour,
                     hold_move_pct,
                     end_ring,
+                    speed_pct,
+                    soul_heal_pct,
+                    harvest_extend,
+                    rally,
                     ..
                 } = &mut view
                 {
@@ -853,6 +890,25 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                             TriggerEffect::HoldMovePct { pct } => *hold_move_pct = *pct,
                             // The flag is the grant's; the view says whether the kind names it.
                             TriggerEffect::EndRing {} => *end_ring = true,
+                            TriggerEffect::SpeedPct { pct } => *speed_pct = *pct,
+                            TriggerEffect::SoulHealPct { pct } => *soul_heal_pct = *pct,
+                            TriggerEffect::HarvestExtend { ticks, max_ticks } => {
+                                *harvest_extend = Some(HarvestExtendView {
+                                    ticks: *ticks,
+                                    max_ticks: *max_ticks,
+                                });
+                            }
+                            TriggerEffect::Rally {
+                                add_pct,
+                                ticks,
+                                regain_pct,
+                            } => {
+                                *rally = Some(TriggerRallyView {
+                                    add_pct: *add_pct,
+                                    ticks: *ticks,
+                                    regain_pct: *regain_pct,
+                                });
+                            }
                         }
                     }
                 }

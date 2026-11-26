@@ -49,8 +49,9 @@ pub mod trust;
 
 use check::{
     check_budgets, check_default_difficulty, check_default_perk_set, check_difficulty_boss_times,
-    check_down_ticks, check_encore_sweep, check_equipment_rules, check_holds,
-    check_perk_categories, check_style_grants, with_down_ticks,
+    check_dormant_smash, check_down_ticks, check_encore_sweep, check_equipment_rules, check_holds,
+    check_perk_categories, check_status_rows, check_style_grants, dormant_expertise_issues,
+    with_down_ticks,
 };
 use introduced::{check_introduced, check_offer_effects, introduced_at};
 
@@ -500,6 +501,8 @@ impl Pack {
         let weapons = Weapons::parse(&file_bytes(&pack.weapons), versions)
             .map_err(PackError::in_file("weapons"))?;
         check_holds(&weapons, &attack_presets)?;
+        check_dormant_smash(&weapons)?;
+        let dormant = dormant_expertise_issues(&expertise);
         let styles = check_style_grants(&expertise, &weapons, &attack_presets);
         let rules = Rules::parse(&file_bytes(&pack.rules), versions);
         if let Err(refusal) = styles {
@@ -517,6 +520,7 @@ impl Pack {
             // Never re-entered: the bundled pack is version 2 and carries the member.
             None => Statuses::bundled().clone(),
         };
+        check_status_rows(&expertise, &weapons, &statuses, dormant)?;
         let starting_unlocks = pack
             .starting_unlocks
             .as_deref()

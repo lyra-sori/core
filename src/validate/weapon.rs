@@ -35,6 +35,15 @@ impl<'a> Ctx<'a> {
     /// `sim_version` that reads it (2: the frozen rules ignore it).
     pub(super) fn stage_weapon(&mut self, w: &Weapon) {
         self.weapon(w);
+        // A stage file is untrusted data: an effect whose rule has not shipped would do nothing.
+        if let Some(name) = w
+            .smash
+            .as_ref()
+            .and_then(crate::expertise::DormantName::of_smash)
+            .filter(|n| !n.shipped())
+        {
+            self.key("smash", |c| c.fail(name.message()));
+        }
         if self.sim_version < 2 {
             for key in w.named_fields() {
                 self.key(key, |c| c.fail("needs sim_version 2"));
@@ -188,6 +197,25 @@ impl<'a> Ctx<'a> {
             SmashEffect::Bleed {} => {}
             SmashEffect::Stun { ticks } => {
                 self.within("ticks", i64::from(ticks), 1, i64::from(MAX_STUN_TICKS));
+            }
+            SmashEffect::Harvest {} => {
+                if self.sim_version < 2 {
+                    self.fail("harvest needs sim_version 2");
+                }
+            }
+            SmashEffect::ApplyRow { ref row, stacks } => {
+                if self.sim_version < 2 {
+                    self.fail("apply_row needs sim_version 2");
+                }
+                if !registry::is_well_formed(row.as_str()) {
+                    self.key("row", |c| c.fail("not a valid ID (lowercase snake_case)"));
+                }
+                self.within(
+                    "stacks",
+                    i64::from(stacks),
+                    1,
+                    i64::from(crate::statuses::MAX_ROW_STACK_CAP),
+                );
             }
             SmashEffect::Reap { stacks, boss_pct } => {
                 if self.sim_version < 2 {

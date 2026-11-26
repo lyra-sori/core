@@ -15,8 +15,8 @@ use crate::attack_presets::AttackPresets;
 use crate::difficulties::Difficulties;
 use crate::event::Press;
 use crate::expertise::{
-    Expertise, GaugeSpend, MAX_STEP_REPEATS, Spirit, SpiritEffect, StepGroup, StepRef, StyleKind,
-    grant_step, sooner_step, step_mut, style_levels, weapon_attacks,
+    DormantName, Expertise, GaugeSpend, MAX_STEP_REPEATS, Spirit, SpiritEffect, StepGroup, StepRef,
+    StyleKind, grant_step, sooner_step, step_mut, style_levels, weapon_attacks,
 };
 use crate::perk_sets::PerkSets;
 use crate::rewards::Rewards;
@@ -25,7 +25,7 @@ use crate::run_setup::{DEFAULT_DIFFICULTY, DEFAULT_PERK_SET};
 use crate::star_chart;
 use crate::time_limit::TimeLimit;
 use crate::validate::{self, Error, Issue};
-use crate::weapon::{RepeatAnchorKind, Weapon};
+use crate::weapon::{RepeatAnchorKind, SmashEffect, Weapon};
 use crate::weapons::Weapons;
 
 /// The counts of a file's lists, read leniently: a file of the wrong shape is left to its own
@@ -444,13 +444,20 @@ pub(super) fn check_style_grants(
             let mut gauges: Vec<(String, &crate::attack::AttackRef)> = Vec::new();
             let mut spirits: Vec<(String, &Spirit)> = Vec::new();
             let mut counters: Vec<(String, &crate::expertise::CounterBonus)> = Vec::new();
-            let mut triggers: Vec<String> = Vec::new();
+            // Each trigger's path, its start (the path's first naming decides) and whether a counter
+            // bonus is named at or before its level.
+            let mut triggers: Vec<(String, crate::expertise::TriggerStart, bool)> = Vec::new();
+            let mut trigger_start: Option<crate::expertise::TriggerStart> = None;
+            let mut counter_seen = false;
             let mut areas: Vec<(String, &crate::expertise::AreaBonus)> = Vec::new();
             // Whether the path so far, this level included, names a `repeat`.
             let mut repeat_seen = false;
             // Whether it names a `repeat` that lands on a `place`.
             let mut place_repeat_seen = false;
             'style: for (path, kinds) in levels {
+                counter_seen |= kinds
+                    .iter()
+                    .any(|k| matches!(k, StyleKind::CounterBonus(_)));
                 repeat_seen |= kinds.iter().any(|k| matches!(k, StyleKind::Repeat { .. }));
                 place_repeat_seen |= kinds.iter().any(|k| {
                     matches!(
@@ -507,7 +514,7 @@ pub(super) fn check_style_grants(
                             continue;
                         }
                         StyleKind::SmashEffect { effect } => {
-                            tree.smash = Some(*effect);
+                            tree.smash = Some(effect.clone());
                             "effect"
                         }
                         StyleKind::ChargeSooner { step, pct } => {
@@ -609,8 +616,9 @@ pub(super) fn check_style_grants(
                         StyleKind::ComboTempoPct(_) => continue,
                         // The giant trigger changes no step either; the gauge that starts it is
                         // read once the whole path is known.
-                        StyleKind::GiantTrigger(_) => {
-                            triggers.push(at.clone());
+                        StyleKind::GiantTrigger(t) => {
+                            let start = *trigger_start.get_or_insert(t.start.unwrap_or_default());
+                            triggers.push((at.clone(), start, counter_seen));
                             continue;
                         }
                         // The breaker changes no step: it reads the fills, poise damage and
@@ -663,6 +671,20 @@ pub(super) fn check_style_grants(
                             }
                             continue;
                         }
+                        // Each step a status application selects must reach a step of the tree.
+                        StyleKind::StatusApply(a) => {
+                            if let Some(step) = &a.steps {
+                                if step.members_in(&tree.combo).is_empty() {
+                                    issues.push(validate::Issue {
+                                        path: format!("{at}.steps"),
+                                        message: "no such step in the weapon's base tree".into(),
+                                    });
+                                }
+                            }
+                            continue;
+                        }
+                        // A tune changes no step.
+                        StyleKind::StatusTune(_) => continue,
                         // The down bonus changes no step.
                         StyleKind::DownBonusPct { .. } => continue,
                         // Nor does the smash damage percent.
@@ -790,14 +812,26 @@ pub(super) fn check_style_grants(
                     }
                 }
             }
-            // The trigger is started by the full-gauge smash: it needs a gauge on its path.
-            if gauges.is_empty() {
-                for at in triggers {
-                    issues.push(validate::Issue {
-                        path: at,
-                        message: "nothing starts it: the style names no full-smash gauge".into(),
-                    });
-                }
+            // A full-gauge trigger is started by the full-gauge smash: it needs a gauge on its
+            // path. A counter trigger is started by a taken counter: it needs a counter bonus at
+            // or before its level and no gauge.
+            for (at, start, counter_before) in triggers {
+                let message = match start {
+                    crate::expertise::TriggerStart::FullGauge if gauges.is_empty() => {
+                        "nothing starts it: the style names no full-smash gauge"
+                    }
+                    crate::expertise::TriggerStart::Counter if !counter_before => {
+                        "nothing starts it: the style names no counter bonus"
+                    }
+                    crate::expertise::TriggerStart::Counter if !gauges.is_empty() => {
+                        "a counter trigger takes no gauge: the full-smash gauge would never start it"
+                    }
+                    _ => continue,
+                };
+                issues.push(validate::Issue {
+                    path: at,
+                    message: message.into(),
+                });
             }
             // A full-gauge attack equal to an attack the style's tree can play would clear orbs
             // as an ordinary step (the run tells it apart by its compiled index alone).
@@ -810,6 +844,169 @@ pub(super) fn check_style_grants(
                         path,
                         message: "the same as an attack of the base tree".into(),
                     });
+                }
+            }
+        }
+    }
+    if issues.is_empty() {
+        Ok(())
+    } else {
+        Err(PackError::File {
+            file: "expertise",
+            error: validate::Error::Invalid(issues),
+        })
+    }
+}
+
+/// The levels of a style as (path, kinds): its own kinds, then each upgrade's and the capstone's.
+fn level_kinds<'a>(at: &str, style: &'a crate::expertise::Style) -> Vec<(String, &'a [StyleKind])> {
+    let mut levels = vec![(format!("{at}.kinds"), style.kinds.as_slice())];
+    for (field, option) in style_levels(style) {
+        if let Some(o) = option {
+            levels.push((format!("{at}.{field}[0].kinds"), o.kinds.as_slice()));
+        }
+    }
+    levels
+}
+
+/// The expertise file's kinds whose rule has not shipped (`DormantName`), refused at the kind, at
+/// the effect or at the field. The weapons file's base trees are `dormant_smash_issues`.
+pub(super) fn dormant_expertise_issues(expertise: &Expertise) -> Vec<validate::Issue> {
+    let mut issues = Vec::new();
+    for (w, we) in expertise.weapons().iter().enumerate() {
+        for (s, style) in we.styles.iter().enumerate() {
+            for (path, kinds) in level_kinds(&format!("$.weapons[{w}].styles[{s}]"), style) {
+                for (k, kind) in kinds.iter().enumerate() {
+                    for (name, tail) in DormantName::located(kind) {
+                        issues.push(validate::Issue {
+                            path: format!("{path}[{k}]{tail}"),
+                            message: name.message().into(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    issues
+}
+
+/// A weapon base tree's `smash` that names an effect whose rule has not shipped.
+pub(super) fn check_dormant_smash(weapons: &Weapons) -> Result<(), PackError> {
+    let mut issues = Vec::new();
+    for (w, entry) in weapons.list().iter().enumerate() {
+        for (t, tree) in entry.trees.iter().enumerate() {
+            if let Some(name) = tree.weapon.smash.as_ref().and_then(DormantName::of_smash) {
+                if !name.shipped() {
+                    issues.push(validate::Issue {
+                        path: format!("$.weapons[{w}].trees[{t}].weapon.smash"),
+                        message: name.message().into(),
+                    });
+                }
+            }
+        }
+    }
+    if issues.is_empty() {
+        Ok(())
+    } else {
+        Err(PackError::File {
+            file: "weapons",
+            error: validate::Error::Invalid(issues),
+        })
+    }
+}
+
+/// The statuses rows the expertise names against the pack's statuses table (ADR-CONT-1: the table
+/// is its own member, read after the style check): `status_apply.row`, `apply_row.row` and
+/// `status_tune.row` name a content row (index `MAX_BUILTIN_SLOTS` or later: the eight built-ins
+/// have their own engines); a tune's fields need what the row holds; a tune of a row nothing
+/// applies is dead data. `earlier` are the issues already found in the expertise file; the whole
+/// list is one refusal.
+pub(super) fn check_status_rows(
+    expertise: &Expertise,
+    weapons: &Weapons,
+    statuses: &crate::statuses::Statuses,
+    earlier: Vec<validate::Issue>,
+) -> Result<(), PackError> {
+    let mut issues = earlier;
+    let rows = statuses.rows();
+    let content_row = |id: &str| {
+        rows.iter()
+            .position(|r| r.id.as_str() == id)
+            .filter(|i| *i >= crate::limits::MAX_BUILTIN_SLOTS)
+            .map(|i| &rows[i])
+    };
+    let not_content = |path: String| validate::Issue {
+        path,
+        message: "not a content row of the statuses table".into(),
+    };
+    for (w, we) in expertise.weapons().iter().enumerate() {
+        let base = weapons.tree(we.weapon.as_str(), None);
+        for (s, style) in we.styles.iter().enumerate() {
+            let levels = level_kinds(&format!("$.weapons[{w}].styles[{s}]"), style);
+            // The rows applied at or before each level: a `status_apply`, and the smash effect
+            // the path has so far (the base's, then the style's own as its levels name it).
+            let mut smash = base.and_then(|b| b.smash.clone());
+            let mut applied: Vec<String> = Vec::new();
+            for (path, kinds) in &levels {
+                for kind in kinds.iter() {
+                    match kind {
+                        StyleKind::StatusApply(a) => applied.push(a.row.as_str().to_owned()),
+                        StyleKind::SmashEffect { effect } => smash = Some(effect.clone()),
+                        _ => {}
+                    }
+                }
+                if let Some(SmashEffect::ApplyRow { row, .. }) = &smash {
+                    applied.push(row.as_str().to_owned());
+                }
+                for (k, kind) in kinds.iter().enumerate() {
+                    let at = format!("{path}[{k}]");
+                    match kind {
+                        StyleKind::StatusApply(a) if content_row(a.row.as_str()).is_none() => {
+                            issues.push(not_content(format!("{at}.row")));
+                        }
+                        StyleKind::SmashEffect {
+                            effect: SmashEffect::ApplyRow { row, .. },
+                        } if content_row(row.as_str()).is_none() => {
+                            issues.push(not_content(format!("{at}.effect.row")));
+                        }
+                        StyleKind::StatusTune(t) => {
+                            let Some(row) = content_row(t.row.as_str()) else {
+                                issues.push(not_content(format!("{at}.row")));
+                                continue;
+                            };
+                            let lacks = |path: String, what: &str| validate::Issue {
+                                path,
+                                message: format!("the row has no {what}"),
+                            };
+                            let death = row.on_death.as_ref();
+                            if t.spread_count.is_some() && death.is_none_or(|d| d.spread.is_none())
+                            {
+                                issues.push(lacks(format!("{at}.spread_count"), "on_death.spread"));
+                            }
+                            if t.burst_soul.is_some() && death.is_none_or(|d| d.burst.is_none()) {
+                                issues.push(lacks(format!("{at}.burst_soul"), "on_death.burst"));
+                            }
+                            if t.burst_pct.is_some() && death.is_none_or(|d| d.burst.is_none()) {
+                                issues.push(lacks(format!("{at}.burst_pct"), "on_death.burst"));
+                            }
+                            if t.vulnerable_pct && row.vulnerable_pct.is_none() {
+                                issues
+                                    .push(lacks(format!("{at}.vulnerable_pct"), "vulnerable_pct"));
+                            }
+                            if t.pulse && row.pulse.is_none() {
+                                issues.push(lacks(format!("{at}.pulse"), "pulse"));
+                            }
+                            if !applied.iter().any(|r| r == t.row.as_str()) {
+                                issues.push(validate::Issue {
+                                    path: at,
+                                    message: "nothing applies the row: no status_apply of it at \
+                                              or before this level and no apply_row smash effect"
+                                        .into(),
+                                });
+                            }
+                        }
+                        _ => {}
+                    }
                 }
             }
         }

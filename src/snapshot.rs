@@ -243,6 +243,8 @@ pub enum SmashEffectKind {
     Bleed,
     Stun,
     Reap,
+    Harvest,
+    ApplyRow,
 }
 
 /// What a gauge kind spends its full gauge on, by name only.
@@ -262,6 +264,8 @@ pub enum GaugeFillView {
     OuterHalfPct { pct: u32 },
     /// Each enemy a smash step hits adds `amount`, up to `cap` for the step.
     PerSmashHit { amount: u32, cap: u32 },
+    /// Each soul the player's harvest raises adds `amount`.
+    PerSoul { amount: u32 },
 }
 
 /// What a counter bonus gives beyond the six effects it always had, in the compact form a snapshot
@@ -269,10 +273,16 @@ pub enum GaugeFillView {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CounterEffectView {
-    PullRound { radius_px: u32 },
+    PullRound {
+        radius_px: u32,
+    },
     FillSizeStacks {},
-    ClearBullets { radius_px: u32 },
+    ClearBullets {
+        radius_px: u32,
+    },
     FireRunes {},
+    /// A kill by the counter's step harvests.
+    HarvestOnKill {},
 }
 
 /// A spirit effect with the level that carries it, in the compact form a snapshot carries.
@@ -407,6 +417,33 @@ pub enum StyleKindView {
         full_gauge: bool,
         effects: Vec<crate::expertise::CullEffect>,
     },
+    /// A hit of the class `on` (the `steps` that apply, absent: all) puts `stacks` stacks of the
+    /// statuses-table row `row` on the enemy.
+    StatusApply {
+        row: String,
+        on: crate::expertise::StatusApplyOn,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        steps: Option<crate::expertise::StepRef>,
+        stacks: u32,
+    },
+    /// The style tunes the content row `row`: only the fields it names are set.
+    StatusTune {
+        row: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stack_cap: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ticks_pct: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        spread_count: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        burst_pct: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        vulnerable_pct: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pulse: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        burst_soul: Option<u32>,
+    },
     /// Each hit of the step fires a ready on-hit rune only at `proc_pct` percent.
     ProcFactor {
         step: crate::expertise::StepRef,
@@ -470,6 +507,19 @@ pub enum StyleKindView {
         super_armour: bool,
         hold_move_pct: u32,
         end_ring: bool,
+        /// Added attack speed percent (0 where the kind names none).
+        #[serde(default, skip_serializing_if = "view_is_zero")]
+        speed_pct: u32,
+        /// The factor on a soul's heal (0 where the kind names none).
+        #[serde(default, skip_serializing_if = "view_is_zero")]
+        soul_heal_pct: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        harvest_extend: Option<HarvestExtendView>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rally: Option<TriggerRallyView>,
+        /// What starts the state; `full_gauge` where the kind names none.
+        #[serde(default, skip_serializing_if = "TriggerStartView::is_default")]
+        start: TriggerStartView,
     },
     /// The style has a breaker: a factor, in percent, on the stagger fills, the poise damage
     /// and a smash's damage on a boss part (0 where the kind names none) and, when it names one,
@@ -483,6 +533,42 @@ pub enum StyleKindView {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         burst: Option<StaggerBurstView>,
     },
+}
+
+fn view_is_zero(v: &u32) -> bool {
+    *v == 0
+}
+
+/// A giant trigger's harvest extension: `ticks` more, to `max_ticks` in all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HarvestExtendView {
+    pub ticks: u16,
+    pub max_ticks: u16,
+}
+
+/// A giant trigger's own rally.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TriggerRallyView {
+    pub add_pct: u32,
+    pub ticks: u16,
+    pub regain_pct: u32,
+}
+
+/// What starts a giant trigger's state, by name only.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TriggerStartView {
+    #[default]
+    FullGauge,
+    Counter,
+}
+
+impl TriggerStartView {
+    fn is_default(&self) -> bool {
+        *self == Self::FullGauge
+    }
 }
 
 /// A stagger burst as a style grants it: its radius and what it does to the enemies in it
