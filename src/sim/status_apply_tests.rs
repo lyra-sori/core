@@ -744,3 +744,130 @@ fn a_repeat_and_a_lingering_area_read_it_too() {
     });
     assert_eq!(hit(&got), 1200, "the lingering area");
 }
+
+// ---- F. pulse ----
+
+fn tuned_pulse() -> Vec<Value> {
+    vec![tune_kind("infection", "pulse", json!(true))]
+}
+
+fn put_with(r: &mut Rig, row: u8, power: u32) {
+    let me = id_of(r, 0);
+    apply(r, Who::Enemy(0), row, 1, me, power);
+}
+
+#[test]
+fn a_pulse_hurts_on_its_timer_and_never_in_between() {
+    let mut r = rig(&styled(tuned_pulse()), 1);
+    put_with(&mut r, INFECTION, 1000);
+    assert_eq!(content_of(&mut r, Who::Enemy(0))[0].next_pulse, 60);
+    r.idle(59);
+    assert_eq!(r.dealt, 0);
+    r.idle(1);
+    assert_eq!(r.dealt, 300, "tick 60");
+    r.idle(59);
+    assert_eq!(r.dealt, 300);
+    r.idle(1);
+    assert_eq!(r.dealt, 600, "tick 120");
+}
+
+#[test]
+fn a_refresh_never_resets_the_countdown() {
+    let mut r = rig(&styled(tuned_pulse()), 1);
+    put_with(&mut r, INFECTION, 1000);
+    r.idle(30);
+    put_with(&mut r, INFECTION, 1000);
+    assert_eq!(content_of(&mut r, Who::Enemy(0))[0].next_pulse, 30);
+    r.idle(29);
+    assert_eq!(r.dealt, 0);
+    r.idle(1);
+    assert_eq!(r.dealt, 300, "still tick 60");
+}
+
+#[test]
+fn an_untuned_pulse_counts_down_and_hurts_nothing() {
+    let mut r = rig(&styled(vec![]), 1);
+    put_with(&mut r, INFECTION, 1000);
+    r.idle(61);
+    assert_eq!(r.dealt, 0);
+    assert_eq!(content_of(&mut r, Who::Enemy(0))[0].next_pulse, 59);
+}
+
+#[test]
+fn a_pulse_does_at_least_one_while_there_is_power() {
+    let mut r = rig(&styled(tuned_pulse()), 1);
+    put_with(&mut r, INFECTION, 1);
+    r.idle(60);
+    assert_eq!(r.dealt, 1);
+}
+
+#[test]
+fn an_invulnerable_boss_absorbs_the_pulse_and_keeps_the_row() {
+    let mut r = boss_rig(&styled(tuned_pulse()), 40, 0, 0, 10);
+    let me = id_of(&mut r, 0);
+    apply(&mut r, Who::Boss, INFECTION, 1, me, 1000);
+    let before = r.hurt;
+    r.idle(61);
+    assert_eq!(r.hurt, before);
+    assert_eq!(rows_of(&mut r, Who::Boss), vec![INFECTION]);
+}
+
+#[test]
+fn a_boss_that_is_not_invulnerable_takes_it() {
+    let mut r = boss_rig(&styled(tuned_pulse()), 40, 0, 0, 0);
+    let me = id_of(&mut r, 0);
+    apply(&mut r, Who::Boss, INFECTION, 1, me, 1000);
+    let before = r.hurt;
+    r.idle(60);
+    assert_eq!(r.hurt, before + 1);
+}
+
+#[test]
+fn the_pulse_is_the_sources_plain_dot_hit_and_can_kill() {
+    let mut r = rig(&styled(tuned_pulse()), 1);
+    put_with(&mut r, INFECTION, 1000);
+    r.hps = vec![300];
+    r.idle(60);
+    let me = id_of(&mut r, 0);
+    let hits: Vec<_> = r
+        .log
+        .iter()
+        .filter_map(|(_, e)| match e {
+            DomainEvent::Hit {
+                damage,
+                crit,
+                echo,
+                rune,
+                player,
+                ..
+            } => Some((*damage, *crit, *echo, *rune, *player)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(hits, vec![(300, false, false, None, Some(me))]);
+    assert!(
+        r.log
+            .iter()
+            .any(|(_, e)| matches!(e, DomainEvent::Died { killer, .. } if *killer == Some(me))),
+        "the source killed it"
+    );
+    assert_eq!(applied_events(&r).len(), 0, "a pulse applies no row itself");
+}
+
+#[test]
+fn a_pulse_hurts_only_the_kinds_it_lists() {
+    let mut r_row = row("sting", 1, 600, &["regular", "elite"]);
+    r_row["pulse"] = json!({ "every_ticks": 60, "damage_pct": 30, "targets": ["regular"] });
+    let s = Setup::new(vec![tune_kind("sting", "pulse", json!(true))])
+        .status_rows(vec![r_row])
+        .unchecked();
+    let mut r = rig(&s, 1);
+    put_with(&mut r, FIRST, 1000);
+    r.idle(60);
+    assert_eq!(r.dealt, 300, "a regular enemy");
+    let mut r = rig(&s, 1);
+    make_elite(&mut r, 0);
+    put_with(&mut r, FIRST, 1000);
+    r.idle(60);
+    assert_eq!(r.dealt, 0, "an elite is not in the pulse's targets");
+}

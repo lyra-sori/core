@@ -400,6 +400,17 @@ impl State {
         }
     }
 
+    /// The kind of foe a row's `targets` and a pulse's name `who` as: an elite, any other enemy,
+    /// the boss. None for an ally and a boss part (a part's rows are the boss's).
+    fn row_kind(&self, who: Who) -> Option<u8> {
+        match who {
+            Who::Enemy(i) if self.enemies[i].elite.is_some() => Some(ELITE),
+            Who::Enemy(_) => Some(REGULAR),
+            Who::Boss => Some(BOSS),
+            Who::Player(_) | Who::Companion(_) | Who::BossPart(_) => None,
+        }
+    }
+
     /// Puts `stacks` stacks of the content row at table index `row` on `target` (a boss part's
     /// row goes on the boss), applied `by` a source with the hit's power (ADR-SIM-5 point 2, ADR-SIM-9
     /// point 3): the stacks rise to the cap, a refresh restarts the timer and takes the new source
@@ -425,11 +436,8 @@ impl State {
         if !super::kills::damageable(self, target) || !self.is_alive(target) {
             return Applied::NotThere;
         }
-        let kind = match target {
-            Who::Enemy(i) if self.enemies[i].elite.is_some() => ELITE,
-            Who::Enemy(_) => REGULAR,
-            Who::Boss => BOSS,
-            Who::Player(_) | Who::Companion(_) | Who::BossPart(_) => return Applied::NotThere,
+        let Some(kind) = self.row_kind(target) else {
+            return Applied::NotThere;
         };
         if def.targets & kind == 0 {
             return Applied::NotThere;
@@ -567,6 +575,69 @@ pub(super) fn tick_dots(stage: &World, s: &mut State, events: &mut Vec<DomainEve
 }
 
 fn tick_dots_of(stage: &World, s: &mut State, who: Who, events: &mut Vec<DomainEvent>) {
+    tick_builtin_dots(stage, s, who, events);
+    if stage.has_status_table {
+        tick_pulses(stage, s, who, events);
+    }
+}
+
+/// A content row's pulse (ADR-SIM-9 point 3): while the row stands its countdown runs, and at 0
+/// it starts over; when the slot's source tunes the pulse on and the holder's kind is in the
+/// pulse's targets it also hurts the holder for the row's `damage_pct` of the slot's power (at
+/// least 1 while there is any), as the source's damage-over-time hit: vulnerability, match-up and
+/// defence apply, no crit, no echo, no rune. An invulnerable boss absorbs it as it absorbs a dot.
+fn tick_pulses(stage: &World, s: &mut State, who: Who, events: &mut Vec<DomainEvent>) {
+    let absorbed = matches!(who, Who::Boss) && s.boss.as_ref().is_some_and(|b| b.invulnerable > 0);
+    let Some(kind) = s.row_kind(who) else {
+        return;
+    };
+    let mut i = 0;
+    while s.is_alive(who) {
+        let Some(c) = s.content_mut(who).and_then(|l| l.get(i).copied()) else {
+            break;
+        };
+        i += 1;
+        let Some(pulse) = stage.status_table.get(c.row).and_then(|r| r.pulse) else {
+            continue;
+        };
+        let next = c.next_pulse.saturating_sub(1);
+        let due = next == 0;
+        let next = if due {
+            u16::try_from(pulse.every_ticks.max(1)).unwrap_or(u16::MAX)
+        } else {
+            next
+        };
+        if let Some(list) = s.content_mut(who) {
+            list[i - 1].next_pulse = next;
+        }
+        if !due
+            || absorbed
+            || pulse.targets & kind == 0
+            || !tuned_on(stage, s, c.source, c.row, |t| t.pulse)
+        {
+            continue;
+        }
+        let base = u32::try_from(u64::from(c.power) * u64::from(pulse.damage_pct) / 100)
+            .unwrap_or(u32::MAX);
+        let shot = Shot {
+            at: s.at(who),
+            owner: c.source,
+            friendly: true,
+            damage: if c.power > 0 { base.max(1) } else { 0 },
+            damage_type: None,
+            breaks_charge: false,
+            smash: None,
+            combo: false,
+            rune: None,
+            chain: false,
+            dot: true,
+        };
+        let me = super::hitter(s, c.source);
+        super::damage(stage, s, me, shot, who, events);
+    }
+}
+
+fn tick_builtin_dots(stage: &World, s: &mut State, who: Who, events: &mut Vec<DomainEvent>) {
     if s.statuses(who).iter().all(|st| st.dot.is_none()) {
         return;
     }
