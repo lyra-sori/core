@@ -1,14 +1,15 @@
 //! The style-kind checks: each closed kind's numbers, and the per-path and per-step rules.
 
 use super::{
-    AreaBonus, Breaker, BreakerEffect, BurstEffect, ComboTempo, CounterBonus, CounterEffect, Cull,
-    CullEffect, CullThreshold, Encore, Gauge, GaugeSpend, GiantTrigger, KnockdownSteps,
-    MAX_COUNTED_PRESSES, MAX_COUNTER_EFFECTS, MAX_CULL_EFFECTS, MAX_CULL_PCT,
+    Accent, AccentEffect, AreaBonus, Beat, BeatEffect, Breaker, BreakerEffect, BurstEffect,
+    ComboTempo, CounterBonus, CounterEffect, Cull, CullEffect, CullThreshold, Encore, Gauge,
+    GaugeSpend, GiantTrigger, KnockdownSteps, MAX_ACCENT_EFFECTS, MAX_BEAT_EFFECTS,
+    MAX_BEAT_PERIOD, MAX_COUNTED_PRESSES, MAX_COUNTER_EFFECTS, MAX_CULL_EFFECTS, MAX_CULL_PCT,
     MAX_CULL_VULNERABLE_TICKS, MAX_HOLD_MOVE_PCT, MAX_KNOCKDOWN_STEPS, MAX_LEVEL_KINDS,
     MAX_PROC_PCT, MAX_REPEAT_AFTER_TICKS, MAX_RUNE_SURGE_STEPS, MAX_SMASH_REPEATS,
     MAX_SPIRIT_BLEED_STACKS, MAX_TEMPO_EFFECTS, MAX_TRIGGER_EFFECTS, MAX_VULNERABLE_AFTER_TICKS,
     SmashRepeat, Spirit, SpiritEffect, StatusApply, StatusApplyOn, StatusTune, StepGroup, StepRef,
-    Style, StyleKind, TempoEffect, TriggerEffect, TriggerStart, style_levels,
+    StoredFinisher, Style, StyleKind, TempoEffect, TriggerEffect, TriggerStart, style_levels,
 };
 use crate::event::Press;
 use crate::fixed::Fx;
@@ -126,6 +127,155 @@ pub(super) const COUNTER_EFFECT_KINDS: usize = 11;
 /// One slot per `TempoEffect` variant (`name()` is the slot; a test keeps it equal to the schema's).
 /// The per-list cap `MAX_TEMPO_EFFECTS` is a design bound, not this count.
 pub(super) const TEMPO_EFFECT_KINDS: usize = 6;
+
+/// One slot per `BeatEffect` variant (a test keeps it equal to the schema's).
+pub(super) const BEAT_EFFECT_KINDS: usize = 2;
+
+/// One slot per `AccentEffect` variant (a test keeps it equal to the schema's).
+pub(super) const ACCENT_EFFECT_KINDS: usize = 1;
+
+/// The beat's numbers, each in its own range; the window and the snap are each below half the
+/// period, so the two never overlap; an effect is named once.
+pub(super) fn check_beat(issue: &mut impl FnMut(String, String), at: &str, b: &Beat) {
+    check_range(
+        issue,
+        at,
+        "period_ticks",
+        b.period_ticks,
+        (3, MAX_BEAT_PERIOD),
+    );
+    check_range(
+        issue,
+        at,
+        "window_ticks",
+        b.window_ticks,
+        (1, MAX_BEAT_PERIOD),
+    );
+    check_range(issue, at, "snap_ticks", b.snap_ticks, (0, MAX_BEAT_PERIOD));
+    check_range(issue, at, "on_beat_pct", b.on_beat_pct, (1, MAX_PCT));
+    if (3..=MAX_BEAT_PERIOD).contains(&b.period_ticks) {
+        for (key, v) in [
+            ("window_ticks", b.window_ticks),
+            ("snap_ticks", b.snap_ticks),
+        ] {
+            if v <= MAX_BEAT_PERIOD && 2 * v >= b.period_ticks {
+                issue(
+                    format!("{at}.{key}"),
+                    format!(
+                        "below half the period (found {v} with a period of {})",
+                        b.period_ticks
+                    ),
+                );
+            }
+        }
+    }
+    if b.effects.len() > MAX_BEAT_EFFECTS {
+        issue(
+            format!("{at}.effects"),
+            format!(
+                "0 to {MAX_BEAT_EFFECTS} effects (found {})",
+                b.effects.len()
+            ),
+        );
+    }
+    let mut seen = [false; BEAT_EFFECT_KINDS];
+    for (e, effect) in b.effects.iter().enumerate().take(MAX_BEAT_EFFECTS) {
+        let at = format!("{at}.effects[{e}]");
+        if let BeatEffect::SongTicks { ticks } = effect {
+            check_range(
+                issue,
+                &at,
+                "ticks",
+                *ticks,
+                (1, u32::from(crate::limits::MAX_SONG_TICKS)),
+            );
+        }
+        if std::mem::replace(&mut seen[effect.name()], true) {
+            issue(at, "the kind already names this effect".into());
+        }
+    }
+}
+
+/// The accent's numbers, each in its own range; an effect is named once. Its beat prerequisite
+/// is `check_step_once`'s.
+pub(super) fn check_accent(issue: &mut impl FnMut(String, String), at: &str, a: &Accent) {
+    check_range(
+        issue,
+        at,
+        "every",
+        a.every,
+        (2, u32::from(crate::limits::MAX_ACCENT_EVERY)),
+    );
+    check_range(issue, at, "range_pct", a.range_pct, (0, MAX_RANGE_PCT));
+    check_range(issue, at, "stagger_pct", a.stagger_pct, (0, MAX_PCT));
+    if a.effects.len() > MAX_ACCENT_EFFECTS {
+        issue(
+            format!("{at}.effects"),
+            format!(
+                "0 to {MAX_ACCENT_EFFECTS} effects (found {})",
+                a.effects.len()
+            ),
+        );
+    }
+    let mut seen = [false; ACCENT_EFFECT_KINDS];
+    for (e, effect) in a.effects.iter().enumerate().take(MAX_ACCENT_EFFECTS) {
+        let at = format!("{at}.effects[{e}]");
+        let AccentEffect::Spin {
+            radius_px,
+            damage_pct,
+            ..
+        } = effect;
+        check_range(
+            issue,
+            &at,
+            "radius_px",
+            *radius_px,
+            (1, MAX_BURST_RADIUS_PX),
+        );
+        check_range(issue, &at, "damage_pct", *damage_pct, (1, MAX_PCT));
+        if std::mem::replace(&mut seen[effect.name()], true) {
+            issue(at, "the kind already names this effect".into());
+        }
+    }
+}
+
+/// The stored finisher's numbers: one path of 2 to `MAX_COMBO_DEPTH` presses ending in a smash,
+/// `slots` and `song_pct` in range.
+pub(super) fn check_stored_finisher(
+    issue: &mut impl FnMut(String, String),
+    at: &str,
+    s: &StoredFinisher,
+) {
+    match &s.step {
+        StepRef::Group(_) => issue(
+            format!("{at}.step"),
+            "a stored finisher names one path".into(),
+        ),
+        StepRef::Path(p) => {
+            if p.len() < 2 || p.len() > MAX_COMBO_DEPTH as usize {
+                issue(
+                    format!("{at}.step"),
+                    format!("2 to {MAX_COMBO_DEPTH} presses (found {})", p.len()),
+                );
+            } else if p.last() != Some(&Press::Smash) {
+                issue(
+                    format!("{at}.step"),
+                    "a stored finisher stores a smash path".into(),
+                );
+            }
+        }
+    }
+    check_range(
+        issue,
+        at,
+        "slots",
+        s.slots,
+        (1, u32::from(crate::limits::MAX_STORED_SLOTS)),
+    );
+    if let Some(pct) = s.song_pct {
+        check_range(issue, at, "song_pct", pct, (1, MAX_PCT));
+    }
+}
 
 /// A spirit's numbers, each in its own range; a level names an effect once.
 pub(super) fn check_spirit(issue: &mut impl FnMut(String, String), at: &str, s: &Spirit) {
@@ -928,6 +1078,9 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
     let mut proc_set = false;
     let mut stack_set = false;
     let mut gauge_set = false;
+    let mut beat_set = false;
+    // The stored finisher's first step and the most slots an earlier level named.
+    let mut stored: Option<(&StepRef, u32)> = None;
     let mut down_bonus_set = false;
     let mut smash_damage_set = false;
     // Where the path's giant trigger starts (set at its first naming) and which rally rule it names.
@@ -958,6 +1111,9 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
         let mut knockdown_here = false;
         let mut area_here = false;
         let mut cull_here = false;
+        let mut beat_here = false;
+        let mut accent_here = false;
+        let mut stored_here = false;
         let mut tuned_here: Vec<&crate::id::ContentId> = Vec::new();
         let knocked_before = knocked.clone();
         for (k, kind) in kinds.iter().enumerate().take(MAX_LEVEL_KINDS) {
@@ -1098,6 +1254,16 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                     }
                     tempo_here = true;
                     check_tempo_fold(issue, &format!("{path}[{k}]"), t, &mut tempo);
+                    if !beat_set {
+                        for (e, effect) in t.effects.iter().enumerate().take(MAX_TEMPO_EFFECTS) {
+                            if matches!(effect, TempoEffect::OnBeatOnly {}) {
+                                issue(
+                                    format!("{path}[{k}].effects[{e}]"),
+                                    "the effect needs a beat at or before the level".into(),
+                                );
+                            }
+                        }
+                    }
                 }
                 StyleKind::GiantTrigger(t) => {
                     if trigger_here {
@@ -1234,6 +1400,69 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                     }
                     tuned_here.push(&t.row);
                 }
+                StyleKind::Beat(_) => {
+                    if beat_here {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the level already names a beat".into(),
+                        );
+                    }
+                    beat_here = true;
+                    beat_set = true;
+                }
+                StyleKind::Accent(_) => {
+                    if accent_here {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the level already names an accent".into(),
+                        );
+                    }
+                    accent_here = true;
+                    if !beat_set {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the kind needs a beat at or before the level".into(),
+                        );
+                    }
+                }
+                StyleKind::StoredFinisher(s) => {
+                    if stored_here {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the level already names a stored finisher".into(),
+                        );
+                    }
+                    stored_here = true;
+                    match stored {
+                        None => stored = Some((&s.step, s.slots)),
+                        Some((first, slots)) => {
+                            if *first != s.step {
+                                issue(
+                                    format!("{path}[{k}].step"),
+                                    "the path's stored step is the first naming's".into(),
+                                );
+                            }
+                            if s.slots < slots {
+                                issue(
+                                    format!("{path}[{k}].slots"),
+                                    format!(
+                                        "never lower than the earlier level's {slots} (found {})",
+                                        s.slots
+                                    ),
+                                );
+                            }
+                            stored = Some((first, slots.max(s.slots)));
+                        }
+                    }
+                    if s.with_full_gauge && !gauge_set {
+                        issue(
+                            format!("{path}[{k}].with_full_gauge"),
+                            "the field reads the weapon gauge: the style names a gauge at or \
+                             before the level"
+                                .into(),
+                        );
+                    }
+                }
                 StyleKind::Cull(c) => {
                     if cull_here {
                         issue(
@@ -1313,6 +1542,10 @@ fn check_tempo_fold(
 pub enum DormantName {
     StatusApply,
     StatusTune,
+    Beat,
+    Accent,
+    StoredFinisher,
+    TempoOnBeatOnly,
     SmashHarvest,
     SmashApplyRow,
     GaugePerSoul,
@@ -1326,9 +1559,13 @@ pub enum DormantName {
 
 impl DormantName {
     /// Every name, in the order of `tag`.
-    pub const ALL: [DormantName; 11] = [
+    pub const ALL: [DormantName; 15] = [
         DormantName::StatusApply,
         DormantName::StatusTune,
+        DormantName::Beat,
+        DormantName::Accent,
+        DormantName::StoredFinisher,
+        DormantName::TempoOnBeatOnly,
         DormantName::SmashHarvest,
         DormantName::SmashApplyRow,
         DormantName::GaugePerSoul,
@@ -1345,6 +1582,10 @@ impl DormantName {
         match self {
             DormantName::StatusApply => "status_apply",
             DormantName::StatusTune => "status_tune",
+            DormantName::Beat => "beat",
+            DormantName::Accent => "accent",
+            DormantName::StoredFinisher => "stored_finisher",
+            DormantName::TempoOnBeatOnly => "combo_tempo_pct.on_beat_only",
             DormantName::SmashHarvest => "smash_effect.harvest",
             DormantName::SmashApplyRow => "smash_effect.apply_row",
             DormantName::GaugePerSoul => "gauge.per_soul",
@@ -1363,6 +1604,10 @@ impl DormantName {
         match self {
             DormantName::StatusApply => false,
             DormantName::StatusTune => false,
+            DormantName::Beat => false,
+            DormantName::Accent => false,
+            DormantName::StoredFinisher => false,
+            DormantName::TempoOnBeatOnly => false,
             DormantName::SmashHarvest => true,
             DormantName::SmashApplyRow => false,
             DormantName::GaugePerSoul => true,
@@ -1380,6 +1625,10 @@ impl DormantName {
         match self {
             DormantName::StatusApply => "the kind status_apply is not built yet",
             DormantName::StatusTune => "the kind status_tune is not built yet",
+            DormantName::Beat => "the kind beat is not built yet",
+            DormantName::Accent => "the kind accent is not built yet",
+            DormantName::StoredFinisher => "the kind stored_finisher is not built yet",
+            DormantName::TempoOnBeatOnly => "the effect on_beat_only is not built yet",
             DormantName::SmashHarvest => "the effect harvest is not built yet",
             DormantName::SmashApplyRow => "the effect apply_row is not built yet",
             DormantName::GaugePerSoul => "the field per_soul is not built yet",
@@ -1413,6 +1662,18 @@ impl DormantName {
         match kind {
             StyleKind::StatusApply(_) => found.push((DormantName::StatusApply, String::new())),
             StyleKind::StatusTune(_) => found.push((DormantName::StatusTune, String::new())),
+            StyleKind::Beat(_) => found.push((DormantName::Beat, String::new())),
+            StyleKind::Accent(_) => found.push((DormantName::Accent, String::new())),
+            StyleKind::StoredFinisher(_) => {
+                found.push((DormantName::StoredFinisher, String::new()));
+            }
+            StyleKind::ComboTempoPct(t) => {
+                for (i, effect) in t.effects.iter().enumerate() {
+                    if matches!(effect, TempoEffect::OnBeatOnly {}) {
+                        found.push((DormantName::TempoOnBeatOnly, format!(".effects[{i}]")));
+                    }
+                }
+            }
             StyleKind::SmashEffect { effect } => {
                 if let Some(name) = DormantName::of_smash(effect) {
                     found.push((name, ".effect".into()));
@@ -1461,7 +1722,6 @@ impl DormantName {
             | StyleKind::ProcFactor { .. }
             | StyleKind::ChargeSooner { .. }
             | StyleKind::Spirit(_)
-            | StyleKind::ComboTempoPct(_)
             | StyleKind::Breaker(_)
             | StyleKind::RepeatRangePct { .. }
             | StyleKind::RepeatProcPct { .. }

@@ -495,9 +495,9 @@ fn pack_issues(v: &Value) -> Vec<(String, String)> {
     match Pack::from_bytes(&serde_json::to_vec(v).unwrap()) {
         Ok(_) => Vec::new(),
         Err(PackError::File {
-            file,
+            file: "expertise",
             error: Error::Invalid(issues),
-        }) if file == "expertise" => issues.into_iter().map(|i| (i.path, i.message)).collect(),
+        }) => issues.into_iter().map(|i| (i.path, i.message)).collect(),
         Err(e) => panic!("expected an expertise refusal or a load, got {e:?}"),
     }
 }
@@ -540,11 +540,14 @@ fn a_pack_naming_a_recorder_kind_is_refused_at_its_path() {
             "the kind stored_finisher is not built yet",
         ),
         (
-            vec![tempo(vec![
-                json!({ "type": "speed_pct", "pct": 5 }),
-                json!({ "type": "on_beat_only" }),
-            ])],
-            "[0].effects[1]",
+            vec![
+                beat(),
+                tempo(vec![
+                    json!({ "type": "speed_pct", "pct": 5 }),
+                    json!({ "type": "on_beat_only" }),
+                ]),
+            ],
+            "[1].effects[1]",
             "the effect on_beat_only is not built yet",
         ),
     ];
@@ -588,4 +591,81 @@ fn a_stored_step_must_reach_a_step_of_the_base_tree() {
         !issues.iter().any(|(_, m)| m.contains("no such step")),
         "{issues:?}"
     );
+}
+
+// ---- The views ----
+
+fn hammer_expertise(kinds: Vec<Value>) -> Expertise {
+    let mut file: Value = serde_json::from_slice(crate::common::bundled_file("expertise")).unwrap();
+    file["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+    let w = file["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["weapon"] == "giant_hammer")
+        .unwrap();
+    w["base"] = json!([]);
+    for s in w["styles"].as_array_mut().unwrap() {
+        s["stats"] = json!([]);
+    }
+    w["styles"][0]["kinds"] = json!(kinds);
+    for field in ["upgrade_1", "upgrade_2", "capstone"] {
+        let level = &mut w["styles"][0][field][0];
+        level["effect"] = json!("attack_pct");
+        level["amount"] = json!(10);
+        level["kinds"] = json!([]);
+    }
+    Expertise::parse(file.to_string().as_bytes(), Versions::CURRENT).expect("the expertise")
+}
+
+fn view_of(kinds: Vec<Value>) -> Value {
+    let snap = crate::style_grants::build(hammer_expertise(kinds)).snapshot();
+    let ready = serde_json::to_value(snap.players[0].tree_ready.as_ref().unwrap()).unwrap();
+    ready["kinds"][0].clone()
+}
+
+/// The view of the second kind of a style that names `first` then `kind`.
+fn second_view(first: Value, kind: Value) -> Value {
+    view_of(vec![first, kind])[1].clone()
+}
+
+#[test]
+fn the_views_print_the_new_kinds_with_only_named_fields() {
+    assert_eq!(
+        view_of(vec![beat()])[0],
+        json!({ "type": "beat", "period_ticks": 30, "window_ticks": 4, "snap_ticks": 6,
+            "on_beat_pct": 20, "song_ticks": 60, "song_below": true })
+    );
+    assert_eq!(
+        view_of(vec![with(beat(), "effects", json!([]))])[0],
+        json!({ "type": "beat", "period_ticks": 30, "window_ticks": 4, "snap_ticks": 6,
+            "on_beat_pct": 20 })
+    );
+    assert_eq!(
+        second_view(beat(), accent()),
+        json!({ "type": "accent", "every": 4, "range_pct": 60, "stagger_pct": 100,
+            "spin": { "radius_px": 48, "damage_pct": 50, "damage_type": "strike" } })
+    );
+    let bare = without(
+        without(with(accent(), "effects", json!([])), "range_pct"),
+        "stagger_pct",
+    );
+    assert_eq!(
+        second_view(beat(), bare),
+        json!({ "type": "accent", "every": 4 })
+    );
+    assert_eq!(
+        second_view(gauge(), stored()),
+        json!({ "type": "stored_finisher",
+            "step": ["main","main","main","main","main","smash"], "slots": 2,
+            "counter_lull": true, "song_pct": 50, "with_full_gauge": true })
+    );
+    let named = tempo(vec![
+        json!({ "type": "speed_pct", "pct": 5 }),
+        json!({ "type": "on_beat_only" }),
+    ]);
+    assert_eq!(second_view(beat(), named)["on_beat_only"], true);
+    // A tempo that does not name it keeps its old JSON: no new key.
+    let plain = view_of(vec![tempo(vec![json!({ "type": "speed_pct", "pct": 5 })])]);
+    assert!(plain[0].get("on_beat_only").is_none(), "{plain}");
 }

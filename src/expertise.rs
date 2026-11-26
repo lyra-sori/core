@@ -63,8 +63,15 @@ pub const MAX_LEVEL_KINDS: usize = 4;
 /// The most effects one giant trigger kind names (a design bound, at most one per `TriggerEffect`
 /// variant: the reaper form names exactly this many, `end_ring` included; ADR-SIM-9 point 7).
 pub const MAX_TRIGGER_EFFECTS: usize = 6;
-/// The most effects one combo tempo kind names (a bound: one per `TempoEffect` variant).
+/// The most effects one combo tempo kind names (a per-list bound, at most one per `TempoEffect`
+/// variant, not their number).
 pub const MAX_TEMPO_EFFECTS: usize = 5;
+/// The most ticks between two beats (combat.md 6.4; a placeholder).
+pub const MAX_BEAT_PERIOD: u32 = 120;
+/// The most effects a `beat` names (a placeholder).
+pub const MAX_BEAT_EFFECTS: usize = 2;
+/// The most effects an `accent` names (a placeholder).
+pub const MAX_ACCENT_EFFECTS: usize = 1;
 /// The largest `pct` of a giant trigger's `hold_move_pct`: full speed, the `Hold.move_pct` ceiling.
 pub const MAX_HOLD_MOVE_PCT: u32 = 100;
 /// The longest delay of a `repeat` kind, in ticks (a tuning placeholder: 2 seconds).
@@ -137,11 +144,12 @@ mod step_names_tests;
 #[cfg(test)]
 pub(crate) use style::{sooner_at, step_ref};
 pub use types::{
-    AreaBonus, Breaker, BreakerEffect, BurstEffect, ComboTempo, CounterBonus, CounterEffect, Cull,
-    CullEffect, CullThreshold, Encore, ExpertiseEffect, ExpertiseFile, ExpertiseOption, Gauge,
-    GaugeSpend, GiantTrigger, KnockdownSteps, SecondHit, SetStat, SmashRepeat, Spirit,
-    SpiritEffect, StatusApply, StatusApplyOn, StatusTune, StepGrant, StepGroup, StepRef, Style,
-    StyleKind, StyleKindName, TempoEffect, TriggerEffect, TriggerStart, WeaponExpertise,
+    Accent, AccentCounts, AccentEffect, AreaBonus, Beat, BeatEffect, Breaker, BreakerEffect,
+    BurstEffect, ComboTempo, CounterBonus, CounterEffect, Cull, CullEffect, CullThreshold, Encore,
+    ExpertiseEffect, ExpertiseFile, ExpertiseOption, Gauge, GaugeSpend, GiantTrigger,
+    KnockdownSteps, SecondHit, SetStat, SmashRepeat, Spirit, SpiritEffect, StatusApply,
+    StatusApplyOn, StatusTune, StepGrant, StepGroup, StepRef, StoredFinisher, Style, StyleKind,
+    StyleKindName, TempoEffect, TriggerEffect, TriggerStart, WeaponExpertise,
 };
 
 /// Expertise content that passed validation, and the SHA-256 of the bytes it came from.

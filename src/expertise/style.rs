@@ -173,7 +173,12 @@ pub(crate) fn weapon_with_style(base: &Weapon, style: &Style, taken: usize) -> W
                 | StyleKind::Cull(_)
                 // The status kinds change no step: `World::status_of`, read where a rule applies.
                 | StyleKind::StatusApply(_)
-                | StyleKind::StatusTune(_) => {}
+                | StyleKind::StatusTune(_)
+                // Nor do the Recorder's kinds: the grants beside the weapon (`World::beat_of`,
+                // `accent_of`, `stored_of`).
+                | StyleKind::Beat(_)
+                | StyleKind::Accent(_)
+                | StyleKind::StoredFinisher(_) => {}
                 // Nor does the orb-breaking kind change a step: `World::repeat_break_of`; nor the
                 // repeats' poise: `World::repeat_poise_of`.
                 StyleKind::RepeatBreaksOrbs { .. } | StyleKind::RepeatPoise { .. } => {}
