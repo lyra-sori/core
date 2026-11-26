@@ -566,6 +566,8 @@ fn tuned_on(
 /// its parts no harm. Then its duration runs down, and at 0 it is gone. One that ends the
 /// entity, or finds it already at 0 hit points (a broken part), goes with it.
 pub(super) fn tick_dots(stage: &World, s: &mut State, events: &mut Vec<DomainEvent>) {
+    // The death bursts queued by earlier ticks resolve first, oldest first.
+    super::status_bursts::resolve_pending(stage, s, events);
     if s.boss.as_ref().is_some_and(|b| b.hp > 0) {
         tick_dots_of(stage, s, Who::Boss, events);
         let parts = s.boss.as_ref().map_or(0, |b| b.parts.len());
@@ -862,7 +864,8 @@ pub(super) fn tick_statuses_and_aggro(
             }
         }
     }
-    dots
+    // A queued death burst makes the dots pass run, so `tick_dots` resolves it.
+    dots || !s.status_bursts.is_empty()
 }
 
 #[cfg(test)]

@@ -519,8 +519,13 @@ fn the_entry_waits_a_tick_then_hurts_and_spreads_in_a_fixed_order() {
     assert_eq!(story(&r, 1), want);
     assert_eq!(hps(&mut r), vec![0, 700, 700, 700, 1_000]);
     assert_eq!(queued(&mut r), vec![], "the entry is spent");
-    let held = |r: &mut Rig, i: usize| {
-        st(&mut r.e).enemies[i]
+    let held = |r: &mut Rig, k: usize| {
+        let id = r.foes[k];
+        st(&mut r.e)
+            .enemies
+            .iter()
+            .find(|e| e.id == id)
+            .expect("alive")
             .statuses
             .content
             .iter()
@@ -552,6 +557,8 @@ fn a_tiny_power_still_deals_one() {
 #[test]
 fn the_oldest_eight_resolve_each_tick_in_order() {
     let mut r = scene(&setup(vec![]), &[30], 1_000_000);
+    r.hps[0] = 0;
+    r.place();
     let me = id_of(&mut r, 0);
     let at = st(&mut r.e).enemies[0].at;
     for k in 1..=12u32 {
@@ -666,10 +673,11 @@ fn the_boss_is_not_hurt_by_a_burst() {
     r.hps = vec![1_000];
     r.place();
     die(&mut r, 0, &[(BLAST, 1_000)]);
-    let boss_hp = st(&mut r.e).boss.as_ref().unwrap().hp;
+    // The boss comes at the time limit; wind the clock back so the run does not end on the tick.
+    st(&mut r.e).tick = 100;
+    let boss = st(&mut r.e).boss.as_ref().expect("a boss").id;
     r.tick(Input::default());
-    assert_eq!(st(&mut r.e).boss.as_ref().unwrap().hp, boss_hp);
-    let lines = story(&r, 1);
+    let lines = story(&r, r.ticks);
     assert_eq!(
         lines.last().unwrap().as_str(),
         &format!(
@@ -678,6 +686,12 @@ fn the_boss_is_not_hurt_by_a_burst() {
         )
     );
     assert_eq!(lines.len(), 1, "no hit event: {lines:?}");
+    assert!(
+        !r.log
+            .iter()
+            .any(|(_, e)| matches!(e, DomainEvent::Hit { target, .. } if *target == boss)),
+        "the boss takes no hit"
+    );
 }
 
 #[test]

@@ -3,9 +3,15 @@
 //! first-in-first-out `status_bursts`. An entry that does not fit is dropped and counted in
 //! `status_drops`, the run's one drop counter.
 
-use super::World;
+use super::entity::{Applied, Applier, Who};
 use super::state::{State, StatusBurst};
-use crate::limits::{MAX_PCT, MAX_PENDING_BURSTS, MAX_STATUS_POWER, MAX_STATUS_STACKS};
+use super::world::status_table::{ELITE, REGULAR};
+use super::{Shot, World, overlaps};
+use crate::event::DomainEvent;
+use crate::fixed::Fx;
+use crate::limits::{
+    MAX_BURST_SPREAD_COUNT, MAX_PCT, MAX_PENDING_BURSTS, MAX_STATUS_POWER, MAX_STATUS_STACKS,
+};
 use crate::statuses::MAX_SPREAD_COUNT;
 
 /// Queues the burst entries of enemy `i`, which has just fallen to 0 hit points from a hit or the
@@ -58,4 +64,151 @@ pub(super) fn queue_death_bursts(stage: &World, s: &mut State, i: usize) {
             s.status_bursts.push(entry);
         }
     }
+}
+
+/// The spread's fixed pick array: the savepoint decoder's bound, as a length.
+const SPREAD_SLOTS: usize = MAX_BURST_SPREAD_COUNT as usize;
+
+/// Most entries that resolve in one tick (a burst hurts at most `MAX_STATUS_BURST_TARGETS`).
+pub(super) const MAX_DEATH_BURSTS_PER_TICK: usize = 8;
+/// Most enemies one burst hurts, the lowest entity IDs first.
+pub(super) const MAX_STATUS_BURST_TARGETS: usize = 32;
+
+/// Resolves the oldest `MAX_DEATH_BURSTS_PER_TICK` queued entries, in order, before this tick's
+/// dots and hits. An entry queued meanwhile (a burst that kills an infected enemy) goes to the
+/// back and resolves next tick: one hop a tick. Nothing allocates.
+pub(super) fn resolve_pending(stage: &World, s: &mut State, events: &mut Vec<DomainEvent>) {
+    let n = s.status_bursts.len().min(MAX_DEATH_BURSTS_PER_TICK);
+    if n == 0 {
+        return;
+    }
+    let mut batch = [StatusBurst::default(); MAX_DEATH_BURSTS_PER_TICK];
+    batch[..n].copy_from_slice(&s.status_bursts[..n]);
+    s.status_bursts.drain(..n);
+    for b in &batch[..n] {
+        resolve(stage, s, b, events);
+    }
+}
+
+/// One entry: its burst, then its spread, then the event that carries the counts. An applier who
+/// is out of the party has the entry dropped (not counted).
+fn resolve(stage: &World, s: &mut State, b: &StatusBurst, events: &mut Vec<DomainEvent>) {
+    let Some(me) = s.players.of_id(b.applier) else {
+        return;
+    };
+    let row = stage.status_table.get(b.row);
+    let unit = i64::from(Fx::px(1).0);
+    let radius = i32::try_from(i64::from(b.radius) * unit).unwrap_or(i32::MAX);
+    let mut damage = 0;
+    let mut hit = 0u8;
+    if b.radius > 0 {
+        damage =
+            u32::try_from(u64::from(b.power) * u64::from(b.damage_pct) / 100).unwrap_or(u32::MAX);
+        if b.power > 0 {
+            damage = damage.max(1);
+        }
+        let shot = Shot {
+            at: b.at,
+            owner: b.applier,
+            friendly: true,
+            damage,
+            damage_type: row
+                .and_then(|r| r.on_death)
+                .and_then(|d| d.burst)
+                .and_then(|x| x.damage_type),
+            breaks_charge: false,
+            smash: None,
+            combo: false,
+            rune: None,
+            chain: true,
+            dot: false,
+        };
+        for j in 0..s.enemies.len() {
+            if usize::from(hit) == MAX_STATUS_BURST_TARGETS {
+                break;
+            }
+            let e = &s.enemies[j];
+            if e.hp == 0
+                || !super::kills::damageable(s, Who::Enemy(j))
+                || !overlaps(b.at, radius, e.at, stage.defs.agent(e.def).radius.0)
+            {
+                continue;
+            }
+            let landed = events.len();
+            super::damage(stage, s, me, shot, Who::Enemy(j), events);
+            if events.len() > landed {
+                hit += 1;
+            }
+        }
+    }
+    let Some(row) = row else {
+        return;
+    };
+    let mut spread = 0u8;
+    if b.spread_count > 0 {
+        spread = spread_row(stage, s, b, row.targets, events);
+    }
+    events.push(DomainEvent::StatusBurst {
+        at: b.at,
+        radius: if b.radius > 0 { radius } else { 0 },
+        status: row.id.clone(),
+        source: b.applier,
+        damage,
+        hit,
+        spread,
+    });
+}
+
+/// The spread: the nearest living enemies within the entry's spread radius that the row may sit
+/// on and do not hold it yet get the row, nearest first (ties by entity ID). Returns the copies
+/// placed.
+fn spread_row(
+    stage: &World,
+    s: &mut State,
+    b: &StatusBurst,
+    targets: u8,
+    events: &mut Vec<DomainEvent>,
+) -> u8 {
+    let count = usize::from(b.spread_count).min(SPREAD_SLOTS);
+    let reach =
+        i32::try_from(i64::from(b.spread_radius) * i64::from(Fx::px(1).0)).unwrap_or(i32::MAX);
+    // (squared distance, enemy index), kept sorted: nearest first, the lower index first on a tie.
+    let mut pick = [(u64::MAX, 0usize); SPREAD_SLOTS];
+    let mut filled = 0;
+    for (j, e) in s.enemies.iter().enumerate() {
+        let kind = if e.elite.is_some() { ELITE } else { REGULAR };
+        if e.hp == 0
+            || kind & targets == 0
+            || !super::kills::damageable(s, Who::Enemy(j))
+            || e.statuses.content.iter().any(|c| c.row == b.row)
+            || !overlaps(b.at, reach, e.at, stage.defs.agent(e.def).radius.0)
+        {
+            continue;
+        }
+        let dx = i64::from(b.at.x.0) - i64::from(e.at.x.0);
+        let dy = i64::from(b.at.y.0) - i64::from(e.at.y.0);
+        let d2 = u64::try_from(dx * dx + dy * dy).unwrap_or(u64::MAX);
+        let at = pick[..filled].partition_point(|&(d, _)| d <= d2);
+        if at >= count {
+            continue;
+        }
+        let end = filled.min(count - 1);
+        pick.copy_within(at..end, at + 1);
+        pick[at] = (d2, j);
+        filled = (filled + 1).min(count);
+    }
+    let mut placed = 0u8;
+    for &(_, j) in &pick[..filled] {
+        let who = Who::Enemy(j);
+        let by = Applier {
+            source: b.applier,
+            power: b.power,
+        };
+        if s.apply_content_row(stage, who, b.row, b.spread_stacks.max(1), by, events)
+            == Applied::Put
+        {
+            placed += 1;
+        }
+    }
+    placed
 }
