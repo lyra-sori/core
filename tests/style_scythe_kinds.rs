@@ -148,20 +148,60 @@ fn the_kinds_round_trip() {
 /// The schema names each new bound.
 #[test]
 fn the_schema_names_the_bounds() {
-    let schema = serde_json::to_string(&schemars::schema_for!(
+    let schema = serde_json::to_value(schemars::schema_for!(
         stella_rain_core::expertise::ExpertiseFile
     ))
     .unwrap();
-    for needle in [
-        "status_apply",
-        "status_tune",
-        "apply_row",
-        "harvest_extend",
-        "soul_heal_pct",
-        "harvest_on_kill",
-        "per_soul",
-    ] {
-        assert!(schema.contains(needle), "{needle} missing from the schema");
+    // The properties of the variant or kind tagged `tag`, wherever the schema holds it.
+    fn props<'a>(v: &'a Value, tag: &str) -> Option<&'a Value> {
+        match v {
+            Value::Object(m) => {
+                if let Some(p) = m.get("properties") {
+                    if p["type"]["const"] == tag {
+                        return Some(p);
+                    }
+                }
+                m.values().find_map(|x| props(x, tag))
+            }
+            Value::Array(a) => a.iter().find_map(|x| props(x, tag)),
+            _ => None,
+        }
+    }
+    // (tag, field, minimum, maximum): `None` where the schema names no such side.
+    let bounds: [(&str, &str, Option<u64>, Option<u64>); 17] = [
+        ("status_apply", "stacks", None, Some(10)),
+        ("status_tune", "stack_cap", None, Some(10)),
+        ("status_tune", "ticks_pct", None, Some(1000)),
+        ("status_tune", "spread_count", None, Some(4)),
+        ("status_tune", "burst_pct", None, Some(1000)),
+        ("status_tune", "burst_soul", None, Some(32)),
+        ("apply_row", "stacks", None, Some(10)),
+        ("speed_pct", "pct", Some(1), Some(800)),
+        ("harvest_extend", "ticks", Some(1), Some(300)),
+        ("harvest_extend", "max_ticks", Some(1), Some(300)),
+        ("rally", "add_pct", Some(1), Some(100)),
+        ("rally", "ticks", Some(1), Some(600)),
+        ("rally", "regain_pct", Some(1), Some(1000)),
+        ("soul_heal_pct", "pct", Some(101), Some(1000)),
+        ("status_apply", "row", None, None),
+        ("status_tune", "row", None, None),
+        ("harvest_on_kill", "type", None, None),
+    ];
+    for (tag, field, min, max) in bounds {
+        let p = props(&schema, tag).unwrap_or_else(|| panic!("{tag} missing from the schema"));
+        let f = &p[field];
+        assert!(f.is_object(), "{tag}.{field} missing from the schema");
+        if let Some(min) = min {
+            assert_eq!(f["minimum"], min, "{tag}.{field} minimum");
+        }
+        if let Some(max) = max {
+            assert_eq!(f["maximum"], max, "{tag}.{field} maximum");
+        }
+    }
+    // The gauge's fill and the trigger's start are named too.
+    let text = schema.to_string();
+    for needle in ["per_soul", "counter", "full_gauge"] {
+        assert!(text.contains(needle), "{needle} missing from the schema");
     }
 }
 
@@ -211,14 +251,16 @@ fn status_apply_is_bounded() {
 fn status_apply_is_once_per_row_and_hit_and_at_most_four() {
     let dup = file_with(vec![apply(), apply()], None);
     refused_at(&dup, &format!("{K0}[1]"), "already applies");
-    let five: Vec<Value> = (0..5)
+    // A fifth, on a later level, is refused for the cap itself, not for a repeated row.
+    let four: Vec<Value> = (0..4)
         .map(|i| with(apply(), "row", json!(format!("row_{i}"))))
         .collect();
-    let issues = issues_of(&file_with(five, None), 2);
+    let fifth = vec![with(apply(), "row", json!("row_4"))];
+    let capped = file_with(four, Some(fifth));
+    refused_at(&capped, &format!("{U1}[0]"), "at most 4 status_apply kinds");
+    let issues = issues_of(&capped, 2);
     assert!(
-        issues
-            .iter()
-            .any(|(_, m)| m.contains("already applies") || m.contains("at most 4")),
+        !issues.iter().any(|(_, m)| m.contains("already applies")),
         "{issues:?}"
     );
     let four: Vec<Value> = (0..4)
@@ -446,8 +488,9 @@ fn harvest_on_kill_joins_every_counter_effect() {
         json!({ "type": "fire_runes" }),
     ];
     let harvest = json!({ "type": "harvest_on_kill" });
+    // Each older effect beside `harvest_on_kill` is read without an out-of-range index and valid.
     for e in &older {
-        let _ = issues_of(&alone(counter(vec![e.clone(), harvest.clone()])), 2);
+        valid(&alone(counter(vec![e.clone(), harvest.clone()])));
     }
     valid(&alone(counter(vec![harvest.clone()])));
     refused_at(
@@ -459,10 +502,9 @@ fn harvest_on_kill_joins_every_counter_effect() {
     let mut eleven = older.to_vec();
     eleven.push(harvest);
     let issues = issues_of(&alone(counter(eleven)), 2);
+    assert_eq!(issues.len(), 1, "the length is the only issue: {issues:?}");
     assert!(
-        issues
-            .iter()
-            .any(|(p, m)| p == &format!("{K0}[0].effects") && m.contains("10 effects")),
+        issues[0].0 == format!("{K0}[0].effects") && issues[0].1.contains("10 effects"),
         "{issues:?}"
     );
 }
@@ -686,9 +728,19 @@ fn a_stages_inline_weapon_naming_a_dormant_effect_is_refused() {
             weapon(effect),
         );
         stage.sim_version = 2;
-        let message = format!("{:?}", stella_rain_core::validate::validate(&stage));
-        assert!(message.contains("is not built yet"), "{message}");
-        assert!(message.contains("smash"), "{message}");
+        let Err(Error::Invalid(issues)) = stella_rain_core::validate::validate(&stage) else {
+            panic!("the stage is refused");
+        };
+        let found: Vec<_> = issues
+            .iter()
+            .filter(|i| i.message.contains("is not built yet"))
+            .collect();
+        assert_eq!(found.len(), 1, "{issues:?}");
+        assert!(
+            found[0].path.starts_with("$.player.weapon") && found[0].path.ends_with(".smash"),
+            "{:?}",
+            found[0].path
+        );
     }
 }
 
@@ -954,5 +1006,38 @@ fn a_later_levels_apply_row_does_not_apply_an_earlier_tune() {
         &pack,
         &format!("$.weapons[{at}].styles[0].kinds[0]"),
         "nothing applies the row",
+    );
+}
+
+/// A group selector that reaches no step of the base tree is refused at `.steps`, as a `cull`'s
+/// is: the Hammer's tree here has no normal step, so `normals` names none.
+#[test]
+fn a_steps_group_naming_no_step_of_the_tree_is_refused() {
+    let kind = with(
+        with(apply(), "on", json!("normal_hit")),
+        "steps",
+        json!("normals"),
+    );
+    let mut pack = with_infection(hammer_pack(vec![kind]));
+    let hammer = pack["weapons"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["id"] == "giant_hammer")
+        .unwrap();
+    hammer["trees"][0]["weapon"]["combo"]
+        .as_object_mut()
+        .unwrap()
+        .remove("main");
+    let at = pack["expertise"]["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|w| w["weapon"] == "giant_hammer")
+        .unwrap();
+    pack_has(
+        &pack,
+        &format!("$.weapons[{at}].styles[0].kinds[0].steps"),
+        "no such step in the weapon's base tree",
     );
 }
