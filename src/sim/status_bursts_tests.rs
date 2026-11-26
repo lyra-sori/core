@@ -396,3 +396,359 @@ fn a_full_queue_drops_the_new_entry_and_counts_it_in_the_one_counter() {
     apply(&mut r, Who::Enemy(1), PLAIN, 1, me, 1);
     assert_eq!(st(&mut r.e).status_drops, 2);
 }
+
+// ---- E. The resolve and the caps ----
+
+/// A rig of the holder (enemy 0, 100 px out) and the enemies `near` px beyond it, each with `hp`.
+fn scene(setup: &Setup, near: &[i32], hp: u32) -> Rig {
+    let n = u32::try_from(near.len() + 1).unwrap();
+    let mut r = rig(setup, n);
+    r.at = std::iter::once(100)
+        .chain(near.iter().map(|d| 100 + d))
+        .collect();
+    r.hps = vec![hp; r.at.len()];
+    r.hps[0] = 1_000;
+    r.place();
+    r
+}
+
+/// Enemy `i` takes `rows` (row, power) and falls to a 1,000-damage hit.
+fn die(r: &mut Rig, i: usize, rows: &[(u8, u32)]) {
+    for &(row, power) in rows {
+        hold(r, i, row, 1, power);
+    }
+    set_hp(r, i, 1_000);
+    strike(r, Who::Enemy(i), 1_000, false);
+    r.hps[i] = 0;
+    r.place();
+}
+
+fn story(r: &Rig, tick: u32) -> Vec<String> {
+    r.log
+        .iter()
+        .filter(|(t, _)| *t == tick)
+        .filter_map(|(_, e)| match e {
+            DomainEvent::Hit {
+                target,
+                damage,
+                player,
+                crit,
+                echo,
+                rune,
+                ..
+            } => {
+                assert!(
+                    !crit && !echo && rune.is_none(),
+                    "a burst never crits or echoes"
+                );
+                Some(format!(
+                    "hit {} {} by {:?}",
+                    target.0,
+                    damage,
+                    player.map(|p| p.0)
+                ))
+            }
+            DomainEvent::Died { entity, killer, .. } => {
+                Some(format!("died {} by {:?}", entity.0, killer.map(|p| p.0)))
+            }
+            DomainEvent::StatusApplied {
+                target,
+                status,
+                stacks,
+                duration_ticks,
+                source,
+            } => Some(format!(
+                "applied {} {} {} {} {:?}",
+                target.0,
+                status.as_str(),
+                stacks,
+                duration_ticks,
+                source.map(|p| p.0)
+            )),
+            DomainEvent::StatusBurst {
+                radius,
+                status,
+                source,
+                damage,
+                hit,
+                spread,
+                ..
+            } => Some(format!(
+                "burst r{radius} {} by {} dmg {damage} hit {hit} spread {spread}",
+                status.as_str(),
+                source.0
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Each foe's hit points in the rig's order; an enemy swept away at 0 reads 0.
+fn hps(r: &mut Rig) -> Vec<u32> {
+    let ids = r.foes.clone();
+    let s = st(&mut r.e);
+    ids.iter()
+        .map(|id| s.enemies.iter().find(|e| e.id == *id).map_or(0, |e| e.hp))
+        .collect()
+}
+
+fn push_entry(r: &mut Rig, b: StatusBurst) {
+    st(&mut r.e).status_bursts.push(b);
+}
+
+#[test]
+fn the_entry_waits_a_tick_then_hurts_and_spreads_in_a_fixed_order() {
+    let mut r = scene(&setup(vec![]), &[30, 40, 45, 100], 1_000);
+    die(&mut r, 0, &[(INFECTION, 1_000)]);
+    assert_eq!(
+        hps(&mut r),
+        vec![0, 1_000, 1_000, 1_000, 1_000],
+        "nothing yet"
+    );
+    r.tick(Input::default());
+    let p0 = id_of(&mut r, 0).0;
+    let id = |k: usize| r.foes[k].0;
+    let want = vec![
+        format!("hit {} 300 by Some({p0})", id(1)),
+        format!("hit {} 300 by Some({p0})", id(2)),
+        format!("hit {} 300 by Some({p0})", id(3)),
+        format!("applied {} infection 1 300 Some({p0})", id(1)),
+        format!("applied {} infection 1 300 Some({p0})", id(2)),
+        format!("burst r12288 infection by {p0} dmg 300 hit 3 spread 2"),
+    ];
+    assert_eq!(story(&r, 1), want);
+    assert_eq!(hps(&mut r), vec![0, 700, 700, 700, 1_000]);
+    assert_eq!(queued(&mut r), vec![], "the entry is spent");
+    let held = |r: &mut Rig, i: usize| {
+        st(&mut r.e).enemies[i]
+            .statuses
+            .content
+            .iter()
+            .map(|c| (c.row, c.stacks, c.ticks_left, c.source.0, c.power))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(held(&mut r, 1), vec![(INFECTION, 1, 300, p0, 1_000)]);
+    assert_eq!(held(&mut r, 2), vec![(INFECTION, 1, 300, p0, 1_000)]);
+    assert_eq!(held(&mut r, 3), vec![]);
+    assert_eq!(held(&mut r, 4), vec![]);
+}
+
+#[test]
+fn a_tiny_power_still_deals_one() {
+    let mut r = scene(&setup(vec![]), &[30], 1_000);
+    die(&mut r, 0, &[(BLAST, 1)]);
+    r.tick(Input::default());
+    let p0 = id_of(&mut r, 0).0;
+    let id1 = r.foes[1].0;
+    assert_eq!(
+        story(&r, 1),
+        vec![
+            format!("hit {id1} 1 by Some({p0})"),
+            format!("burst r12288 blast by {p0} dmg 1 hit 1 spread 0"),
+        ]
+    );
+}
+
+#[test]
+fn the_oldest_eight_resolve_each_tick_in_order() {
+    let mut r = scene(&setup(vec![]), &[30], 1_000_000);
+    let me = id_of(&mut r, 0);
+    let at = st(&mut r.e).enemies[0].at;
+    for k in 1..=12u32 {
+        push_entry(
+            &mut r,
+            StatusBurst {
+                applier: me,
+                row: BLAST,
+                at,
+                power: 100 * k,
+                radius: 48,
+                damage_pct: 100,
+                ..StatusBurst::default()
+            },
+        );
+    }
+    let dealt = |r: &Rig, tick: u32| -> Vec<String> {
+        story(r, tick)
+            .into_iter()
+            .filter(|l| l.starts_with("hit"))
+            .map(|l| l.split(' ').nth(2).unwrap().to_owned())
+            .collect()
+    };
+    r.tick(Input::default());
+    assert_eq!(
+        dealt(&r, 1),
+        ["100", "200", "300", "400", "500", "600", "700", "800"]
+    );
+    assert_eq!(queued(&mut r).len(), 4);
+    r.tick(Input::default());
+    assert_eq!(dealt(&r, 2), ["900", "1000", "1100", "1200"]);
+    assert_eq!(queued(&mut r), vec![]);
+}
+
+#[test]
+fn a_burst_hurts_at_most_the_lowest_thirty_two() {
+    let mut r = scene(&setup(vec![]), &[30; 40], 1_000);
+    set_hp(&mut r, 0, 0);
+    r.hps[0] = 0;
+    let me = id_of(&mut r, 0);
+    let at = st(&mut r.e).enemies[0].at;
+    push_entry(
+        &mut r,
+        StatusBurst {
+            applier: me,
+            row: BLAST,
+            at,
+            power: 1_000,
+            radius: 48,
+            damage_pct: 30,
+            ..StatusBurst::default()
+        },
+    );
+    r.tick(Input::default());
+    let got = hps(&mut r);
+    assert_eq!(got[0], 0);
+    assert!(got[1..=32].iter().all(|&h| h == 700), "{got:?}");
+    assert!(got[33..].iter().all(|&h| h == 1_000), "{got:?}");
+    let last = story(&r, 1).pop().unwrap();
+    assert!(last.ends_with("dmg 300 hit 32 spread 0"), "{last}");
+}
+
+#[test]
+fn an_elite_is_hurt_a_shrine_and_a_hidden_mimic_are_not() {
+    let mut r = scene(&setup(vec![]), &[30, 30, 30, 30], 1_000);
+    {
+        let s = st(&mut r.e);
+        let at = s.enemies[2].at;
+        let elite = |disguised| {
+            Some(crate::sim::state::EliteState {
+                home: at,
+                called: false,
+                boss_call: Default::default(),
+                disguised,
+                stagger: Default::default(),
+            })
+        };
+        s.enemies[1].elite = elite(false);
+        s.enemies[2].elite = elite(true);
+        s.enemies[3].shrine = Some(Box::new(crate::sim::state::ShrineState {
+            fight: None,
+            guardians: vec![],
+        }));
+    }
+    die(&mut r, 0, &[(BLAST, 1_000)]);
+    r.tick(Input::default());
+    assert_eq!(
+        hps(&mut r),
+        vec![0, 0, 1_000, 1_000, 0],
+        "elite 1 and plain 4 fall; mimic and shrine stand"
+    );
+}
+
+#[test]
+fn the_boss_is_not_hurt_by_a_burst() {
+    let mut r = boss_rig(&setup(vec![]), 130, 0, 0, 0);
+    let model = {
+        let mut other = rig(&setup(vec![]), 1);
+        st(&mut other.e).enemies[0].clone()
+    };
+    {
+        let s = st(&mut r.e);
+        let mut f = model;
+        f.id = EntityId(s.next_id);
+        s.next_id += 1;
+        f.hp = 1_000;
+        f.max_hp = 1_000;
+        r.foes.push(f.id);
+        s.enemies.push(f);
+    }
+    r.at = vec![100];
+    r.hps = vec![1_000];
+    r.place();
+    die(&mut r, 0, &[(BLAST, 1_000)]);
+    let boss_hp = st(&mut r.e).boss.as_ref().unwrap().hp;
+    r.tick(Input::default());
+    assert_eq!(st(&mut r.e).boss.as_ref().unwrap().hp, boss_hp);
+    let lines = story(&r, 1);
+    assert_eq!(
+        lines.last().unwrap().as_str(),
+        &format!(
+            "burst r12288 blast by {} dmg 1000 hit 0 spread 0",
+            id_of(&mut r, 0).0
+        )
+    );
+    assert_eq!(lines.len(), 1, "no hit event: {lines:?}");
+}
+
+#[test]
+fn a_burst_kills_credit_the_applier_and_the_victims_own_entry_waits_a_tick() {
+    let mut r = scene(&setup(vec![]), &[30], 200);
+    hold(&mut r, 1, INFECTION, 1, 400);
+    die(&mut r, 0, &[(BLAST, 1_000)]);
+    r.tick(Input::default());
+    let p0 = id_of(&mut r, 0).0;
+    let id1 = r.foes[1].0;
+    assert_eq!(
+        story(&r, 1),
+        vec![
+            format!("hit {id1} 1000 by Some({p0})"),
+            format!("died {id1} by Some({p0})"),
+            format!("burst r12288 blast by {p0} dmg 1000 hit 1 spread 0"),
+        ]
+    );
+    let q = queued(&mut r);
+    assert_eq!(
+        q.len(),
+        1,
+        "its entry is queued behind, not resolved the same tick"
+    );
+    assert_eq!((q[0].row, q[0].power), (INFECTION, 400));
+    r.tick(Input::default());
+    let last = story(&r, 2).pop().unwrap();
+    assert_eq!(
+        last,
+        format!("burst r12288 infection by {p0} dmg 120 hit 0 spread 0")
+    );
+}
+
+#[test]
+fn the_party_credit_follows_the_applier_and_a_gone_applier_is_dropped() {
+    let mut r = rig_party(&setup(vec![]), 2, 2);
+    r.at = vec![100, 130];
+    r.hps = vec![0, 1_000];
+    r.place();
+    let p1 = id_of(&mut r, 1);
+    let at = st(&mut r.e).enemies[0].at;
+    let entry = |applier| StatusBurst {
+        applier,
+        row: BLAST,
+        at,
+        power: 1_000,
+        radius: 48,
+        damage_pct: 30,
+        ..StatusBurst::default()
+    };
+    push_entry(&mut r, entry(EntityId(9_999)));
+    push_entry(&mut r, entry(p1));
+    r.tick_who(&[0, 1], Input::default());
+    // 1 player's percent is 100; two players scale the hit: the Hit event still carries 300.
+    assert_eq!(
+        story(&r, 1),
+        vec![
+            format!("hit {} 300 by Some({})", r.foes[1].0, p1.0),
+            format!("burst r12288 blast by {} dmg 300 hit 1 spread 0", p1.0),
+        ],
+        "the departed applier's entry is dropped, uncounted"
+    );
+    assert_eq!(st(&mut r.e).status_drops, 0);
+}
+
+#[test]
+fn a_run_with_no_content_row_never_queues() {
+    let mut r = rig(&Setup::new(vec![]), 3);
+    for _ in 0..600 {
+        r.tick(press(false));
+        assert_eq!(queued(&mut r), vec![]);
+    }
+    assert_eq!(st(&mut r.e).status_drops, 0);
+}
