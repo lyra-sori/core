@@ -28,7 +28,7 @@ use crate::event::DomainEvent;
 use crate::fixed::{Fx, Point};
 use crate::id::EntityId;
 use crate::limits::{MAX_LINGER_TARGETS, MAX_LINGERS_ALIVE, MAX_LINGERS_PER_OWNER};
-use crate::sim::state::{Dir, Linger, LingerAnchor, PlayerIdx, State, StatusKind, ZoneState};
+use crate::sim::state::{Dir, Linger, LingerAnchor, PlayerIdx, State, ZoneState};
 
 use super::damage::{Landing, land};
 use super::entity::Who;
@@ -249,7 +249,7 @@ fn pulse(stage: &World, s: &mut State, me: PlayerIdx, l: &Linger, events: &mut V
         if s.hp(who) == 0 || !super::damageable(s, who) {
             continue;
         }
-        let vulnerable = super::entity::status_pct(s.statuses(who), StatusKind::Vulnerable);
+        let vulnerable = super::entity::vulnerable_of(stage, s, who);
         let match_up =
             super::profile(stage, s, who).map_or(MatchUp::None, |p| p.match_up(l.damage_type));
         let dealt = super::entity::scale_damage(
