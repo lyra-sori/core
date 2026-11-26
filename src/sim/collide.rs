@@ -290,7 +290,12 @@ pub(super) fn damage(
         if let Some(Smash::Stun { ticks }) = b.smash.filter(|_| !dead) {
             stun::apply(stage, s, target, b.owner, ticks, events);
         }
-        if !dead && stage.has_status_table && b.friendly && !State::is_ally(target) {
+        // A boss part's row goes on the boss, which stands whether or not the part broke.
+        let stands = match target {
+            Who::BossPart(_) => s.boss.as_ref().is_some_and(|boss| boss.hp > 0),
+            _ => !dead,
+        };
+        if stands && stage.has_status_table && b.friendly && !State::is_ally(target) {
             apply_rows(stage, s, me, b.owner, target, dealt, events);
         }
         if !s.players[me].runes.is_empty() {
