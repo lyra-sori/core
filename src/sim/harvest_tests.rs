@@ -145,6 +145,17 @@ fn heals(r: &Rig) -> Vec<u32> {
         .collect()
 }
 
+/// The damage of every `Hit` the rig saw, in order.
+fn hit_damages(r: &Rig) -> Vec<u32> {
+    r.log
+        .iter()
+        .filter_map(|(_, e)| match e {
+            DomainEvent::Hit { damage, .. } => Some(*damage),
+            _ => None,
+        })
+        .collect()
+}
+
 fn deaths(r: &Rig) -> usize {
     r.log
         .iter()
@@ -204,7 +215,7 @@ fn only_a_smash_kill_of_the_players_own_combo_harvests() {
     assert_eq!((hp_of(&mut r, 0), bar_of(&mut r, 0)), (500, 0));
 
     // A smash hit that leaves the foe standing.
-    let mut r = arena(&setup(5), 1, &[], 5);
+    let mut r = arena(&setup(5), 1, &[MAX], 5);
     r.smash_kill();
     assert_eq!(deaths(&r), 0);
     assert!(fills(&r, 0).is_empty() && heals(&r).is_empty());
@@ -223,6 +234,7 @@ fn only_a_smash_kill_of_the_players_own_combo_harvests() {
     for _ in 0..40 {
         r.tick_keep(&[0], Input::default());
     }
+    assert_eq!(deaths(&r), 1, "the companion's swing killed it");
     assert!(fills(&r, 0).is_empty() && heals(&r).is_empty(), "companion");
 
     // A lingering area's kill: the swing's box is too small to reach, the area does.
@@ -331,6 +343,8 @@ fn a_downed_killer_gets_neither() {
     for _ in 0..40 {
         r.tick_keep(&[0], Input::default());
     }
+    // The kill still counts: the `Died` stays, with no soul.
+    assert_eq!(deaths(&r), 1, "the downed player's swing still killed it");
     assert!(fills(&r, 0).is_empty() && heals(&r).is_empty());
     assert_eq!(bar_of(&mut r, 0), 0);
 }
@@ -381,9 +395,20 @@ fn one_soul_a_kill() {
     assert_eq!(fills(&r, 0), [(5, 5, false), (5, 10, false)]);
     assert_eq!(heals(&r), [50, 50]);
 
-    // One foe in the reach of two players' swings in one tick: one soul in all.
-    let mut r = arena(&setup(5), 2, &[1], 5);
+    // One foe in the reach of two players' swings in one tick: both swings land, the second one
+    // kills, and one soul rises in all. The foe's hit points are one more than a hit deals, found
+    // by a probe of the same swing on a foe that survives it.
+    let mut probe = arena(&setup(5), 2, &[MAX], 5);
+    probe.play_keep(&[0], "B", 10);
+    let one_hit = hit_damages(&probe)[0];
+    let mut r = arena(&setup(5), 2, &[one_hit + 1], 5);
     r.play_keep(&[0, 1], "B", 10);
+    let landed = hit_damages(&r);
+    assert_eq!(landed.len(), 2, "both swings reached the foe: {landed:?}");
+    assert!(
+        landed[0] <= one_hit && landed[0] < one_hit + 1,
+        "the first left it standing"
+    );
     assert_eq!(deaths(&r), 1);
     assert_eq!(fills(&r, 0).len() + fills(&r, 1).len(), 1);
 
@@ -534,9 +559,9 @@ fn a_style_naming_harvest_plays_as_before_until_a_kill() {
     let none = Setup::new(vec![soul_gauge(5)])
         .smash_effect(Value::Null)
         .unchecked();
-    let base = played(&none, &[]);
+    let base = played(&none, &[MAX]);
     assert!(!base.0.is_empty());
-    let named = played(&setup(5), &[]);
+    let named = played(&setup(5), &[MAX]);
     assert_eq!(named, base, "no kill, no difference");
 }
 
@@ -557,5 +582,75 @@ fn a_base_trees_harvest_counts_until_a_style_replaces_it() {
     let mut r = arena(&replaced, 1, &[1], 5);
     r.smash_kill();
     assert_eq!(deaths(&r), 1);
+    assert!(fills(&r, 0).is_empty() && heals(&r).is_empty());
+}
+
+/// A smash lands on a foe that survives it; then the foe is left at 1 hit point and `rune` or a
+/// queued repeat finishes it. The swing never hits the foe again, so only that other hit kills.
+fn late_kill(setup: &Setup, rune: bool) -> Rig {
+    let mut r = arena(setup, 1, &[MAX], 5);
+    if rune {
+        st(&mut r.e).players[ME]
+            .runes
+            .push(crate::sim::state::HeldRune {
+                rune: crate::rune::Rune::Explosion,
+                cooldown_left: 0,
+            });
+    }
+    r.tick_keep(&[0], Input::default());
+    r.tick_keep(&[0], press(true));
+    let mut waited = 0;
+    while hit_damages(&r).is_empty() {
+        r.tick_keep(&[0], Input::default());
+        waited += 1;
+        assert!(waited < 60, "the swing never landed");
+    }
+    r.hps = vec![1];
+    for _ in 0..90 {
+        r.tick_keep(&[0], Input::default());
+    }
+    r
+}
+
+#[test]
+fn a_rune_kill_and_a_repeat_kill_never_harvest() {
+    // A rune's hit: the rune hit landed, the foe died, no soul.
+    let mut r = late_kill(&setup(5), true);
+    assert!(
+        r.log
+            .iter()
+            .any(|(_, e)| matches!(e, DomainEvent::Hit { rune: Some(_), .. })),
+        "a rune hit landed"
+    );
+    assert_eq!(deaths(&r), 1, "the rune killed it");
+    assert!(fills(&r, 0).is_empty() && heals(&r).is_empty(), "a rune");
+    assert_eq!((hp_of(&mut r, 0), bar_of(&mut r, 0)), (500, 0));
+
+    // A queued repeat's hit: the same.
+    let repeat = json!({ "type": "repeat", "step": "smashes", "after_ticks": 10,
+        "repeat_pct": 50, "anchor": "hit_list" });
+    let with_repeat = Setup::new(vec![soul_gauge(5), harvest(), repeat])
+        .smash_effect(Value::Null)
+        .unchecked();
+    let mut r = late_kill(&with_repeat, false);
+    assert!(hit_damages(&r).len() >= 2, "the repeat landed");
+    assert_eq!(deaths(&r), 1, "the repeat killed it");
+    assert!(fills(&r, 0).is_empty() && heals(&r).is_empty(), "a repeat");
+    assert_eq!((hp_of(&mut r, 0), bar_of(&mut r, 0)), (500, 0));
+}
+
+#[test]
+fn a_shrine_takes_no_hit_and_gives_no_soul() {
+    let mut r = arena(&setup(5), 1, &[1], 5);
+    st(&mut r.e).enemies[0].shrine = Some(Box::new(crate::sim::state::ShrineState {
+        fight: None,
+        guardians: vec![],
+    }));
+    r.smash_kill();
+    assert!(
+        hit_damages(&r).is_empty(),
+        "the hit passes through a shrine"
+    );
+    assert_eq!(deaths(&r), 0);
     assert!(fills(&r, 0).is_empty() && heals(&r).is_empty());
 }
