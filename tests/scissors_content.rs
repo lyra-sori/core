@@ -835,8 +835,13 @@ fn cutting_edge_level_10_lists_five_cull_effects_and_a_fifth_repeat_is_refused()
         .flatten()
         .collect();
     assert_eq!(effects.len(), 5, "{effects:?}");
-    assert!(matches!(effects[0], CullEffect::EliteBonus { .. }));
-    assert!(matches!(effects[4], CullEffect::KillVulnerable { .. }));
+    // Each of the five variants exactly once.
+    let count = |pick: fn(&CullEffect) -> bool| effects.iter().filter(|e| pick(e)).count();
+    assert_eq!(count(|e| matches!(e, CullEffect::EliteBonus { .. })), 1);
+    assert_eq!(count(|e| matches!(e, CullEffect::XElitePct { .. })), 1);
+    assert_eq!(count(|e| matches!(e, CullEffect::GaugeFillPct { .. })), 1);
+    assert_eq!(count(|e| matches!(e, CullEffect::XVulnerablePct { .. })), 1);
+    assert_eq!(count(|e| matches!(e, CullEffect::KillVulnerable { .. })), 1);
 
     // A fifth repeat on AAAAA: Twin Blades' second upgrade names one more on the normals.
     let mut file: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();

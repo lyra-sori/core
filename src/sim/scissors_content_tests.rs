@@ -91,6 +91,41 @@ fn cutting_edge_culls_at_gauge_100_and_not_at_gauge_50() {
     assert!(!culls(&s, 0, 210, 100, false, false), "21 percent, bar 100");
 }
 
+/// The X's hit on a foe: the full-gauge attack is the Slash of 30000 (the rig's attack factor
+/// 1.2 makes 36000), where the B's own sweep is 12000 and its snip 16000.
+const X_HIT: u32 = 36_000;
+
+#[test]
+fn at_a_full_bar_the_x_plays_and_it_is_the_x_that_kills() {
+    let s = bundled("cutting_edge");
+    let play = |share: u32, bar: u32| {
+        let mut r = crowd(&s, 1, &[permille(share)], bar);
+        r.at = vec![AT_X];
+        r.walk("B", 40);
+        let all = hits(&r, r.foes[0]);
+        (all, culled(&r).len())
+    };
+    // A full bar: the X's one hit (its second line keeps the first's hit list), at the tick the 14
+    // wind-up ticks end, and none of the B's own hits; the finish of the cull follows it.
+    let (all, culls) = play(150, 100);
+    assert_eq!(culls, 1, "{all:?}");
+    assert_eq!(all[0], (15, X_HIT, false), "{all:?}");
+    assert_eq!(all.iter().filter(|h| h.1 == X_HIT).count(), 1, "{all:?}");
+    assert!(
+        all.iter().all(|h| h.1 != 12_000 && h.1 != 16_000),
+        "{all:?}"
+    );
+    // An enemy the cull does not take (50 percent) takes the X's hit and nothing else.
+    let (all, culls) = play(500, 100);
+    assert_eq!((all.as_slice(), culls), (&[(15, X_HIT, false)][..], 0));
+    // One short of a full bar the B plays: the sweep, then the snip, and no X hit.
+    let (all, culls) = play(500, 99);
+    assert_eq!(
+        (all.iter().map(|h| h.1).collect::<Vec<_>>(), culls),
+        (vec![12_000, 16_000], 0)
+    );
+}
+
 #[test]
 fn an_elite_is_never_culled() {
     let s = bundled("cutting_edge");
