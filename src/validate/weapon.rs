@@ -35,6 +35,15 @@ impl<'a> Ctx<'a> {
     /// `sim_version` that reads it (2: the frozen rules ignore it).
     pub(super) fn stage_weapon(&mut self, w: &Weapon) {
         self.weapon(w);
+        // A stage file is untrusted data: an effect whose rule has not shipped would do nothing.
+        if let Some(name) = w
+            .smash
+            .as_ref()
+            .and_then(crate::expertise::DormantName::of_smash)
+            .filter(|n| !n.shipped())
+        {
+            self.key("smash", |c| c.fail(name.message()));
+        }
         if self.sim_version < 2 {
             for key in w.named_fields() {
                 self.key(key, |c| c.fail("needs sim_version 2"));

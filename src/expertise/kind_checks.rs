@@ -1299,3 +1299,185 @@ fn check_tempo_fold(
     }
     *folded = Some((max, pct));
 }
+
+/// A kind, effect or field that is built into the types but whose rule has not shipped: the pack
+/// check and a stage's inline weapon refuse a name that does nothing (ADR-SIM-9 points 5 and 6,
+/// ADR-SVC-1: fail closed). The parser, the schema and the validators above still accept each
+/// name, so their bounds are tested alone. `shipped` has one arm per name and no wildcard: a new
+/// variant does not compile until it is decided, and a rule that lands flips its arms.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DormantName {
+    StatusApply,
+    StatusTune,
+    SmashHarvest,
+    SmashApplyRow,
+    GaugePerSoul,
+    TriggerSpeedPct,
+    TriggerHarvestExtend,
+    TriggerRally,
+    TriggerSoulHealPct,
+    TriggerStartCounter,
+    CounterHarvestOnKill,
+}
+
+impl DormantName {
+    /// Every name, in the order of `tag`.
+    pub const ALL: [DormantName; 11] = [
+        DormantName::StatusApply,
+        DormantName::StatusTune,
+        DormantName::SmashHarvest,
+        DormantName::SmashApplyRow,
+        DormantName::GaugePerSoul,
+        DormantName::TriggerSpeedPct,
+        DormantName::TriggerHarvestExtend,
+        DormantName::TriggerRally,
+        DormantName::TriggerSoulHealPct,
+        DormantName::TriggerStartCounter,
+        DormantName::CounterHarvestOnKill,
+    ];
+
+    /// The name as a guard test lists it: the kind, then `.` and the effect or field.
+    pub fn tag(self) -> &'static str {
+        match self {
+            DormantName::StatusApply => "status_apply",
+            DormantName::StatusTune => "status_tune",
+            DormantName::SmashHarvest => "smash_effect.harvest",
+            DormantName::SmashApplyRow => "smash_effect.apply_row",
+            DormantName::GaugePerSoul => "gauge.per_soul",
+            DormantName::TriggerSpeedPct => "giant_trigger.speed_pct",
+            DormantName::TriggerHarvestExtend => "giant_trigger.harvest_extend",
+            DormantName::TriggerRally => "giant_trigger.rally",
+            DormantName::TriggerSoulHealPct => "giant_trigger.soul_heal_pct",
+            DormantName::TriggerStartCounter => "giant_trigger.start_counter",
+            DormantName::CounterHarvestOnKill => "counter_bonus.harvest_on_kill",
+        }
+    }
+
+    /// Whether its rule has shipped: `false` for all eleven today.
+    pub fn shipped(self) -> bool {
+        match self {
+            DormantName::StatusApply => false,
+            DormantName::StatusTune => false,
+            DormantName::SmashHarvest => false,
+            DormantName::SmashApplyRow => false,
+            DormantName::GaugePerSoul => false,
+            DormantName::TriggerSpeedPct => false,
+            DormantName::TriggerHarvestExtend => false,
+            DormantName::TriggerRally => false,
+            DormantName::TriggerSoulHealPct => false,
+            DormantName::TriggerStartCounter => false,
+            DormantName::CounterHarvestOnKill => false,
+        }
+    }
+
+    /// The refusal a pack gets for naming it.
+    pub fn message(self) -> &'static str {
+        match self {
+            DormantName::StatusApply => "the kind status_apply is not built yet",
+            DormantName::StatusTune => "the kind status_tune is not built yet",
+            DormantName::SmashHarvest => "the effect harvest is not built yet",
+            DormantName::SmashApplyRow => "the effect apply_row is not built yet",
+            DormantName::GaugePerSoul => "the field per_soul is not built yet",
+            DormantName::TriggerSpeedPct => "the effect speed_pct is not built yet",
+            DormantName::TriggerHarvestExtend => "the effect harvest_extend is not built yet",
+            DormantName::TriggerRally => "the effect rally is not built yet",
+            DormantName::TriggerSoulHealPct => "the effect soul_heal_pct is not built yet",
+            DormantName::TriggerStartCounter => "the field start counter is not built yet",
+            DormantName::CounterHarvestOnKill => "the effect harvest_on_kill is not built yet",
+        }
+    }
+
+    /// The dormant name a base tree's or a stage weapon's smash effect is, if it is one.
+    pub fn of_smash(effect: &crate::weapon::SmashEffect) -> Option<DormantName> {
+        use crate::weapon::SmashEffect;
+        match effect {
+            SmashEffect::Harvest {} => Some(DormantName::SmashHarvest),
+            SmashEffect::ApplyRow { .. } => Some(DormantName::SmashApplyRow),
+            SmashEffect::Pull { .. }
+            | SmashEffect::Knockback { .. }
+            | SmashEffect::Bleed {}
+            | SmashEffect::Stun { .. }
+            | SmashEffect::Reap { .. } => None,
+        }
+    }
+
+    /// Each dormant name `kind` holds, with the path below the kind's own where the refusal goes
+    /// (the effect's, the field's, or none for the whole kind).
+    pub fn located(kind: &StyleKind) -> Vec<(DormantName, String)> {
+        let mut found = Vec::new();
+        match kind {
+            StyleKind::StatusApply(_) => found.push((DormantName::StatusApply, String::new())),
+            StyleKind::StatusTune(_) => found.push((DormantName::StatusTune, String::new())),
+            StyleKind::SmashEffect { effect } => {
+                if let Some(name) = DormantName::of_smash(effect) {
+                    found.push((name, ".effect".into()));
+                }
+            }
+            StyleKind::Gauge(g) => {
+                if g.per_soul != 0 {
+                    found.push((DormantName::GaugePerSoul, ".per_soul".into()));
+                }
+            }
+            StyleKind::GiantTrigger(t) => {
+                for (i, effect) in t.effects.iter().enumerate() {
+                    let name = match effect {
+                        TriggerEffect::SpeedPct { .. } => Some(DormantName::TriggerSpeedPct),
+                        TriggerEffect::HarvestExtend { .. } => {
+                            Some(DormantName::TriggerHarvestExtend)
+                        }
+                        TriggerEffect::Rally { .. } => Some(DormantName::TriggerRally),
+                        TriggerEffect::SoulHealPct { .. } => Some(DormantName::TriggerSoulHealPct),
+                        TriggerEffect::RangePct { .. }
+                        | TriggerEffect::SmashPct { .. }
+                        | TriggerEffect::SuperArmour {}
+                        | TriggerEffect::RallyPct { .. }
+                        | TriggerEffect::HoldMovePct { .. }
+                        | TriggerEffect::EndRing {} => None,
+                    };
+                    if let Some(name) = name {
+                        found.push((name, format!(".effects[{i}]")));
+                    }
+                }
+                if t.start == Some(TriggerStart::Counter) {
+                    found.push((DormantName::TriggerStartCounter, ".start".into()));
+                }
+            }
+            StyleKind::CounterBonus(c) => {
+                for (i, effect) in c.effects.iter().enumerate() {
+                    if matches!(effect, CounterEffect::HarvestOnKill {}) {
+                        found.push((DormantName::CounterHarvestOnKill, format!(".effects[{i}]")));
+                    }
+                }
+            }
+            StyleKind::ReplaceStep { .. }
+            | StyleKind::Repeat { .. }
+            | StyleKind::RepeatBreaksOrbs { .. }
+            | StyleKind::RepeatBleed { .. }
+            | StyleKind::ProcFactor { .. }
+            | StyleKind::ChargeSooner { .. }
+            | StyleKind::Spirit(_)
+            | StyleKind::ComboTempoPct(_)
+            | StyleKind::Breaker(_)
+            | StyleKind::RepeatRangePct { .. }
+            | StyleKind::RepeatProcPct { .. }
+            | StyleKind::RepeatSizeStack {}
+            | StyleKind::RepeatPoise { .. }
+            | StyleKind::Encore(_)
+            | StyleKind::KnockdownSteps(_)
+            | StyleKind::Cull(_)
+            | StyleKind::DownBonusPct { .. }
+            | StyleKind::SmashDamagePct { .. }
+            | StyleKind::AreaBonus(_) => {}
+        }
+        found.retain(|(name, _)| !name.shipped());
+        found
+    }
+
+    /// The dormant names `kind` holds, unshipped only.
+    pub fn named(kind: &StyleKind) -> Vec<DormantName> {
+        DormantName::located(kind)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect()
+    }
+}

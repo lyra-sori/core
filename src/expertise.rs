@@ -126,6 +126,7 @@ mod style;
 mod types;
 
 pub use check::validate;
+pub use kind_checks::DormantName;
 pub(crate) use style::{
     grant_step, sooner_step, step_mut, style_levels, weapon_attacks, weapon_with_style,
 };

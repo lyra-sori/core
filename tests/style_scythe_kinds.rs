@@ -466,3 +466,364 @@ fn harvest_on_kill_joins_every_counter_effect() {
         "{issues:?}"
     );
 }
+
+// ---- The pack check: the dormant guard, the row cross-checks, the start-aware trigger ----
+
+use stella_rain_core::expertise::DormantName;
+use stella_rain_core::pack::{Pack, PackError};
+
+/// The Hammer's style (index 0) naming `kinds` alone, every upgrade level naming none.
+fn hammer_pack(kinds: Vec<Value>) -> Value {
+    let mut v: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
+    let w = v["expertise"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["weapon"] == "giant_hammer")
+        .expect("the Hammer's expertise");
+    w["styles"][0]["kinds"] = json!(kinds);
+    for field in ["upgrade_1", "upgrade_2", "capstone"] {
+        let level = &mut w["styles"][0][field][0];
+        level["effect"] = json!("attack_pct");
+        level["amount"] = json!(10);
+        level["kinds"] = json!([]);
+    }
+    v
+}
+
+/// The same pack with a ninth statuses row, `infection`, holding every field a tune reads.
+fn with_infection(mut v: Value) -> Value {
+    v["statuses"]["rows"].as_array_mut().unwrap().push(json!({
+        "id": "infection", "targets": ["regular"], "stack_cap": 5, "ticks": 600,
+        "on_death": {
+            "burst": { "radius": 64, "damage_pct": 100 },
+            "spread": { "count": 2, "radius": 64, "stacks": 1 } },
+        "vulnerable_pct": 120,
+        "pulse": { "every_ticks": 60, "damage_pct": 10, "targets": ["regular"] },
+    }));
+    v["statuses"]["rows"].as_array_mut().unwrap().push(json!({
+        "id": "plain", "targets": ["regular"], "stack_cap": 5, "ticks": 600 }));
+    v
+}
+
+fn issues_in(v: &Value, file: &str) -> Vec<(String, String)> {
+    match Pack::from_bytes(&serde_json::to_vec(v).unwrap()) {
+        Ok(_) => Vec::new(),
+        Err(PackError::File {
+            file: f,
+            error: Error::Invalid(issues),
+        }) if f == file => issues.into_iter().map(|i| (i.path, i.message)).collect(),
+        Err(e) => panic!("expected a {file} refusal or a load, got {e:?}"),
+    }
+}
+
+fn pack_has(v: &Value, path: &str, word: &str) {
+    let issues = issues_in(v, "expertise");
+    assert!(
+        issues.iter().any(|(p, m)| p == path && m.contains(word)),
+        "{path} {word}: {issues:?}"
+    );
+}
+
+fn pack_lacks(v: &Value, word: &str) {
+    let issues = issues_in(v, "expertise");
+    assert!(
+        !issues.iter().any(|(_, m)| m.contains(word)),
+        "{word}: {issues:?}"
+    );
+}
+
+fn smash_effect(effect: Value) -> Value {
+    json!({ "type": "smash_effect", "effect": effect })
+}
+
+#[test]
+fn every_dormant_name_is_unshipped_and_listed_once() {
+    assert_eq!(DormantName::ALL.len(), 11);
+    for (i, a) in DormantName::ALL.iter().enumerate() {
+        assert!(
+            !a.shipped(),
+            "{} ships: flip its expected entry here",
+            a.tag()
+        );
+        for b in &DormantName::ALL[i + 1..] {
+            assert_ne!(a.tag(), b.tag());
+        }
+    }
+    let tags: Vec<_> = DormantName::ALL.iter().map(|n| n.tag()).collect();
+    assert_eq!(
+        tags,
+        [
+            "status_apply",
+            "status_tune",
+            "smash_effect.harvest",
+            "smash_effect.apply_row",
+            "gauge.per_soul",
+            "giant_trigger.speed_pct",
+            "giant_trigger.harvest_extend",
+            "giant_trigger.rally",
+            "giant_trigger.soul_heal_pct",
+            "giant_trigger.start_counter",
+            "counter_bonus.harvest_on_kill",
+        ]
+    );
+}
+
+#[test]
+fn a_pack_naming_a_dormant_kind_is_refused_at_its_path() {
+    let k = "$.weapons[0].styles[0].kinds[0]";
+    let hammer = |v: Value| {
+        // The Hammer is the expertise file's weapon at its own index. A trigger is followed by
+        // what starts it, so the style grants check stays quiet and only the guard speaks.
+        let mut kinds = vec![v.clone()];
+        if v["type"] == "giant_trigger" {
+            kinds.push(if v["start"] == "counter" {
+                counter(vec![json!({ "type": "damage_pct", "pct": 10 })])
+            } else {
+                gauge()
+            });
+        }
+        let pack = hammer_pack(kinds);
+        let at = pack["expertise"]["weapons"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|w| w["weapon"] == "giant_hammer")
+            .unwrap();
+        (pack, k.replace("weapons[0]", &format!("weapons[{at}]")))
+    };
+    let cases = [
+        (apply(), "", "the kind status_apply is not built yet"),
+        (tune(), "", "the kind status_tune is not built yet"),
+        (
+            smash_effect(json!({ "type": "harvest" })),
+            ".effect",
+            "the effect harvest is not built yet",
+        ),
+        (
+            smash_effect(json!({ "type": "apply_row", "row": "lull", "stacks": 1 })),
+            ".effect",
+            "the effect apply_row is not built yet",
+        ),
+        (
+            with(gauge(), "per_soul", json!(5)),
+            ".per_soul",
+            "the field per_soul is not built yet",
+        ),
+        (
+            trigger(vec![json!({ "type": "speed_pct", "pct": 20 })]),
+            ".effects[0]",
+            "the effect speed_pct is not built yet",
+        ),
+        (
+            trigger(vec![
+                json!({ "type": "harvest_extend", "ticks": 12, "max_ticks": 300 }),
+            ]),
+            ".effects[0]",
+            "the effect harvest_extend is not built yet",
+        ),
+        (
+            trigger(vec![
+                json!({ "type": "rally", "add_pct": 50, "ticks": 180, "regain_pct": 100 }),
+            ]),
+            ".effects[0]",
+            "the effect rally is not built yet",
+        ),
+        (
+            trigger(vec![json!({ "type": "soul_heal_pct", "pct": 150 })]),
+            ".effects[0]",
+            "the effect soul_heal_pct is not built yet",
+        ),
+        (
+            with(
+                trigger(vec![json!({ "type": "super_armour" })]),
+                "start",
+                json!("counter"),
+            ),
+            ".start",
+            "the field start counter is not built yet",
+        ),
+        (
+            counter(vec![json!({ "type": "harvest_on_kill" })]),
+            ".effects[0]",
+            "the effect harvest_on_kill is not built yet",
+        ),
+    ];
+    for (kind, tail, message) in cases {
+        let (pack, base) = hammer(kind);
+        pack_has(&pack, &format!("{base}{tail}"), message);
+    }
+}
+
+#[test]
+fn a_base_trees_smash_naming_a_dormant_effect_is_refused() {
+    let mut v: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
+    v["weapons"]["weapons"][0]["trees"][0]["weapon"]["smash"] = json!({ "type": "harvest" });
+    let issues = issues_in(&v, "weapons");
+    assert!(
+        issues.iter().any(|(p, m)| p.ends_with(".smash")
+            && p.starts_with("$.weapons[0].trees[0].weapon")
+            && m.contains("the effect harvest is not built yet")),
+        "{issues:?}"
+    );
+}
+
+#[test]
+fn a_stages_inline_weapon_naming_a_dormant_effect_is_refused() {
+    use crate::common::*;
+    let weapon = |effect: Value| {
+        json!({ "inline": {
+            "combo": { "smash": { "attack": { "preset": { "id": "slash" } } } },
+            "window_ticks": 30, "assist_range": 0, "smash": effect,
+        } })
+    };
+    for effect in [
+        json!({ "type": "harvest" }),
+        json!({ "type": "apply_row", "row": "lull", "stacks": 1 }),
+    ] {
+        let mut stage = armed(
+            stage_full(600, Some(far_boss()), vec![], vec![]),
+            weapon(effect),
+        );
+        stage.sim_version = 2;
+        let message = format!("{:?}", stella_rain_core::validate::validate(&stage));
+        assert!(message.contains("is not built yet"), "{message}");
+        assert!(message.contains("smash"), "{message}");
+    }
+}
+
+#[test]
+fn the_bundled_pack_names_no_dormant_kind() {
+    assert!(Pack::from_bytes(Pack::BUNDLED).is_ok());
+}
+
+#[test]
+fn the_row_cross_checks_read_the_statuses_table() {
+    let k = |tail: &str| {
+        let pack = hammer_pack(vec![]);
+        let at = pack["expertise"]["weapons"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|w| w["weapon"] == "giant_hammer")
+            .unwrap();
+        format!("$.weapons[{at}].styles[0].kinds[0]{tail}")
+    };
+    let not_content = "not a content row of the statuses table";
+    // A missing row, a built-in (index 0) and `stun` are no content rows.
+    for row in ["lull", "atk_up", "stun"] {
+        let kind = with(apply(), "row", json!(row));
+        pack_has(
+            &with_infection(hammer_pack(vec![kind])),
+            &k(".row"),
+            not_content,
+        );
+        let kind = smash_effect(json!({ "type": "apply_row", "row": row, "stacks": 1 }));
+        pack_has(
+            &with_infection(hammer_pack(vec![kind])),
+            &k(".effect.row"),
+            not_content,
+        );
+    }
+    // The table's content row is accepted: only the guard's issue stays.
+    let accepted = with_infection(hammer_pack(vec![apply()]));
+    pack_lacks(&accepted, "content row");
+    // A tune reads the row's own hooks.
+    let tune_of = |row: &str, field: &str, value: Value| {
+        let mut t = json!({ "type": "status_tune", "row": row });
+        t[field] = value;
+        vec![with(apply(), "row", json!(row)), t]
+    };
+    for (field, value, tail) in [
+        ("spread_count", json!(2), ".spread_count"),
+        ("burst_soul", json!(5), ".burst_soul"),
+        ("vulnerable_pct", json!(true), ".vulnerable_pct"),
+        ("pulse", json!(true), ".pulse"),
+    ] {
+        let at = {
+            let t = k(tail);
+            t.replace("kinds[0]", "kinds[1]")
+        };
+        pack_has(
+            &with_infection(hammer_pack(tune_of("plain", field, value.clone()))),
+            &at,
+            "the row has no",
+        );
+        pack_lacks(
+            &with_infection(hammer_pack(tune_of("infection", field, value))),
+            "the row has no",
+        );
+    }
+    // A tune of a row nobody applies is dead data.
+    let lone = vec![json!({ "type": "status_tune", "row": "infection", "spread_count": 2 })];
+    pack_has(
+        &with_infection(hammer_pack(lone)),
+        &k(""),
+        "nothing applies the row",
+    );
+    // An `apply_row` smash effect of the row applies it.
+    let applied = vec![
+        smash_effect(json!({ "type": "apply_row", "row": "infection", "stacks": 1 })),
+        json!({ "type": "status_tune", "row": "infection", "spread_count": 2 }),
+    ];
+    pack_lacks(
+        &with_infection(hammer_pack(applied)),
+        "nothing applies the row",
+    );
+}
+
+#[test]
+fn a_status_apply_steps_selector_must_reach_a_step() {
+    let kind = with(apply(), "steps", json!(["smash", "smash"]));
+    let pack = with_infection(hammer_pack(vec![kind]));
+    let issues = issues_in(&pack, "expertise");
+    assert!(
+        issues.iter().any(|(p, _)| p.ends_with(".steps")),
+        "{issues:?}"
+    );
+}
+
+#[test]
+fn a_counter_trigger_needs_a_counter_bonus_not_a_gauge() {
+    let counter_trigger = with(
+        trigger(vec![json!({ "type": "super_armour" })]),
+        "start",
+        json!("counter"),
+    );
+    let bonus = counter(vec![json!({ "type": "damage_pct", "pct": 10 })]);
+    pack_lacks(
+        &hammer_pack(vec![bonus.clone(), counter_trigger.clone()]),
+        "nothing starts it",
+    );
+    pack_has(
+        &hammer_pack(vec![counter_trigger.clone()]),
+        &{
+            let p = hammer_pack(vec![]);
+            let at = p["expertise"]["weapons"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .position(|w| w["weapon"] == "giant_hammer")
+                .unwrap();
+            format!("$.weapons[{at}].styles[0].kinds[0]")
+        },
+        "nothing starts it: the style names no counter bonus",
+    );
+    // A gauge does not start a counter trigger.
+    let issues = issues_in(&hammer_pack(vec![gauge(), counter_trigger]), "expertise");
+    assert!(
+        issues
+            .iter()
+            .any(|(_, m)| m.contains("nothing starts it: the style names no counter bonus")),
+        "{issues:?}"
+    );
+    // A trigger with no start still needs the gauge (today's rule).
+    let plain = trigger(vec![json!({ "type": "super_armour" })]);
+    let issues = issues_in(&hammer_pack(vec![plain]), "expertise");
+    assert!(
+        issues
+            .iter()
+            .any(|(_, m)| m.contains("nothing starts it: the style names no full-smash gauge")),
+        "{issues:?}"
+    );
+}
