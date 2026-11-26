@@ -1156,7 +1156,7 @@ fn a_style_naming_the_dormant_kinds_allocates_as_one_naming_none() {
 }
 
 /// `status_tune` has shipped: a pack naming it of a row the table holds, with a row that applies
-/// it, loads; the cross-check refusals of the row's own hooks stay.
+/// it, loads; the cross-check refusals of a row's own hooks stay, each at its path.
 #[test]
 fn a_pack_naming_status_tune_loads() {
     let pack = with_infection(hammer_pack(vec![apply(), tune()]));
@@ -1165,19 +1165,72 @@ fn a_pack_naming_status_tune_loads() {
         Vec::<(String, String)>::new()
     );
     assert!(Pack::from_bytes(&serde_json::to_vec(&pack).unwrap()).is_ok());
-    let refused = with_infection(hammer_pack(vec![
-        with(apply(), "row", json!("plain")),
-        json!({ "type": "status_tune", "row": "plain", "burst_soul": 5 }),
-    ]));
-    let issues = issues_in(&refused, "expertise");
+    // A tune of `plain`, which has no `on_death`, no vulnerability and no pulse.
+    let plain = |field: &str, value: Value| {
+        let mut t = json!({ "type": "status_tune", "row": "plain" });
+        t[field] = value;
+        with_infection(hammer_pack(vec![with(apply(), "row", json!("plain")), t]))
+    };
+    for (field, value, tail) in [
+        ("spread_count", json!(2), ".spread_count"),
+        ("burst_soul", json!(5), ".burst_soul"),
+        ("vulnerable_pct", json!(true), ".vulnerable_pct"),
+        ("pulse", json!(true), ".pulse"),
+    ] {
+        let issues = issues_in(&plain(field, value), "expertise");
+        let at = format!("$.weapons[0].styles[0].kinds[1]{tail}");
+        assert!(
+            issues
+                .iter()
+                .any(|(p, m)| p.ends_with(&format!("kinds[1]{tail}"))
+                    && m.contains("the row has no")),
+            "{at}: {issues:?}"
+        );
+        assert!(
+            !issues.iter().any(|(_, m)| m.contains("not built yet")),
+            "{issues:?}"
+        );
+    }
+    // A tune of a row nothing applies is dead data.
+    let lone = with_infection(hammer_pack(vec![json!({
+        "type": "status_tune", "row": "infection", "spread_count": 2 })]));
+    let issues = issues_in(&lone, "expertise");
     assert!(
         issues
             .iter()
-            .any(|(p, m)| p.ends_with(".burst_soul") && m.contains("the row has no")),
+            .any(|(_, m)| m.contains("nothing applies the row")),
         "{issues:?}"
     );
-    assert!(
-        !issues.iter().any(|(_, m)| m.contains("not built yet")),
-        "{issues:?}"
-    );
+}
+
+/// The refusal pattern of a kind whose rule has not shipped stays covered after `status_tune`
+/// left the list: `mark_cap` and `mark_spread`, refused at their own paths.
+#[test]
+fn a_pack_naming_a_dormant_kind_is_refused_at_its_path() {
+    let at = |pack: &Value| {
+        pack["expertise"]["weapons"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|w| w["weapon"] == "giant_hammer")
+            .unwrap()
+    };
+    let mark_cap = json!({ "type": "mark_cap", "cap": 3, "effects": [] });
+    let mark_spread = json!({ "type": "mark_spread", "count": 2, "radius": 48 });
+    for (kinds, index, message) in [
+        (
+            vec![mark_cap.clone()],
+            0,
+            "the kind mark_cap is not built yet",
+        ),
+        (
+            vec![mark_cap, mark_spread],
+            1,
+            "the kind mark_spread is not built yet",
+        ),
+    ] {
+        let pack = hammer_pack(kinds);
+        let path = format!("$.weapons[{}].styles[0].kinds[{index}]", at(&pack));
+        pack_has(&pack, &path, message);
+    }
 }
