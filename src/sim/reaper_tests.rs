@@ -178,3 +178,266 @@ fn s8_one_soul_order_and_no_event() {
     assert_eq!(a.log.len(), b.log.len());
     let _ = (MAX, bar_of, deaths);
 }
+
+// ---- The counter start and the counter-kill harvest ----
+
+/// A style with a counter bonus (window 30, `counter_fx` its effects) and a giant trigger of 300
+/// ticks starting from `start`, naming `trigger_fx`, plus `extra` kinds.
+fn counter_setup(
+    start: &str,
+    trigger_fx: Vec<Value>,
+    counter_fx: Vec<Value>,
+    extra: Vec<Value>,
+) -> Setup {
+    let mut kinds = vec![
+        json!({ "type": "counter_bonus", "window_ticks": 30, "effects": counter_fx }),
+        json!({ "type": "giant_trigger", "ticks": 300, "start": start, "effects": trigger_fx }),
+    ];
+    kinds.extend(extra);
+    Setup::new(kinds).smash_effect(Value::Null).unchecked()
+}
+
+/// A trigger needs one effect: super armour changes nothing these tests read.
+fn armour() -> Vec<Value> {
+    vec![json!({ "type": "super_armour" })]
+}
+
+fn range_fx() -> Vec<Value> {
+    vec![json!({ "type": "range_pct", "pct": 100 })]
+}
+
+fn damage_fx(harvest: bool) -> Vec<Value> {
+    let mut fx = vec![json!({ "type": "damage_pct", "pct": 100 })];
+    if harvest {
+        fx.push(json!({ "type": "harvest_on_kill" }));
+    }
+    fx
+}
+
+/// Opens the counter window and presses the dash branch's first step at once.
+fn take(r: &mut Rig, smash: bool) {
+    let c = &mut st(&mut r.e).players[ME];
+    c.combat.counter_window = 30;
+    c.combo.dash_strike_left = 1_000;
+    r.tick_keep(&[0], press(smash));
+}
+
+fn started(r: &Rig) -> Vec<u32> {
+    r.log
+        .iter()
+        .filter_map(|(_, e)| match e {
+            DomainEvent::TriggerStarted { ticks, .. } => Some(*ticks),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The farthest foe (px ahead) the taken counter's first step reaches.
+fn reach_of(setup: &Setup) -> i32 {
+    let mut best = 0;
+    for d in (8..400).step_by(4) {
+        let mut r = rig(setup, 1);
+        r.at = vec![d];
+        let c = &mut st(&mut r.e).players[ME];
+        c.combat.counter_window = 30;
+        c.combo.dash_strike_left = 1_000;
+        r.tick(press(false));
+        r.idle(30);
+        if r.dealt > 0 {
+            best = d;
+        }
+    }
+    best
+}
+
+#[test]
+fn c1_the_counter_starts_the_state() {
+    let s = counter_setup("counter", range_fx(), damage_fx(false), vec![]);
+    let mut r = arena(&s, 1, &[MAX], 5);
+    take(&mut r, false);
+    assert_eq!(started(&r), [300]);
+    assert!(matches!(count(&mut r).0, 299 | 300));
+    // An ordinary combo press, and a press after the window: none.
+    let mut r = arena(&s, 1, &[MAX], 5);
+    r.tick_keep(&[0], press(false));
+    assert!(started(&r).is_empty());
+    let mut r = arena(&s, 1, &[MAX], 5);
+    let c = &mut st(&mut r.e).players[ME];
+    (c.combat.counter_window, c.combo.dash_strike_left) = (0, 1_000);
+    r.tick_keep(&[0], press(false));
+    assert!(started(&r).is_empty());
+}
+
+#[test]
+fn c2_the_counters_own_step_carries_the_state() {
+    let with = reach_of(&counter_setup(
+        "counter",
+        range_fx(),
+        damage_fx(false),
+        vec![],
+    ));
+    // The same trigger, started by the full gauge: the counter does not start it.
+    let without = reach_of(&counter_setup(
+        "full_gauge",
+        range_fx(),
+        damage_fx(false),
+        vec![],
+    ));
+    assert!(with > without, "{with} vs {without}");
+}
+
+#[test]
+fn c3_a_second_counter_restarts() {
+    let s = counter_setup("counter", extend_effect(12, 300), damage_fx(false), vec![]);
+    let mut r = arena(&s, 1, &[MAX], 5);
+    run_state(&mut r, 100);
+    st(&mut r.e).players[ME].combat.harvest_extended = 7;
+    take(&mut r, false);
+    assert!(matches!(count(&mut r), (299 | 300, 0)));
+    assert_eq!(started(&r), [300]);
+}
+
+#[test]
+fn c4_the_source_is_exclusive() {
+    let s = counter_setup("full_gauge", range_fx(), damage_fx(false), vec![]);
+    let mut r = arena(&s, 1, &[MAX], 5);
+    take(&mut r, false);
+    assert!(started(&r).is_empty());
+    // A counter-start trigger on a style that also names a full-smash gauge: the slam starts
+    // nothing.
+    let s = counter_setup("counter", range_fx(), damage_fx(false), vec![soul_gauge(5)]);
+    let mut r = arena(&s, 1, &[MAX], 5);
+    st(&mut r.e).players[ME].combat.weapon_gauge = 100;
+    r.play_keep(&[0], "B", 10);
+    assert!(started(&r).is_empty());
+    assert_eq!(count(&mut r).0, 0);
+}
+
+fn soul_events(r: &Rig) -> (Vec<(u32, u32, bool)>, Vec<u32>) {
+    (fills(r, 0), heals(r))
+}
+
+#[test]
+fn c5_the_counter_kill_harvests() {
+    let gauge = vec![soul_gauge(5)];
+    let s = counter_setup("full_gauge", armour(), damage_fx(true), gauge.clone());
+    let mut r = arena(&s, 1, &[1], 5);
+    take(&mut r, false);
+    for _ in 0..10 {
+        r.tick_keep(&[0], Input::default());
+    }
+    assert_eq!(deaths(&r), 1);
+    assert_eq!(soul_events(&r), (vec![(5, 5, false)], vec![50]));
+    // The same kill by an ordinary step: none.
+    let mut r = arena(&s, 1, &[1], 5);
+    r.play_keep(&[0], "A", 10);
+    assert_eq!(deaths(&r), 1);
+    assert_eq!(soul_events(&r), (vec![], vec![]));
+    // The same counter without the effect: none.
+    let s = counter_setup("full_gauge", armour(), damage_fx(false), gauge);
+    let mut r = arena(&s, 1, &[1], 5);
+    take(&mut r, false);
+    for _ in 0..10 {
+        r.tick_keep(&[0], Input::default());
+    }
+    assert_eq!(deaths(&r), 1);
+    assert_eq!(soul_events(&r), (vec![], vec![]));
+}
+
+#[test]
+fn c6_only_the_counters_step() {
+    let s = counter_setup("full_gauge", armour(), damage_fx(true), vec![soul_gauge(5)]);
+    // The step after the counter's: its kill harvests nothing.
+    let mut r = arena(&s, 1, &[MAX], 5);
+    take(&mut r, false);
+    for _ in 0..60 {
+        r.tick_keep(&[0], Input::default());
+    }
+    r.hps = vec![1];
+    r.play_keep(&[0], "A", 10);
+    assert_eq!(deaths(&r), 1);
+    assert_eq!(soul_events(&r), (vec![], vec![]));
+}
+
+#[test]
+fn c7_one_soul_a_kill() {
+    // A counter step that is also a harvest smash: one soul a kill, not two.
+    let s = counter_setup(
+        "full_gauge",
+        armour(),
+        damage_fx(true),
+        vec![soul_gauge(5), harvest()],
+    );
+    let mut r = arena(&s, 1, &[1], 5);
+    take(&mut r, true);
+    for _ in 0..10 {
+        r.tick_keep(&[0], Input::default());
+    }
+    assert_eq!(deaths(&r), 1);
+    assert_eq!(heals(&r), [50]);
+    // Two foes killed by the swing: two souls.
+    let s = counter_setup("full_gauge", armour(), damage_fx(true), vec![soul_gauge(5)]);
+    let mut r = arena(&s, 1, &[1, 1], 5);
+    take(&mut r, false);
+    for _ in 0..10 {
+        r.tick_keep(&[0], Input::default());
+    }
+    assert_eq!(deaths(&r), 2);
+    assert_eq!(heals(&r), [50, 50]);
+}
+
+#[test]
+fn c8_which_enemies() {
+    let s = counter_setup("full_gauge", armour(), damage_fx(true), vec![soul_gauge(5)]);
+    let mut r = arena(&s, 1, &[1], 5);
+    make_elite(&mut r, 0);
+    take(&mut r, false);
+    for _ in 0..10 {
+        r.tick_keep(&[0], Input::default());
+    }
+    assert_eq!(fills(&r, 0), [(5, 5, false)], "an elite");
+    for part in [false, true] {
+        let mut r = boss_rig(&s, 24, 1, 0, 0);
+        r.boss.as_mut().expect("a boss").part = part;
+        set_heal_for(&mut r);
+        r.tick_keep(&[0], Input::default());
+        r.boss = None;
+        let b = st(&mut r.e).boss.as_mut().expect("a boss");
+        b.hp = 1;
+        b.parts[0].hp = 1;
+        take(&mut r, false);
+        for _ in 0..20 {
+            r.tick_keep(&[0], Input::default());
+        }
+        assert!(
+            fills(&r, 0).is_empty() && heals(&r).is_empty(),
+            "part {part}"
+        );
+    }
+}
+
+fn set_heal_for(r: &mut Rig) {
+    super::harvest_tests::set_heal(r, 5);
+}
+
+#[test]
+fn c9_the_reaper_loop() {
+    let both = [heal_effect(150), extend_effect(12, 300)].concat();
+    let loop_run = |trigger_fx: Vec<Value>| {
+        let s = counter_setup("counter", trigger_fx, damage_fx(true), vec![soul_gauge(5)]);
+        let mut r = arena(&s, 1, &[1], 5);
+        take(&mut r, false);
+        for _ in 0..10 {
+            r.tick_keep(&[0], Input::default());
+        }
+        r
+    };
+    let mut on = loop_run(both);
+    let mut off = loop_run(vec![json!({ "type": "range_pct", "pct": 10 })]);
+    assert_eq!(started(&on), [300]);
+    assert_eq!(heals(&on), [75]);
+    assert_eq!(heals(&off), [50]);
+    assert_eq!(count(&mut on).1, 12);
+    assert_eq!(count(&mut off).1, 0);
+    assert_eq!(count(&mut on).0, count(&mut off).0 + 12);
+}
