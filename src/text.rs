@@ -230,6 +230,11 @@ impl TextTable {
             keys.push(key);
         }
 
+        // 8. weapons: each weapon's name, title only
+        for w in pack.content().weapons().ids() {
+            keys.push(format!("weapons/{}", w.as_str()));
+        }
+
         keys.sort();
         keys.dedup();
         keys

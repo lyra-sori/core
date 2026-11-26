@@ -54,13 +54,21 @@ fn valid(kinds: Value) {
 
 const AT: &str = "$.weapons[0].styles[0].kinds[0]";
 
-/// C1: the bundled pack names `repeat` on Spirit Blade and Judgement Cut and no `proc_factor`;
-/// the two examples round-trip.
+/// C1: the bundled pack names `repeat` on Spirit Blade and Judgement Cut and `proc_factor` only on
+/// the Scissors' Twin Blades; the two examples round-trip.
 #[test]
 fn the_bundled_pack_names_repeat_and_the_examples_round_trip() {
     let file: Value = serde_json::from_slice(common::bundled_file("expertise")).unwrap();
-    let text = file.to_string();
-    assert!(!text.contains("\"proc_factor\""));
+    for w in file["weapons"].as_array().unwrap() {
+        for s in w["styles"].as_array().unwrap() {
+            assert_eq!(
+                s.to_string().contains("\"proc_factor\""),
+                s["id"] == "twin_blades",
+                "{}",
+                s["id"]
+            );
+        }
+    }
     let has_repeat = |style: &str| {
         let s = file["weapons"]
             .as_array()

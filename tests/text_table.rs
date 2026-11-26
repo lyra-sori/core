@@ -759,3 +759,23 @@ fn the_kind_cells_show_the_numbers_of_the_content() {
         );
     }
 }
+
+#[test]
+fn every_weapon_of_the_pack_has_a_title_only_name_in_both_locales() {
+    let set = TextSet::bundled();
+    for locale in ["en", "ko"] {
+        let table = set.table(locale).unwrap();
+        for id in Pack::bundled().content().weapons().ids() {
+            let key = format!("weapons/{}", id.as_str());
+            let e = table
+                .get(&key)
+                .unwrap_or_else(|| panic!("{locale}: no {key}"));
+            assert!(!e.title.is_empty(), "{locale} {key}");
+            assert!(e.description.is_empty(), "{locale} {key}: title only");
+            assert!(
+                TextTable::shown_keys(Pack::bundled()).contains(&key),
+                "{key} is shown"
+            );
+        }
+    }
+}

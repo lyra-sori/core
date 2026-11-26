@@ -169,6 +169,7 @@ mod schema;
 mod schema2_corpus;
 mod schema2_range;
 mod schema2_write;
+mod scissors_content;
 mod share;
 mod shot;
 mod smash_styles;
