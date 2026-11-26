@@ -160,6 +160,9 @@ mod cull_tests;
 #[path = "harvest_tests.rs"]
 mod harvest_tests;
 
+#[path = "reaper_tests.rs"]
+mod reaper_tests;
+
 #[path = "scythe_kinds_tests.rs"]
 mod scythe_kinds_tests;
 
