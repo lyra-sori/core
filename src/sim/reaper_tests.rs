@@ -1032,7 +1032,7 @@ fn a_down_zeroes_the_extension() {
 /// nothing: a rune's, a zone's, a companion's. The mark is held by hand every tick so only the
 /// source's own gates keep the soul out.
 fn marked_late_kill(area: bool, rune: bool, companion: bool) -> Rig {
-    let mut kinds = vec![
+    let kinds = vec![
         json!({ "type": "counter_bonus", "window_ticks": 30, "effects": damage_fx(true) }),
         soul_gauge(5),
     ];
