@@ -884,7 +884,7 @@ fn a_counter_trigger_needs_a_counter_bonus_not_a_gauge() {
 
 /// The kinds of the Hammer's first style's own level as the snapshot's tree-ready view prints
 /// them: the file is parsed alone (the pack guard does not run), so the views can show each kind.
-fn view_of(kinds: Vec<Value>) -> Value {
+fn hammer_expertise(kinds: Vec<Value>) -> Expertise {
     let mut file: Value = serde_json::from_slice(crate::common::bundled_file("expertise")).unwrap();
     file["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
     let w = file["weapons"]
@@ -906,6 +906,11 @@ fn view_of(kinds: Vec<Value>) -> Value {
     }
     let expertise =
         Expertise::parse(file.to_string().as_bytes(), Versions::CURRENT).expect("the expertise");
+    expertise
+}
+
+fn view_of(kinds: Vec<Value>) -> Value {
+    let expertise = hammer_expertise(kinds);
     let snap = crate::style_grants::build(expertise).snapshot();
     let ready = serde_json::to_value(snap.players[0].tree_ready.as_ref().unwrap()).unwrap();
     ready["kinds"][0].clone()
@@ -1086,4 +1091,69 @@ fn the_smash_effects_need_sim_version_2_in_a_stage_weapon() {
             "{issues:?}"
         );
     }
+}
+
+/// A tick after load allocates and frees what it did without the dormant kinds, and an idle tick
+/// nothing (T1b): nothing a fold holds is read per tick. The kinds are built without the pack
+/// check; the style is picked as a player would (`TreePick`), then a script presses and idles.
+/// (A `harvest` smash effect would replace the Hammer's own base effect, so it sits in the
+/// simulation test, which removes the base's.)
+#[test]
+fn a_style_naming_the_dormant_kinds_allocates_as_one_naming_none() {
+    use stella_rain_core::id::PlayerIdx;
+    use stella_rain_core::input::{EquipAction, Input};
+    let run = |kinds: Vec<Value>| {
+        let mut e = crate::style_grants::build(hammer_expertise(kinds));
+        e.act(PlayerIdx::SOLO, EquipAction::TreePick { option: 0 })
+            .expect("a pick");
+        let mut seen = Vec::new();
+        let mut hashes = Vec::new();
+        let mut tick = |e: &mut stella_rain_core::engine::Engine, input: Input| {
+            let counts = crate::alloc::counted3(|| {
+                e.step(&[input, Input::default(), Input::default()]);
+            });
+            seen.push(format!("{counts:?}"));
+            hashes.push(e.state_hash());
+        };
+        for _ in 0..80 {
+            tick(&mut e, Input::default());
+        }
+        for _ in 0..4 {
+            tick(
+                &mut e,
+                Input {
+                    main: true,
+                    ..Input::default()
+                },
+            );
+            for _ in 0..20 {
+                tick(&mut e, Input::default());
+            }
+            tick(
+                &mut e,
+                Input {
+                    smash: true,
+                    ..Input::default()
+                },
+            );
+            for _ in 0..30 {
+                tick(&mut e, Input::default());
+            }
+        }
+        for _ in 0..120 {
+            tick(&mut e, Input::default());
+        }
+        (seen, hashes)
+    };
+    let (none_seen, none_hashes) = run(vec![gauge()]);
+    let named = run(vec![with(gauge(), "per_soul", json!(5)), apply(), tune()]);
+    assert_eq!(named.1, none_hashes, "the same hash every tick");
+    assert_eq!(named.0, none_seen, "the same allocations every tick");
+    let idle = &named.0[named.0.len() - 120..];
+    let zero = "Allocs { allocs: 0, reallocs: 0, frees: 0 }";
+    assert!(
+        idle.iter().all(|c| c == zero),
+        "an idle tick allocates nothing: {:?}",
+        idle.iter().find(|c| *c != zero)
+    );
 }

@@ -956,14 +956,14 @@ fn a_savepoint_keeps_the_knockdown_bit() {
 }
 
 fn restored_rig(a: &Rig, setup: &Setup) -> Rig {
-    let pack = setup.pack();
+    let content = setup.content();
     let run = RunSetup {
         mode: "time_limit".into(),
         weapon: "giant_sword".into(),
         seed: 20_261_123,
         ..RunSetup::default()
     };
-    let fresh = Engine::start_party_with(&run, pack.content(), 1).expect("a run");
+    let fresh = Engine::start_party_with(&run, &content, 1).expect("a run");
     let bytes = crate::savepoint::encode_state(&a.e);
     let (state, ledger, counted, stats) =
         crate::savepoint::decode_state(&bytes, &fresh).expect("the state decodes");

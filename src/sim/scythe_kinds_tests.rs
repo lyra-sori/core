@@ -284,22 +284,67 @@ fn fed_gauge(per_soul: Option<u32>) -> Value {
     g
 }
 
-/// A fixed script: fill the gauge, spend it on the full-gauge smash, two more combos and a smash,
-/// then idle. Returns the events, the final hash and the rng streams.
-fn play(setup: &Setup) -> (Vec<(u32, DomainEvent)>, u64, String) {
+/// What a played script leaves: the events, the final hash, the rng streams, and how often the
+/// giant trigger started and a counter bonus was taken.
+struct Played {
+    log: Vec<(u32, DomainEvent)>,
+    hash: u64,
+    rng: String,
+    triggers: usize,
+    counters: usize,
+}
+
+/// A fixed script: fill the gauge, spend it on the full-gauge smash, take a counter (the window
+/// opened by hand, then the dash-branch step pressed), two more combos and a smash, then idle. The
+/// run is then written to a savepoint and restored: the copy hashes alike and, played on, hashes
+/// alike every tick.
+fn play(setup: &Setup) -> Played {
     let mut r = rig(setup, 2);
     r.walk("AB", 60);
     r.reset_combo();
     r.walk("AAB", 60);
     r.reset_combo();
+    {
+        let p = &mut st(&mut r.e).players[slot(0)];
+        p.combat.counter_window = 30;
+        p.combo.dash_strike_left = 1_000;
+    }
+    r.tick(press(false));
+    st(&mut r.e).players[slot(0)].combo.dash_strike_left = 0;
+    r.idle(60);
+    r.reset_combo();
     r.walk("AB", 120);
-    let hash = r.e.state_hash();
-    let rng = format!("{:?}", st(&mut r.e).rng);
-    (r.log, hash, rng)
+    let mut b = restored_rig(&r, setup);
+    assert_eq!(r.e.state_hash(), b.e.state_hash(), "restored");
+    for tick in 0..40 {
+        r.tick(Input::default());
+        b.tick(Input::default());
+        assert_eq!(r.e.state_hash(), b.e.state_hash(), "restored, tick {tick}");
+    }
+    let count = |f: fn(&DomainEvent) -> bool| r.log.iter().filter(|(_, e)| f(e)).count();
+    Played {
+        triggers: count(|e| matches!(e, DomainEvent::TriggerStarted { .. })),
+        counters: count(|e| matches!(e, DomainEvent::CounterBonusTaken { .. })),
+        hash: r.e.state_hash(),
+        rng: format!("{:?}", st(&mut r.e).rng),
+        log: r.log,
+    }
+}
+
+/// The same events, hash and streams: nothing a dormant kind names moved a thing.
+fn same(named: &Played, none: &Played) {
+    assert_eq!(named.log, none.log, "the same events");
+    assert_eq!(named.hash, none.hash, "the same final hash");
+    assert_eq!(named.rng, none.rng, "the same streams");
+    assert_eq!(
+        (named.triggers, named.counters),
+        (none.triggers, none.counters)
+    );
 }
 
 /// A style naming every dormant kind plays as one naming none: no state, hash or event moves
 /// (ADR-SIM-9 point 5). The dormant kinds are built without the pack check, which refuses them.
+/// Each scenario shows the rules it sits beside do fire, so the comparison is never vacuous.
 #[test]
 fn a_style_naming_the_dormant_kinds_plays_as_one_naming_none() {
     assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 19);
@@ -312,14 +357,20 @@ fn a_style_naming_the_dormant_kinds_plays_as_one_naming_none() {
     let named = Setup::new(vec![fed_gauge(Some(5)), harvest, status_apply, status_tune])
         .smash_effect(Value::Null)
         .unchecked();
-    let (log, hash, rng) = play(&none);
-    assert!(!log.is_empty(), "the script does something");
-    let (named_log, named_hash, named_rng) = play(&named);
-    assert_eq!(named_log, log, "the same events");
-    assert_eq!(named_hash, hash, "the same final hash");
-    assert_eq!(named_rng, rng, "the same streams");
+    let base = play(&none);
+    assert!(!base.log.is_empty(), "the script does something");
+    same(&play(&named), &base);
 
-    // The trigger's and the counter's dormant effects, beside the effects that run.
+    // An `apply_row` smash effect in place of the base's none.
+    let apply_row = json!({ "type": "smash_effect",
+        "effect": { "type": "apply_row", "row": "lull", "stacks": 2 } });
+    let named = Setup::new(vec![fed_gauge(None), apply_row])
+        .smash_effect(Value::Null)
+        .unchecked();
+    same(&play(&named), &base);
+
+    // The trigger's and the counter's dormant effects, beside the effects that run: the full-gauge
+    // trigger starts and the counter is taken.
     let live = |extra: Vec<Value>| {
         let mut effects = vec![json!({ "type": "range_pct", "pct": 10 })];
         effects.extend(extra);
@@ -344,9 +395,30 @@ fn a_style_naming_the_dormant_kinds_plays_as_one_naming_none() {
     ])
     .smash_effect(Value::Null)
     .unchecked();
-    let (log, hash, rng) = play(&none);
-    let (named_log, named_hash, named_rng) = play(&named);
-    assert_eq!(named_log, log, "the same events");
-    assert_eq!(named_hash, hash, "the same final hash");
-    assert_eq!(named_rng, rng, "the same streams");
+    let base = play(&none);
+    assert!(base.triggers > 0, "the full-gauge trigger starts");
+    assert!(base.counters > 0, "the counter bonus is taken");
+    same(&play(&named), &base);
+
+    // A trigger that names `start: counter`, with no gauge to start it, and `harvest_on_kill`:
+    // the counter is taken and nothing starts the trigger, as before the start existed.
+    let counter_start = |start: bool, extra: Vec<Value>| {
+        let mut t = live(vec![]);
+        if start {
+            t["start"] = json!("counter");
+        }
+        Setup::new(vec![t, bonus(extra)])
+            .smash_effect(Value::Null)
+            .unchecked()
+    };
+    let base = play(&counter_start(false, vec![]));
+    assert!(base.counters > 0, "the counter bonus is taken");
+    assert_eq!(base.triggers, 0, "no gauge starts the trigger");
+    same(
+        &play(&counter_start(
+            true,
+            vec![json!({ "type": "harvest_on_kill" })],
+        )),
+        &base,
+    );
 }
