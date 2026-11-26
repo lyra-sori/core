@@ -73,7 +73,29 @@ pub const STYLE_CASES: &[StyleCase] = &[
 
 /// The case of `row`, built from its seeds.
 pub fn generate(row: &StyleCase) -> RunDefinition {
-    unimplemented!("the generator of {}", row.name)
+    use crate::common::equip_run::equipment_setup;
+    use crate::common::run::limited_setup;
+    use crate::party_bot::PartyBot;
+    use crate::run_play::{play_equipment_run_from, play_equipment_run_with};
+    use crate::steer_bot::{charge_input, combo_input};
+    use stella_rain_core::run_setup::RunSetup;
+    // The bot's one-option `Style` offer takes the unlocked style, whatever the seeds.
+    let setup = equipment_setup(RunSetup {
+        weapon: row.weapon.into(),
+        unlocked_styles: Some(vec![row.style.into()]),
+        ..limited_setup(row.seed)
+    });
+    let bot = PartyBot::building(row.bot_seed);
+    let bundled = RunContent::bundled();
+    let commands = match row.steer {
+        Steer::Shared => play_equipment_run_from(&setup, row.ticks, &bot),
+        Steer::Combo => play_equipment_run_with(&setup, bundled, row.ticks, combo_input, &bot),
+        Steer::Charge(level) => {
+            let input = charge_input(level());
+            play_equipment_run_with(&setup, bundled, row.ticks, input, &bot)
+        }
+    };
+    (row.name, setup, None, commands)
 }
 
 /// The first predicate the case in `case` misses of `row`'s promise, or `None`.
