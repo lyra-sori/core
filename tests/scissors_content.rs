@@ -1,0 +1,515 @@
+//! The Giant Scissors in the bundled pack: its registry entry, its plain base tree with the snip
+//! as the second active phase of every smash, its three styles, the Star Chart rows and the text
+//! of its twelve IDs and of the six weapon names (ADR-CONT-1, ADR-CONT-2, ADR-SIM-9). Every test
+//! reads the bundled content.
+
+use crate::common;
+use serde_json::Value;
+use stella_rain_core::engine::Engine;
+use stella_rain_core::event::Press;
+use stella_rain_core::expertise::{Expertise, MAX_STEP_REPEATS, StyleKind};
+use stella_rain_core::input::Input;
+use stella_rain_core::pack::{self, Pack};
+use stella_rain_core::registry::{ENTRIES, Kind, find};
+use stella_rain_core::run_setup::RunSetup;
+use stella_rain_core::weapons::Weapons;
+
+const WEAPON: &str = "giant_scissors";
+const STYLES: [&str; 3] = ["cutting_edge", "twin_blades", "cross_cut"];
+
+fn bundled(name: &str) -> Value {
+    serde_json::from_slice(common::bundled_file(name)).expect(name)
+}
+
+fn tree() -> Value {
+    let file = bundled("weapons");
+    let weapon = file["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["id"] == WEAPON)
+        .expect("the Scissors in the weapons file")
+        .clone();
+    assert_eq!(weapon["trees"].as_array().unwrap().len(), 1);
+    assert_eq!(weapon["trees"][0]["id"], "giant_scissors_base");
+    weapon["trees"][0]["weapon"].clone()
+}
+
+fn expertise() -> Value {
+    bundled("expertise")["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["weapon"] == WEAPON)
+        .expect("the Scissors in the expertise file")
+        .clone()
+}
+
+fn style(id: &str) -> Value {
+    expertise()["styles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == id)
+        .unwrap_or_else(|| panic!("style {id}"))
+        .clone()
+}
+
+fn option(style: &Value, level: &str) -> Value {
+    let list = style[level].as_array().unwrap();
+    assert_eq!(list.len(), 1, "{level} holds one choice");
+    list[0].clone()
+}
+
+fn kinds(v: &Value) -> Vec<String> {
+    v["kinds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| k["type"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// `"AAB"`: two A presses and a B.
+fn step<'a>(tree: &'a Value, path: &str) -> &'a Value {
+    let mut at = &tree["combo"];
+    for (i, c) in path.chars().enumerate() {
+        let key = if c == 'A' { "main" } else { "smash" };
+        at = if i == 0 { &at[key] } else { &at["next"][key] };
+        assert!(at.is_object(), "step {path}");
+    }
+    at
+}
+
+fn phases(step: &Value) -> Vec<Value> {
+    step["attack"]["inline"].as_array().expect("inline").clone()
+}
+
+fn actives(step: &Value) -> Vec<Value> {
+    phases(step)
+        .into_iter()
+        .filter(|p| p["kind"] == "active")
+        .collect()
+}
+
+fn walk_plain(s: &Value, at: &str) {
+    for key in ["charge", "hold", "smash", "size_stacks", "press_factor"] {
+        if key == "smash" {
+            continue;
+        }
+        assert!(s.get(key).is_none(), "{key} on {at}");
+    }
+    for key in ["main", "smash"] {
+        if let Some(n) = s["next"].get(key) {
+            walk_plain(n, &format!("{at}{key}"));
+        }
+    }
+}
+
+#[test]
+fn the_registry_introduces_the_scissors_at_version_2_between_the_hammer_and_the_sword() {
+    assert_eq!(find(ENTRIES, Kind::Weapon, WEAPON).unwrap().introduced, 2);
+    for id in ["giant_hammer", "giant_sword"] {
+        assert_eq!(
+            find(ENTRIES, Kind::Weapon, id).unwrap().introduced,
+            1,
+            "{id}"
+        );
+    }
+    let weapons: Vec<_> = ENTRIES
+        .iter()
+        .filter(|e| e.kind == Kind::Weapon)
+        .map(|e| e.id)
+        .collect();
+    let mut sorted = weapons.clone();
+    sorted.sort();
+    assert_eq!(weapons, sorted);
+    let at = |id| weapons.iter().position(|w| *w == id).unwrap();
+    assert!(at("giant_hammer") < at(WEAPON) && at(WEAPON) < at("giant_sword"));
+}
+
+#[test]
+fn the_weapons_file_lists_the_scissors_second_and_its_base_tree_is_plain() {
+    let w = Weapons::parse(
+        common::bundled_file("weapons"),
+        stella_rain_core::version::Versions::CURRENT,
+    )
+    .expect("the bundled weapons parse");
+    let ids: Vec<_> = w.ids().map(|i| i.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "giant_hammer",
+            "giant_scissors",
+            "giant_sword",
+            "giant_tuna",
+            "giant_umbrella",
+            "giant_yo_yo"
+        ]
+    );
+    let t = tree();
+    for key in ["smash", "size_stacks", "press_factor", "charge", "hold"] {
+        assert!(t.get(key).is_none(), "{key}");
+    }
+    assert_eq!(t["window_ticks"], 40);
+    assert_eq!(t["dash_strike_ticks"], 12);
+    assert_eq!(t["assist_range"], 40960);
+    walk_plain(&t["combo"]["main"], "A");
+    walk_plain(&t["combo"]["smash"], "B");
+    for key in ["main", "smash"] {
+        assert!(t["dash"][key]["attack"]["inline"].is_array(), "dash.{key}");
+        walk_plain(&t["dash"][key], key);
+    }
+}
+
+#[test]
+fn the_five_normals_slash_with_the_planned_shapes_and_carry_no_damage() {
+    // (path, wind_up, radius, half_angle, active, recovery)
+    let want = [
+        ("A", 8, 10240, 20480, 5, 14),
+        ("AA", 8, 11264, 20480, 5, 15),
+        ("AAA", 9, 12288, 20480, 5, 16),
+        ("AAAA", 10, 13312, 20480, 5, 18),
+        ("AAAAA", 12, 14336, 24576, 6, 22),
+    ];
+    let t = tree();
+    for (path, wind, radius, half, active, recovery) in want {
+        let s = step(&t, path);
+        let p = phases(s);
+        assert_eq!(p.len(), 3, "{path}");
+        assert_eq!(p[0]["kind"], "wind_up");
+        assert_eq!(p[0]["ticks"], wind, "{path}");
+        assert_eq!(p[1]["kind"], "active");
+        assert_eq!(p[1]["type"], "slash", "{path}");
+        assert_eq!(p[1]["ticks"], active, "{path}");
+        assert!(p[1].get("damage").is_none(), "{path} has no damage key");
+        assert_eq!(p[1]["hit_box"]["type"], "arc");
+        assert_eq!(p[1]["hit_box"]["radius"], radius, "{path}");
+        assert_eq!(p[1]["hit_box"]["half_angle"], half, "{path}");
+        assert_eq!(p[1]["hit_box"]["offset"]["forward"], 2048);
+        assert_eq!(p[2]["kind"], "recovery");
+        assert_eq!(p[2]["ticks"], recovery, "{path}");
+    }
+}
+
+#[test]
+fn each_smash_sweeps_then_snips_and_only_the_snip_makes_the_elite_vulnerable() {
+    // (path, wind_up, sweep ticks, radius, half_angle, d, snip ticks, length, width, s, recovery)
+    let want = [
+        ("B", 12, 4, 11264, 20480, 10000, 3, 14336, 4096, 16000, 20),
+        ("AB", 13, 4, 12288, 20480, 12000, 3, 15360, 4096, 20000, 22),
+        ("AAB", 14, 4, 13312, 20480, 14000, 3, 16384, 5120, 22000, 24),
+        (
+            "AAAB", 15, 4, 14336, 22528, 16000, 3, 17408, 5120, 26000, 26,
+        ),
+        (
+            "AAAAB", 16, 5, 15360, 22528, 20000, 3, 18432, 6144, 32000, 28,
+        ),
+        (
+            "AAAAAB", 18, 5, 16384, 24576, 26000, 3, 20480, 6144, 42000, 32,
+        ),
+    ];
+    let t = tree();
+    for (path, wind, st, r, half, d, nt, len, width, s, rec) in want {
+        let p = phases(step(&t, path));
+        assert_eq!(p.len(), 4, "{path}");
+        assert_eq!(p[0]["ticks"], wind, "{path}");
+        let (sweep, snip) = (&p[1], &p[2]);
+        assert_eq!(sweep["type"], "slash");
+        assert_eq!(sweep["ticks"], st, "{path}");
+        assert_eq!(sweep["damage"], d, "{path}");
+        assert_eq!(sweep["hit_box"]["type"], "arc");
+        assert_eq!(sweep["hit_box"]["radius"], r, "{path}");
+        assert_eq!(sweep["hit_box"]["half_angle"], half, "{path}");
+        assert!(sweep.get("vulnerable").is_none(), "{path} sweep");
+        assert_eq!(snip["type"], "pierce");
+        assert_eq!(snip["ticks"], nt, "{path}");
+        assert_eq!(snip["damage"], s, "{path}");
+        assert!(s > d, "{path}: the snip is the largest damage");
+        assert_eq!(snip["hit_box"]["type"], "line");
+        assert_eq!(snip["hit_box"]["length"], len, "{path}");
+        assert_eq!(snip["hit_box"]["width"], width, "{path}");
+        assert_eq!(snip["hit_box"]["angle"], 0);
+        assert!(snip.get("keeps_hits").is_none(), "{path}: its own hit list");
+        assert!(snip.get("poise_damage").is_none(), "{path}");
+        assert_eq!(snip["vulnerable"]["pct"], 20, "{path}");
+        assert_eq!(snip["vulnerable"]["ticks"], 120, "{path}");
+        assert_eq!(p[3]["ticks"], rec, "{path}");
+    }
+    // The dash: a closed thrust on A, a snip on B.
+    let dash_main = actives(&t["dash"]["main"]);
+    assert_eq!(dash_main.len(), 1);
+    assert_eq!(dash_main[0]["type"], "pierce");
+    assert!(dash_main[0].get("vulnerable").is_none());
+    let dash_smash = actives(&t["dash"]["smash"]);
+    assert_eq!(dash_smash.len(), 1);
+    assert_eq!(dash_smash[0]["type"], "pierce");
+    assert_eq!(dash_smash[0]["damage"], 14000);
+    assert_eq!(dash_smash[0]["vulnerable"]["pct"], 20);
+    assert_eq!(dash_smash[0]["vulnerable"]["ticks"], 120);
+    // No other phase of the tree names the field.
+    let text = serde_json::to_string(&t).unwrap();
+    assert_eq!(text.matches("\"vulnerable\"").count(), 7);
+}
+
+#[test]
+fn the_x_is_two_crossing_lines_and_the_second_keeps_the_first_ones_hits() {
+    let x = &style("cutting_edge")["kinds"][0]["spend"]["attack"]["inline"];
+    let p = x.as_array().unwrap();
+    assert_eq!(p.len(), 4);
+    assert_eq!(p[0]["ticks"], 14);
+    for (i, right, angle) in [(1, -11585, 11520), (2, 11585, -11520)] {
+        assert_eq!(p[i]["kind"], "active");
+        assert_eq!(p[i]["type"], "slash");
+        assert_eq!(p[i]["damage"], 30000);
+        assert_eq!(p[i]["ticks"], 3);
+        let b = &p[i]["hit_box"];
+        assert_eq!(b["type"], "line");
+        assert_eq!(b["length"], 32768);
+        assert_eq!(b["width"], 4096);
+        assert_eq!(b["offset"]["forward"], -1345);
+        assert_eq!(b["offset"]["right"], right);
+        assert_eq!(b["angle"], angle);
+    }
+    assert!(p[1].get("keeps_hits").is_none());
+    assert_eq!(p[2]["keeps_hits"], true);
+    assert_eq!(p[3]["ticks"], 24);
+}
+
+#[test]
+fn the_expertise_holds_three_styles_with_the_planned_kinds_per_level() {
+    let e = expertise();
+    let ids: Vec<_> = e["styles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, STYLES);
+    for id in STYLES {
+        let s = style(id);
+        assert_eq!(s["effect"], "none");
+        assert_eq!(option(&s, "upgrade_1")["id"], format!("{id}_up_1"));
+        assert_eq!(option(&s, "upgrade_2")["id"], format!("{id}_up_2"));
+        assert_eq!(option(&s, "capstone")["id"], format!("{id}_cap"));
+    }
+    let lv = |id: &str, l: &str| kinds(&option(&style(id), l));
+    assert_eq!(kinds(&style("cutting_edge")), ["gauge", "cull"]);
+    for l in ["upgrade_1", "upgrade_2", "capstone"] {
+        assert_eq!(lv("cutting_edge", l), ["cull"], "{l}");
+    }
+    assert_eq!(kinds(&style("twin_blades")), ["repeat", "proc_factor"]);
+    assert_eq!(lv("twin_blades", "upgrade_1"), ["repeat"]);
+    assert_eq!(lv("twin_blades", "upgrade_2"), ["repeat_range_pct"]);
+    assert_eq!(lv("twin_blades", "capstone"), ["repeat", "repeat"]);
+    assert_eq!(kinds(&style("cross_cut")), ["repeat"]);
+    assert_eq!(lv("cross_cut", "upgrade_1"), ["repeat_breaks_orbs"]);
+    assert_eq!(lv("cross_cut", "upgrade_2"), ["repeat_poise"]);
+    assert_eq!(lv("cross_cut", "capstone"), ["repeat"]);
+    let text = serde_json::to_string(&e).unwrap();
+    for banned in [
+        "replace_step",
+        "step_scale",
+        "smash_effect",
+        "charge_sooner",
+    ] {
+        assert!(!text.contains(banned), "{banned}");
+    }
+    assert_eq!(e["common"], expertise_of("giant_tuna")["common"]);
+    assert_eq!(e["base"], expertise_of("giant_tuna")["base"]);
+}
+
+fn expertise_of(weapon: &str) -> Value {
+    bundled("expertise")["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["weapon"] == weapon)
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn each_style_carries_the_stats_of_the_same_type_of_the_other_weapons() {
+    for (id, like) in [
+        ("cutting_edge", ("giant_sword", "spirit_blade")),
+        ("twin_blades", ("giant_sword", "foresight_counter")),
+        ("cross_cut", ("giant_sword", "judgement_cut")),
+    ] {
+        let other = expertise_of(like.0)["styles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == like.1)
+            .unwrap()["stats"]
+            .clone();
+        assert_eq!(style(id)["stats"], other, "{id}");
+    }
+}
+
+#[test]
+fn the_loaded_pack_holds_seventeen_ids_and_cutting_edge_names_five_cull_effects() {
+    let ex = Expertise::bundled();
+    let w = ex
+        .weapons()
+        .iter()
+        .find(|w| w.weapon.as_str() == WEAPON)
+        .expect("the Scissors' expertise");
+    let mut seen = 0;
+    for s in &w.styles {
+        let all = s
+            .kinds
+            .iter()
+            .chain(s.upgrade_1.iter().flat_map(|o| o.kinds.iter()))
+            .chain(s.upgrade_2.iter().flat_map(|o| o.kinds.iter()))
+            .chain(s.capstone.iter().flat_map(|o| o.kinds.iter()));
+        seen += all.count();
+    }
+    // Cutting Edge 5, Twin Blades 6, Cross-cut 4.
+    assert_eq!(seen, 15, "kinds named");
+    assert_eq!(w.common.len() + 12, 17);
+}
+
+#[test]
+fn twin_blades_folds_aaaaa_to_four_repeats_in_the_loaded_pack() {
+    let loaded = Pack::bundled()
+        .content()
+        .expertise()
+        .weapon(&WEAPON.into())
+        .expect("the Scissors' expertise in the loaded pack")
+        .styles
+        .iter()
+        .find(|s| s.id.as_str() == "twin_blades")
+        .expect("twin_blades in the loaded pack");
+    let repeats_on = |presses: &[Press]| {
+        loaded
+            .kinds
+            .iter()
+            .chain(
+                [&loaded.upgrade_1, &loaded.upgrade_2, &loaded.capstone]
+                    .into_iter()
+                    .flat_map(|l| l.iter().flat_map(|o| o.kinds.iter())),
+            )
+            .filter(|k| matches!(k, StyleKind::Repeat { step, .. } if step.members().iter().any(|m| m == presses)))
+            .count()
+    };
+    assert_eq!(repeats_on(&[Press::Main; 5]), MAX_STEP_REPEATS);
+    assert_eq!(repeats_on(&[Press::Main; 4]), 2);
+    assert_eq!(repeats_on(&[Press::Main, Press::Smash]), 0);
+}
+
+#[test]
+fn the_star_chart_sells_the_weapon_and_each_style() {
+    let chart = bundled("star_chart");
+    let weapon = chart["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["id"] == WEAPON)
+        .expect("the weapon row");
+    assert_eq!(weapon["price"], 12000);
+    let row = chart["styles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["weapon"] == WEAPON)
+        .expect("the style row");
+    let rows: Vec<_> = row["styles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| (s["id"].as_str().unwrap(), s["price"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(rows, STYLES.map(|s| (s, 25000)));
+    assert_eq!(chart["styles"].as_array().unwrap().len(), 6);
+    assert_eq!(chart["weapons"].as_array().unwrap().len(), 6);
+}
+
+fn twelve_ids() -> Vec<String> {
+    STYLES
+        .iter()
+        .flat_map(|s| {
+            [
+                (*s).to_string(),
+                format!("{s}_up_1"),
+                format!("{s}_up_2"),
+                format!("{s}_cap"),
+            ]
+        })
+        .collect()
+}
+
+#[test]
+fn the_twelve_ids_and_six_weapon_names_have_text_in_both_languages_and_are_introduced_at_2() {
+    for locale in ["en", "ko"] {
+        let path = crate::data_root::data_root().join(format!("content/text.{locale}.json"));
+        let table: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        for id in twelve_ids() {
+            let e = &table[format!("expertise/{id}")];
+            let title = e["title"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{locale} {id} title"));
+            let desc = e["description"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{locale} {id} description"));
+            assert!(
+                !title.is_empty() && title.chars().count() <= 32,
+                "{locale} {id}"
+            );
+            assert!(
+                !desc.is_empty() && desc.chars().count() <= 160,
+                "{locale} {id}"
+            );
+        }
+        for w in [
+            "giant_hammer",
+            "giant_scissors",
+            "giant_sword",
+            "giant_tuna",
+            "giant_umbrella",
+            "giant_yo_yo",
+        ] {
+            let e = &table[format!("weapons/{w}")];
+            let title = e["title"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{locale} {w}"));
+            assert!(
+                !title.is_empty() && title.chars().count() <= 32,
+                "{locale} {w}"
+            );
+            assert!(e.get("description").is_none(), "{locale} {w}: title only");
+        }
+    }
+    let file: pack::PackFile = serde_json::from_slice(Pack::BUNDLED).unwrap();
+    let w = file
+        .introduced
+        .expertise
+        .iter()
+        .find(|w| w.weapon.as_str() == WEAPON)
+        .expect("the weapon in the introduced table");
+    for id in twelve_ids() {
+        let e = w
+            .ids
+            .iter()
+            .find(|e| e.id.as_str() == id)
+            .unwrap_or_else(|| panic!("{id}"));
+        assert_eq!(e.sim_version, 2, "{id}");
+    }
+}
+
+#[test]
+fn a_solo_time_limit_run_and_a_trial_with_the_scissors_step_600_ticks() {
+    for mode in ["time_limit", "trial"] {
+        let setup = RunSetup {
+            mode: mode.into(),
+            weapon: WEAPON.into(),
+            sim_version: 2,
+            ..RunSetup::default()
+        };
+        let mut e = Engine::start(&setup).unwrap_or_else(|err| panic!("{mode}: {err:?}"));
+        for _ in 0..600 {
+            e.step(&[Input::default(), Input::default(), Input::default()]);
+        }
+        assert_eq!(e.tick(), 600, "{mode}");
+    }
+}

@@ -490,7 +490,7 @@ fn the_style_lists_have_count_budgets_before_the_file_is_read() {
 }
 
 #[test]
-fn the_accessor_returns_the_rows_and_the_bundled_chart_has_fifteen_style_rows() {
+fn the_accessor_returns_the_rows_and_the_bundled_chart_has_eighteen_style_rows() {
     let chart = parse(&with_styles(json!([hammer_row()]))).expect("a Hammer row");
     assert_eq!(chart.styles().len(), 1);
     assert_eq!(chart.styles()[0].weapon.as_str(), "giant_hammer");
@@ -500,7 +500,7 @@ fn the_accessor_returns_the_rows_and_the_bundled_chart_has_fifteen_style_rows() 
         .map(|s| s.id.as_str())
         .collect();
     assert_eq!(ids, ["crush", "quake"]);
-    // The bundled chart sells three styles for each of the five weapons at 25,000 each.
+    // The bundled chart sells three styles for each of the six weapons at 25,000 each.
     let bundled = Pack::bundled().star_chart().unwrap();
     let rows: Vec<(&str, Vec<(&str, u32)>)> = bundled
         .styles()
@@ -551,6 +551,14 @@ fn the_accessor_returns_the_rows_and_the_bundled_chart_has_fifteen_style_rows() 
                     ("spring_tide", 25_000),
                     ("encore", 25_000),
                     ("down_specialist", 25_000)
+                ]
+            ),
+            (
+                "giant_scissors",
+                vec![
+                    ("cutting_edge", 25_000),
+                    ("twin_blades", 25_000),
+                    ("cross_cut", 25_000)
                 ]
             ),
         ]

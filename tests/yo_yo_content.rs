@@ -118,6 +118,7 @@ fn the_weapons_file_holds_the_yo_yo_with_a_plain_base_tree() {
         ids,
         [
             "giant_hammer",
+            "giant_scissors",
             "giant_sword",
             "giant_tuna",
             "giant_umbrella",
