@@ -342,7 +342,7 @@ fn same(named: &Played, none: &Played) {
     );
 }
 
-/// A style naming every dormant kind plays as one naming none: no state, hash or event moves
+/// A style naming every kind still dormant plays as one naming none: no state, hash or event moves
 /// (ADR-SIM-9 point 5). The dormant kinds are built without the pack check, which refuses them.
 /// Each scenario shows the rules it sits beside do fire, so the comparison is never vacuous.
 #[test]
@@ -367,57 +367,4 @@ fn a_style_naming_the_dormant_kinds_plays_as_one_naming_none() {
         .smash_effect(Value::Null)
         .unchecked();
     same(&play(&named), &base);
-
-    // The trigger's and the counter's dormant effects, beside the effects that run: the full-gauge
-    // trigger starts and the counter is taken.
-    let live = |extra: Vec<Value>| {
-        let mut effects = vec![json!({ "type": "range_pct", "pct": 10 })];
-        effects.extend(extra);
-        json!({ "type": "giant_trigger", "ticks": 600, "effects": effects })
-    };
-    let bonus = |extra: Vec<Value>| {
-        let mut effects = vec![json!({ "type": "damage_pct", "pct": 10 })];
-        effects.extend(extra);
-        json!({ "type": "counter_bonus", "window_ticks": 30, "effects": effects })
-    };
-    let none =
-        Setup::new(vec![fed_gauge(None), live(vec![]), bonus(vec![])]).smash_effect(Value::Null);
-    let named = Setup::new(vec![
-        fed_gauge(None),
-        live(vec![
-            json!({ "type": "speed_pct", "pct": 20 }),
-            json!({ "type": "harvest_extend", "ticks": 12, "max_ticks": 300 }),
-            json!({ "type": "rally", "add_pct": 50, "ticks": 180, "regain_pct": 100 }),
-            json!({ "type": "soul_heal_pct", "pct": 150 }),
-        ]),
-        bonus(vec![json!({ "type": "harvest_on_kill" })]),
-    ])
-    .smash_effect(Value::Null)
-    .unchecked();
-    let base = play(&none);
-    assert!(base.triggers > 0, "the full-gauge trigger starts");
-    assert!(base.counters > 0, "the counter bonus is taken");
-    same(&play(&named), &base);
-
-    // A trigger that names `start: counter`, with no gauge to start it, and `harvest_on_kill`:
-    // the counter is taken and nothing starts the trigger, as before the start existed.
-    let counter_start = |start: bool, extra: Vec<Value>| {
-        let mut t = live(vec![]);
-        if start {
-            t["start"] = json!("counter");
-        }
-        Setup::new(vec![t, bonus(extra)])
-            .smash_effect(Value::Null)
-            .unchecked()
-    };
-    let base = play(&counter_start(false, vec![]));
-    assert!(base.counters > 0, "the counter bonus is taken");
-    assert_eq!(base.triggers, 0, "no gauge starts the trigger");
-    same(
-        &play(&counter_start(
-            true,
-            vec![json!({ "type": "harvest_on_kill" })],
-        )),
-        &base,
-    );
 }

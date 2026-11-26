@@ -770,3 +770,78 @@ fn s9_a_style_change_zeroes_the_extension() {
         .expect("a style pick");
     assert_eq!(count(&mut r), (0, 0));
 }
+
+// ---- No state, no rng, savepoint ----
+
+/// Every name of the reaper form on one style: a counter starts a state that speeds, extends,
+/// rallies and heals more, and a counter kill harvests.
+fn all_names() -> Setup {
+    let trigger = [
+        speed_fx(20),
+        extend_effect(12, 300),
+        own_rally(50, 180, 100),
+        heal_effect(150),
+    ]
+    .concat();
+    counter_setup("counter", trigger, damage_fx(true), vec![soul_gauge(5)])
+}
+
+/// The same style with none of the six names: the full-gauge start and no effect they add.
+fn no_names() -> Setup {
+    counter_setup(
+        "full_gauge",
+        armour(),
+        damage_fx(false),
+        vec![soul_gauge(5)],
+    )
+}
+
+fn reaper_script(setup: &Setup) -> Rig {
+    let mut r = arena(setup, 1, &[1, MAX], 5);
+    take(&mut r, false);
+    for _ in 0..600 {
+        if r.depth() == 0 && !st(&mut r.e).players[ME].combo.running {
+            break;
+        }
+        r.tick_keep(&[0], Input::default());
+    }
+    r.play_keep(&[0], "B", 30);
+    r
+}
+
+#[test]
+fn d1_no_state_no_rng_savepoint() {
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 19);
+    let s = all_names();
+    // A savepoint after an extension, and one after a counter start.
+    let mut after_start = arena(&s, 1, &[MAX], 5);
+    take(&mut after_start, false);
+    assert_eq!(started(&after_start), [300]);
+    let mut after_extension = arena(&s, 1, &[1], 5);
+    take(&mut after_extension, false);
+    for _ in 0..10 {
+        after_extension.tick_keep(&[0], Input::default());
+    }
+    assert!(
+        count(&mut after_extension).1 > 0,
+        "a soul extended the state"
+    );
+    for mut a in [after_start, after_extension] {
+        let mut b = restored_rig(&a, &s);
+        super::harvest_tests::set_heal(&mut b, 5);
+        b.hps = a.hps.clone();
+        assert_eq!(a.e.state_hash(), b.e.state_hash(), "restored");
+        for tick in 0..40 {
+            a.tick_keep(&[0], Input::default());
+            b.tick_keep(&[0], Input::default());
+            assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
+        }
+    }
+    // The four rng streams are those of the script with the names unnamed.
+    let mut named = reaper_script(&s);
+    let mut none = reaper_script(&no_names());
+    assert_eq!(
+        format!("{:?}", st(&mut named.e).rng),
+        format!("{:?}", st(&mut none.e).rng)
+    );
+}
