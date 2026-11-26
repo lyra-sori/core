@@ -878,3 +878,102 @@ fn a_three_player_party_with_the_scissors_steps_300_ticks() {
     }
     assert_eq!(e.tick(), 300);
 }
+
+// ---- The X ----
+
+fn x_phases() -> Value {
+    style("cutting_edge")["kinds"][0]["spend"]["attack"]["inline"].clone()
+}
+
+/// Whether the point `(ahead, right)`, in 1/256 pixel from the player, lies inside the `line`
+/// box (offset, angle, length, width). Only the X's two 45 degree angles are handled: the
+/// direction is `(cos, sin)` in `(ahead, right)`, 46341/65536 each, and the box starts at its
+/// offset and runs `length` along it.
+fn in_line(point: (i64, i64), line: &Value) -> bool {
+    let n = |v: &Value| v.as_i64().unwrap();
+    let angle = n(&line["angle"]);
+    assert_eq!(angle.abs(), 45 * 256, "only the X's 45 degrees");
+    const C: i64 = 46_341;
+    let (dx, dy) = (C, if angle > 0 { C } else { -C });
+    let (px, py) = (n(&line["offset"]["forward"]), n(&line["offset"]["right"]));
+    let (vx, vy) = ((point.0 - px) * 65_536, (point.1 - py) * 65_536);
+    let along = vx * dx + vy * dy;
+    let across = vx * dy - vy * dx;
+    let scale = 65_536 * 65_536;
+    (0..=n(&line["length"]) * scale).contains(&along)
+        && across.abs() <= n(&line["width"]) * scale / 2
+}
+
+#[test]
+fn the_x_crossing_is_covered_by_both_lines_and_the_square_around_it_by_neither() {
+    let p = x_phases();
+    let (a, b) = (&p[1]["hit_box"], &p[2]["hit_box"]);
+    let px = 256_i64;
+    // The crossing, 40 px ahead.
+    assert!(in_line((40 * px, 0), a), "line A");
+    assert!(in_line((40 * px, 0), b), "line B");
+    // The far ends are 90 degrees apart.
+    assert_eq!(
+        a["angle"].as_i64().unwrap() - b["angle"].as_i64().unwrap(),
+        90 * 256
+    );
+    // A point 40 px ahead and 40 px aside is inside the 128-px square and on neither line.
+    for point in [
+        (40 * px, 40 * px),
+        (40 * px, -40 * px),
+        (80 * px, 0),
+        (0, 0),
+    ] {
+        assert!(!in_line(point, a) && !in_line(point, b), "{point:?}");
+    }
+    // A point on one line only: 16 px along A past the crossing.
+    let on_a = (40 * px + 11 * px, 11 * px);
+    assert!(in_line(on_a, a) && !in_line(on_a, b));
+}
+
+fn x_hits(phases: Value) -> usize {
+    use common::{START_X, START_Y};
+    use serde_json::json;
+    let (x, y) = (START_X, START_Y - 40 * 256);
+    let waves = vec![common::wave(
+        1,
+        1,
+        0,
+        common::enemy(1_000_000, common::hold(x, y), json!([])),
+        x,
+        y,
+    )];
+    let weapon = json!({ "inline": {
+        "combo": { "smash": { "attack": { "inline": phases } } },
+        "window_ticks": 30, "assist_range": 0 } });
+    let mut stage = common::armed(
+        common::stage_full(900, Some(common::far_boss()), waves, vec![]),
+        weapon,
+    );
+    stage.sim_version = 2;
+    let mut e = common::bundled_engine(&stage);
+    let log = drive(&mut e, 60, |t| Input {
+        smash: t == 2,
+        ..Input::default()
+    });
+    log.iter()
+        .filter(|(_, ev)| {
+            matches!(
+                ev,
+                DomainEvent::Hit {
+                    player: Some(_),
+                    ..
+                }
+            )
+        })
+        .count()
+}
+
+#[test]
+fn the_crossing_takes_exactly_one_hit_from_the_x_and_two_without_keeps_hits() {
+    assert_eq!(x_hits(x_phases()), 1);
+    // The control: without `keeps_hits` on the second line the same enemy is hit twice.
+    let mut p = x_phases();
+    p[2].as_object_mut().unwrap().remove("keeps_hits").unwrap();
+    assert_eq!(x_hits(p), 2);
+}
