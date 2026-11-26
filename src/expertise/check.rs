@@ -3,8 +3,9 @@
 use super::kind_checks::{
     check_accent, check_area_bonus, check_beat, check_breaker, check_combo_tempo,
     check_counter_bonus, check_cull, check_down_bonus, check_encore, check_gauge,
-    check_giant_trigger, check_knockdown, check_proc_pct, check_smash_damage, check_spirit,
-    check_status_apply, check_status_tune, check_step_len, check_step_once, check_stored_finisher,
+    check_giant_trigger, check_knockdown, check_mark_cap, check_mark_spread, check_proc_pct,
+    check_smash_damage, check_spirit, check_status_apply, check_status_tune, check_step_len,
+    check_step_once, check_stored_finisher,
 };
 use super::types::set_stat_most;
 use super::{
@@ -410,6 +411,8 @@ fn check_level(
             StyleKind::Beat(b) => check_beat(issue, &at, b),
             StyleKind::Accent(a) => check_accent(issue, &at, a),
             StyleKind::StoredFinisher(s) => check_stored_finisher(issue, &at, s),
+            StyleKind::MarkCap(m) => check_mark_cap(issue, &at, m),
+            StyleKind::MarkSpread(m) => check_mark_spread(issue, &at, m),
         }
     }
 }

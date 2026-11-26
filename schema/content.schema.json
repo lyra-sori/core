@@ -677,6 +677,36 @@
         }
       ]
     },
+    "AttackSong": {
+      "additionalProperties": false,
+      "description": "The attack song.",
+      "properties": {
+        "pct": {
+          "description": "The percent more damage: 1 to `MAX_PCT`.",
+          "format": "uint32",
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "step": {
+          "$ref": "#/$defs/StepRef",
+          "description": "The one smash path that plays it: 1 to `MAX_COMBO_DEPTH` presses ending in a smash, a step\nof the weapon's own combo."
+        },
+        "ticks": {
+          "description": "How long it lasts: 1 to `MAX_SONG_TICKS`.",
+          "format": "uint32",
+          "maximum": 3600,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "step",
+        "ticks",
+        "pct"
+      ],
+      "type": "object"
+    },
     "AttackView": {
       "additionalProperties": false,
       "description": "An attack in progress, for the frontend to draw its telegraph and its swing on the\nsame tick that `core` judges them.",
@@ -4887,6 +4917,27 @@
         }
       ]
     },
+    "DoomView": {
+      "additionalProperties": false,
+      "description": "A mark cap's doom, in the compact form a snapshot carries.",
+      "properties": {
+        "delay_ticks": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pct": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "delay_ticks",
+        "pct"
+      ],
+      "type": "object"
+    },
     "DownView": {
       "additionalProperties": false,
       "description": "The downed state of a party player (ADR-SIM-7).",
@@ -6457,6 +6508,26 @@
             "amount"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Each song the player plays adds `amount`.",
+          "properties": {
+            "amount": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "per_song",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "amount"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -7053,6 +7124,27 @@
       ],
       "type": "object"
     },
+    "KillMarksView": {
+      "additionalProperties": false,
+      "description": "A mark cap's marks on a killing detonation, in the compact form a snapshot carries.",
+      "properties": {
+        "radius": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stacks": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "radius",
+        "stacks"
+      ],
+      "type": "object"
+    },
     "KindIndex": {
       "description": "The index of a kind in the run's `KindTable`. It is only meaningful with that run's table:\nkey anything that outlives the run on the ID.",
       "format": "uint16",
@@ -7369,6 +7461,92 @@
         "height"
       ],
       "type": "object"
+    },
+    "MarkEffect": {
+      "description": "What a mark cap adds: a closed list built into `core`, each bounded alone.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A repeat of the burst, `delay_ticks` later at `pct` percent.",
+          "properties": {
+            "delay_ticks": {
+              "format": "uint32",
+              "maximum": 120,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "pct": {
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "doom",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "delay_ticks",
+            "pct"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A detonation on an enemy carrying the content row `row` deals `pct` percent more.",
+          "properties": {
+            "pct": {
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "row": {
+              "$ref": "#/$defs/ContentId"
+            },
+            "type": {
+              "const": "vs_status",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "row",
+            "pct"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A detonation that kills puts `stacks` marks on every enemy within `radius`.",
+          "properties": {
+            "radius": {
+              "format": "uint32",
+              "maximum": 128,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "stacks": {
+              "format": "uint32",
+              "maximum": 10,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "kill_marks",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "radius",
+            "stacks"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "MatchUp": {
       "description": "The match-up a hit got, which the `Hit` event reports.",
@@ -9289,6 +9467,36 @@
         "held",
         "hit",
         "effects"
+      ],
+      "type": "object"
+    },
+    "RegenSong": {
+      "additionalProperties": false,
+      "description": "The regen song.",
+      "properties": {
+        "pct": {
+          "description": "The percent of maximum hit points healed a second: 1 to `MAX_SONG_REGEN_PCT`.",
+          "format": "uint32",
+          "maximum": 10,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "step": {
+          "$ref": "#/$defs/StepRef",
+          "description": "The one smash path that plays it (as `AttackSong.step`)."
+        },
+        "ticks": {
+          "description": "How long it lasts: 1 to `MAX_SONG_TICKS`.",
+          "format": "uint32",
+          "maximum": 3600,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "step",
+        "ticks",
+        "pct"
       ],
       "type": "object"
     },
@@ -11726,6 +11934,54 @@
       ],
       "type": "object"
     },
+    "Songs": {
+      "additionalProperties": false,
+      "description": "A weapon's songs: at least one of the three, on distinct paths (ADR-SIM-9 points 3 and 4,\nADR-SVC-1).",
+      "properties": {
+        "attack": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AttackSong"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The attack song: a percent more damage."
+        },
+        "reach_px": {
+          "default": 0,
+          "description": "How far a song reaches allies up: 0 to `MAX_SONG_REACH_PX` (0: the singer alone).",
+          "format": "uint32",
+          "maximum": 160,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "regen": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RegenSong"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The regen song: a percent of maximum hit points a second."
+        },
+        "speed": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpeedSong"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The speed song: a percent more attack speed."
+        }
+      },
+      "type": "object"
+    },
     "SongsView": {
       "additionalProperties": false,
       "description": "The songs running on a player, each present while its timer runs. Not state, built each frame.",
@@ -11761,6 +12017,36 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "SpeedSong": {
+      "additionalProperties": false,
+      "description": "The speed song.",
+      "properties": {
+        "pct": {
+          "description": "The percent more attack speed: 1 to `MAX_ATTACK_SPEED_PCT`.",
+          "format": "uint32",
+          "maximum": 800,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "step": {
+          "$ref": "#/$defs/StepRef",
+          "description": "The one smash path that plays it (as `AttackSong.step`)."
+        },
+        "ticks": {
+          "description": "How long it lasts: 1 to `MAX_SONG_TICKS`.",
+          "format": "uint32",
+          "maximum": 3600,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "step",
+        "ticks",
+        "pct"
+      ],
       "type": "object"
     },
     "SpinView": {
@@ -12594,6 +12880,16 @@
         },
         "pull": {
           "description": "A smash's pull.",
+          "format": "uint32",
+          "maximum": 10000,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "sleep": {
+          "description": "What a sleep a regular enemy would take adds to an elite's or the boss's stagger gauge\ninstead. Read at `sim_version` 2; absent: nothing. Dormant until its rule ships.",
           "format": "uint32",
           "maximum": 10000,
           "minimum": 1,
@@ -13823,6 +14119,12 @@
               "minimum": 0,
               "type": "integer"
             },
+            "per_song": {
+              "description": "The gauge fills this much for each song the player plays, a song that reaches allies\ncounting once; the full-gauge smash's songs fill nothing; absent (0): no rule. At most\n`max`. Dormant until its rule ships.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
             "per_soul": {
               "description": "Each soul the player's harvest raises adds this to the gauge; absent (0): no rule. At most\n`max`. Dormant until its rule ships.",
               "format": "uint32",
@@ -14601,6 +14903,66 @@
             "slots"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The owner marks with normal hits at its own numbers: `cap` is the mark row's stack cap for\nits owner, and the effects say what a detonation does. May be named at any level of a path (a\nlevel only once); a later naming restates `cap`, never lower than the earlier level's, and an\neffect a level lists replaces the same effect of an earlier one. Dormant until its rule\nships. `sim_version` 2 only.",
+          "properties": {
+            "cap": {
+              "description": "The mark row's stack cap for its owner: 1 to `MAX_ROW_STACK_CAP`.",
+              "format": "uint32",
+              "maximum": 10,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "effects": {
+              "description": "What a detonation adds, each variant at most once; 0 to `MAX_MARK_EFFECTS` entries.",
+              "items": {
+                "$ref": "#/$defs/MarkEffect"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "mark_cap",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "cap",
+            "effects"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The mark row's death spread: `count` enemies within `radius` take the marks. Needs a\n`mark_cap` at or before its level. Dormant until its rule ships. `sim_version` 2 only.",
+          "properties": {
+            "count": {
+              "description": "The enemies a dying marked enemy passes its marks to: 1 to `MAX_SPREAD_COUNT`.",
+              "format": "uint32",
+              "maximum": 4,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "radius": {
+              "description": "How far from it: 1 to `MAX_STATUS_RADIUS_PX`.",
+              "format": "uint32",
+              "maximum": 128,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "mark_spread",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "count",
+            "radius"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -15258,6 +15620,82 @@
             "type",
             "step",
             "slots"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The owner marks with normal hits up to `cap` stacks, with the effects it names.",
+          "properties": {
+            "cap": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "doom": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DoomView"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "kill_marks": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/KillMarksView"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "const": "mark_cap",
+              "type": "string"
+            },
+            "vs_status": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/VsStatusView"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "cap"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A dying marked enemy passes its marks to `count` enemies within `radius`.",
+          "properties": {
+            "count": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "radius": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "mark_spread",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "count",
+            "radius"
           ],
           "type": "object"
         },
@@ -16472,6 +16910,25 @@
       ],
       "type": "object"
     },
+    "VsStatusView": {
+      "additionalProperties": false,
+      "description": "A mark cap's bonus against a status row, in the compact form a snapshot carries.",
+      "properties": {
+        "pct": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "row": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "row",
+        "pct"
+      ],
+      "type": "object"
+    },
     "VulnerablePcts": {
       "additionalProperties": false,
       "description": "What a control adds to the target's damage taken as `vulnerable`, in percent, by the kind of\ncontrol that landed. Only the stun for now; the other controls add their own key later.",
@@ -16663,6 +17120,17 @@
             }
           ],
           "description": "What every hit of a smash (a step reached by `smash`) adds, in the dash branch too; none\nwhen absent."
+        },
+        "songs": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Songs"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The base tree's songs: three named buffs, each played by one smash path of the tree, and\nhow far a song reaches allies. A path's buff, never a `SmashEffect`. Dormant until its\nrule ships. `sim_version` 2 only."
         },
         "window_ticks": {
           "description": "Ticks the combo keeps its place after a step's recovery has run out with no press\nbuffered; a press within them takes the next step, after them it starts from the root.",

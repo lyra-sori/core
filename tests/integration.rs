@@ -201,6 +201,7 @@ mod style_grants;
 mod style_harvest;
 mod style_observable_events;
 mod style_recorder_kinds;
+mod style_recorder_kinds_b;
 mod style_repeat_poise;
 mod style_scythe_kinds;
 mod style_smash_damage;

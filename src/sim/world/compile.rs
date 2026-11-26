@@ -2,9 +2,9 @@
 
 use super::grants::{
     any_step, collect_bleeds, grant_accents, grant_areas, grant_beats, grant_breakers,
-    grant_counters, grant_culls, grant_downs, grant_encores, grant_gauges, grant_repeat_breaks,
-    grant_repeat_poises, grant_repeat_size_stacks, grant_spirits, grant_statuses, grant_storeds,
-    grant_tempos, grant_triggers, grant_weapons,
+    grant_counters, grant_culls, grant_downs, grant_encores, grant_gauges, grant_marks,
+    grant_repeat_breaks, grant_repeat_poises, grant_repeat_size_stacks, grant_spirits,
+    grant_statuses, grant_storeds, grant_tempos, grant_triggers, grant_weapons, songs_fold,
 };
 use super::{
     AgentDefs, BossDef, BossIndex, HordeDefs, HordeSpec, ProgramIndex, RangedPool, Tuning, World,
@@ -168,6 +168,11 @@ impl World {
         let grant_beats = grant_beats(main, weapon.as_ref(), content);
         let grant_accents = grant_accents(main, weapon.as_ref(), content);
         let grant_storeds = grant_storeds(main, weapon.as_ref(), content);
+        let weapon_songs = weapon
+            .as_ref()
+            .and_then(|w| w.songs.as_ref())
+            .map(songs_fold);
+        let grant_marks = grant_marks(main, weapon.as_ref(), content);
         let grant_encores = grant_encores(main, weapon.as_ref(), content);
         let grant_downs = grant_downs(main, weapon.as_ref(), content);
         let grant_culls = grant_culls(main, weapon.as_ref(), content);
@@ -252,6 +257,9 @@ impl World {
             grant_beats,
             has_accent: grant_accents.iter().any(Option::is_some),
             grant_accents,
+            songs: weapon_songs,
+            has_marks: grant_marks.iter().any(Option::is_some),
+            grant_marks,
             has_stored: grant_storeds.iter().any(Option::is_some),
             grant_storeds,
             has_encore: grant_encores.iter().any(Option::is_some),

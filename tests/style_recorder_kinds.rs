@@ -18,6 +18,16 @@ fn beat() -> Value {
         "effects": [ { "type": "song_ticks", "ticks": 60 }, { "type": "song_below" } ] })
 }
 
+/// A beat that names no song effect: the pack's songs cross-check leaves it to the guard.
+fn beat_plain() -> Value {
+    with(beat(), "effects", json!([]))
+}
+
+/// A stored finisher with no `song_pct`, for the same reason.
+fn stored_plain() -> Value {
+    without(stored(), "song_pct")
+}
+
 fn accent() -> Value {
     json!({ "type": "accent", "every": 4, "counts": "on_beat", "range_pct": 60,
         "stagger_pct": 100,
@@ -540,20 +550,20 @@ fn this_tasks_four_names_are_dormant_and_listed_once() {
 #[test]
 fn a_pack_naming_a_recorder_kind_is_refused_at_its_path() {
     let cases = [
-        (vec![beat()], "[0]", "the kind beat is not built yet"),
+        (vec![beat_plain()], "[0]", "the kind beat is not built yet"),
         (
-            vec![beat(), accent()],
+            vec![beat_plain(), accent()],
             "[1]",
             "the kind accent is not built yet",
         ),
         (
-            vec![gauge(), stored()],
+            vec![gauge(), stored_plain()],
             "[1]",
             "the kind stored_finisher is not built yet",
         ),
         (
             vec![
-                beat(),
+                beat_plain(),
                 tempo(vec![
                     json!({ "type": "speed_pct", "pct": 5 }),
                     json!({ "type": "on_beat_only" }),

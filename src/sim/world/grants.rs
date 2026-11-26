@@ -654,16 +654,10 @@ pub(in crate::sim) fn accent_fold(g: &mut Option<AccentGrant>, a: &crate::expert
     }
 }
 
-/// `s` laid over `g`: the first naming's step stays, `slots` is the larger, the flags stay on once
-/// named and `song_pct` replaces. A step that is not one path names nothing.
-pub(in crate::sim) fn stored_fold(
-    g: &mut Option<StoredGrant>,
-    s: &crate::expertise::StoredFinisher,
-) {
+/// A path of presses in the bit form of `StoredStep`: the first press in bit 0, 1 for a smash,
+/// and its depth, both held to `MAX_COMBO_DEPTH` presses.
+pub(in crate::sim) fn step_bits(presses: &[crate::event::Press]) -> (u32, u8) {
     use crate::event::Press;
-    let crate::expertise::StepRef::Path(presses) = &s.step else {
-        return;
-    };
     let depth = presses.len().min(MAX_COMBO_DEPTH as usize);
     let path = presses
         .iter()
@@ -672,10 +666,23 @@ pub(in crate::sim) fn stored_fold(
         .fold(0u32, |bits, (i, p)| {
             bits | (u32::from(*p == Press::Smash) << i)
         });
+    (path, u8::try_from(depth).unwrap_or(u8::MAX))
+}
+
+/// `s` laid over `g`: the first naming's step stays, `slots` is the larger, the flags stay on once
+/// named and `song_pct` replaces. A step that is not one path names nothing.
+pub(in crate::sim) fn stored_fold(
+    g: &mut Option<StoredGrant>,
+    s: &crate::expertise::StoredFinisher,
+) {
+    let crate::expertise::StepRef::Path(presses) = &s.step else {
+        return;
+    };
+    let (path, depth) = step_bits(presses);
     let slots = u8::try_from(s.slots.clamp(1, u32::from(MAX_STORED_SLOTS))).unwrap_or(1);
     let grant = g.get_or_insert(StoredGrant {
         path,
-        depth: u8::try_from(depth).unwrap_or(u8::MAX),
+        depth,
         slots,
         counter_lull: false,
         song_pct: 0,
@@ -1532,6 +1539,176 @@ pub(in crate::sim) fn spirit_fold(g: &mut SpiritGrant, sp: &crate::expertise::Sp
     }
 }
 
+/// One song of the base tree's `songs` resolved once: its path in the bit form of `StoredStep`
+/// (the first press in bit 0, 1 for a smash), the ticks and the percent, each inside its cap.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct SongGrant {
+    pub path: u32,
+    pub depth: u8,
+    pub ticks: u16,
+    pub pct: u32,
+}
+
+/// The base tree's songs resolved once, read by no rule yet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct SongsGrant {
+    pub reach_px: u16,
+    pub attack: Option<SongGrant>,
+    pub speed: Option<SongGrant>,
+    pub regen: Option<SongGrant>,
+}
+
+/// The mark spread's numbers, inside their caps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SpreadGrant {
+    pub count: u8,
+    pub radius: u16,
+}
+
+/// A mark cap's `doom` effect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DoomGrant {
+    pub delay_ticks: u16,
+    pub pct: u32,
+}
+
+/// A mark cap's `vs_status` effect: the row is the table index of a content row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct VsStatusGrant {
+    pub row: u8,
+    pub pct: u32,
+}
+
+/// A mark cap's `kill_marks` effect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct KillMarksGrant {
+    pub radius: u16,
+    pub stacks: u8,
+}
+
+/// A style's marks resolved once along its path, read by no rule yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct MarkGrant {
+    pub cap: u8,
+    pub spread: Option<SpreadGrant>,
+    pub doom: Option<DoomGrant>,
+    pub vs_status: Option<VsStatusGrant>,
+    pub kill_marks: Option<KillMarksGrant>,
+}
+
+/// The songs of the run's base weapon, folded and clamped (ADR-SVC-1): each song's path in the
+/// bit form of `StoredStep`, its ticks held to 1 to `MAX_SONG_TICKS` and its percent to its own
+/// cap. A song whose step is not one path names nothing.
+pub(in crate::sim) fn songs_fold(songs: &crate::weapon::Songs) -> SongsGrant {
+    use crate::expertise::StepRef;
+    use crate::weapon::{MAX_SONG_REACH_PX, MAX_SONG_REGEN_PCT};
+    let song = |step: &StepRef, ticks: u32, pct: u32, max_pct: u32| {
+        let StepRef::Path(presses) = step else {
+            return None;
+        };
+        let (path, depth) = step_bits(presses);
+        Some(SongGrant {
+            path,
+            depth,
+            ticks: u16::try_from(ticks.clamp(1, u32::from(MAX_SONG_TICKS)))
+                .unwrap_or(MAX_SONG_TICKS),
+            pct: pct.min(max_pct),
+        })
+    };
+    SongsGrant {
+        reach_px: u16::try_from(songs.reach_px.min(MAX_SONG_REACH_PX)).unwrap_or(u16::MAX),
+        attack: songs
+            .attack
+            .as_ref()
+            .and_then(|a| song(&a.step, a.ticks, a.pct, MAX_PCT)),
+        speed: songs
+            .speed
+            .as_ref()
+            .and_then(|a| song(&a.step, a.ticks, a.pct, MAX_ATTACK_SPEED_PCT)),
+        regen: songs
+            .regen
+            .as_ref()
+            .and_then(|a| song(&a.step, a.ticks, a.pct, MAX_SONG_REGEN_PCT)),
+    }
+}
+
+/// `kind` laid over the mark grant `g` holds. A `mark_cap` sets the cap and replaces each effect
+/// it lists (one it does not list stays); a `mark_spread` replaces the spread, and names nothing
+/// while no cap has been named (the owner marks nothing without one). A `vs_status` row that is
+/// missing from the table or is a built-in is skipped (the pack check refuses it first). Every
+/// number is clamped again; any other kind changes nothing.
+pub(in crate::sim) fn mark_fold(
+    g: &mut Option<MarkGrant>,
+    kind: &StyleKind,
+    rows: &[crate::statuses::StatusRow],
+) {
+    use crate::expertise::{MAX_MARK_EFFECTS, MAX_REPEAT_AFTER_TICKS, MarkEffect};
+    use crate::statuses::{MAX_ROW_STACK_CAP, MAX_SPREAD_COUNT, MAX_STATUS_RADIUS_PX};
+    let small = |n: u32, max: u8| u8::try_from(n.clamp(1, u32::from(max))).unwrap_or(max);
+    let wide = |n: u32, max: u32| u16::try_from(n.clamp(1, max)).unwrap_or(u16::MAX);
+    match kind {
+        StyleKind::MarkCap(m) => {
+            let grant = g.get_or_insert(MarkGrant {
+                cap: 1,
+                spread: None,
+                doom: None,
+                vs_status: None,
+                kill_marks: None,
+            });
+            grant.cap = small(m.cap, MAX_ROW_STACK_CAP);
+            for e in m.effects.iter().take(MAX_MARK_EFFECTS) {
+                match e {
+                    MarkEffect::Doom { delay_ticks, pct } => {
+                        grant.doom = Some(DoomGrant {
+                            delay_ticks: wide(*delay_ticks, MAX_REPEAT_AFTER_TICKS),
+                            pct: (*pct).clamp(1, MAX_PCT),
+                        });
+                    }
+                    MarkEffect::VsStatus { row, pct } => {
+                        let at = rows
+                            .iter()
+                            .position(|r| r.id.as_str() == row.as_str())
+                            .filter(|i| *i >= crate::limits::MAX_BUILTIN_SLOTS)
+                            .and_then(|i| u8::try_from(i).ok());
+                        if let Some(row) = at {
+                            grant.vs_status = Some(VsStatusGrant {
+                                row,
+                                pct: (*pct).clamp(1, MAX_PCT),
+                            });
+                        }
+                    }
+                    MarkEffect::KillMarks { radius, stacks } => {
+                        grant.kill_marks = Some(KillMarksGrant {
+                            radius: wide(*radius, MAX_STATUS_RADIUS_PX),
+                            stacks: small(*stacks, MAX_ROW_STACK_CAP),
+                        });
+                    }
+                }
+            }
+        }
+        StyleKind::MarkSpread(sp) => {
+            if let Some(grant) = g.as_mut() {
+                grant.spread = Some(SpreadGrant {
+                    count: small(sp.count, MAX_SPREAD_COUNT),
+                    radius: wide(sp.radius, MAX_STATUS_RADIUS_PX),
+                });
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The marks of each style and place of its path (see `grant_along`), `vs_status` rows resolved
+/// against the run's statuses table.
+pub(super) fn grant_marks(
+    main: &WeaponRef<Weapon>,
+    base: Option<&Weapon>,
+    content: &RunContent,
+) -> Vec<Option<MarkGrant>> {
+    let rows = content.statuses().rows();
+    grant_along(main, base, content, |grant, k| mark_fold(grant, k, rows))
+}
+
 /// `g` with every number inside its cap.
 pub(in crate::sim) fn clamped(g: &Gauge) -> Gauge {
     let max = g.max.clamp(1, MAX_WEAPON_GAUGE);
@@ -1544,6 +1721,7 @@ pub(in crate::sim) fn clamped(g: &Gauge) -> Gauge {
         spend: g.spend.clone(),
         per_rune: g.per_rune.min(max),
         per_soul: g.per_soul.min(max),
+        per_song: g.per_song.min(max),
         outer_half_pct: g.outer_half_pct.min(MAX_PCT),
         per_smash_hit: g.per_smash_hit.min(max),
         smash_cap: g.smash_cap.min(max),
