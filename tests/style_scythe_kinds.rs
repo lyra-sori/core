@@ -580,12 +580,15 @@ fn smash_effect(effect: Value) -> Value {
 }
 
 #[test]
-fn only_the_harvest_names_are_shipped_and_every_name_is_listed_once() {
+fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
     assert_eq!(DormantName::ALL.len(), 15);
     for (i, a) in DormantName::ALL.iter().enumerate() {
+        // The harvest soul, the status row engine and the reaper form have shipped.
         let ships = matches!(
             a.tag(),
-            "smash_effect.harvest"
+            "status_apply"
+                | "smash_effect.apply_row"
+                | "smash_effect.harvest"
                 | "gauge.per_soul"
                 | "giant_trigger.speed_pct"
                 | "giant_trigger.harvest_extend"
@@ -650,19 +653,32 @@ fn a_pack_naming_a_dormant_kind_is_refused_at_its_path() {
             .unwrap();
         (pack, k.replace("weapons[0]", &format!("weapons[{at}]")))
     };
-    let cases = [
-        (apply(), "", "the kind status_apply is not built yet"),
-        (tune(), "", "the kind status_tune is not built yet"),
-        (
-            smash_effect(json!({ "type": "apply_row", "row": "lull", "stacks": 1 })),
-            ".effect",
-            "the effect apply_row is not built yet",
-        ),
-    ];
+    let cases = [(tune(), "", "the kind status_tune is not built yet")];
     for (kind, tail, message) in cases {
         let (pack, base) = hammer(kind);
         pack_has(&pack, &format!("{base}{tail}"), message);
     }
+}
+
+/// The shipped kinds load when the table holds the row they name; a row the table lacks is still
+/// refused at `.row`.
+#[test]
+fn a_pack_naming_the_shipped_kinds_with_a_table_row_loads() {
+    let apply_row = smash_effect(json!({ "type": "apply_row", "row": "infection", "stacks": 1 }));
+    for kind in [apply(), apply_row] {
+        let pack = with_infection(hammer_pack(vec![kind]));
+        Pack::from_bytes(&serde_json::to_vec(&pack).unwrap()).expect("the pack loads");
+    }
+    let k = "$.weapons[0].styles[0].kinds[0].row";
+    let missing = with(apply(), "row", json!("no_such_row"));
+    let pack = with_infection(hammer_pack(vec![missing]));
+    let issues = issues_in(&pack, "expertise");
+    assert!(
+        issues
+            .iter()
+            .any(|(p, m)| p.ends_with(".kinds[0].row") && m.contains("not a content row")),
+        "{k}: {issues:?}"
+    );
 }
 
 /// The harvest soul has shipped: the effect and the gauge's `per_soul` load at `sim_version` 2
@@ -708,29 +724,28 @@ fn the_reaper_forms_names_load_in_a_style() {
     pack_lacks(&pack, "is not built yet");
 }
 
+/// Both smash effects have shipped, so a base tree's `smash` naming either loads (the table is
+/// not known to the weapons file; `apply_row`'s row is checked where a style names it).
 #[test]
-fn a_base_trees_smash_naming_a_dormant_effect_is_refused() {
+fn a_base_trees_smash_naming_a_shipped_effect_loads() {
     let mut v: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
-    v["weapons"]["weapons"][0]["trees"][0]["weapon"]["smash"] =
-        json!({ "type": "apply_row", "row": "lull", "stacks": 1 });
-    let issues = issues_in(&v, "weapons");
-    assert!(
-        issues.iter().any(|(p, m)| p.ends_with(".smash")
-            && p.starts_with("$.weapons[0].trees[0].weapon")
-            && m.contains("the effect apply_row is not built yet")),
-        "{issues:?}"
-    );
-    // The shipped harvest loads in a base tree.
-    v["weapons"]["weapons"][0]["trees"][0]["weapon"]["smash"] = json!({ "type": "harvest" });
-    let issues = issues_in(&v, "weapons");
-    assert!(
-        !issues.iter().any(|(_, m)| m.contains("is not built yet")),
-        "{issues:?}"
-    );
+    for effect in [
+        json!({ "type": "apply_row", "row": "lull", "stacks": 1 }),
+        json!({ "type": "harvest" }),
+    ] {
+        v["weapons"]["weapons"][0]["trees"][0]["weapon"]["smash"] = effect;
+        let issues = issues_in(&v, "weapons");
+        assert!(
+            !issues.iter().any(|(_, m)| m.contains("is not built yet")),
+            "{issues:?}"
+        );
+    }
 }
 
+/// A stage's inline weapon naming a shipped effect is accepted at `sim_version` 2; a stage's
+/// inline weapon is not cross-checked against the statuses table (an unknown row applies nothing).
 #[test]
-fn a_stages_inline_weapon_naming_a_dormant_effect_is_refused() {
+fn a_stages_inline_weapon_naming_a_shipped_effect_loads() {
     use crate::common::*;
     let weapon = |effect: Value| {
         json!({ "inline": {
@@ -738,39 +753,18 @@ fn a_stages_inline_weapon_naming_a_dormant_effect_is_refused() {
             "window_ticks": 30, "assist_range": 0, "smash": effect,
         } })
     };
-    // The shipped harvest loads at `sim_version` 2 in a stage's inline weapon.
-    let mut stage = armed(
-        stage_full(600, Some(far_boss()), vec![], vec![]),
-        weapon(json!({ "type": "harvest" })),
-    );
-    stage.sim_version = 2;
-    if let Err(Error::Invalid(issues)) = stella_rain_core::validate::validate(&stage) {
-        assert!(
-            !issues
-                .iter()
-                .any(|i| i.message.contains("is not built yet")),
-            "{issues:?}"
+    for effect in [
+        json!({ "type": "harvest" }),
+        json!({ "type": "apply_row", "row": "lull", "stacks": 1 }),
+    ] {
+        let mut stage = armed(
+            stage_full(600, Some(far_boss()), vec![], vec![]),
+            weapon(effect.clone()),
         );
+        stage.sim_version = 2;
+        let got = stella_rain_core::validate::validate(&stage);
+        assert!(got.is_ok(), "{effect}: {got:?}");
     }
-    // `apply_row` is still refused, once, at the weapon's `smash`.
-    let mut stage = armed(
-        stage_full(600, Some(far_boss()), vec![], vec![]),
-        weapon(json!({ "type": "apply_row", "row": "lull", "stacks": 1 })),
-    );
-    stage.sim_version = 2;
-    let Err(Error::Invalid(issues)) = stella_rain_core::validate::validate(&stage) else {
-        panic!("the stage is refused");
-    };
-    let found: Vec<_> = issues
-        .iter()
-        .filter(|i| i.message.contains("is not built yet"))
-        .collect();
-    assert_eq!(found.len(), 1, "{issues:?}");
-    assert!(
-        found[0].path.starts_with("$.player.weapon") && found[0].path.ends_with(".smash"),
-        "{:?}",
-        found[0].path
-    );
 }
 
 #[test]
@@ -1106,19 +1100,10 @@ fn the_smash_effects_need_sim_version_2_in_a_stage_weapon() {
                 && i.message.contains(word)),
             "{word}: {issues:?}"
         );
-        // And at version 2 the same weapon is refused, if at all, only by the dormant guard: the
-        // shipped harvest loads, `apply_row` is still refused.
+        // And at version 2 the same weapon loads: both effects have shipped.
         stage.sim_version = 2;
-        match stella_rain_core::validate::validate(&stage) {
-            Ok(()) => assert_eq!(word, "harvest needs sim_version 2", "{word} loads"),
-            Err(Error::Invalid(issues)) => assert!(
-                !issues
-                    .iter()
-                    .any(|i| i.message.contains("needs sim_version 2")),
-                "{issues:?}"
-            ),
-            Err(e) => panic!("{e:?}"),
-        }
+        let got = stella_rain_core::validate::validate(&stage);
+        assert!(got.is_ok(), "{word}: {got:?}");
     }
 }
 
