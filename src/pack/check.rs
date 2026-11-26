@@ -685,6 +685,18 @@ pub(super) fn check_style_grants(
                         }
                         // A tune changes no step.
                         StyleKind::StatusTune(_) => continue,
+                        // The beat and the accent change no step.
+                        StyleKind::Beat(_) | StyleKind::Accent(_) => continue,
+                        // The stored step must reach a step of the tree.
+                        StyleKind::StoredFinisher(s) => {
+                            if s.step.members_in(&tree.combo).is_empty() {
+                                issues.push(validate::Issue {
+                                    path: format!("{at}.step"),
+                                    message: "no such step in the weapon's base tree".into(),
+                                });
+                            }
+                            continue;
+                        }
                         // The down bonus changes no step.
                         StyleKind::DownBonusPct { .. } => continue,
                         // Nor does the smash damage percent.

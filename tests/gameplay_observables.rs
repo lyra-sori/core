@@ -179,9 +179,16 @@ pub(crate) fn drop_empty_added_fields(text: &str) -> String {
         .replace(", player: Some(Third) }", " }");
     let text = drop_empty_counter_effects(&text);
     // Derived reads of existing state and constants, by key and never by value.
-    ["max_hp", "out_ticks", "revive_hold_ticks", "revive_range"]
-        .iter()
-        .fold(text, |text, key| drop_field(&text, key))
+    [
+        "max_hp",
+        "out_ticks",
+        "revive_hold_ticks",
+        "revive_range",
+        // The tempo view's flag for a stack only on a beat (the Recorder's `on_beat_only`).
+        "on_beat_only",
+    ]
+    .iter()
+    .fold(text, |text, key| drop_field(&text, key))
 }
 
 /// Removes the empty `effects` list the counter bonus view prints after its window
@@ -250,6 +257,14 @@ fn the_mask_removes_the_trigger_views_defaults() {
     // A trigger that names one of them keeps the whole run printed.
     let named = "end_ring: false, speed_pct: 20, soul_heal_pct: 0, harvest_extend: None, rally: None, start: FullGauge }";
     assert_eq!(drop_empty_added_fields(named), named);
+}
+
+/// O1: the mask removes the tempo view's `on_beat_only` and leaves its other fields.
+#[test]
+fn the_mask_removes_the_tempo_views_on_beat_only() {
+    let before = "ComboTempoPct { max_stacks: 3, pct_per_stack: 5, armour_at_full: false, range_pct_at_full: 0, carry_at_full: false }, X";
+    let after = "ComboTempoPct { max_stacks: 3, pct_per_stack: 5, armour_at_full: false, range_pct_at_full: 0, carry_at_full: false, on_beat_only: false }, X";
+    assert_eq!(drop_empty_added_fields(after), before);
 }
 
 /// O1: the mask removes the new view fields and leaves the text as the Base printed it.

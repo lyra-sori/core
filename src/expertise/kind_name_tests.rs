@@ -55,6 +55,28 @@ fn the_trigger_slots_cover_every_effect() {
     );
 }
 
+/// The once-per-level array of `check_combo_tempo` has a slot for every effect variant.
+#[test]
+fn the_tempo_slots_cover_every_effect() {
+    assert_eq!(
+        tags_of::<super::TempoEffect>().len(),
+        super::kind_checks::TEMPO_EFFECT_KINDS
+    );
+}
+
+/// The once-per-level arrays of `check_beat` and `check_accent` have a slot for every effect.
+#[test]
+fn the_beat_and_accent_slots_cover_every_effect() {
+    assert_eq!(
+        tags_of::<super::BeatEffect>().len(),
+        super::kind_checks::BEAT_EFFECT_KINDS
+    );
+    assert_eq!(
+        tags_of::<super::AccentEffect>().len(),
+        super::kind_checks::ACCENT_EFFECT_KINDS
+    );
+}
+
 /// The once-per-level array of `check_counter_bonus` has a slot for every effect variant.
 #[test]
 fn the_counter_slots_cover_every_effect() {
@@ -64,20 +86,12 @@ fn the_counter_slots_cover_every_effect() {
     );
 }
 
-/// 25 kinds, the newest `status_tune` last (24 before it; the order is the declaration's).
+/// 28 kinds, the newest `stored_finisher` last (the order is the declaration's).
 #[test]
-fn there_are_twenty_five_kinds_and_the_newest_is_status_tune() {
-    assert_eq!(StyleKindName::ALL.len(), 25);
-    assert_eq!(
-        StyleKindName::ALL.last().map(|n| n.tag()),
-        Some("status_tune")
-    );
-    assert_eq!(
-        StyleKindName::ALL[StyleKindName::ALL.len() - 2].tag(),
-        "status_apply"
-    );
-    assert_eq!(
-        StyleKindName::ALL[StyleKindName::ALL.len() - 3].tag(),
-        "repeat_poise"
-    );
+fn there_are_twenty_eight_kinds_and_the_newest_is_stored_finisher() {
+    assert_eq!(StyleKindName::ALL.len(), 28);
+    let tail: Vec<&str> = StyleKindName::ALL[25..].iter().map(|n| n.tag()).collect();
+    assert_eq!(tail, ["beat", "accent", "stored_finisher"]);
+    assert_eq!(StyleKindName::ALL[24].tag(), "status_tune");
+    assert_eq!(StyleKindName::ALL[22].tag(), "repeat_poise");
 }
