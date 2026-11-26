@@ -157,6 +157,9 @@ mod snip_tests;
 #[path = "cull_tests.rs"]
 mod cull_tests;
 
+#[path = "harvest_tests.rs"]
+mod harvest_tests;
+
 #[path = "scythe_kinds_tests.rs"]
 mod scythe_kinds_tests;
 

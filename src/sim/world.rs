@@ -275,6 +275,9 @@ pub(crate) struct World {
     grant_culls: Vec<Option<CullGrant>>,
     /// Some style names a cull: a combo hit on an enemy looks for one only then.
     pub has_cull: bool,
+    /// The base weapon or a style's copy names the smash effect `harvest`: a kill by a smash
+    /// looks for the soul only then.
+    pub has_harvest: bool,
     /// The status applications and tunes each of those copies has (the `status_apply` and
     /// `status_tune` kinds along the path, folded against the statuses table), at the same index;
     /// empty when no style names one.
