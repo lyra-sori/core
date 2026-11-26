@@ -163,6 +163,7 @@ impl World {
         };
         let grant_spirits = grant_spirits(main, weapon.as_ref(), content);
         let grant_counters = grant_counters(main, weapon.as_ref(), content);
+        let has_harvest_on_kill = grant_counters.iter().flatten().any(|g| g.harvest_on_kill);
         let grant_tempos = grant_tempos(main, weapon.as_ref(), content);
         let grant_encores = grant_encores(main, weapon.as_ref(), content);
         let grant_downs = grant_downs(main, weapon.as_ref(), content);
@@ -249,6 +250,7 @@ impl World {
             grant_downs,
             has_cull: grant_culls.iter().any(Option::is_some),
             has_harvest,
+            has_harvest_on_kill,
             grant_culls,
             has_status_row: grant_statuses.iter().any(Option::is_some),
             grant_statuses,

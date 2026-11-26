@@ -227,13 +227,28 @@ pub(super) fn spirit_restart(stage: &World, s: &mut State, me: PlayerIdx) {
 
 /// `me`'s full-gauge smash started its giant trigger: it runs the grant's ticks from now (a second
 /// one while it runs starts the count again) (ADR-SIM-9).
-fn trigger_start(stage: &World, s: &mut State, me: PlayerIdx, events: &mut Vec<DomainEvent>) {
+pub(super) fn trigger_start(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    events: &mut Vec<DomainEvent>,
+) {
     let Some(g) = stage.trigger_of(s, me) else {
         return;
     };
     s.players[me].combat.giant_trigger = g.ticks;
     s.players[me].combat.harvest_extended = 0;
     trigger_started(events, me, g.ticks);
+}
+
+/// Whether `me`'s giant trigger is started by `source`.
+pub(super) fn trigger_starts_from(
+    stage: &World,
+    s: &State,
+    me: PlayerIdx,
+    source: crate::expertise::TriggerStart,
+) -> bool {
+    stage.trigger_of(s, me).is_some_and(|g| g.start == source)
 }
 
 /// One tick of the giant trigger: it ends on the tick it reaches 0, and a trigger that names
@@ -449,7 +464,9 @@ pub(super) fn spend_gauge(
         spirit_raise(stage, s, me, events);
     }
     strike(stage, s, me, attack, 0, aim, events);
-    if stage.has_trigger {
+    if stage.has_trigger
+        && trigger_starts_from(stage, s, me, crate::expertise::TriggerStart::FullGauge)
+    {
         // After the slam's own attack began: the first slam carries none of the state's range or
         // damage (a restart's, made while it runs, does: `strike` reads the field).
         trigger_start(stage, s, me, events);

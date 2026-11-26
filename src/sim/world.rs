@@ -276,6 +276,9 @@ pub(crate) struct World {
     /// The base weapon or a style's copy names the smash effect `harvest`: a kill by a smash
     /// looks for the soul only then.
     pub has_harvest: bool,
+    /// Some style's counter bonus names `harvest_on_kill`: a kill by a taken counter's step looks
+    /// for the soul only then.
+    pub has_harvest_on_kill: bool,
     /// The status applications and tunes each of those copies has (the `status_apply` and
     /// `status_tune` kinds along the path, folded against the statuses table), at the same index;
     /// empty when no style names one.
