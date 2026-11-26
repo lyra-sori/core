@@ -64,20 +64,12 @@ fn the_counter_slots_cover_every_effect() {
     );
 }
 
-/// 25 kinds, the newest `status_tune` last (24 before it; the order is the declaration's).
+/// 28 kinds, the newest `stored_finisher` last (the order is the declaration's).
 #[test]
-fn there_are_twenty_five_kinds_and_the_newest_is_status_tune() {
-    assert_eq!(StyleKindName::ALL.len(), 25);
-    assert_eq!(
-        StyleKindName::ALL.last().map(|n| n.tag()),
-        Some("status_tune")
-    );
-    assert_eq!(
-        StyleKindName::ALL[StyleKindName::ALL.len() - 2].tag(),
-        "status_apply"
-    );
-    assert_eq!(
-        StyleKindName::ALL[StyleKindName::ALL.len() - 3].tag(),
-        "repeat_poise"
-    );
+fn there_are_twenty_eight_kinds_and_the_newest_is_stored_finisher() {
+    assert_eq!(StyleKindName::ALL.len(), 28);
+    let tail: Vec<&str> = StyleKindName::ALL[25..].iter().map(|n| n.tag()).collect();
+    assert_eq!(tail, ["beat", "accent", "stored_finisher"]);
+    assert_eq!(StyleKindName::ALL[24].tag(), "status_tune");
+    assert_eq!(StyleKindName::ALL[22].tag(), "repeat_poise");
 }
