@@ -746,26 +746,25 @@ fn a_stages_inline_weapon_naming_a_dormant_effect_is_refused() {
             "{issues:?}"
         );
     }
-    for effect in [json!({ "type": "apply_row", "row": "lull", "stacks": 1 })] {
-        let mut stage = armed(
-            stage_full(600, Some(far_boss()), vec![], vec![]),
-            weapon(effect),
-        );
-        stage.sim_version = 2;
-        let Err(Error::Invalid(issues)) = stella_rain_core::validate::validate(&stage) else {
-            panic!("the stage is refused");
-        };
-        let found: Vec<_> = issues
-            .iter()
-            .filter(|i| i.message.contains("is not built yet"))
-            .collect();
-        assert_eq!(found.len(), 1, "{issues:?}");
-        assert!(
-            found[0].path.starts_with("$.player.weapon") && found[0].path.ends_with(".smash"),
-            "{:?}",
-            found[0].path
-        );
-    }
+    // `apply_row` is still refused, once, at the weapon's `smash`.
+    let mut stage = armed(
+        stage_full(600, Some(far_boss()), vec![], vec![]),
+        weapon(json!({ "type": "apply_row", "row": "lull", "stacks": 1 })),
+    );
+    stage.sim_version = 2;
+    let Err(Error::Invalid(issues)) = stella_rain_core::validate::validate(&stage) else {
+        panic!("the stage is refused");
+    };
+    let found: Vec<_> = issues
+        .iter()
+        .filter(|i| i.message.contains("is not built yet"))
+        .collect();
+    assert_eq!(found.len(), 1, "{issues:?}");
+    assert!(
+        found[0].path.starts_with("$.player.weapon") && found[0].path.ends_with(".smash"),
+        "{:?}",
+        found[0].path
+    );
 }
 
 #[test]
