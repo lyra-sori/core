@@ -26,9 +26,11 @@ pub(super) fn record_kill(s: &mut State, i: usize, me: PlayerIdx) {
 }
 
 /// One harvest soul, credited to `me` at once: the heal of `harvest_heal_pct` percent of its
-/// maximum hit points (floored, no carry; none when the key is absent), then the gauge's
-/// `per_soul` fill, then the running giant trigger's extension. A player who is not up gets neither. No party percent applies (ADR-SIM-8
-/// scales damage). Cold: only a smash kill of a style that names `harvest` calls it.
+/// maximum hit points times the running giant trigger's `soul_heal_pct` (floored once, no carry;
+/// none when the key is absent), then the gauge's `per_soul` fill, then the trigger's
+/// `harvest_extend`. A player who is not up gets none of them. No party percent applies
+/// (ADR-SIM-8 scales damage). Cold: only a harvest smash kill, or a kill by a taken counter's
+/// step that names `harvest_on_kill`, calls it.
 #[cold]
 #[inline(never)]
 pub(in crate::sim) fn raise_soul(

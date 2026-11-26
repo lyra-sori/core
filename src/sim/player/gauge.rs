@@ -339,7 +339,8 @@ pub(super) fn trigger_speed_pct(stage: &World, s: &State, me: PlayerIdx) -> u32 
 }
 
 /// One soul lengthens `me`'s running giant trigger by the grant's `harvest_extend` ticks: at most
-/// what is left of `max_ticks` in all, and never past `MAX_TRIGGER_TICKS`. Nothing while no trigger
+/// what is left of `max_ticks` in all since the state last started (a restart starts the budget
+/// again), and never past `MAX_TRIGGER_TICKS`. Nothing while no trigger
 /// runs or it names none. Cold: only a soul calls it.
 #[cold]
 #[inline(never)]

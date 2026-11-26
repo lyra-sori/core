@@ -201,8 +201,9 @@ fn cull_hook(
 /// A player's own combo swing `w` has left enemy `i` dead (the hit's, or the cull's finish): one
 /// soul for its owner when the owner is a present player who is up and the smash of its live combo
 /// is `harvest`. A rune's run has no `combo`, a zone's swing is `Source::Zone`, a repeat never
-/// reaches the hit pass. Cold: the caller has checked `World::has_harvest` or `has_harvest_on_kill`, `w.combo` and the
-/// enemy's 0 hit points.
+/// reaches the hit pass. Cold: the caller has checked `World::has_harvest` or
+/// `has_harvest_on_kill`, `w.combo`
+/// and the enemy's 0 hit points.
 #[inline(never)]
 fn harvest_hook(
     stage: &World,
