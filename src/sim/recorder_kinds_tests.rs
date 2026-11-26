@@ -209,7 +209,7 @@ fn hits_by_step(log: &[(u32, DomainEvent)]) -> ([usize; 6], usize) {
     (by_depth, smash)
 }
 
-fn fed_gauge() -> Value {
+pub(super) fn fed_gauge() -> Value {
     json!({ "type": "gauge", "max": 100, "per_step": 100, "step_cap": 100,
         "spend": { "type": "full_smash", "attack": { "inline": [
             { "kind": "wind_up", "ticks": 1 },
@@ -227,7 +227,7 @@ fn tempo(extra: Vec<Value>) -> Value {
 
 /// The player takes one hit of 100 (`hurt_player`, the rule of every attack that lands), its
 /// events written to the log as the rig's ticks write theirs.
-fn take_a_hit(r: &mut Rig) {
+pub(super) fn take_a_hit(r: &mut Rig) {
     let Run::V2 { world, state } = r.e.run_mut() else {
         panic!("the live rules");
     };
