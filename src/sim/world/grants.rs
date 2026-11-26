@@ -1539,6 +1539,89 @@ pub(in crate::sim) fn spirit_fold(g: &mut SpiritGrant, sp: &crate::expertise::Sp
     }
 }
 
+/// One song of the base tree's `songs` resolved once: its path in the bit form of `StoredStep`
+/// (the first press in bit 0, 1 for a smash), the ticks and the percent, each inside its cap.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct SongGrant {
+    pub path: u32,
+    pub depth: u8,
+    pub ticks: u16,
+    pub pct: u32,
+}
+
+/// The base tree's songs resolved once, read by no rule yet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct SongsGrant {
+    pub reach_px: u16,
+    pub attack: Option<SongGrant>,
+    pub speed: Option<SongGrant>,
+    pub regen: Option<SongGrant>,
+}
+
+/// The mark spread's numbers, inside their caps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SpreadGrant {
+    pub count: u8,
+    pub radius: u16,
+}
+
+/// A mark cap's `doom` effect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DoomGrant {
+    pub delay_ticks: u16,
+    pub pct: u32,
+}
+
+/// A mark cap's `vs_status` effect: the row is the table index of a content row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct VsStatusGrant {
+    pub row: u8,
+    pub pct: u32,
+}
+
+/// A mark cap's `kill_marks` effect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct KillMarksGrant {
+    pub radius: u16,
+    pub stacks: u8,
+}
+
+/// A style's marks resolved once along its path, read by no rule yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct MarkGrant {
+    pub cap: u8,
+    pub spread: Option<SpreadGrant>,
+    pub doom: Option<DoomGrant>,
+    pub vs_status: Option<VsStatusGrant>,
+    pub kill_marks: Option<KillMarksGrant>,
+}
+
+/// The songs of the run's base weapon, folded and clamped (ADR-SVC-1).
+#[cfg_attr(not(test), expect(dead_code, reason = "wired with the fold"))]
+pub(in crate::sim) fn songs_fold(_songs: &crate::weapon::Songs) -> SongsGrant {
+    SongsGrant::default()
+}
+
+/// `kind` laid over the mark grant `g` holds (a `mark_cap` or a `mark_spread`; any other kind
+/// changes nothing).
+#[cfg_attr(not(test), expect(dead_code, reason = "wired with the fold"))]
+pub(in crate::sim) fn mark_fold(
+    _g: &mut Option<MarkGrant>,
+    _kind: &StyleKind,
+    _rows: &[crate::statuses::StatusRow],
+) {
+}
+
+/// The marks of each style and place of its path (see `grant_along`), `vs_status` rows resolved
+/// against the run's statuses table.
+pub(super) fn grant_marks(
+    _main: &WeaponRef<Weapon>,
+    _base: Option<&Weapon>,
+    _content: &RunContent,
+) -> Vec<Option<MarkGrant>> {
+    Vec::new()
+}
+
 /// `g` with every number inside its cap.
 pub(in crate::sim) fn clamped(g: &Gauge) -> Gauge {
     let max = g.max.clamp(1, MAX_WEAPON_GAUGE);

@@ -84,6 +84,10 @@ pub(crate) struct Tuning {
     /// elite or the boss; each 0 when the rules do not name it.
     pub counter_stun_ticks: u32,
     pub stagger_counter: u32,
+    /// What a sleep a regular enemy would take adds to the gauge of an elite or the boss; 0 when
+    /// the rules do not name it. Read by no rule yet.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    pub stagger_sleep: u32,
     /// The ticks a hit on a player keeps a regular enemy's ranged start off it (the grace); 0
     /// when the rules do not name it.
     pub ranged_grace_ticks: u16,
@@ -163,6 +167,7 @@ impl Tuning {
             stagger_down: rules.knockdown_stagger_value(),
             counter_stun_ticks: rules.counter_stun_ticks(),
             stagger_counter: rules.counter_stagger_value(),
+            stagger_sleep: 0,
             ranged_grace_ticks: rules.ranged_grace_ticks(),
         }
     }
