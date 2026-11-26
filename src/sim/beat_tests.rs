@@ -685,3 +685,214 @@ fn the_beat_world_differs_exactly_at_the_on_beat_steps() {
     );
     assert_ne!(with_hashes[1], none_hashes[1]);
 }
+
+// ---- Review additions: holds and charges, exact reach, composition, picks, every slam hit ----
+
+/// The flags after the press tick and the damages of every non-repeat hit of a press of A held
+/// `ticks` ticks at `phase`, then released.
+fn shaped_a(setup: &Setup, phase: u32, ticks: u32) -> (u16, Vec<u32>) {
+    let mut r = rig(setup, 1);
+    r.idle(200);
+    r.reset_combo();
+    r.align_for(PERIOD, phase);
+    let from = r.log.len();
+    r.tick(press(false));
+    let flags = r.flags_now();
+    for _ in 1..ticks {
+        r.tick(press(false));
+    }
+    let damages = r.damages_after(from, 120);
+    (flags, damages)
+}
+
+/// Confirmed reading (5): a hold's loop hits and its release, and a charged release, carry the
+/// step's bit and the on-beat damage; off the beat they are plain.
+#[test]
+fn a_hold_and_a_charged_release_carry_the_step_bit() {
+    for (key, value, ticks) in [("hold", hold_of(), 20), ("charge", charge_of(), 14)] {
+        let setup = setup_of(vec![beat_kind(PERIOD, 4, 6, 20)]).with("A", key, value);
+        let (on_flags, on) = shaped_a(&setup, 0, ticks);
+        let (off_flags, off) = shaped_a(&setup, 12, ticks);
+        assert_eq!(on_flags & STEP_FLAG_ON_BEAT, STEP_FLAG_ON_BEAT, "{key}");
+        assert_eq!(off_flags & STEP_FLAG_ON_BEAT, 0, "{key}");
+        assert!(!off.is_empty(), "{key}: no hit");
+        if key == "hold" {
+            assert!(off.len() >= 2, "{key}: the loop and the release: {off:?}");
+        }
+        assert_eq!(on.len(), off.len(), "{key}: the same hits");
+        for (i, (a, b)) in on.iter().zip(&off).enumerate() {
+            assert_eq!(
+                *a,
+                b * 120 / 100,
+                "{key}: hit {i} of {on:?} against {off:?}"
+            );
+        }
+    }
+}
+
+/// The farthest foe distance (px, one px steps) a lone A pressed on the beat hits.
+fn exact_reach(kinds: &[Value], count: u8) -> i32 {
+    let mut best = 0;
+    for along in 20..160 {
+        let mut r = rig(&setup_of(kinds.to_vec()), 1);
+        r.idle(200);
+        r.reset_combo();
+        st(&mut r.e).players[ME].combat.accent_count = count;
+        r.at = vec![along];
+        let from = r.press_at(PERIOD, 0, false);
+        if !r.damages_after(from, 40).is_empty() {
+            best = along;
+        }
+    }
+    best
+}
+
+/// B12, exact: a box `range_pct` 60 wider reaches 77 px where the plain slash reaches 54 (the
+/// slash preset's circle is widened by 60%; the foe's own size and the offset keep the rest).
+#[test]
+fn the_accent_reach_is_exact() {
+    let kinds = [beat_kind(PERIOD, 4, 6, 20), accent_kind(4, 60, 100, vec![])];
+    let (plain, accent) = (exact_reach(&kinds, 0), exact_reach(&kinds, 3));
+    assert_eq!((plain, accent), (54, 77));
+}
+
+/// B12, composition: the accent's factor comes after the counter's and before the breaker's, each
+/// truncated: 20 -> 26 (133%) -> 39 (150%) -> 51 (133%), where one truncation at the end gives 53.
+#[test]
+fn the_accent_fill_composes_after_the_counter_and_before_the_breaker() {
+    let counter = json!({ "type": "counter_bonus", "window_ticks": 30,
+        "effects": [{ "type": "stagger_pct", "pct": 133 }] });
+    let breaker = json!({ "type": "breaker", "effects": [{ "type": "stagger_pct", "pct": 133 }] });
+    let fill = |kinds: Vec<Value>, taken: bool| {
+        let mut r = boss_rig(&setup_of(kinds), 24, 0, 0, 0);
+        {
+            let Run::V2 { world, .. } = r.e.run_mut() else {
+                panic!("the live rules");
+            };
+            std::sync::Arc::make_mut(world).tuning.stagger_smash = 20;
+        }
+        r.idle(200);
+        r.reset_combo();
+        st(&mut r.e).players[ME].combat.accent_count = 3;
+        r.press_at(PERIOD, 0, true);
+        if taken {
+            // The mark of a taken counter, set as the step starts (its hits land after).
+            st(&mut r.e).players[ME].combat.counter_bonus_step = 1;
+        }
+        r.idle(40);
+        boss_gauge(&mut r)
+    };
+    let beat = beat_kind(PERIOD, 4, 6, 20);
+    let accent = accent_kind(4, 60, 50, vec![]);
+    assert_eq!(fill(vec![beat.clone(), accent.clone()], false), 30);
+    let all = vec![beat, accent, counter, breaker];
+    assert_eq!(
+        fill(all.clone(), true),
+        51,
+        "counter, then accent, then breaker"
+    );
+    assert_eq!(
+        fill(all, false),
+        20 * 150 / 100 * 133 / 100,
+        "accent then breaker: 39"
+    );
+}
+
+/// B8: under `try_styles` the same style picked again keeps the anchor and the count; another
+/// style starts them over.
+#[test]
+fn a_pick_of_the_same_style_keeps_the_beat_and_another_resets_it() {
+    use crate::input::EquipAction;
+    let pick = |option: u32| {
+        let mut r = rig(&beat_setup(), 0);
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        std::sync::Arc::make_mut(world).stage.try_styles = true;
+        state
+            .players
+            .career_mut(ME)
+            .expertise
+            .as_mut()
+            .expect("a style")
+            .level = 99;
+        state.players[ME].combat.beat_anchor = 7;
+        state.players[ME].combat.accent_count = 3;
+        r.idle(5);
+        let tick = st(&mut r.e).tick;
+        r.e.act(ME, EquipAction::TreePick { option })
+            .expect("a pick");
+        let c = st(&mut r.e).players[ME].combat;
+        (c.beat_anchor, c.accent_count, tick)
+    };
+    assert_eq!(pick(0), (7, 3, pick(0).2), "the same style again");
+    let (anchor, count, tick) = pick(1);
+    assert_eq!((anchor, count), (tick, 0), "another style");
+}
+
+/// B10: a smash adds no stack, on the beat or off it.
+#[test]
+fn a_smash_adds_no_stack_with_on_beat_only() {
+    for phase in [0, 12] {
+        let kinds = vec![beat_kind(PERIOD, 4, 6, 20), tempo_kind(true)];
+        let mut r = rig(&setup_of(kinds), 1);
+        r.idle(200);
+        r.press_at(PERIOD, phase, true);
+        r.idle(120);
+        assert_eq!(r.tempo_raised(), 0, "phase {phase}");
+    }
+}
+
+/// B9: every hit of the full-gauge slam carries the on-beat percent.
+#[test]
+fn every_hit_of_the_full_gauge_slam_carries_the_on_beat_percent() {
+    let kinds = vec![
+        super::recorder_kinds_tests::fed_gauge(),
+        beat_kind(PERIOD, 4, 6, 20),
+    ];
+    let go = |phase: u32| {
+        let mut r = rig(&setup_of(kinds.clone()), 3);
+        r.idle(200);
+        r.reset_combo();
+        st(&mut r.e).players[ME].combat.weapon_gauge = 100;
+        let from = r.press_at(PERIOD, phase, true);
+        r.damages_after(from, 30)
+    };
+    let (on, off) = (go(2), go(12));
+    assert_eq!(on.len(), 3, "three foes in the slam: {on:?}");
+    assert_eq!(on.len(), off.len());
+    for (i, (a, b)) in on.iter().zip(&off).enumerate() {
+        assert_eq!(*a, b * 120 / 100, "hit {i}");
+    }
+}
+
+/// B5: the combo's depth is kept while auto's press waits inside the snap.
+#[test]
+fn auto_keeps_the_depth_across_the_snap() {
+    let mut r = rig(&beat_setup(), 1);
+    r.idle(200);
+    r.reset_combo();
+    let target = r.foes[0];
+    let auto = Input {
+        auto: true,
+        ..Input::default()
+    };
+    let mut held_ticks = 0;
+    let mut last = 0;
+    for _ in 0..400 {
+        let ph = (st(&mut r.e).tick + 1 + PERIOD * 4 - st(&mut r.e).players[ME].combat.beat_anchor)
+            % PERIOD;
+        st(&mut r.e).players[ME].target = Some(target);
+        let depth_before = r.depth();
+        let busy = r.combo_busy();
+        r.tick(auto);
+        if (PERIOD - 6..PERIOD).contains(&ph) && !busy && depth_before > 0 {
+            // A held, idle combo keeps its depth and its window through the snap.
+            held_ticks += 1;
+            assert!(r.depth() >= depth_before, "depth lost at phase {ph}");
+        }
+        last = last.max(r.depth());
+    }
+    assert!(held_ticks > 0, "an auto step waited in the snap");
+    assert!(last >= 2, "the combo went deeper than one step");
+}
