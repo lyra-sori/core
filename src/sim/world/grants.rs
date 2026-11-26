@@ -11,19 +11,22 @@ use crate::expertise::StyleKind;
 use crate::expertise::TempoEffect;
 use crate::expertise::TriggerEffect;
 use crate::fixed::Fx;
+use crate::limits::MAX_ACCENT_EVERY;
 use crate::limits::MAX_ADVANCE_DISTANCE;
 use crate::limits::MAX_COUNTER_WINDOW_TICKS;
 use crate::limits::MAX_GAUGE_DAMAGE_PCT;
 use crate::limits::MAX_PCT;
 use crate::limits::MAX_SIZE_STACKS;
+use crate::limits::MAX_SONG_TICKS;
 use crate::limits::MAX_SPIRIT_DECAY_TICKS;
 use crate::limits::MAX_SPIRIT_LEVEL;
+use crate::limits::MAX_STORED_SLOTS;
 use crate::limits::MAX_TEMPO_STACKS;
 use crate::limits::MAX_TRIGGER_TICKS;
 use crate::limits::MAX_WEAPON_GAUGE;
 use crate::run_content::RunContent;
 use crate::run_stats::MAX_ATTACK_SPEED_PCT;
-use crate::validate::limits::MAX_POISE_DAMAGE;
+use crate::validate::limits::{MAX_COMBO_DEPTH, MAX_POISE_DAMAGE};
 use crate::weapon::RepeatBleed;
 use crate::weapon::Weapon;
 use crate::weapon::WeaponRef;
@@ -177,6 +180,49 @@ pub(crate) struct TempoGrant {
     /// A combo that ends on a full-stack smash leaves the stacks at a reset that is not the window
     /// running out (`player::tempo_carries`).
     pub carry_at_full: bool,
+    /// A stack comes only from an on-beat step. Read by no rule yet.
+    pub on_beat_only: bool,
+}
+
+/// A style's beat resolved once: the latest naming's numbers and each effect folded into its field,
+/// every number inside its cap (ADR-SVC-1). Read by no rule yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct BeatGrant {
+    pub period: u16,
+    pub window: u16,
+    pub snap: u16,
+    pub on_beat_pct: u32,
+    pub song_ticks: u16,
+    pub song_below: bool,
+}
+
+/// A style's accent resolved once, every number inside its cap. Read by no rule yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct AccentGrant {
+    pub every: u8,
+    pub range_pct: u32,
+    pub stagger_pct: u32,
+    pub spin: Option<SpinGrant>,
+}
+
+/// An accent's ring.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SpinGrant {
+    pub radius_px: u32,
+    pub damage_pct: u32,
+    pub damage_type: crate::attack::DamageType,
+}
+
+/// A style's stored finisher resolved once: the stored step in the bit form of `StoredStep` (the
+/// first press in bit 0, 1 for a smash), so a rule compares without converting. Read by no rule yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct StoredGrant {
+    pub path: u32,
+    pub depth: u8,
+    pub slots: u8,
+    pub counter_lull: bool,
+    pub song_pct: u32,
+    pub with_full_gauge: bool,
 }
 
 /// A style's counter bonus resolved once: the window and each effect folded into its field, 0
@@ -480,6 +526,167 @@ pub(super) fn grant_tempos(
         out.clear();
     }
     out
+}
+
+/// The grant of each style and number of places of its path taken (the same index as
+/// `grant_weapons`): every kind of the style's own level, then of each place taken, in path order,
+/// laid over by `fold`. Empty when no style of the weapon names the kind.
+fn grant_along<G>(
+    main: &WeaponRef<Weapon>,
+    base: Option<&Weapon>,
+    content: &RunContent,
+    fold: impl Fn(&mut Option<G>, &StyleKind),
+) -> Vec<Option<G>> {
+    let (WeaponRef::Preset { id, .. }, Some(_)) = (main, base) else {
+        return Vec::new();
+    };
+    let Some(expertise) = content.expertise().weapon(id) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for style in &expertise.styles {
+        for taken in 0..PATH_PLACES {
+            let mut grant = None;
+            for k in path_kinds(style, taken) {
+                fold(&mut grant, k);
+            }
+            out.push(grant);
+        }
+    }
+    if out.iter().all(Option::is_none) {
+        out.clear();
+    }
+    out
+}
+
+/// The beat of each style and place of its path (see `grant_along`).
+pub(super) fn grant_beats(
+    main: &WeaponRef<Weapon>,
+    base: Option<&Weapon>,
+    content: &RunContent,
+) -> Vec<Option<BeatGrant>> {
+    grant_along(main, base, content, |grant, k| {
+        if let StyleKind::Beat(b) = k {
+            beat_fold(grant, b);
+        }
+    })
+}
+
+/// The accent of each style and place of its path (see `grant_along`).
+pub(super) fn grant_accents(
+    main: &WeaponRef<Weapon>,
+    base: Option<&Weapon>,
+    content: &RunContent,
+) -> Vec<Option<AccentGrant>> {
+    grant_along(main, base, content, |grant, k| {
+        if let StyleKind::Accent(a) = k {
+            accent_fold(grant, a);
+        }
+    })
+}
+
+/// The stored finisher of each style and place of its path (see `grant_along`).
+pub(super) fn grant_storeds(
+    main: &WeaponRef<Weapon>,
+    base: Option<&Weapon>,
+    content: &RunContent,
+) -> Vec<Option<StoredGrant>> {
+    grant_along(main, base, content, |grant, k| {
+        if let StyleKind::StoredFinisher(s) = k {
+            stored_fold(grant, s);
+        }
+    })
+}
+
+/// `b` laid over `g`: its four numbers replace the earlier ones, each effect it lists replaces
+/// the same effect, one it does not list stays, `song_below` stays on once named. The period is
+/// held to 3 to `MAX_BEAT_PERIOD`, the window and the snap below half of it (ADR-SVC-1).
+pub(in crate::sim) fn beat_fold(g: &mut Option<BeatGrant>, b: &crate::expertise::Beat) {
+    let max = crate::expertise::MAX_BEAT_PERIOD;
+    let period = b.period_ticks.clamp(3, max);
+    let half = ((period - 1) / 2).max(1);
+    let grant = g.get_or_insert(BeatGrant {
+        period: 3,
+        window: 1,
+        snap: 0,
+        on_beat_pct: 1,
+        song_ticks: 0,
+        song_below: false,
+    });
+    grant.period = u16::try_from(period).unwrap_or(u16::MAX);
+    grant.window = u16::try_from(b.window_ticks.clamp(1, half)).unwrap_or(u16::MAX);
+    grant.snap = u16::try_from(b.snap_ticks.min(half)).unwrap_or(u16::MAX);
+    grant.on_beat_pct = b.on_beat_pct.clamp(1, MAX_PCT);
+    for e in b.effects.iter().take(crate::expertise::MAX_BEAT_EFFECTS) {
+        match e {
+            crate::expertise::BeatEffect::SongTicks { ticks } => {
+                grant.song_ticks = u16::try_from((*ticks).min(u32::from(MAX_SONG_TICKS)))
+                    .unwrap_or(MAX_SONG_TICKS);
+            }
+            crate::expertise::BeatEffect::SongBelow {} => grant.song_below = true,
+        }
+    }
+}
+
+/// `a` laid over `g`: its numbers replace the earlier ones, its `spin` replaces the earlier ring,
+/// every number inside its cap.
+pub(in crate::sim) fn accent_fold(g: &mut Option<AccentGrant>, a: &crate::expertise::Accent) {
+    let grant = g.get_or_insert(AccentGrant {
+        every: 2,
+        range_pct: 0,
+        stagger_pct: 0,
+        spin: None,
+    });
+    grant.every = u8::try_from(a.every.clamp(2, u32::from(MAX_ACCENT_EVERY))).unwrap_or(2);
+    grant.range_pct = a.range_pct.min(crate::rewards::MAX_RANGE_PCT);
+    grant.stagger_pct = a.stagger_pct.min(MAX_PCT);
+    for e in a.effects.iter().take(crate::expertise::MAX_ACCENT_EFFECTS) {
+        let crate::expertise::AccentEffect::Spin {
+            radius_px,
+            damage_pct,
+            damage_type,
+        } = e;
+        grant.spin = Some(SpinGrant {
+            radius_px: (*radius_px).min(crate::rewards::MAX_BURST_RADIUS_PX),
+            damage_pct: (*damage_pct).min(MAX_PCT),
+            damage_type: *damage_type,
+        });
+    }
+}
+
+/// `s` laid over `g`: the first naming's step stays, `slots` is the larger, the flags stay on once
+/// named and `song_pct` replaces. A step that is not one path names nothing.
+pub(in crate::sim) fn stored_fold(
+    g: &mut Option<StoredGrant>,
+    s: &crate::expertise::StoredFinisher,
+) {
+    use crate::event::Press;
+    let crate::expertise::StepRef::Path(presses) = &s.step else {
+        return;
+    };
+    let depth = presses.len().min(MAX_COMBO_DEPTH as usize);
+    let path = presses
+        .iter()
+        .take(depth)
+        .enumerate()
+        .fold(0u32, |bits, (i, p)| {
+            bits | (u32::from(*p == Press::Smash) << i)
+        });
+    let slots = u8::try_from(s.slots.clamp(1, u32::from(MAX_STORED_SLOTS))).unwrap_or(1);
+    let grant = g.get_or_insert(StoredGrant {
+        path,
+        depth: u8::try_from(depth).unwrap_or(u8::MAX),
+        slots,
+        counter_lull: false,
+        song_pct: 0,
+        with_full_gauge: false,
+    });
+    grant.slots = grant.slots.max(slots);
+    grant.counter_lull |= s.counter_lull;
+    grant.with_full_gauge |= s.with_full_gauge;
+    if let Some(pct) = s.song_pct {
+        grant.song_pct = pct.min(MAX_PCT);
+    }
 }
 
 /// The encore of each style and number of places of its path taken (the same index as
@@ -1159,6 +1366,7 @@ impl TempoGrant {
             hold_armour: false,
             range_pct_at_full: 0,
             carry_at_full: false,
+            on_beat_only: false,
         }
     }
 }
@@ -1179,6 +1387,7 @@ pub(in crate::sim) fn tempo_fold(g: &mut TempoGrant, t: &crate::expertise::Combo
             }
             // Read by `player::tempo_carries`.
             TempoEffect::CarryAtFull {} => g.carry_at_full = true,
+            TempoEffect::OnBeatOnly {} => g.on_beat_only = true,
         }
     }
 }

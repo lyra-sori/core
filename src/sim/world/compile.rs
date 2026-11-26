@@ -1,10 +1,10 @@
 //! World::new and the resolvers it runs once when the run is built.
 
 use super::grants::{
-    any_step, collect_bleeds, grant_areas, grant_breakers, grant_counters, grant_culls,
-    grant_downs, grant_encores, grant_gauges, grant_repeat_breaks, grant_repeat_poises,
-    grant_repeat_size_stacks, grant_spirits, grant_statuses, grant_tempos, grant_triggers,
-    grant_weapons,
+    any_step, collect_bleeds, grant_accents, grant_areas, grant_beats, grant_breakers,
+    grant_counters, grant_culls, grant_downs, grant_encores, grant_gauges, grant_repeat_breaks,
+    grant_repeat_poises, grant_repeat_size_stacks, grant_spirits, grant_statuses, grant_storeds,
+    grant_tempos, grant_triggers, grant_weapons,
 };
 use super::{
     AgentDefs, BossDef, BossIndex, HordeDefs, HordeSpec, ProgramIndex, RangedPool, Tuning, World,
@@ -164,6 +164,9 @@ impl World {
         let grant_spirits = grant_spirits(main, weapon.as_ref(), content);
         let grant_counters = grant_counters(main, weapon.as_ref(), content);
         let grant_tempos = grant_tempos(main, weapon.as_ref(), content);
+        let grant_beats = grant_beats(main, weapon.as_ref(), content);
+        let grant_accents = grant_accents(main, weapon.as_ref(), content);
+        let grant_storeds = grant_storeds(main, weapon.as_ref(), content);
         let grant_encores = grant_encores(main, weapon.as_ref(), content);
         let grant_downs = grant_downs(main, weapon.as_ref(), content);
         let grant_culls = grant_culls(main, weapon.as_ref(), content);
@@ -243,6 +246,12 @@ impl World {
             grant_counters,
             has_tempo: grant_tempos.iter().any(Option::is_some),
             grant_tempos,
+            has_beat: grant_beats.iter().any(Option::is_some),
+            grant_beats,
+            has_accent: grant_accents.iter().any(Option::is_some),
+            grant_accents,
+            has_stored: grant_storeds.iter().any(Option::is_some),
+            grant_storeds,
             has_encore: grant_encores.iter().any(Option::is_some),
             grant_encores,
             has_down_grant: grant_downs.iter().any(Option::is_some),

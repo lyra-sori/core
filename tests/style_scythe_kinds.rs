@@ -581,7 +581,7 @@ fn smash_effect(effect: Value) -> Value {
 
 #[test]
 fn only_the_harvest_names_are_shipped_and_every_name_is_listed_once() {
-    assert_eq!(DormantName::ALL.len(), 11);
+    assert_eq!(DormantName::ALL.len(), 15);
     for (i, a) in DormantName::ALL.iter().enumerate() {
         let ships = matches!(a.tag(), "smash_effect.harvest" | "gauge.per_soul");
         assert_eq!(
@@ -600,6 +600,10 @@ fn only_the_harvest_names_are_shipped_and_every_name_is_listed_once() {
         [
             "status_apply",
             "status_tune",
+            "beat",
+            "accent",
+            "stored_finisher",
+            "combo_tempo_pct.on_beat_only",
             "smash_effect.harvest",
             "smash_effect.apply_row",
             "gauge.per_soul",

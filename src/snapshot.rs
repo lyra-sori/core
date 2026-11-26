@@ -335,6 +335,19 @@ pub struct SmashRepeatView {
     pub min_charge_level: Option<u32>,
 }
 
+/// An accent's ring, in the compact form a snapshot carries.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SpinView {
+    pub radius_px: u32,
+    pub damage_pct: u32,
+    pub damage_type: crate::attack::DamageType,
+}
+
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
+}
+
 /// A mechanic kind a style level grants, in the compact form a snapshot carries (built every
 /// frame, so the grant's attacks are not inside).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -444,6 +457,39 @@ pub enum StyleKindView {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         burst_soul: Option<u32>,
     },
+    /// The style has a beat of `period_ticks`, an on-beat `window_ticks` and `snap_ticks` and
+    /// `on_beat_pct` percent more damage on an on-beat step; the song fields only when named.
+    Beat {
+        period_ticks: u32,
+        window_ticks: u32,
+        snap_ticks: u32,
+        on_beat_pct: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        song_ticks: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        song_below: bool,
+    },
+    /// Every `every`th on-beat step is an accent, with the fields it names.
+    Accent {
+        every: u32,
+        #[serde(default, skip_serializing_if = "is_zero_u32")]
+        range_pct: u32,
+        #[serde(default, skip_serializing_if = "is_zero_u32")]
+        stagger_pct: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        spin: Option<SpinView>,
+    },
+    /// The style stores the smash path `step`, up to `slots` of them.
+    StoredFinisher {
+        step: crate::expertise::StepRef,
+        slots: u32,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        counter_lull: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        song_pct: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        with_full_gauge: bool,
+    },
     /// Each hit of the step fires a ready on-hit rune only at `proc_pct` percent.
     ProcFactor {
         step: crate::expertise::StepRef,
@@ -492,6 +538,9 @@ pub enum StyleKindView {
         armour_at_full: bool,
         range_pct_at_full: u32,
         carry_at_full: bool,
+        /// A stack only for an on-beat step; absent when false.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        on_beat_only: bool,
     },
     /// The style has a giant trigger the full-gauge smash starts: it runs `ticks` ticks and
     /// while it runs widens the combo hit boxes by `range_pct` percent, strengthens the smash
