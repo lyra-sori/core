@@ -166,6 +166,8 @@ mod scythe_kinds_tests;
 #[path = "status_apply_tests.rs"]
 mod status_apply_tests;
 
+#[path = "recorder_kinds_b_tests.rs"]
+mod recorder_kinds_b_tests;
 #[path = "recorder_kinds_tests.rs"]
 mod recorder_kinds_tests;
 
@@ -221,6 +223,10 @@ struct Setup {
     second: Option<Vec<Value>>,
     /// Content rows of the statuses table, after the eight built-ins.
     rows: Vec<Value>,
+    /// The Sword's base-tree `songs` and the rules' `stagger_values.sleep`: both are refused by the
+    /// pack check until their rules ship, so `content` lays them over the unchecked content last.
+    songs: Option<Value>,
+    sleep: Option<u32>,
 }
 
 impl Setup {
@@ -263,6 +269,18 @@ impl Setup {
         self
     }
 
+    /// The Sword's base tree names `songs` (an unchecked setup only).
+    fn songs(mut self, songs: Value) -> Setup {
+        self.songs = Some(songs);
+        self
+    }
+
+    /// The rules name `stagger_values.sleep` (an unchecked setup only).
+    fn sleep(mut self, sleep: u32) -> Setup {
+        self.sleep = Some(sleep);
+        self
+    }
+
     /// Content rows pushed onto the statuses table, so the pack names them.
     fn status_rows(mut self, rows: Vec<Value>) -> Setup {
         self.rows = rows;
@@ -285,7 +303,30 @@ impl Setup {
         let expertise =
             crate::expertise::Expertise::parse(&bytes, crate::version::Versions::CURRENT)
                 .expect("the expertise");
-        bare.pack().content().clone().with_expertise(expertise)
+        let mut content = bare.pack().content().clone().with_expertise(expertise);
+        let versions = crate::version::Versions::CURRENT;
+        if let Some(songs) = &self.songs {
+            let mut weapons = bare.value()["weapons"].clone();
+            let w = weapons["weapons"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|w| w["id"] == "giant_sword")
+                .expect("the Sword");
+            w["trees"][0]["weapon"]["songs"] = songs.clone();
+            let bytes = serde_json::to_vec(&weapons).unwrap();
+            content = content.with_weapons(
+                crate::weapons::Weapons::parse(&bytes, versions).expect("the songs' weapons"),
+            );
+        }
+        if let Some(sleep) = self.sleep {
+            let mut rules = bare.value()["rules"].clone();
+            rules["stagger_values"]["sleep"] = json!(sleep);
+            let bytes = serde_json::to_vec(&rules).unwrap();
+            content = content
+                .with_rules(crate::rules::Rules::parse(&bytes, versions).expect("the sleep rules"));
+        }
+        content
     }
 
     fn value(&self) -> Value {
