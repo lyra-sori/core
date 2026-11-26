@@ -840,3 +840,6 @@ fn a_style_with_no_cull_plays_as_before() {
     assert_eq!(e_with, e_without);
     assert_eq!(h_with, h_without);
 }
+
+#[path = "scissors_content_tests.rs"]
+mod scissors_content_tests;
