@@ -148,6 +148,11 @@ pub struct StaggerValues {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = crate::limits::MAX_STAGGER))]
     pub counter: Option<u32>,
+    /// What a sleep a regular enemy would take adds to an elite's or the boss's stagger gauge
+    /// instead. Read at `sim_version` 2; absent: nothing. Dormant until its rule ships.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = crate::limits::MAX_STAGGER))]
+    pub sleep: Option<u32>,
 }
 
 /// The rules file.
@@ -648,6 +653,17 @@ impl Rules {
             .as_ref()
             .and_then(|v| v.counter)
             .unwrap_or(0)
+    }
+
+    /// What a sleep a regular enemy would take adds to an elite's or the boss's stagger gauge,
+    /// held to `MAX_STAGGER` again (ADR-SVC-1); 0 when absent.
+    pub fn stagger_sleep(&self) -> u32 {
+        self.file
+            .stagger_values
+            .as_ref()
+            .and_then(|v| v.sleep)
+            .unwrap_or(0)
+            .min(MAX_STAGGER)
     }
 
     /// The crowd target of a run that overrides nothing.
@@ -1359,6 +1375,7 @@ fn validate_stagger_keys(file: &RulesFile, issues: &mut Vec<Issue>) {
             ("stagger_values.stun", v.stun),
             ("stagger_values.pull", v.pull),
             ("stagger_values.knockback", v.knockback),
+            ("stagger_values.sleep", v.sleep),
         ] {
             if let Some(n) = value {
                 within(issues, field, i64::from(n), 1, i64::from(MAX_STAGGER));
