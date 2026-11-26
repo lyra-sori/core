@@ -285,7 +285,7 @@ pub(crate) fn build(world: &World, content: &RunContent, s: &State) -> Snapshot 
                 ticks_left: u32::from(s.players[me].combat.giant_trigger),
                 ticks: u32::from(g.ticks),
             }),
-        rally: (world.tuning.rally.is_some() && s.players[me].combat.rally > 0).then(|| {
+        rally: (world.has_rally() && s.players[me].combat.rally > 0).then(|| {
             crate::snapshot::RallyView {
                 hp: s.players[me].combat.rally,
                 ticks_left: u32::from(s.players[me].combat.rally_ticks),

@@ -1,8 +1,22 @@
 //! Rally of the player's tick.
 
 use crate::event::DomainEvent;
+use crate::rules::Rally;
 use crate::sim::World;
 use crate::sim::state::{PlayerIdx, PlayerState, State};
+
+/// The rally numbers `me` plays by: the running giant trigger's own while it names a `rally`
+/// (they replace the rules' for the whole state), the rules' otherwise.
+pub(in crate::sim) fn rules_of(stage: &World, s: &State, me: PlayerIdx) -> Option<Rally> {
+    match stage.trigger_rally_of(s, me) {
+        Some(own) => Some(Rally {
+            pct: u8::try_from(own.add_pct).unwrap_or(100),
+            ticks: own.ticks,
+            regain_pct: own.regain_pct,
+        }),
+        None => stage.tuning.rally,
+    }
+}
 
 /// A hit took `lost` hit points from `me` (after the absorb and the defence): `pct` percent of them
 /// stay as rally, times the giant trigger's factor while it runs, up to the hit points `me` is
@@ -15,14 +29,17 @@ pub(in crate::sim) fn rally_from_hit(
     lost: u32,
     events: &mut Vec<DomainEvent>,
 ) {
-    let Some(rules) = stage.tuning.rally else {
+    let Some(rules) = rules_of(stage, s, me) else {
         return;
     };
     if lost == 0 || s.players[me].hp == 0 {
         return;
     }
+    // The state's own rally takes no `rally_pct` factor (the pack check refuses both together).
     let factor = if s.players[me].combat.giant_trigger > 0 {
-        stage.trigger_of(s, me).map_or(100, |g| g.rally_pct)
+        stage
+            .trigger_of(s, me)
+            .map_or(100, |g| if g.rally.is_some() { 100 } else { g.rally_pct })
     } else {
         100
     };
@@ -54,7 +71,7 @@ pub(in crate::sim) fn rally_win_back(
     dealt: u32,
     events: &mut Vec<DomainEvent>,
 ) {
-    let Some(rules) = stage.tuning.rally else {
+    let Some(rules) = rules_of(stage, s, me) else {
         return;
     };
     let p = &mut s.players[me];
