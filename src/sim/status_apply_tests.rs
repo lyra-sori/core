@@ -113,7 +113,7 @@ fn a_first_application_writes_the_slot_and_reports_it() {
     let mut r = rig(&setup(vec![]), 1);
     let me = id_of(&mut r, 0);
     let (got, ev) = apply(&mut r, Who::Enemy(0), MARK, 1, me, 1000);
-    assert_eq!(got, Applied::Applied);
+    assert_eq!(got, Applied::Put);
     assert_eq!(
         content_of(&mut r, Who::Enemy(0)),
         vec![ContentStatus {
@@ -186,7 +186,7 @@ fn a_row_stands_only_on_the_targets_it_lists() {
     assert_eq!((got, ev.len()), (Applied::NotThere, 0));
     assert!(content_of(&mut r, Who::Enemy(1)).is_empty());
     let (got, _) = apply(&mut r, Who::Enemy(1), MARK, 1, me, 1);
-    assert_eq!(got, Applied::Applied, "mark lists elites");
+    assert_eq!(got, Applied::Put, "mark lists elites");
     assert_eq!(rows_of(&mut r, Who::Enemy(1)), vec![MARK]);
 }
 
@@ -197,7 +197,7 @@ fn a_boss_takes_a_row_that_lists_it() {
     let (got, ev) = apply(&mut r, Who::Boss, LULL, 1, me, 1);
     assert_eq!((got, ev.len()), (Applied::NotThere, 0));
     let (got, _) = apply(&mut r, Who::Boss, MARK, 1, me, 1);
-    assert_eq!(got, Applied::Applied);
+    assert_eq!(got, Applied::Put);
     assert_eq!(rows_of(&mut r, Who::Boss), vec![MARK]);
 }
 
@@ -206,10 +206,7 @@ fn six_places_then_a_drop_and_a_refresh_is_not_a_drop() {
     let mut r = rig(&setup(vec![]), 1);
     let me = id_of(&mut r, 0);
     for row in [MARK, LULL, INFECTION, R1, R1 + 1, R1 + 2] {
-        assert_eq!(
-            apply(&mut r, Who::Enemy(0), row, 1, me, 1).0,
-            Applied::Applied
-        );
+        assert_eq!(apply(&mut r, Who::Enemy(0), row, 1, me, 1).0, Applied::Put);
     }
     assert_eq!(
         rows_of(&mut r, Who::Enemy(0)),
@@ -219,10 +216,7 @@ fn six_places_then_a_drop_and_a_refresh_is_not_a_drop() {
     let (got, ev) = apply(&mut r, Who::Enemy(0), R1 + 3, 1, me, 1);
     assert_eq!((got, ev.len()), (Applied::Dropped, 0));
     assert_eq!(content_of(&mut r, Who::Enemy(0)), before);
-    assert_eq!(
-        apply(&mut r, Who::Enemy(0), MARK, 1, me, 1).0,
-        Applied::Applied
-    );
+    assert_eq!(apply(&mut r, Who::Enemy(0), MARK, 1, me, 1).0, Applied::Put);
 }
 
 #[test]
@@ -249,5 +243,99 @@ fn a_dead_target_takes_nothing() {
     assert_eq!(
         apply(&mut r, Who::Enemy(0), MARK, 1, me, 1).0,
         Applied::NotThere
+    );
+}
+
+// ---- B. Ageing ----
+
+/// One pass of the per-tick status step; whether it reports work for the dots pass.
+fn age_once(r: &mut Rig) -> bool {
+    with(r, |w, s| {
+        let mut ev = Vec::new();
+        crate::sim::entity::tick_statuses_and_aggro(
+            s,
+            w.tuning.aggro_decay,
+            crate::sim::entity::ControlTick::of(&w.tuning),
+            &mut ev,
+        )
+    })
+}
+
+#[test]
+fn a_row_runs_out_after_its_ticks_and_the_pass_reports_it_while_it_lives() {
+    let mut r = rig(&setup(vec![]), 1);
+    let me = id_of(&mut r, 0);
+    apply(&mut r, Who::Enemy(0), MARK, 1, me, 1);
+    for _ in 0..299 {
+        assert!(
+            age_once(&mut r),
+            "work for the dots pass while the row lives"
+        );
+    }
+    assert_eq!(content_of(&mut r, Who::Enemy(0))[0].ticks_left, 1);
+    assert!(!age_once(&mut r), "the last tick removes it");
+    assert!(content_of(&mut r, Who::Enemy(0)).is_empty());
+    assert!(!age_once(&mut r), "none lives, no dot lives");
+}
+
+#[test]
+fn a_built_in_ages_as_it_did_beside_a_row() {
+    let remaining = |with_row: bool| {
+        let mut r = rig(&setup(vec![]), 1);
+        let me = id_of(&mut r, 0);
+        with(&mut r, |_, s| {
+            s.add_status(
+                Who::Enemy(0),
+                StatusKind::Slow,
+                me,
+                10,
+                100,
+                &mut Vec::new(),
+            );
+        });
+        if with_row {
+            apply(&mut r, Who::Enemy(0), MARK, 1, me, 1);
+        }
+        for _ in 0..30 {
+            age_once(&mut r);
+        }
+        let list = &st(&mut r.e).enemies[0].statuses;
+        list.iter()
+            .map(|b| (b.kind, b.remaining, b.stacks))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(remaining(true), remaining(false));
+    assert_eq!(remaining(false)[0].1, 70);
+}
+
+#[test]
+fn the_boss_row_ages_too() {
+    let mut r = boss_rig(&setup(vec![]), 40, 0, 0, 0);
+    let me = id_of(&mut r, 0);
+    apply(&mut r, Who::Boss, MARK, 1, me, 1);
+    age_once(&mut r);
+    assert_eq!(content_of(&mut r, Who::Boss)[0].ticks_left, 299);
+}
+
+#[test]
+fn an_expired_row_closes_up_and_frees_its_place() {
+    let mut r = rig(&setup(vec![]), 1);
+    let me = id_of(&mut r, 0);
+    for row in [MARK, LULL, INFECTION, R1, R1 + 1, R1 + 2] {
+        apply(&mut r, Who::Enemy(0), row, 1, me, 1);
+    }
+    st(&mut r.e).enemies[0].statuses.content[1].ticks_left = 1;
+    age_once(&mut r);
+    assert_eq!(
+        rows_of(&mut r, Who::Enemy(0)),
+        vec![MARK, INFECTION, R1, R1 + 1, R1 + 2]
+    );
+    assert_eq!(
+        apply(&mut r, Who::Enemy(0), R1 + 3, 1, me, 1).0,
+        Applied::Put
+    );
+    assert_eq!(
+        rows_of(&mut r, Who::Enemy(0)),
+        vec![MARK, INFECTION, R1, R1 + 1, R1 + 2, R1 + 3]
     );
 }

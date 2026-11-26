@@ -370,7 +370,7 @@ impl State {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Applied {
     /// The row stands on the target now (new, or refreshed).
-    Applied,
+    Put,
     /// A seventh row with six held: nothing was written (ADR-SIM-5 point 2).
     Dropped,
     /// The target cannot hold it: not in the row's targets, an ally, dead or not damageable.
@@ -473,7 +473,7 @@ impl State {
             duration_ticks: duration,
             source: event_source,
         });
-        Applied::Applied
+        Applied::Put
     }
 }
 
@@ -653,6 +653,20 @@ pub(super) fn tick_statuses_and_aggro(
         list.retain(|st| st.dot.is_some() || st.remaining > 0);
         dots
     }
+    /// The content rows: one tick off each, the spent ones removed and the rest closing up in
+    /// order. True while one lives, so the dots pass runs for its pulse.
+    fn age_content(
+        list: &mut crate::inline::InlineVec<ContentStatus, { crate::limits::MAX_CONTENT_SLOTS }>,
+    ) -> bool {
+        if list.is_empty() {
+            return false;
+        }
+        list.retain_mut(|c| {
+            c.ticks_left = c.ticks_left.saturating_sub(1);
+            c.ticks_left > 0
+        });
+        !list.is_empty()
+    }
     // Every present player ages, up or not: a downed player's clocks run.
     let mut dots = false;
     for me in s.players.indices() {
@@ -661,6 +675,7 @@ pub(super) fn tick_statuses_and_aggro(
     }
     if let Some(b) = &mut s.boss {
         dots |= age(&mut b.statuses);
+        dots |= age_content(&mut b.statuses.content);
         for part in &mut b.parts {
             dots |= age(&mut part.statuses);
         }
@@ -676,6 +691,7 @@ pub(super) fn tick_statuses_and_aggro(
         e.stun_immune = e.stun_immune.saturating_sub(1);
         let stunned = super::stun::stunned(&e.statuses);
         dots |= age(&mut e.statuses);
+        dots |= age_content(&mut e.statuses.content);
         if stunned && !super::stun::stunned(&e.statuses) {
             if let Some(ticks) = immune {
                 e.stun_immune = ticks;
