@@ -199,3 +199,12 @@ base = 454990
 count = 484000
 reason = "the knockdown window in the store: Vec<AgentState>::clone copies the 520 B store through a stack temp, +90 Ir an agent over 260 slots (DS-0830, core#820); an in-place AgentState::clone follow-up removes this entry"
 pr = 820
+
+[[accepted]]
+bench = "worst_tick_status"
+case = "worst_tick_status"
+arch = "x86_64"
+base = 6500359
+count = 6707000
+reason = "the fixture refills 500 queued death bursts a tick and 8 now resolve each measured tick"
+pr = 833
