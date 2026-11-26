@@ -539,3 +539,23 @@ fn a_style_naming_harvest_plays_as_before_until_a_kill() {
     let named = played(&setup(5), &[]);
     assert_eq!(named, base, "no kill, no difference");
 }
+
+#[test]
+fn a_base_trees_harvest_counts_until_a_style_replaces_it() {
+    // The base tree names harvest, the style none: a soul. The pack check lets both names load.
+    let base = Setup::new(vec![soul_gauge(5)]).smash_effect(json!({ "type": "harvest" }));
+    let mut r = arena(&base, 1, &[1], 5);
+    assert!(has_harvest(&mut r));
+    r.smash_kill();
+    assert_eq!(fills(&r, 0), [(5, 5, false)]);
+    assert_eq!(heals(&r), [50]);
+
+    // The style's own smash effect replaces the base's: no soul, though the flag is still set
+    // by the base tree.
+    let stun = json!({ "type": "smash_effect", "effect": { "type": "stun", "ticks": 10 } });
+    let replaced = Setup::new(vec![soul_gauge(5), stun]).smash_effect(json!({ "type": "harvest" }));
+    let mut r = arena(&replaced, 1, &[1], 5);
+    r.smash_kill();
+    assert_eq!(deaths(&r), 1);
+    assert!(fills(&r, 0).is_empty() && heals(&r).is_empty());
+}

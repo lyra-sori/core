@@ -1353,14 +1353,15 @@ impl DormantName {
         }
     }
 
-    /// Whether its rule has shipped: `false` for all eleven today.
+    /// Whether its rule has shipped: `true` for `SmashHarvest` and `GaugePerSoul` (the harvest
+    /// soul), `false` for the other nine today.
     pub fn shipped(self) -> bool {
         match self {
             DormantName::StatusApply => false,
             DormantName::StatusTune => false,
-            DormantName::SmashHarvest => false,
+            DormantName::SmashHarvest => true,
             DormantName::SmashApplyRow => false,
-            DormantName::GaugePerSoul => false,
+            DormantName::GaugePerSoul => true,
             DormantName::TriggerSpeedPct => false,
             DormantName::TriggerHarvestExtend => false,
             DormantName::TriggerRally => false,
