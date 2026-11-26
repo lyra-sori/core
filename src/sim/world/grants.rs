@@ -71,6 +71,25 @@ pub(crate) struct TriggerGrant {
     pub hold_move_pct: u32,
     /// The trigger names `end_ring`: its end plays the ring `World::ring_of` holds.
     pub end_ring: bool,
+    /// Added attack speed percent while the state runs, 0 for none, held to
+    /// `MAX_ATTACK_SPEED_PCT`.
+    pub speed_pct: u32,
+    /// A harvest's extension and its ceiling, both ticks held to `MAX_HARVEST_EXTEND_TICKS`.
+    pub harvest_extend: Option<(u16, u16)>,
+    /// The state's own rally.
+    pub rally: Option<RallyGrant>,
+    /// The factor on a soul's heal, 100 when unnamed.
+    pub soul_heal_pct: u32,
+    /// What starts the state.
+    pub start: crate::expertise::TriggerStart,
+}
+
+/// A giant trigger's own rally, every number inside its cap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RallyGrant {
+    pub add_pct: u32,
+    pub ticks: u16,
+    pub regain_pct: u32,
 }
 
 /// A style's encore resolved once: the step it names, the presses it skips, the whole length of
@@ -183,6 +202,9 @@ pub(crate) struct CounterGrant {
     pub clear_bullets: i32,
     /// Fire every on-hit rune once at that hit.
     pub fire_runes: bool,
+    /// A kill by the counter's step harvests. Not a payment at the first landed hit, so not in
+    /// `pays`.
+    pub harvest_on_kill: bool,
 }
 
 /// A style's spirit resolved once: the countdown and, for each level, the effects folded into
@@ -925,6 +947,11 @@ impl TriggerGrant {
             super_armour: false,
             hold_move_pct: 0,
             end_ring: false,
+            speed_pct: 0,
+            harvest_extend: None,
+            rally: None,
+            soul_heal_pct: 100,
+            start: crate::expertise::TriggerStart::FullGauge,
         }
     }
 }
@@ -950,7 +977,29 @@ pub(in crate::sim) fn trigger_fold(g: &mut TriggerGrant, t: &crate::expertise::G
             // phase, `compile_rings`); the grant keeps only that it is named.
             TriggerEffect::EndRing {} => g.end_ring = true,
             TriggerEffect::RallyPct { pct } => g.rally_pct = (*pct).clamp(100, MAX_PCT),
+            TriggerEffect::SpeedPct { pct } => g.speed_pct = (*pct).min(MAX_ATTACK_SPEED_PCT),
+            TriggerEffect::HarvestExtend { ticks, max_ticks } => {
+                let most = crate::limits::MAX_HARVEST_EXTEND_TICKS;
+                let max_ticks = (*max_ticks).min(most);
+                g.harvest_extend = Some(((*ticks).min(max_ticks), max_ticks));
+            }
+            TriggerEffect::Rally {
+                add_pct,
+                ticks,
+                regain_pct,
+            } => {
+                g.rally = Some(RallyGrant {
+                    add_pct: (*add_pct).clamp(1, 100),
+                    ticks: (*ticks).clamp(1, crate::limits::MAX_RALLY_TICKS),
+                    regain_pct: (*regain_pct).clamp(1, MAX_PCT),
+                });
+            }
+            TriggerEffect::SoulHealPct { pct } => g.soul_heal_pct = (*pct).clamp(101, MAX_PCT),
         }
+    }
+    // The source a level names is laid over; a level that names none keeps the earlier one.
+    if let Some(start) = t.start {
+        g.start = start;
     }
 }
 
@@ -1015,6 +1064,7 @@ impl CounterGrant {
             fill_size_stacks: false,
             clear_bullets: 0,
             fire_runes: false,
+            harvest_on_kill: false,
         }
     }
 }
@@ -1051,6 +1101,7 @@ pub(in crate::sim) fn counter_fold(g: &mut CounterGrant, c: &crate::expertise::C
             CounterEffect::FillSizeStacks {} => g.fill_size_stacks = true,
             CounterEffect::ClearBullets { radius_px } => g.clear_bullets = burst_radius(*radius_px),
             CounterEffect::FireRunes {} => g.fire_runes = true,
+            CounterEffect::HarvestOnKill {} => g.harvest_on_kill = true,
         }
     }
 }
@@ -1137,6 +1188,7 @@ fn clamped(g: &Gauge) -> Gauge {
         step_cap: g.step_cap.clamp(1, max),
         spend: g.spend.clone(),
         per_rune: g.per_rune.min(max),
+        per_soul: g.per_soul.min(max),
         outer_half_pct: g.outer_half_pct.min(MAX_PCT),
         per_smash_hit: g.per_smash_hit.min(max),
         smash_cap: g.smash_cap.min(max),

@@ -8,7 +8,7 @@ use super::{
     MAX_PROC_PCT, MAX_REPEAT_AFTER_TICKS, MAX_RUNE_SURGE_STEPS, MAX_SMASH_REPEATS,
     MAX_SPIRIT_BLEED_STACKS, MAX_TEMPO_EFFECTS, MAX_TRIGGER_EFFECTS, MAX_VULNERABLE_AFTER_TICKS,
     SmashRepeat, Spirit, SpiritEffect, StepRef, Style, StyleKind, TempoEffect, TriggerEffect,
-    style_levels,
+    TriggerStart, style_levels,
 };
 use crate::event::Press;
 use crate::fixed::Fx;
@@ -40,6 +40,12 @@ pub(super) fn check_gauge(issue: &mut impl FnMut(String, String), at: &str, g: &
                 format!("0 to the gauge's max {most} (found {v})"),
             );
         }
+    }
+    if g.per_soul > most {
+        issue(
+            format!("{at}.per_soul"),
+            format!("0 to the gauge's max {most} (found {})", g.per_soul),
+        );
     }
     if g.per_rune > most {
         issue(
@@ -351,7 +357,7 @@ pub(super) fn check_giant_trigger(
             ),
         );
     }
-    let mut seen = [false; MAX_TRIGGER_EFFECTS];
+    let mut seen = [false; TRIGGER_EFFECT_KINDS];
     for (e, effect) in t.effects.iter().enumerate().take(MAX_TRIGGER_EFFECTS) {
         let at = format!("{at}.effects[{e}]");
         let bound = match effect {
@@ -359,7 +365,41 @@ pub(super) fn check_giant_trigger(
             TriggerEffect::SmashPct { pct } => Some((*pct, 1, MAX_PCT)),
             TriggerEffect::RallyPct { pct } => Some((*pct, 101, MAX_PCT)),
             TriggerEffect::HoldMovePct { pct } => Some((*pct, 1, MAX_HOLD_MOVE_PCT)),
+            TriggerEffect::SpeedPct { pct } => Some((*pct, 1, MAX_ATTACK_SPEED_PCT)),
+            TriggerEffect::SoulHealPct { pct } => Some((*pct, 101, MAX_PCT)),
             TriggerEffect::SuperArmour {} | TriggerEffect::EndRing {} => None,
+            TriggerEffect::HarvestExtend { ticks, max_ticks } => {
+                let most = u32::from(crate::limits::MAX_HARVEST_EXTEND_TICKS);
+                for (key, v) in [("ticks", *ticks), ("max_ticks", *max_ticks)] {
+                    if !(1..=most).contains(&u32::from(v)) {
+                        issue(format!("{at}.{key}"), format!("1 to {most} (found {v})"));
+                    }
+                }
+                if ticks > max_ticks {
+                    issue(
+                        format!("{at}.ticks"),
+                        format!("at most max_ticks {max_ticks} (found {ticks})"),
+                    );
+                }
+                None
+            }
+            TriggerEffect::Rally {
+                add_pct,
+                ticks,
+                regain_pct,
+            } => {
+                let most = u32::from(crate::limits::MAX_RALLY_TICKS);
+                for (key, v, hi) in [
+                    ("add_pct", *add_pct, 100),
+                    ("ticks", u32::from(*ticks), most),
+                    ("regain_pct", *regain_pct, MAX_PCT),
+                ] {
+                    if !(1..=hi).contains(&v) {
+                        issue(format!("{at}.{key}"), format!("1 to {hi} (found {v})"));
+                    }
+                }
+                None
+            }
         };
         if let Some((pct, lo, hi)) = bound
             && !(lo..=hi).contains(&pct)
@@ -472,7 +512,7 @@ pub(super) fn check_counter_bonus(
             ),
         );
     }
-    let mut seen = [false; MAX_COUNTER_EFFECTS];
+    let mut seen = [false; COUNTER_EFFECT_KINDS];
     for (e, effect) in c.effects.iter().enumerate().take(MAX_COUNTER_EFFECTS) {
         let at = format!("{at}.effects[{e}]");
         let (key, v, lo, hi) = match effect {
@@ -499,7 +539,8 @@ pub(super) fn check_counter_bonus(
             ),
             CounterEffect::RefundEvade {}
             | CounterEffect::FillSizeStacks {}
-            | CounterEffect::FireRunes {} => {
+            | CounterEffect::FireRunes {}
+            | CounterEffect::HarvestOnKill {} => {
                 if std::mem::replace(&mut seen[usize::from(effect.name())], true) {
                     issue(at, "the kind already names this effect".into());
                 }
@@ -814,6 +855,11 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
     let mut gauge_set = false;
     let mut down_bonus_set = false;
     let mut smash_damage_set = false;
+    // Where the path's giant trigger starts (set at its first naming) and which rally rule it names.
+    let mut start_of_path: Option<TriggerStart> = None;
+    let mut rally_pct_named = false;
+    let mut rally_named = false;
+    // The rows the path applies, by (row, hit), and the statuses a path may apply.
     // The members earlier levels list as knockdown steps.
     let mut knocked: Vec<Vec<Press>> = Vec::new();
     // The tempo's folded `max_stacks` and `speed_pct` over the levels so far, once one named it.
@@ -976,7 +1022,7 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                     tempo_here = true;
                     check_tempo_fold(issue, &format!("{path}[{k}]"), t, &mut tempo);
                 }
-                StyleKind::GiantTrigger(_) => {
+                StyleKind::GiantTrigger(t) => {
                     if trigger_here {
                         issue(
                             format!("{path}[{k}]"),
@@ -984,6 +1030,34 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                         );
                     }
                     trigger_here = true;
+                    match (start_of_path, t.start) {
+                        (None, named) => start_of_path = Some(named.unwrap_or_default()),
+                        (Some(own), Some(named)) if own != named => issue(
+                            format!("{path}[{k}].start"),
+                            match own {
+                                TriggerStart::FullGauge => {
+                                    "the path's trigger starts from the full-gauge smash"
+                                }
+                                TriggerStart::Counter => "the path's trigger starts from a counter",
+                            }
+                            .into(),
+                        ),
+                        _ => {}
+                    }
+                    for effect in &t.effects {
+                        match effect {
+                            TriggerEffect::RallyPct { .. } => rally_pct_named = true,
+                            TriggerEffect::Rally { .. } => rally_named = true,
+                            _ => {}
+                        }
+                    }
+                    if rally_pct_named && rally_named {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "two rally rules: the trigger names rally_pct or rally, not both"
+                                .into(),
+                        );
+                    }
                 }
                 StyleKind::Encore(_) => {
                     if encore_here {

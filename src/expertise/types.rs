@@ -790,6 +790,22 @@ pub struct GiantTrigger {
     /// What the state does, each variant at most once; 1 to `MAX_TRIGGER_EFFECTS` entries (0 to
     /// `MAX_TRIGGER_EFFECTS` at a level after one that names the kind).
     pub effects: Vec<TriggerEffect>,
+    /// What starts the state: absent at the path's first naming is `full_gauge` (the full-gauge
+    /// smash); a later level that names it names the path's own source. Dormant: `counter` is not
+    /// built yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<TriggerStart>,
+}
+
+/// What starts a giant trigger's state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TriggerStart {
+    /// The full-gauge smash spends the gauge and starts it (the only start there was).
+    #[default]
+    FullGauge,
+    /// A taken counter starts it; the style needs a `counter_bonus` and no gauge.
+    Counter,
 }
 
 /// What a giant trigger does while it runs: a closed list built into `core`, one variant per
@@ -827,6 +843,36 @@ pub enum TriggerEffect {
     /// scaled by the player's range as the smash is, with no gauge, no wind-up and no combo
     /// slot. A flag with no field: the ring's numbers come from the smash.
     EndRing {},
+    /// Added to the attack speed percent while the state runs, the total held to
+    /// `MAX_ATTACK_SPEED_PCT`. 1 to `MAX_ATTACK_SPEED_PCT`. Dormant until its rule ships.
+    SpeedPct {
+        #[schemars(range(min = 1, max = MAX_ATTACK_SPEED_PCT))]
+        pct: u32,
+    },
+    /// While the state runs, a harvest lasts `ticks` longer, to at most `max_ticks` in all.
+    /// Both 1 to `MAX_HARVEST_EXTEND_TICKS`, `ticks` at most `max_ticks`. Dormant.
+    HarvestExtend {
+        #[schemars(range(min = 1, max = crate::limits::MAX_HARVEST_EXTEND_TICKS))]
+        ticks: u16,
+        #[schemars(range(min = 1, max = crate::limits::MAX_HARVEST_EXTEND_TICKS))]
+        max_ticks: u16,
+    },
+    /// The state's own rally: a hit adds `add_pct` percent of the damage to the rally for `ticks`,
+    /// and the rally regains `regain_pct` percent. Excludes `rally_pct`. Dormant.
+    Rally {
+        #[schemars(range(min = 1, max = 100))]
+        add_pct: u32,
+        #[schemars(range(min = 1, max = crate::limits::MAX_RALLY_TICKS))]
+        ticks: u16,
+        #[schemars(range(min = 1, max = MAX_PCT))]
+        regain_pct: u32,
+    },
+    /// A factor, in percent, on the hit points a soul heals while the state runs (150 is "50%
+    /// more"). 101 to `MAX_PCT`. Dormant.
+    SoulHealPct {
+        #[schemars(range(min = 101, max = MAX_PCT))]
+        pct: u32,
+    },
 }
 
 impl TriggerEffect {
@@ -838,6 +884,10 @@ impl TriggerEffect {
             TriggerEffect::RallyPct { .. } => 3,
             TriggerEffect::HoldMovePct { .. } => 4,
             TriggerEffect::EndRing {} => 5,
+            TriggerEffect::SpeedPct { .. } => 6,
+            TriggerEffect::HarvestExtend { .. } => 7,
+            TriggerEffect::Rally { .. } => 8,
+            TriggerEffect::SoulHealPct { .. } => 9,
         }
     }
 }
@@ -969,6 +1019,9 @@ pub enum CounterEffect {
     /// At the counter's first landed combo hit, the ready on-hit runes fire. A flag with no
     /// field. Every on-hit rune fires once, with no draw and no cooldown.
     FireRunes {},
+    /// A kill by the counter's step harvests (a soul rises from the enemy it leaves dead). A flag
+    /// with no field. Dormant until its rule ships.
+    HarvestOnKill {},
 }
 
 impl CounterEffect {
@@ -984,6 +1037,7 @@ impl CounterEffect {
             CounterEffect::FillSizeStacks {} => 7,
             CounterEffect::ClearBullets { .. } => 8,
             CounterEffect::FireRunes {} => 9,
+            CounterEffect::HarvestOnKill {} => 10,
         }
     }
 }
@@ -1159,6 +1213,10 @@ pub struct Gauge {
     /// rune's own run or a smash step fires adds nothing.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub per_rune: u32,
+    /// Each soul the player's harvest raises adds this to the gauge; absent (0): no rule. At most
+    /// `max`. Dormant until its rule ships.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub per_soul: u32,
     /// A normal step that hits an enemy beyond half of its reach, on any hitting tick, adds this
     /// percent of `per_step` more (floored), once to the step, inside the step's cap; absent (0):
     /// no rule. At most `MAX_PCT`, and it needs `per_step`.

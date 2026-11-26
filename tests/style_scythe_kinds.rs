@@ -148,7 +148,10 @@ fn the_kinds_round_trip() {
 /// The schema names each new bound.
 #[test]
 fn the_schema_names_the_bounds() {
-    let schema = serde_json::to_string(&schemars::schema_for!(Expertise)).unwrap();
+    let schema = serde_json::to_string(&schemars::schema_for!(
+        stella_rain_core::expertise::ExpertiseFile
+    ))
+    .unwrap();
     for needle in [
         "status_apply",
         "status_tune",
@@ -173,7 +176,7 @@ fn status_apply_is_bounded() {
         refused_at(
             &alone(with(apply(), "stacks", json!(stacks))),
             &format!("{at}.stacks"),
-            "1 to 10",
+            "between 1 and 10",
         );
     }
     refused_at(
@@ -269,7 +272,7 @@ fn the_smash_effects_are_bounded() {
         refused_at(
             &alone(apply_row(stacks)),
             &format!("{at}.stacks"),
-            "1 to 10",
+            "between 1 and 10",
         );
     }
     valid(&alone(
@@ -422,7 +425,7 @@ fn the_trigger_start_is_the_paths() {
     refused_at(
         &file_with(vec![counter_start.clone()], Some(vec![later_other])),
         &format!("{U1}[0].start"),
-        "full-gauge",
+        "starts from a counter",
     );
     let ticks_only = json!({ "type": "giant_trigger", "ticks": 700, "effects": [] });
     valid(&file_with(vec![counter_start], Some(vec![ticks_only])));
