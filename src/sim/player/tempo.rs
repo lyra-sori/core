@@ -162,7 +162,8 @@ pub(super) fn tempo_on_smash(
 
 /// A friendly swing of player `owner`'s combo hit `n` enemies this tick: a step that hit adds one
 /// stack to the combo tempo its style grants, up to `max_stacks`, however many it hit. A smash,
-/// a downed player and a style without a tempo add none.
+/// a downed player and a style without a tempo add none; with `on_beat_only` a step off the
+/// beat adds none either.
 pub(in crate::sim) fn tempo_from_hits(
     stage: &World,
     s: &mut State,
@@ -180,6 +181,10 @@ pub(in crate::sim) fn tempo_from_hits(
     let Some(g) = stage.tempo_of(s, me) else {
         return;
     };
+    // A tempo that counts only the beat gets no stack from a step off it, whatever it hit.
+    if g.on_beat_only && p.combat.step_flags & STEP_FLAG_ON_BEAT == 0 {
+        return;
+    }
     let max = g.max_stacks;
     let c = &mut s.players[me].combat;
     if c.combo_tempo < max {
