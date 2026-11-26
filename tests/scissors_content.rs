@@ -513,3 +513,71 @@ fn a_solo_time_limit_run_and_a_trial_with_the_scissors_step_600_ticks() {
         assert_eq!(e.tick(), 600, "{mode}");
     }
 }
+
+/// The B smash of the bundled base tree against an elite and a regular enemy standing on the
+/// facing axis: the elite 54 pixels ahead (inside the snip's 56, past the sweep's 46) and the
+/// regular one 20 pixels ahead (inside both). Returns each one's statuses after `ticks`.
+fn snip_run(ticks: u32, presses: &[u32]) -> (Vec<(String, u32)>, Vec<(String, u32)>) {
+    use common::{START_X, START_Y};
+    use serde_json::json;
+    use stella_rain_core::snapshot::EntityKind;
+    const ELITE_Y: i32 = START_Y - 13_824;
+    const REGULAR_Y: i32 = START_Y - 5_120;
+    let mut elite = common::enemy(1_000_000, common::hold(START_X, ELITE_Y), json!([]));
+    elite["elite"] = json!({ "range": 262_144 });
+    let regular = common::enemy(1_000_000, common::hold(START_X, REGULAR_Y), json!([]));
+    let waves = vec![
+        common::wave(1, 1, 0, elite, START_X, ELITE_Y),
+        common::wave(1, 1, 0, regular, START_X, REGULAR_Y),
+    ];
+    let mut stage = common::armed(
+        common::stage_full(18_000, Some(common::far_boss()), waves, vec![]),
+        json!({ "inline": tree() }),
+    );
+    stage.sim_version = 2;
+    let mut e = common::bundled_engine(&stage);
+    for _ in 0..ticks {
+        let smash = presses.contains(&e.tick());
+        e.step(&[
+            Input {
+                smash,
+                ..Input::default()
+            },
+            Input::default(),
+            Input::default(),
+        ]);
+    }
+    let statuses = |elite: bool| {
+        let snap = e.snapshot();
+        let en: Vec<_> = snap
+            .entities
+            .iter()
+            .filter(|x| x.kind == EntityKind::Enemy && x.elite == elite && x.hp > 0)
+            .collect();
+        assert_eq!(en.len(), 1, "elite={elite}");
+        en[0]
+            .statuses
+            .iter()
+            .map(|s| (s.id.as_str().to_string(), s.total))
+            .collect::<Vec<_>>()
+    };
+    (statuses(true), statuses(false))
+}
+
+#[test]
+fn the_snip_makes_an_elite_vulnerable_for_120_ticks_and_a_regular_enemy_not() {
+    let (elite, regular) = snip_run(60, &[10]);
+    assert!(
+        elite
+            .iter()
+            .any(|(id, total)| id == "vulnerable" && *total == 120),
+        "elite statuses {elite:?}"
+    );
+    assert!(
+        regular.iter().all(|(id, _)| id != "vulnerable"),
+        "regular statuses {regular:?}"
+    );
+    // Without a press nothing happens.
+    let (elite, _) = snip_run(60, &[]);
+    assert!(elite.iter().all(|(id, _)| id != "vulnerable"), "{elite:?}");
+}
