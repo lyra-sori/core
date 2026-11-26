@@ -274,7 +274,6 @@ pub(crate) struct AgentState {
     pub age: u32,
     /// One per rule of its agent, in order.
     pub rules: Rules,
-    pub statuses: StatusStore,
     /// Companions only; enemies stay at 0.
     pub aggro: u32,
     /// A `move_to` in progress, which replaces its movement.
@@ -300,6 +299,8 @@ pub(crate) struct AgentState {
     pub leave: Option<LeaveState>,
     /// A shrine's own state; `None` for every other agent. Boxed: almost no agent has one.
     pub shrine: Option<Box<ShrineState>>,
+    /// Last: the 520-byte store is the final write of a clone built in place.
+    pub statuses: StatusStore,
 }
 
 impl Clone for AgentState {
