@@ -654,16 +654,10 @@ pub(in crate::sim) fn accent_fold(g: &mut Option<AccentGrant>, a: &crate::expert
     }
 }
 
-/// `s` laid over `g`: the first naming's step stays, `slots` is the larger, the flags stay on once
-/// named and `song_pct` replaces. A step that is not one path names nothing.
-pub(in crate::sim) fn stored_fold(
-    g: &mut Option<StoredGrant>,
-    s: &crate::expertise::StoredFinisher,
-) {
+/// A path of presses in the bit form of `StoredStep`: the first press in bit 0, 1 for a smash,
+/// and its depth, both held to `MAX_COMBO_DEPTH` presses.
+pub(in crate::sim) fn step_bits(presses: &[crate::event::Press]) -> (u32, u8) {
     use crate::event::Press;
-    let crate::expertise::StepRef::Path(presses) = &s.step else {
-        return;
-    };
     let depth = presses.len().min(MAX_COMBO_DEPTH as usize);
     let path = presses
         .iter()
@@ -672,10 +666,23 @@ pub(in crate::sim) fn stored_fold(
         .fold(0u32, |bits, (i, p)| {
             bits | (u32::from(*p == Press::Smash) << i)
         });
+    (path, u8::try_from(depth).unwrap_or(u8::MAX))
+}
+
+/// `s` laid over `g`: the first naming's step stays, `slots` is the larger, the flags stay on once
+/// named and `song_pct` replaces. A step that is not one path names nothing.
+pub(in crate::sim) fn stored_fold(
+    g: &mut Option<StoredGrant>,
+    s: &crate::expertise::StoredFinisher,
+) {
+    let crate::expertise::StepRef::Path(presses) = &s.step else {
+        return;
+    };
+    let (path, depth) = step_bits(presses);
     let slots = u8::try_from(s.slots.clamp(1, u32::from(MAX_STORED_SLOTS))).unwrap_or(1);
     let grant = g.get_or_insert(StoredGrant {
         path,
-        depth: u8::try_from(depth).unwrap_or(u8::MAX),
+        depth,
         slots,
         counter_lull: false,
         song_pct: 0,
