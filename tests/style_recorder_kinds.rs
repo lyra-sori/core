@@ -904,3 +904,73 @@ fn a_style_naming_the_recorder_kinds_allocates_as_one_naming_none() {
         idle.iter().find(|c| *c != zero)
     );
 }
+
+/// A release of the stored `AAAAAB` allocates nothing on its own (T1b): the six presses store the
+/// path (the snapshot shows one slot), the combo runs out, and the tick of a lone B from neutral
+/// plays the stored smash at depth 6 with no `Main` step, empties the slot, and allocates and frees
+/// nothing (as an idle tick of the same world, the one before it).
+#[test]
+fn the_release_of_a_stored_aaaaab_allocates_nothing() {
+    use stella_rain_core::event::{DomainEvent, Press};
+    use stella_rain_core::id::PlayerIdx;
+    use stella_rain_core::input::{EquipAction, Input};
+    let mut e = crate::style_grants::build(hammer_expertise(vec![stored_bare()]));
+    e.act(PlayerIdx::SOLO, EquipAction::TreePick { option: 0 })
+        .expect("a pick");
+    let held = |e: &stella_rain_core::engine::Engine| e.snapshot().players[0].stored;
+    let mut step = |e: &mut stella_rain_core::engine::Engine, input: Input| {
+        crate::alloc::counted3(|| {
+            e.step(&[input, Input::default(), Input::default()]);
+        })
+    };
+    for _ in 0..80 {
+        step(&mut e, Input::default());
+    }
+    assert_eq!(held(&e), 0);
+    for _ in 0..5 {
+        step(
+            &mut e,
+            Input {
+                main: true,
+                ..Input::default()
+            },
+        );
+        for _ in 0..20 {
+            step(&mut e, Input::default());
+        }
+    }
+    step(
+        &mut e,
+        Input {
+            smash: true,
+            ..Input::default()
+        },
+    );
+    assert_eq!(held(&e), 1, "the finishing press stored the path");
+    // The combo runs out: no window left, back at the root.
+    for _ in 0..300 {
+        step(&mut e, Input::default());
+    }
+    let zero = "Allocs { allocs: 0, reallocs: 0, frees: 0 }";
+    let idle = step(&mut e, Input::default());
+    assert_eq!(format!("{idle:?}"), zero, "an idle tick");
+    assert_eq!(held(&e), 1, "the slot waits");
+    let release = step(
+        &mut e,
+        Input {
+            smash: true,
+            ..Input::default()
+        },
+    );
+    let steps: Vec<_> = e
+        .events()
+        .iter()
+        .filter_map(|ev| match ev {
+            DomainEvent::ComboStep { press, depth } => Some((*press, *depth)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(steps, [(Press::Smash, 6)], "the release tick ran");
+    assert_eq!(held(&e), 0, "and emptied the slot");
+    assert_eq!(format!("{release:?}"), zero, "the release tick");
+}

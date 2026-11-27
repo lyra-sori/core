@@ -649,36 +649,362 @@ fn a_savepoint_on_a_release_step_restores() {
     }
 }
 
-/// T15: the stored world differs from one without the kind exactly from the lone B's tick.
+/// T15: a world with the kind and a world without it are equal (state hash, events) up to the
+/// lone B, and differ from the lone B's tick on: the stored world plays the stored smash, the other
+/// a plain first smash. The script is `AAB` (not the granted `AAAAAB`, so nothing is stored by it),
+/// a lone B with a slot in the stored world, and a smash at a full gauge, which both worlds spend.
 #[test]
-fn the_stored_world_differs_from_the_lone_bs_tick() {
-    let script = |s: &Setup| {
-        let mut r = rig(s, 1);
+fn the_stored_world_differs_exactly_from_the_lone_bs_tick() {
+    let kinds = |stored: bool| {
+        let mut k = vec![slow_gauge()];
+        if stored {
+            k.insert(0, aaaaab_kind(2));
+        }
+        Setup::new(k).smash_effect(Value::Null).unchecked()
+    };
+    let script = |stored: bool| {
+        let mut r = rig(&kinds(stored), 1);
         r.idle(60);
         r.walk("AAB", 90);
         r.reset_combo();
-        let mut hashes = Vec::new();
-        hashes.push(r.e.state_hash());
-        let before = r.log.len();
         r.idle(2);
+        let before_hash = r.e.state_hash();
+        let before_log = r.log.len();
+        if stored {
+            r.give(&[aab()]);
+        }
+        let at = r.log.len();
         r.tick(press(true));
-        hashes.push(r.e.state_hash());
+        let press_hash = r.e.state_hash();
         r.idle(60);
-        (hashes, r.log[before..].to_vec(), r.combo_steps())
+        // The full-gauge smash: both worlds spend it.
+        r.reset_combo();
+        st(&mut r.e).players[ME].combat.weapon_gauge = 100;
+        r.idle(1);
+        r.tick(press(true));
+        r.idle(40);
+        (before_hash, before_log, at, press_hash, r)
     };
-    let none = Setup::new(vec![]).smash_effect(Value::Null).unchecked();
-    let (h_none, log_none, steps_none) = script(&none);
-    let (h_stored, log_stored, steps_stored) = script(&setup(2));
-    // The finishing press stored a slot, which is hashed: the worlds differ from that tick on, so
-    // the lone B's own difference is read in the events and the steps.
-    assert_ne!(h_none[1], h_stored[1]);
-    assert_ne!(log_none, log_stored);
-    assert_eq!(steps_none.last(), Some(&(Press::Smash, 1)));
-    assert_eq!(steps_stored.last(), Some(&(Press::Smash, 3)));
-    let mains = steps_stored
+    let (h_none, n_none, at_none, p_none, none) = script(false);
+    let (h_stored, n_stored, at_stored, p_stored, stored) = script(true);
+    assert_eq!(h_none, h_stored, "equal up to the lone B");
+    assert_eq!(
+        none.log[..n_none],
+        stored.log[..n_stored],
+        "the same events up to it"
+    );
+    assert_eq!((at_none, n_none), (at_stored, n_stored));
+    assert_ne!(p_none, p_stored, "the hash differs from the lone B's tick");
+    let steps_after = |r: &Rig| {
+        r.log[at_none..]
+            .iter()
+            .filter_map(|(_, e)| match e {
+                DomainEvent::ComboStep { press, depth } => Some((*press, *depth)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        steps_after(&stored)[0],
+        (Press::Smash, 3),
+        "the stored smash, no Main step"
+    );
+    assert_eq!(
+        steps_after(&none)[0],
+        (Press::Smash, 1),
+        "a plain first smash"
+    );
+    assert_eq!(none.count(gauge_spent), 1);
+    assert_eq!(
+        stored.count(gauge_spent),
+        1,
+        "the full-gauge smash is spent as ever"
+    );
+    assert!(stored.log.len() > at_stored);
+}
+
+fn aaaaab_kind(slots: u32) -> Value {
+    json!({ "type": "stored_finisher",
+        "step": ["main", "main", "main", "main", "main", "smash"], "slots": slots })
+}
+
+/// The finishing press of `AAAAAB` stores the path at depth 6; the release plays that step with 5
+/// counted presses, as the typed `AAAAAB` does, its hits equal to the typed one's last step.
+#[test]
+fn aaaaab_stores_at_depth_six_and_releases_with_five_counted_presses() {
+    let s = with_factor(
+        Setup::new(vec![aaaaab_kind(1)])
+            .smash_effect(Value::Null)
+            .unchecked(),
+    );
+    let mut typed = rig(&s, 1);
+    typed.idle(60);
+    typed.walk("AAAAAB", 60);
+    let from = typed
+        .log
         .iter()
-        .rev()
-        .take_while(|s| **s != (Press::Smash, 3))
-        .count();
-    assert_eq!(mains, 0, "no Main step before the release");
+        .position(|(_, e)| {
+            matches!(
+                e,
+                DomainEvent::ComboStep {
+                    press: Press::Smash,
+                    depth: 6
+                }
+            )
+        })
+        .expect("the typed B's step");
+    let typed_hits = typed.hits_from(from);
+    assert!(!typed_hits.is_empty());
+    assert_eq!(typed.stored(), vec![step(0b100000, 6)]);
+
+    let mut r = rig(&s, 1);
+    r.idle(60);
+    r.give(&[step(0b100000, 6)]);
+    let before = r.combo_steps().len();
+    let from = r.lone_b();
+    assert_eq!(r.combo_steps()[before..], [(Press::Smash, 6)]);
+    let c = r.combo();
+    assert_eq!((c.path, c.depth), (0b100000, 6));
+    assert_eq!(crate::sim::player::counted_presses(&c, 0), 5);
+    assert_eq!(r.stored(), vec![]);
+    r.idle(60);
+    assert_eq!(r.hits_from(from), typed_hits);
+}
+
+/// T1, the dash branch: a press whose path and depth equal the grant's stores in the plain combo
+/// and nothing in the dash branch. The dash tree has no step two presses deep, so the state is
+/// built by hand and the store is called as `take_step` calls it.
+#[test]
+fn the_dash_branch_stores_nothing_even_where_its_path_equals() {
+    for (dash, stored) in [(false, vec![aab()]), (true, vec![])] {
+        let mut r = rig(&setup(2), 1);
+        r.idle(60);
+        {
+            let c = &mut st(&mut r.e).players[ME].combo;
+            c.path = 0b100;
+            c.depth = 3;
+            c.dash = dash;
+        }
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        crate::sim::player::stamp_stored(world, state, ME);
+        assert_eq!(state.players[ME].stored.to_vec(), stored, "dash {dash}");
+    }
+}
+
+fn place(slots: u8, list: &[StoredStep]) -> Vec<StoredStep> {
+    let grant = crate::sim::world::StoredGrant {
+        path: 0b100,
+        depth: 3,
+        slots,
+        counter_lull: false,
+        song_pct: 0,
+        with_full_gauge: false,
+    };
+    let mut held: crate::inline::InlineVec<StoredStep, 2> = list.iter().copied().collect();
+    crate::sim::player::store_step(&mut held, &grant);
+    held.to_vec()
+}
+
+/// T2: the places of a grant: a hand-built 0 is 1, a hand-built 5 is held to the list's 2 and
+/// never overflows it, and the fold clamps what the parser would refuse.
+#[test]
+fn the_store_holds_the_grants_places_between_one_and_the_lists_two() {
+    let (x, y) = (step(0b10, 2), step(0b1, 2));
+    assert_eq!(place(0, &[]), vec![aab()]);
+    assert_eq!(place(0, &[x]), vec![aab()], "0 places act as 1");
+    assert_eq!(place(1, &[x, y]), vec![aab()]);
+    assert_eq!(place(2, &[x, y]), vec![y, aab()], "the oldest goes first");
+    assert_eq!(place(2, &[x]), vec![x, aab()]);
+    assert_eq!(place(5, &[x, y]), vec![y, aab()], "5 places are held to 2");
+    for (asked, held) in [(5, 2), (0, 1)] {
+        let kind: crate::expertise::StoredFinisher =
+            serde_json::from_value(json!({ "step": ["main", "main", "smash"], "slots": asked }))
+                .expect("a kind body");
+        let mut g = None;
+        crate::sim::world::stored_fold(&mut g, &kind);
+        assert_eq!(g.expect("a grant").slots, held, "slots {asked}");
+    }
+}
+
+/// T11, solo: a player at 0 hp (a solo run fails; the tick still runs) loses the slots.
+#[test]
+fn a_solo_player_at_zero_hp_loses_the_slots() {
+    let mut r = rig(&setup(2), 1);
+    r.idle(60);
+    r.give(&[aab()]);
+    st(&mut r.e).players[ME].hp = 0;
+    r.tick(Input::default());
+    assert_eq!(r.stored(), vec![]);
+}
+
+/// T13 and bit 8: the release leaves the encore ready, and a later plain start takes it: the A
+/// from the root plays the third press, as the encore says, and the encore is spent. Bit 8 stays
+/// until that next step starts, then is clear.
+#[test]
+fn after_a_release_a_plain_start_takes_the_encore_and_clears_bit_eight() {
+    let setup = Setup::new(vec![stored_kind(2), encore_kind()])
+        .smash_effect(Value::Null)
+        .unchecked();
+    let mut r = rig(&setup, 1);
+    r.idle(60);
+    r.give(&[aab()]);
+    st(&mut r.e).players[ME].combat.encore_ready = 1;
+    r.lone_b();
+    assert_eq!(
+        r.bits() & STEP_FLAG_STORED_RELEASE,
+        STEP_FLAG_STORED_RELEASE
+    );
+    r.reset_combo();
+    assert_eq!(
+        r.bits() & STEP_FLAG_STORED_RELEASE,
+        STEP_FLAG_STORED_RELEASE,
+        "the bit lives until the next step starts"
+    );
+    assert_eq!(st(&mut r.e).players[ME].combat.encore_ready, 1);
+    let before = r.combo_steps().len();
+    r.idle(1);
+    r.tick(press(false));
+    assert_eq!(
+        r.combo_steps()[before..],
+        [(Press::Main, 3)],
+        "the encore's start"
+    );
+    assert_eq!(st(&mut r.e).players[ME].combat.encore_ready, 0);
+    assert_eq!(
+        r.bits() & STEP_FLAG_STORED_RELEASE,
+        0,
+        "the next step cleared it"
+    );
+}
+
+/// Ticks with `smash` held until the combo is `depth` deep.
+fn hold_b_until(r: &mut Rig, depth: u8) {
+    for _ in 0..300 {
+        if r.depth() >= depth {
+            return;
+        }
+        r.tick(Input {
+            smash: true,
+            ..Input::default()
+        });
+    }
+    panic!("depth {depth} is never reached");
+}
+
+/// A held B at the release plays the stored smash plain: no charge, no hold, `released` set, for a
+/// charged and for a held `AAB`; the typed `AAB` held the same way does charge and hold.
+#[test]
+fn a_held_b_at_a_release_charges_and_holds_nothing() {
+    for (key, value) in [("charge", charge_of()), ("hold", hold_of())] {
+        let setup = with_factor(setup(2)).with("AAB", key, value);
+        // The control: typed, the held B starts the charge or the hold.
+        let mut typed = rig(&setup, 1);
+        typed.idle(60);
+        typed.walk("AA", 0);
+        hold_b_until(&mut typed, 3);
+        let mut seen = false;
+        for _ in 0..30 {
+            typed.tick(Input {
+                smash: true,
+                ..Input::default()
+            });
+            let c = typed.combo();
+            seen |= c.charge.is_some() || c.hold.is_some();
+        }
+        assert!(seen, "{key}: the typed AAB takes the button");
+
+        let mut r = rig(&setup, 1);
+        r.idle(60);
+        r.give(&[aab()]);
+        r.reset_combo();
+        r.idle(1);
+        hold_b_until(&mut r, 3);
+        assert_eq!(
+            r.bits() & STEP_FLAG_STORED_RELEASE,
+            STEP_FLAG_STORED_RELEASE
+        );
+        assert_eq!(r.stored(), vec![]);
+        for tick in 0..30 {
+            let c = r.combo();
+            assert!(c.charge.is_none() && c.hold.is_none(), "{key}, tick {tick}");
+            assert!(c.released, "{key}, tick {tick}");
+            r.tick(Input {
+                smash: true,
+                ..Input::default()
+            });
+        }
+    }
+}
+
+/// A charged or held finishing step still stores: the store reads the press, not the attack's end.
+#[test]
+fn a_charged_or_held_finishing_step_still_stores() {
+    for (key, value) in [("charge", charge_of()), ("hold", hold_of())] {
+        let setup = setup(2).with("AAB", key, value);
+        let mut r = rig(&setup, 1);
+        r.idle(60);
+        r.walk("AA", 0);
+        hold_b_until(&mut r, 3);
+        assert_eq!(r.stored(), vec![aab()], "{key}, at the press");
+        let mut busy = false;
+        for _ in 0..30 {
+            r.tick(Input {
+                smash: true,
+                ..Input::default()
+            });
+            let c = r.combo();
+            busy |= c.charge.is_some() || c.hold.is_some();
+        }
+        assert!(busy, "{key}: the step did charge or hold");
+        assert_eq!(r.stored(), vec![aab()], "{key}, held on");
+    }
+}
+
+/// A path finished by auto mode is stored; auto never releases it (its B from the root is the
+/// auto combo's own), and a B by hand does.
+#[test]
+fn an_auto_stored_path_is_released_by_hand_only() {
+    let mut r = rig(&setup(2), 1);
+    r.idle(60);
+    {
+        let c = &mut st(&mut r.e).players[ME].combo;
+        c.auto_path = 0b100;
+        c.auto_depth = 3;
+    }
+    let auto = Input {
+        auto: true,
+        ..Input::default()
+    };
+    for _ in 0..200 {
+        r.tick(auto);
+        if !r.stored().is_empty() {
+            break;
+        }
+    }
+    assert_eq!(r.stored(), vec![aab()], "auto finished the path");
+    // Back at the root with auto off, then an auto combo of one B: it plays its own step.
+    r.reset_combo();
+    {
+        let c = &mut st(&mut r.e).players[ME].combo;
+        c.auto_path = 0b1;
+        c.auto_depth = 1;
+        c.hand = false;
+    }
+    let before = r.combo_steps().len();
+    for _ in 0..4 {
+        r.tick(auto);
+    }
+    assert_eq!(r.combo_steps()[before..], [(Press::Smash, 1)]);
+    assert_eq!(r.bits() & STEP_FLAG_STORED_RELEASE, 0);
+    assert_eq!(r.stored(), vec![aab()], "auto released nothing");
+    // By hand it releases.
+    r.reset_combo();
+    r.lone_b();
+    assert_eq!(
+        r.bits() & STEP_FLAG_STORED_RELEASE,
+        STEP_FLAG_STORED_RELEASE
+    );
+    assert_eq!(r.stored(), vec![]);
 }
