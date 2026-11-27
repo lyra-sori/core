@@ -224,17 +224,6 @@ fn queued(r: &mut Rig) -> Vec<crate::sim::state::StatusBurst> {
     st(&mut r.e).status_bursts.to_vec()
 }
 
-/// The hit points enemy `i` has lost to `ev`'s Hit events on it.
-fn hits_on(r: &mut Rig, ev: &[DomainEvent], i: usize) -> Vec<u32> {
-    let id = st(&mut r.e).enemies[i].id;
-    ev.iter()
-        .filter_map(|e| match e {
-            DomainEvent::Hit { target, damage, .. } if *target == id => Some(*damage),
-            _ => None,
-        })
-        .collect()
-}
-
 // ---- A. Marking ----
 
 #[test]

@@ -2,6 +2,11 @@
 //! that dies holding a row with an `on_death` hook queues one entry per such row in the run's
 //! first-in-first-out `status_bursts`. An entry that does not fit is dropped and counted in
 //! `status_drops`, the run's one drop counter.
+//!
+//! The mark row (the one content row with a `detonate` hook) is read here too: a normal combo hit
+//! of a style naming `mark_cap` marks (`mark_hit`), a smash hit consumes the stacks and bursts
+//! (`detonate`, with `vs_status`, `kill_marks` and `doom`), and a marked enemy that dies passes its
+//! stacks on through the same queue with its last applier's `mark_spread` numbers.
 
 use super::entity::{Applied, Applier, Who};
 use super::state::{ContentStatus, Repeat, RepeatAnchor, State, StatusBurst};
@@ -31,7 +36,10 @@ pub(super) fn queue_death_bursts(stage: &World, s: &mut State, i: usize) {
         let Some(c) = s.enemies[i].statuses.content.get(k).copied() else {
             break;
         };
-        let Some(hook) = stage.status_table.get(c.row).and_then(|r| r.on_death) else {
+        let Some(def) = stage.status_table.get(c.row) else {
+            continue;
+        };
+        let Some(hook) = def.on_death else {
             continue;
         };
         let Some(me) = s.players.of_id(c.source) else {
@@ -54,7 +62,16 @@ pub(super) fn queue_death_bursts(stage: &World, s: &mut State, i: usize) {
             });
             entry.damage_pct = u16::try_from(pct.min(MAX_PCT)).unwrap_or(u16::MAX);
         }
-        if let Some(sp) = hook.spread {
+        if def.detonate.is_some() {
+            // The mark row passes its stacks on (carry) with its last applier's `mark_spread`
+            // numbers, and only with one: a source with none queues nothing for the row.
+            let Some(sp) = stage.mark_of(s, me).and_then(|g| g.spread) else {
+                continue;
+            };
+            entry.spread_count = sp.count.min(MAX_SPREAD_COUNT);
+            entry.spread_radius = sp.radius;
+            entry.spread_stacks = c.stacks.min(MAX_STATUS_STACKS);
+        } else if let Some(sp) = hook.spread {
             entry.spread_count = tune
                 .and_then(|t| t.spread_count)
                 .unwrap_or(sp.count)
