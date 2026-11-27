@@ -1217,21 +1217,24 @@ fn a_pack_naming_status_tune_loads() {
     );
 }
 
-/// The refusal pattern of a kind whose rule has not shipped stays covered: `segment_burst`, refused
-/// at its own path, and an effect name inside a shipped kind, refused at the effect.
+/// The refusal pattern of a kind whose rule has not shipped stays covered after `segment_burst`
+/// left the list: a gauge naming `per_ram_hit`, refused at the field.
 #[test]
 fn a_pack_naming_a_dormant_kind_is_refused_at_its_path() {
-    let burst = json!({ "type": "segment_burst", "segments": 5, "radius_px": 48,
-        "damage_pct": 30, "damage_type": "strike", "effects": [] });
-    let pack = hammer_pack(vec![gauge(), burst]);
-    let at = pack["expertise"]["weapons"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .position(|w| w["weapon"] == "giant_hammer")
-        .unwrap();
-    let path = format!("$.weapons[{at}].styles[0].kinds[1]");
-    pack_has(&pack, &path, "the kind segment_burst is not built yet");
+    let mut ram = gauge();
+    ram["per_ram_hit"] = json!(5);
+    ram["ram_cap"] = json!(2);
+    let kind: StyleKind = serde_json::from_value(ram).expect("a gauge");
+    assert_eq!(
+        DormantName::located(&kind)
+            .into_iter()
+            .map(|(n, at)| (n.message(), at))
+            .collect::<Vec<_>>(),
+        vec![(
+            "the field per_ram_hit is not built yet",
+            ".per_ram_hit".to_owned()
+        )]
+    );
 }
 
 /// The detonate hook's `radius` is validated by the statuses file (0 to 128) but nothing reads
