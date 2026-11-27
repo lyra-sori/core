@@ -1008,3 +1008,227 @@ fn an_auto_stored_path_is_released_by_hand_only() {
     );
     assert_eq!(r.stored(), vec![]);
 }
+
+// ---- The carry: a release ends the combo as a smash finisher does ----
+
+fn tempo_lost(e: &DomainEvent) -> bool {
+    matches!(e, DomainEvent::TempoLost { .. })
+}
+
+/// The tempo of the carry tests: 5 stacks of 4 percent speed, kept on a full-stack smash, and
+/// carried at full stacks if `carry`.
+fn carry_tempo(keep: bool, carry: bool) -> Value {
+    let mut effects = vec![json!({ "type": "speed_pct", "pct": 4 })];
+    if keep {
+        effects.push(json!({ "type": "keep_on_smash" }));
+    }
+    if carry {
+        effects.push(json!({ "type": "carry_at_full" }));
+    }
+    json!({ "type": "combo_tempo_pct", "max_stacks": 5, "effects": effects })
+}
+
+fn carry_setup(keep: bool, carry: bool) -> Setup {
+    Setup::new(vec![stored_kind(2), carry_tempo(keep, carry)])
+        .smash_effect(Value::Null)
+        .unchecked()
+}
+
+fn faster(ticks: u32, pct: u32) -> u32 {
+    (ticks * 100 + (100 + pct) / 2) / (100 + pct)
+}
+
+impl Rig {
+    fn stacks(&mut self) -> u8 {
+        st(&mut self.e).players[ME].combat.combo_tempo
+    }
+
+    fn set_stacks(&mut self, n: u8) {
+        st(&mut self.e).players[ME].combat.combo_tempo = n;
+    }
+
+    fn window_ticks(&mut self) -> u32 {
+        let Run::V2 { world, state } = self.e.run_mut() else {
+            panic!("the live rules");
+        };
+        world.weapon_of(state, ME).expect("a weapon").window_ticks
+    }
+
+    /// Ticks with no input until the combo is back at the root, at most 300.
+    fn until_root(&mut self) {
+        let mut waited = 0;
+        while self.combo().depth != 0 {
+            self.tick(Input::default());
+            waited += 1;
+            assert!(waited < 300, "the combo never ends");
+        }
+    }
+
+    /// A plain A pressed now: how many ticks its step runs.
+    fn a_length(&mut self) -> u32 {
+        self.tick(press(false));
+        let mut ticks = 1;
+        while self.combo().running {
+            self.tick(Input::default());
+            ticks += 1;
+            assert!(ticks < 300);
+        }
+        ticks
+    }
+}
+
+/// A released AAB at `stacks`, run out until the combo is at the root.
+fn released(setup: &Setup, stacks: u8) -> Rig {
+    let mut r = rig(setup, 1);
+    r.idle(60);
+    r.give(&[aab()]);
+    r.set_stacks(stacks);
+    r.tick(press(true));
+    r.until_root();
+    r
+}
+
+/// C1: a release at full stacks carries them for one combo window, as a smash finisher's end does.
+#[test]
+fn a_release_at_full_stacks_carries_them_for_the_window() {
+    let mut r = rig(&carry_setup(true, true), 1);
+    r.idle(60);
+    let plain_a = r.a_length();
+    assert_eq!(plain_a, 17, "a plain A at no stacks");
+    assert_eq!(faster(plain_a, 20), 14, "and at 5 stacks of 4 percent");
+    r.reset_combo();
+    r.idle(200);
+    r.give(&[aab()]);
+    r.set_stacks(5);
+    let before = r.count(combo_reset_event);
+    let lost = r.count(tempo_lost);
+    r.tick(press(true));
+    r.until_root();
+    let w = r.window_ticks();
+    assert_eq!(r.stacks(), 5, "the stacks stand");
+    assert_eq!(r.count(tempo_lost), lost);
+    assert_eq!(r.count(combo_reset_event), before + 1);
+    // The reset sets `window_left` to `w` and the same tick's countdown at the root takes one off,
+    // so the first value anyone can read, at the end of the reset tick, is `w - 1`.
+    assert_eq!(r.combo().window_left, w - 1);
+    assert_eq!(
+        r.bits() & STEP_FLAG_STORED_RELEASE,
+        STEP_FLAG_STORED_RELEASE
+    );
+    assert!(r.stored().is_empty());
+    // The carry runs out with the window.
+    for _ in 0..(w - 2) {
+        r.tick(Input::default());
+    }
+    assert_eq!((r.stacks(), r.count(tempo_lost)), (5, lost));
+    r.idle(1);
+    assert_eq!((r.stacks(), r.count(tempo_lost)), (0, lost + 1));
+    r.idle(3_000);
+    assert_eq!((r.stacks(), r.count(tempo_lost)), (0, lost + 1));
+
+    // A plain A inside the window starts from the root with the 5 stacks.
+    let mut r = released(&carry_setup(true, true), 5);
+    r.idle(3);
+    let len = r.a_length();
+    assert_eq!((r.stacks(), r.count(tempo_lost)), (5, 0));
+    assert_eq!(len, faster(plain_a, 20));
+}
+
+/// C2: the released B and a typed smash finisher leave the same carry.
+#[test]
+fn a_release_carries_as_a_typed_smash_finisher_does() {
+    let setup = carry_setup(true, true);
+    let mut typed = rig(&setup, 1);
+    typed.idle(60);
+    typed.walk("AA", 0);
+    typed.set_stacks(5);
+    typed.tick(press(true));
+    let mut waited = 0;
+    while typed.combo().running {
+        typed.tick(Input::default());
+        waited += 1;
+        assert!(waited < 300);
+    }
+    typed.idle(3);
+    let typed_len = typed.a_length();
+    let typed_seen = (
+        typed.stacks(),
+        typed.count(tempo_lost),
+        typed.count(combo_reset_event),
+    );
+    assert_eq!(typed_seen.0, 5);
+    assert_eq!(typed_seen.1, 0);
+
+    let mut rel = released(&setup, 5);
+    rel.idle(3);
+    let rel_len = rel.a_length();
+    assert_eq!(rel_len, typed_len);
+    assert_eq!(
+        (
+            rel.stacks(),
+            rel.count(tempo_lost),
+            rel.count(combo_reset_event)
+        ),
+        typed_seen
+    );
+}
+
+/// C3: with no `carry_at_full`, or below full stacks, the release ends the stacks as before.
+#[test]
+fn a_release_without_the_carry_or_below_full_ends_the_stacks() {
+    let mut r = rig(&carry_setup(true, false), 1);
+    r.idle(60);
+    r.give(&[aab()]);
+    r.set_stacks(5);
+    let before = r.count(combo_reset_event);
+    let lost = r.count(tempo_lost);
+    r.tick(press(true));
+    r.until_root();
+    assert_eq!(r.count(tempo_lost), lost + 1);
+    assert_eq!(r.count(combo_reset_event), before + 1);
+    assert_eq!((r.stacks(), r.combo().window_left), (0, 0));
+
+    // Below full a smash ends them at the press, the carry named or not.
+    let mut r = rig(&carry_setup(true, true), 1);
+    r.idle(60);
+    r.give(&[aab()]);
+    r.set_stacks(4);
+    r.tick(press(true));
+    assert_eq!(r.stacks(), 0);
+    assert_eq!(r.count(tempo_lost), 1);
+    r.until_root();
+    assert_eq!((r.stacks(), r.count(tempo_lost)), (0, 1));
+}
+
+/// C4: what the release already pinned holds with the carry: the root on the tick the attack
+/// ends, a B there starts a normal first step, the auto combo is unchanged, bit 8 lives until the
+/// next step starts.
+#[test]
+fn the_carry_keeps_the_release_a_step_of_the_root() {
+    let mut r = rig(&carry_setup(true, true), 1);
+    r.idle(60);
+    r.give(&[aab()]);
+    r.set_stacks(5);
+    let auto_before = {
+        let c = r.combo();
+        (c.auto_path, c.auto_depth)
+    };
+    let resets = r.count(combo_reset_event);
+    r.tick(press(true));
+    r.until_root();
+    let c = r.combo();
+    assert_eq!((c.auto_path, c.auto_depth), auto_before);
+    assert_eq!(r.count(combo_reset_event), resets + 1);
+    assert_eq!(
+        r.bits() & STEP_FLAG_STORED_RELEASE,
+        STEP_FLAG_STORED_RELEASE
+    );
+    let before = r.combo_steps().len();
+    r.tick(press(true));
+    assert_eq!(r.combo_steps()[before..], [(Press::Smash, 1)]);
+
+    let mut r = released(&carry_setup(true, true), 5);
+    r.idle(1);
+    r.tick(press(false));
+    assert_eq!(r.bits() & STEP_FLAG_STORED_RELEASE, 0);
+}
