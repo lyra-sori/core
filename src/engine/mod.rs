@@ -264,7 +264,9 @@ impl Clone for Engine {
         Engine {
             content: content.clone(),
             events: {
-                // The source's own high-water capacity (or the room of a fresh run, if that is larger), in one allocation: a derived clone has only its length.
+                // The source's own high-water capacity (or the room of a fresh run, if that
+                // is larger), in one allocation: a derived clone has only its length. A clone
+                // carries that mark, so the first replayed tick does not grow the list.
                 let mut kept = Vec::with_capacity(events.capacity().max(run.events_room()));
                 kept.extend_from_slice(events);
                 kept

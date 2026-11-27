@@ -581,7 +581,7 @@ fn the_party_replay_keeps_its_event_list_where_it_is() {
     assert_eq!(src.events.len(), 3_342);
     let mut c = src.clone();
     let room = c.events.capacity();
-    assert_eq!(room, COMBAT_SAVED_CAPACITY);
+    assert_eq!(room, src.events.capacity());
     let ticks = replay_capacities(&mut c, |e, t| {
         combat_case::play_party(e, t, combat_case::PARTY)
     });
