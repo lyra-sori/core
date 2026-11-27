@@ -410,6 +410,112 @@ fn the_burst_is_centred_on_the_impact_not_the_player() {
     assert_eq!(count(&r.hits_on(from, 2), b), 0, "behind the player");
 }
 
+impl Rig {
+    /// Every non-repeat `Hit` of the lead player from `from`, as target and damage.
+    fn hits_all(&mut self, from: usize) -> Vec<(EntityId, u32)> {
+        let player = st(&mut self.e).players.id(ME);
+        self.log[from..]
+            .iter()
+            .filter_map(|(_, e)| match e {
+                DomainEvent::Hit {
+                    source,
+                    target,
+                    damage,
+                    repeat: false,
+                    ..
+                } if *source == player => Some((*target, *damage)),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// A8: a boss or a boss part the swing lands on is the impact: the swing's hit, then both bursts,
+/// on it alone (one target stands there), and the segments are spent.
+#[test]
+fn a_boss_and_a_boss_part_are_the_impact() {
+    for part in [false, true] {
+        let mut r = boss_rig(&neutral(setup(5, vec![])), 24, usize::from(part), 0, 0);
+        r.boss = Some(BossMode {
+            px: 24,
+            stagger: 0,
+            part,
+            shield: 0,
+        });
+        r.idle(200);
+        let target = {
+            let b = st(&mut r.e).boss.as_ref().expect("a boss");
+            if part { b.parts[0].id } else { b.id }
+        };
+        let from = smash_at(&mut r, 40);
+        let h = r.hits_all(from);
+        let d = h[0].1;
+        let b = burst_of(d);
+        assert_eq!(
+            h,
+            vec![(target, d), (target, b), (target, b)],
+            "part {part}"
+        );
+        assert_eq!(r.spent(from), vec![40], "part {part}");
+    }
+}
+
+/// A8: an invulnerable boss takes neither the swing nor a burst and spends nothing; the step bit
+/// is never set, as nothing landed.
+#[test]
+fn an_invulnerable_boss_is_not_burst() {
+    let mut r = boss_rig(&neutral(setup(5, vec![])), 24, 1, 0, 1_000);
+    r.idle(200);
+    let from = smash_at(&mut r, 40);
+    assert!(r.hits_all(from).is_empty());
+    assert!(r.spent(from).is_empty());
+    assert_eq!(r.gauge(), 40);
+    assert_eq!(r.step_bits() & STEP_FLAG_SEGMENTS_DONE, 0);
+}
+
+/// A8: a shrine and a hidden mimic 40 px past the impact take no burst, an elite there takes both.
+#[test]
+fn a_shrine_and_a_mimic_take_no_burst_and_an_elite_does() {
+    use crate::sim::state::{EliteState, ShrineState, Stagger};
+    let play = |what: &str| {
+        let mut r = rig(&setup(5, vec![]), 2);
+        r.foes_at(&[16, 56]);
+        r.idle(60);
+        {
+            let e = &mut st(&mut r.e).enemies[1];
+            match what {
+                "shrine" => {
+                    e.shrine = Some(Box::new(ShrineState {
+                        fight: None,
+                        guardians: vec![],
+                    }))
+                }
+                _ => {
+                    let at = e.at;
+                    e.elite = Some(EliteState {
+                        home: at,
+                        called: false,
+                        boss_call: Default::default(),
+                        disguised: what == "mimic",
+                        stagger: Stagger::default(),
+                    });
+                }
+            }
+        }
+        let from = smash_at(&mut r, 40);
+        let b = burst_of(landing_damage(&r, from));
+        (b, r.hits_on(from, 0), r.hits_on(from, 1), r.spent(from))
+    };
+    for what in ["shrine", "mimic"] {
+        let (b, front, other, spent) = play(what);
+        assert_eq!(count(&front, b), 2, "{what}");
+        assert!(other.is_empty(), "{what}: {other:?}");
+        assert_eq!(spent, vec![40], "{what}");
+    }
+    let (b, _, other, _) = play("elite");
+    assert_eq!(other, vec![b, b]);
+}
+
 /// A10: a foe a burst kills is skipped by the next burst: a foe left with less than one burst
 /// of hit points after the swing's own hit takes the first burst only.
 #[test]
