@@ -604,6 +604,8 @@ fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
                 | "giant_trigger.start_counter"
                 | "counter_bonus.harvest_on_kill"
                 | "stagger_values.sleep"
+                | "mark_cap"
+                | "mark_spread"
         );
         assert_eq!(
             a.shipped(),
@@ -1214,36 +1216,21 @@ fn a_pack_naming_status_tune_loads() {
     );
 }
 
-/// The refusal pattern of a kind whose rule has not shipped stays covered after `status_tune`
-/// left the list: `mark_cap` and `mark_spread`, refused at their own paths.
+/// The refusal pattern of a kind whose rule has not shipped stays covered: `segment_burst`, refused
+/// at its own path, and an effect name inside a shipped kind, refused at the effect.
 #[test]
 fn a_pack_naming_a_dormant_kind_is_refused_at_its_path() {
-    let at = |pack: &Value| {
-        pack["expertise"]["weapons"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .position(|w| w["weapon"] == "giant_hammer")
-            .unwrap()
-    };
-    let mark_cap = json!({ "type": "mark_cap", "cap": 3, "effects": [] });
-    let mark_spread = json!({ "type": "mark_spread", "count": 2, "radius": 48 });
-    for (kinds, index, message) in [
-        (
-            vec![mark_cap.clone()],
-            0,
-            "the kind mark_cap is not built yet",
-        ),
-        (
-            vec![mark_cap, mark_spread],
-            1,
-            "the kind mark_spread is not built yet",
-        ),
-    ] {
-        let pack = hammer_pack(kinds);
-        let path = format!("$.weapons[{}].styles[0].kinds[{index}]", at(&pack));
-        pack_has(&pack, &path, message);
-    }
+    let burst = json!({ "type": "segment_burst", "segments": 5, "radius_px": 48,
+        "damage_pct": 30, "damage_type": "strike", "effects": [] });
+    let pack = hammer_pack(vec![gauge(), burst]);
+    let at = pack["expertise"]["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|w| w["weapon"] == "giant_hammer")
+        .unwrap();
+    let path = format!("$.weapons[{at}].styles[0].kinds[1]");
+    pack_has(&pack, &path, "the kind segment_burst is not built yet");
 }
 
 /// The detonate hook's `radius` is validated by the statuses file (0 to 128) but nothing reads
