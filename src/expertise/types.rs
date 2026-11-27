@@ -459,6 +459,42 @@ pub enum StyleKind {
     /// the first naming's as a set, an effect a later level lists replaces the same effect and one
     /// it does not list stays. Dormant until its rule ships. `sim_version` 2 only.
     Drag(Drag),
+    /// The element the selected hits take: `source` is the Staff's cycle (the next element), the
+    /// element the last smash took, or a fixed element; the hits are the `steps` (a path of presses
+    /// or a group) or the full-gauge attack, exactly one of the two. May be named at every level
+    /// of a path (a level only once); a later naming replaces the earlier wholesale. A `cycle` or
+    /// `last_smash` source reads the base tree's `element_cycle`.
+    /// Dormant until its rule ships. `sim_version` 2 only.
+    ElementOf(ElementOf),
+}
+
+/// An `element_of`'s source and selector, each bounded by the validator and clamped again when the
+/// world is built (ADR-SVC-1).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ElementOf {
+    /// Where the element comes from.
+    pub source: ElementSource,
+    /// The combo steps whose hits take it (a path of 1 to `MAX_COMBO_DEPTH` presses or a group).
+    /// Exactly one of `steps` and `full_gauge`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steps: Option<StepRef>,
+    /// Whether the full-gauge attack's hits take it; the key is absent when false. Needs a gauge.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub full_gauge: bool,
+}
+
+/// Where an `element_of` reads its element: a closed list built into `core`. A fixed element is
+/// an element, not an attack type (the validator).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum ElementSource {
+    /// The element the Staff's cycle stands at.
+    Cycle,
+    /// The element the last smash took.
+    LastSmash,
+    /// This element, fixed.
+    Fixed(crate::attack::DamageType),
 }
 
 /// The drag's numbers, each bounded by the validator and clamped again when the world is built
@@ -1033,11 +1069,12 @@ pub enum StyleKindName {
     SegmentBurst,
     Ride,
     Drag,
+    ElementOf,
 }
 
 impl StyleKindName {
     /// Every kind, in `StyleKind`'s declaration order (a test keeps it equal to the schema's).
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 34] = [
         Self::ReplaceStep,
         Self::SmashEffect,
         Self::Repeat,
@@ -1071,6 +1108,7 @@ impl StyleKindName {
         Self::SegmentBurst,
         Self::Ride,
         Self::Drag,
+        Self::ElementOf,
     ];
 
     /// The kind's `type` tag in the JSON.
@@ -1109,6 +1147,7 @@ impl StyleKindName {
             Self::SegmentBurst => "segment_burst",
             Self::Ride => "ride",
             Self::Drag => "drag",
+            Self::ElementOf => "element_of",
         }
     }
 }
@@ -1150,6 +1189,7 @@ impl StyleKind {
             Self::SegmentBurst(_) => StyleKindName::SegmentBurst,
             Self::Ride(_) => StyleKindName::Ride,
             Self::Drag(_) => StyleKindName::Drag,
+            Self::ElementOf(_) => StyleKindName::ElementOf,
         }
     }
 }
