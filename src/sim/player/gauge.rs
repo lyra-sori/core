@@ -569,6 +569,42 @@ pub(in crate::sim) fn full_burst_land(
     );
 }
 
+/// The crowd sweep was set this tick by player `me`'s combo swing (the caller has kept out the
+/// full-gauge attack and a downed player): a smash step or a dash-branch step (the evade attack)
+/// gives back the grant's `sweep_refund` segments, `ceil(segments * max / grant segments)` of the
+/// gauge held to the room, once a swing. A normal step that sweeps refunds nothing. The ceiling
+/// keeps the derived count rising (a floor can fail to raise it). Cold: the caller has checked
+/// `World::has_segments`.
+pub(in crate::sim) fn sweep_refund(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    events: &mut Vec<DomainEvent>,
+) {
+    let Some(grant) = stage.segment_of(s, me).copied() else {
+        return;
+    };
+    let Some(back) = grant.sweep_refund else {
+        return;
+    };
+    let combo = &s.players[me].combo;
+    if !(last_press_smash(combo) || combo.dash) {
+        return;
+    }
+    let Some(gauge) = stage.gauge_of(s, me) else {
+        return;
+    };
+    let parts = u64::from(grant.segments).max(1);
+    let share = (u64::from(back) * u64::from(gauge.max)).div_ceil(parts);
+    let room = gauge.max.saturating_sub(s.players[me].combat.weapon_gauge);
+    let added = u32::try_from(share).unwrap_or(u32::MAX).min(room);
+    if added == 0 {
+        return;
+    }
+    s.players[me].combat.weapon_gauge += added;
+    gauge_filled(events, stage, s, me, added);
+}
+
 /// One burst round `at`: every foe inside `radius_px` takes `hit_damage * pct / 100` (at least 1,
 /// one number for all) in `damage_type`. The boss, then its parts by index, then the enemies in
 /// entity-ID order; an invulnerable boss shields its parts, a shrine and a hidden mimic take
