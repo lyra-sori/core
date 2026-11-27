@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::style::step_ref;
 use super::{
     MAX_BEAT_PERIOD, MAX_CHARGE_SOONER_PCT, MAX_COUNTED_PRESSES, MAX_CULL_PCT,
-    MAX_CULL_VULNERABLE_TICKS, MAX_HOLD_MOVE_PCT, MAX_ORB_BREAK_PCT, MAX_PROC_PCT,
+    MAX_CULL_VULNERABLE_TICKS, MAX_HOLD_MOVE_PCT, MAX_ORB_BREAK_PCT, MAX_PROC_PCT, MAX_RAM_CAP,
     MAX_REPEAT_AFTER_TICKS, MAX_REPEAT_BLEED_STACKS, MAX_RUNE_SURGE_STEPS, MAX_SMASH_REPEATS,
     MAX_SPIRIT_BLEED_STACKS, MAX_VULNERABLE_AFTER_TICKS, REPEAT_BLEED_INTERVAL_TICKS,
 };
@@ -432,6 +432,13 @@ pub enum StyleKind {
     /// The mark row's death spread: `count` enemies within `radius` take the marks. Needs a
     /// `mark_cap` at or before its level. Dormant until its rule ships. `sim_version` 2 only.
     MarkSpread(MarkSpread),
+    /// The weapon gauge's `segments` equal bars, each filled bar a burst round the player when the
+    /// big button is pressed below full (the segments are derived, `gauge * segments / max`, no
+    /// state). May be named at every level of a path (a level only once; it needs a `gauge` at or
+    /// before its level); a later naming restates the numbers, `segments` staying the first
+    /// naming's, and an effect a level lists replaces the same effect of an earlier one. Dormant
+    /// until its rule ships. `sim_version` 2 only.
+    SegmentBurst(SegmentBurst),
 }
 
 /// The mark cap's numbers, every one bounded by the validator and clamped again when the world
@@ -478,6 +485,54 @@ impl MarkEffect {
             MarkEffect::Doom { .. } => 0,
             MarkEffect::VsStatus { .. } => 1,
             MarkEffect::KillMarks { .. } => 2,
+        }
+    }
+}
+
+/// The segment burst's numbers, every one bounded by the validator and clamped again when the
+/// world is built (ADR-SVC-1).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SegmentBurst {
+    /// The bar's equal segments: 2 to `MAX_GAUGE_SEGMENTS` (with one the bar is empty or full).
+    #[schemars(range(min = 2, max = u32::from(super::MAX_GAUGE_SEGMENTS)))]
+    pub segments: u32,
+    /// The reach of one burst: 1 to `MAX_BURST_RADIUS_PX`.
+    #[schemars(range(min = 1, max = MAX_BURST_RADIUS_PX))]
+    pub radius_px: u32,
+    /// The damage of one burst, a percent of the hit's: 1 to `MAX_PCT`.
+    #[schemars(range(min = 1, max = MAX_PCT))]
+    pub damage_pct: u32,
+    pub damage_type: crate::attack::DamageType,
+    /// What the segments add, each variant at most once; 0 to `MAX_SEGMENT_EFFECTS` entries.
+    pub effects: Vec<SegmentEffect>,
+}
+
+/// What a segment burst adds: a closed list built into `core`, each bounded alone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SegmentEffect {
+    /// A crowd sweep refunds `segments` segments: 1 to `MAX_GAUGE_SEGMENTS`, and at most the
+    /// kind's own `segments`.
+    SweepRefund {
+        #[schemars(range(min = 1, max = u32::from(super::MAX_GAUGE_SEGMENTS)))]
+        segments: u32,
+    },
+    /// The full-gauge attack also bursts round the player: `radius_px` 1 to `MAX_BURST_RADIUS_PX`,
+    /// `damage_pct` 1 to `MAX_PCT`, in the kind's own damage type.
+    FullBurst {
+        #[schemars(range(min = 1, max = MAX_BURST_RADIUS_PX))]
+        radius_px: u32,
+        #[schemars(range(min = 1, max = MAX_PCT))]
+        damage_pct: u32,
+    },
+}
+
+impl SegmentEffect {
+    pub(super) fn name(&self) -> usize {
+        match self {
+            SegmentEffect::SweepRefund { .. } => 0,
+            SegmentEffect::FullBurst { .. } => 1,
         }
     }
 }
@@ -884,11 +939,12 @@ pub enum StyleKindName {
     StoredFinisher,
     MarkCap,
     MarkSpread,
+    SegmentBurst,
 }
 
 impl StyleKindName {
     /// Every kind, in `StyleKind`'s declaration order (a test keeps it equal to the schema's).
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 31] = [
         Self::ReplaceStep,
         Self::SmashEffect,
         Self::Repeat,
@@ -919,6 +975,7 @@ impl StyleKindName {
         Self::StoredFinisher,
         Self::MarkCap,
         Self::MarkSpread,
+        Self::SegmentBurst,
     ];
 
     /// The kind's `type` tag in the JSON.
@@ -954,6 +1011,7 @@ impl StyleKindName {
             Self::StoredFinisher => "stored_finisher",
             Self::MarkCap => "mark_cap",
             Self::MarkSpread => "mark_spread",
+            Self::SegmentBurst => "segment_burst",
         }
     }
 }
@@ -992,6 +1050,7 @@ impl StyleKind {
             Self::StoredFinisher(_) => StyleKindName::StoredFinisher,
             Self::MarkCap(_) => StyleKindName::MarkCap,
             Self::MarkSpread(_) => StyleKindName::MarkSpread,
+            Self::SegmentBurst(_) => StyleKindName::SegmentBurst,
         }
     }
 }
@@ -1547,6 +1606,16 @@ pub struct Gauge {
     /// (0): no rule. At most `max`, and named together with `per_smash_hit`.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub smash_cap: u32,
+    /// Each enemy a ram pulse hits adds this to the gauge, up to `ram_cap` enemies a pulse;
+    /// absent (0): no rule. At most `max`, and named together with `ram_cap`. A later level that
+    /// names the same gauge again replaces it (and `ram_cap`). Dormant until its rule ships.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub per_ram_hit: u32,
+    /// The most enemies one ram pulse fills the gauge for: 1 to `MAX_RAM_CAP` (the most a pulse
+    /// can hit) when named, absent (0): no rule. Named together with `per_ram_hit`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[schemars(range(min = 0, max = MAX_RAM_CAP))]
+    pub ram_cap: u32,
 }
 
 /// What a full gauge is spent on: a closed list, one variant now.

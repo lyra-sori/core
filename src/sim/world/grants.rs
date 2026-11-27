@@ -381,35 +381,11 @@ pub(super) fn grant_gauges(
     base: Option<&Weapon>,
     content: &RunContent,
 ) -> Vec<Option<Gauge>> {
-    let (WeaponRef::Preset { id, .. }, Some(_)) = (main, base) else {
-        return Vec::new();
-    };
-    let Some(expertise) = content.expertise().weapon(id) else {
-        return Vec::new();
-    };
-    let gauge_of = |s: &crate::expertise::Style, taken: usize| {
-        let places = crate::expertise::style_levels(s)
-            .into_iter()
-            .take(taken)
-            .filter_map(|(_, o)| o.map(|o| o.kinds.as_slice()));
-        std::iter::once(s.kinds.as_slice())
-            .chain(places)
-            .flatten()
-            .find_map(|k| match k {
-                StyleKind::Gauge(g) => Some(clamped(g)),
-                _ => None,
-            })
-    };
-    let mut out = Vec::new();
-    for style in &expertise.styles {
-        for taken in 0..PATH_PLACES {
-            out.push(gauge_of(style, taken));
+    grant_along(main, base, content, |grant, k| {
+        if let StyleKind::Gauge(g) = k {
+            gauge_fold(grant, g);
         }
-    }
-    if out.iter().all(Option::is_none) {
-        out.clear();
-    }
-    out
+    })
 }
 
 /// The kinds of a style's own level, then of each of the first `taken` places of its path, in
@@ -1711,6 +1687,89 @@ pub(super) fn grant_marks(
     grant_along(main, base, content, |grant, k| mark_fold(grant, k, rows))
 }
 
+/// A path's gauge naming laid over the folded gauge: the first naming is `clamped`; a later one
+/// replaces the ram fill, and nothing else (the validator holds the rest equal).
+pub(in crate::sim) fn gauge_fold(folded: &mut Option<Gauge>, g: &Gauge) {
+    let later = clamped(g);
+    match folded {
+        None => *folded = Some(later),
+        Some(first) => {
+            if later.per_ram_hit != 0 {
+                first.per_ram_hit = later.per_ram_hit;
+                first.ram_cap = later.ram_cap;
+            }
+        }
+    }
+}
+
+/// A style's segment burst resolved once along its path, read by no rule yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SegmentGrant {
+    pub segments: u8,
+    pub radius_px: u16,
+    pub damage_pct: u32,
+    pub damage_type: crate::attack::DamageType,
+    pub sweep_refund: Option<u8>,
+    pub full_burst: Option<FullBurstGrant>,
+}
+
+/// The burst a segment burst adds to the full-gauge attack.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FullBurstGrant {
+    pub radius_px: u16,
+    pub damage_pct: u32,
+}
+
+/// `kind` laid over the segment grant `g`; any kind but a segment burst changes nothing.
+pub(in crate::sim) fn segment_fold(g: &mut Option<SegmentGrant>, kind: &StyleKind) {
+    use crate::expertise::{MAX_GAUGE_SEGMENTS, MAX_SEGMENT_EFFECTS, SegmentEffect};
+    use crate::rewards::MAX_BURST_RADIUS_PX;
+    let StyleKind::SegmentBurst(b) = kind else {
+        return;
+    };
+    let wide = |n: u32| u16::try_from(n.clamp(1, MAX_BURST_RADIUS_PX)).unwrap_or(u16::MAX);
+    let segments = u8::try_from(b.segments.clamp(2, u32::from(MAX_GAUGE_SEGMENTS)))
+        .unwrap_or(MAX_GAUGE_SEGMENTS);
+    let grant = g.get_or_insert(SegmentGrant {
+        segments,
+        radius_px: 1,
+        damage_pct: 1,
+        damage_type: b.damage_type,
+        sweep_refund: None,
+        full_burst: None,
+    });
+    // The first naming's `segments` stays; every other number is the later naming's.
+    grant.radius_px = wide(b.radius_px);
+    grant.damage_pct = b.damage_pct.clamp(1, MAX_PCT);
+    grant.damage_type = b.damage_type;
+    for e in b.effects.iter().take(MAX_SEGMENT_EFFECTS) {
+        match e {
+            SegmentEffect::SweepRefund { segments } => {
+                let most = u32::from(grant.segments);
+                grant.sweep_refund = u8::try_from((*segments).clamp(1, most)).ok();
+            }
+            SegmentEffect::FullBurst {
+                radius_px,
+                damage_pct,
+            } => {
+                grant.full_burst = Some(FullBurstGrant {
+                    radius_px: wide(*radius_px),
+                    damage_pct: (*damage_pct).clamp(1, MAX_PCT),
+                });
+            }
+        }
+    }
+}
+
+/// The segment burst of each style and place of its path (see `grant_along`).
+pub(super) fn grant_segments(
+    main: &WeaponRef<Weapon>,
+    base: Option<&Weapon>,
+    content: &RunContent,
+) -> Vec<Option<SegmentGrant>> {
+    grant_along(main, base, content, segment_fold)
+}
+
 /// `g` with every number inside its cap.
 pub(in crate::sim) fn clamped(g: &Gauge) -> Gauge {
     let max = g.max.clamp(1, MAX_WEAPON_GAUGE);
@@ -1727,6 +1786,8 @@ pub(in crate::sim) fn clamped(g: &Gauge) -> Gauge {
         outer_half_pct: g.outer_half_pct.min(MAX_PCT),
         per_smash_hit: g.per_smash_hit.min(max),
         smash_cap: g.smash_cap.min(max),
+        per_ram_hit: g.per_ram_hit.min(max),
+        ram_cap: g.ram_cap.min(crate::expertise::MAX_RAM_CAP),
     }
 }
 

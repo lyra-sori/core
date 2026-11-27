@@ -268,6 +268,8 @@ pub enum GaugeFillView {
     PerSoul { amount: u32 },
     /// Each song the player plays adds `amount`.
     PerSong { amount: u32 },
+    /// Each enemy a ram pulse hits adds `amount`, up to `cap` enemies a pulse.
+    PerRamHit { amount: u32, cap: u32 },
 }
 
 /// What a counter bonus gives beyond the six effects it always had, in the compact form a snapshot
@@ -368,6 +370,14 @@ pub struct VsStatusView {
 pub struct KillMarksView {
     pub radius: u32,
     pub stacks: u32,
+}
+
+/// A segment burst's extra burst at the full-gauge attack, in the compact form a snapshot carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FullBurstView {
+    pub radius_px: u32,
+    pub damage_pct: u32,
 }
 
 fn is_zero_u32(v: &u32) -> bool {
@@ -528,6 +538,18 @@ pub enum StyleKindView {
     },
     /// A dying marked enemy passes its marks to `count` enemies within `radius`.
     MarkSpread { count: u32, radius: u32 },
+    /// The gauge's `segments` bars, each a burst of `damage_pct` percent within `radius_px`, with
+    /// the effects the level names.
+    SegmentBurst {
+        segments: u32,
+        radius_px: u32,
+        damage_pct: u32,
+        damage_type: crate::attack::DamageType,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sweep_refund: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        full_burst: Option<FullBurstView>,
+    },
     /// Each hit of the step fires a ready on-hit rune only at `proc_pct` percent.
     ProcFactor {
         step: crate::expertise::StepRef,
