@@ -265,6 +265,13 @@ pub(super) fn damage(
         repeat: false,
         buffed_by,
     };
+    // The row the detonation's `vs_status` names, read before the damage wakes a sleeper.
+    let vs_held = stage.has_marks
+        && b.combo
+        && b.friendly
+        && stage.has_status_table
+        && super::player::last_press_smash(&s.players[me].combo)
+        && super::status_bursts::vs_held(stage, s, me, target);
     let dead = damage::land(stage, s, me, target, dealt, how, events).dead;
     if !dead && s.players[me].echo_hit_pct != 0 {
         combat::queue_echo(s, me, &b, id, dealt, !State::is_ally(target));
@@ -297,6 +304,13 @@ pub(super) fn damage(
             _ => !dead,
         };
         if stands && stage.has_status_table && b.friendly && !State::is_ally(target) {
+            if stage.has_marks {
+                if super::player::last_press_smash(&s.players[me].combo) {
+                    super::status_bursts::detonate(stage, s, me, &b, target, vs_held, events);
+                } else {
+                    super::status_bursts::mark_hit(stage, s, me, b.owner, target, dealt, events);
+                }
+            }
             apply_rows(stage, s, me, b.owner, target, dealt, events);
         }
         if !s.players[me].runes.is_empty() {
