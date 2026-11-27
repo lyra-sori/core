@@ -724,7 +724,7 @@ pub(super) fn stamp_beat(stage: &World, s: &mut State, me: PlayerIdx) {
 /// full the oldest goes first. Read at the press, not at the end of the attack. Cold: the caller
 /// has checked `World::has_stored`.
 #[inline(never)]
-fn stamp_stored(stage: &World, s: &mut State, me: PlayerIdx) {
+pub(in crate::sim) fn stamp_stored(stage: &World, s: &mut State, me: PlayerIdx) {
     let Some(grant) = stage.stored_of(s, me).copied() else {
         return;
     };
@@ -732,11 +732,25 @@ fn stamp_stored(stage: &World, s: &mut State, me: PlayerIdx) {
     if p.combo.dash || p.combo.path != grant.path || p.combo.depth != grant.depth {
         return;
     }
-    // A hand-built or loaded list longer than the grant's places is trimmed to the one free place.
-    while !p.stored.is_empty() && p.stored.len() >= usize::from(grant.slots).max(1) {
-        p.stored.remove(0);
+    store_step(&mut p.stored, &grant);
+}
+
+/// The grant's step goes to the back of `list`; with every place full the oldest goes first. The
+/// places are the grant's `slots`, held to 1 and to the list's own capacity again here (a
+/// hand-built grant never overflows it), and a hand-built or loaded list longer than that is
+/// trimmed to the one free place.
+pub(in crate::sim) fn store_step(
+    list: &mut crate::inline::InlineVec<
+        crate::sim::state::StoredStep,
+        { crate::limits::MAX_STORED_SLOTS as usize },
+    >,
+    grant: &crate::sim::world::StoredGrant,
+) {
+    let places = usize::from(grant.slots).clamp(1, usize::from(crate::limits::MAX_STORED_SLOTS));
+    while !list.is_empty() && list.len() >= places {
+        list.remove(0);
     }
-    p.stored.push(crate::sim::state::StoredStep {
+    list.push(crate::sim::state::StoredStep {
         path: grant.path,
         depth: grant.depth,
         song: 0,

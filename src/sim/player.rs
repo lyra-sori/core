@@ -168,6 +168,8 @@ pub(super) use chain::{
     stored_clear, toward,
 };
 use chain::{Reset, combo, combo_reset, press_of_pressed, stamp_beat, strike, with_level};
+#[cfg(test)]
+pub(super) use chain::{stamp_stored, store_step};
 
 /// The stick's full deflection on each axis; −128 counts as −127.
 const STICK_MAX: i8 = 127;
