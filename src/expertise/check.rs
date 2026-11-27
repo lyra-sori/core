@@ -2,7 +2,7 @@
 
 use super::kind_checks::{
     check_accent, check_area_bonus, check_beat, check_breaker, check_combo_tempo,
-    check_counter_bonus, check_cull, check_down_bonus, check_encore, check_gauge,
+    check_counter_bonus, check_cull, check_down_bonus, check_drag, check_encore, check_gauge,
     check_giant_trigger, check_knockdown, check_mark_cap, check_mark_spread, check_proc_pct,
     check_ride_bonus, check_segment_burst, check_smash_damage, check_spirit, check_status_apply,
     check_status_tune, check_step_len, check_step_once, check_stored_finisher,
@@ -292,6 +292,7 @@ fn check_level(
                 after_ticks,
                 repeat_pct,
                 proc_pct,
+                min_carried,
                 ..
             } => {
                 check_step_len(issue, &at, step);
@@ -308,6 +309,15 @@ fn check_level(
                     );
                 }
                 check_proc_pct(issue, &at, *proc_pct);
+                if let Some(n) = min_carried {
+                    let most = u32::from(crate::limits::MAX_DRAGGED);
+                    if !(1..=most).contains(n) {
+                        issue(
+                            format!("{at}.min_carried"),
+                            format!("1 to {most} (found {n})"),
+                        );
+                    }
+                }
             }
             StyleKind::RepeatBreaksOrbs {
                 chance_pct,
@@ -415,6 +425,7 @@ fn check_level(
             StyleKind::MarkSpread(m) => check_mark_spread(issue, &at, m),
             StyleKind::SegmentBurst(b) => check_segment_burst(issue, &at, b),
             StyleKind::Ride(r) => check_ride_bonus(issue, &at, r),
+            StyleKind::Drag(d) => check_drag(issue, &at, d),
         }
     }
 }

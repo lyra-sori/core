@@ -5,7 +5,9 @@
 
 use super::*;
 use crate::expertise::StyleKind;
-use crate::sim::world::{RideBonusGrant, RideGrant, RideRamGrant, ride_bonus_fold, ride_fold};
+use crate::sim::world::{
+    DragGrant, RideBonusGrant, RideGrant, RideRamGrant, drag_fold, ride_bonus_fold, ride_fold,
+};
 use crate::weapon::Ride;
 
 fn ride_json() -> Value {
@@ -235,6 +237,11 @@ struct Played {
     trouble: (u32, u32, bool),
     /// The grants the world held while it played: `(ride, bonus at player 0)`.
     grants: (bool, bool),
+    /// The most ticks any foe was knocked down for, read after every part and the trouble.
+    foe_down: u16,
+    /// The `min_carried` stamped on each repeat of player 0's weapon copy while the run played,
+    /// by the presses of its step.
+    stamps: Vec<(String, u8)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -245,9 +252,19 @@ enum Case {
     Out,
 }
 
+/// What a world holds of the grants a test watches: `(first, second)`.
+type Probe = fn(&crate::sim::world::World, &State) -> (bool, bool);
+
+fn ride_probe(world: &crate::sim::world::World, state: &State) -> (bool, bool) {
+    (
+        world.ride().is_some(),
+        world.ride_bonus_of(state, ME).is_some(),
+    )
+}
+
 /// AA, a B, AAAAA, a hit taken, a dash and an idle stretch, with the case's player trouble in
 /// the middle; `ride_left` and `dragged` stay empty on every tick (no rule writes them).
-fn play(setup: &Setup, case: Case) -> Played {
+fn play(setup: &Setup, case: Case, probe: Probe) -> Played {
     let mut r = rig_party(setup, 1, 2);
     places(&mut r, 3);
     for i in 0..st(&mut r.e).players.len() {
@@ -260,16 +277,29 @@ fn play(setup: &Setup, case: Case) -> Played {
     let mut parts = Vec::new();
     let mut trouble = (0, 0, false);
     let mut grants = (true, true);
+    let weapon_stamps = |r: &mut Rig| {
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        let mut out = Vec::new();
+        if let Some(w) = world.weapon_of(state, ME) {
+            stamps(&w.combo, &mut Vec::new(), &mut out);
+        }
+        out.sort();
+        out
+    };
+    let mut stamped = Vec::new();
     let held = |r: &mut Rig| {
         let Run::V2 { world, state } = r.e.run_mut() else {
             panic!("the live rules");
         };
-        (
-            world.ride().is_some(),
-            world.ride_bonus_of(state, ME).is_some(),
-        )
+        probe(world, state)
     };
+    let foe_down = std::cell::Cell::new(0u16);
     let empty = |r: &mut Rig| {
+        for e in st(&mut r.e).enemies.iter() {
+            foe_down.set(foe_down.get().max(e.control.knocked_down));
+        }
         for i in 0..2 {
             let p = &st(&mut r.e).players[slot(i)];
             assert_eq!(p.combat.ride_left, 0, "ride_left");
@@ -313,6 +343,7 @@ fn play(setup: &Setup, case: Case) -> Played {
             let p = &st(&mut r.e).players[ME];
             trouble = (p.hp, p.down_ticks, p.out);
             grants = held(&mut r);
+            stamped = weapon_stamps(&mut r);
             empty(&mut r);
         }
     }
@@ -328,11 +359,18 @@ fn play(setup: &Setup, case: Case) -> Played {
     let grants = {
         let now = held(&mut r);
         assert_eq!(now, grants, "the grants stand to the end of the script");
+        assert_eq!(
+            weapon_stamps(&mut r),
+            stamped,
+            "the stamps stand to the end of the script"
+        );
         now
     };
     Played {
         trouble,
         grants,
+        foe_down: foe_down.get(),
+        stamps: stamped,
         hash: r.e.state_hash(),
         hashes,
         parts,
@@ -348,8 +386,8 @@ fn play(setup: &Setup, case: Case) -> Played {
 fn a_run_naming_the_ride_plays_as_one_naming_none() {
     assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
     for case in [Case::Plain, Case::Downed, Case::Revived, Case::Out] {
-        let base = play(&baseline_setup(), case);
-        let dormant = play(&path_setup(), case);
+        let base = play(&baseline_setup(), case, ride_probe);
+        let dormant = play(&path_setup(), case, ride_probe);
         let hits = |p: &Played| {
             p.log
                 .iter()
@@ -408,6 +446,362 @@ fn a_run_naming_the_ride_plays_as_one_naming_none() {
 #[test]
 fn a_savepoint_of_a_run_naming_the_ride_restores_it() {
     let setup = path_setup();
+    let mut a = rig(&setup, 1);
+    places(&mut a, 3);
+    for i in 0..st(&mut a.e).players.len() {
+        let me = slot(u8::try_from(i).unwrap());
+        if let Some(g) = st(&mut a.e).players.career_mut(me).expertise.as_mut() {
+            g.path = vec![0; 3].into_iter().collect();
+        }
+    }
+    a.walk("AAB", 0);
+    let mut b = restored_rig(&a, &setup);
+    assert_eq!(a.e.state_hash(), b.e.state_hash(), "restored");
+    for tick in 0..120 {
+        a.tick(Input::default());
+        b.tick(Input::default());
+        assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
+    }
+}
+
+// ---- The drag ----
+
+fn drag_kind(cap: u32, forms: &[&str], drop_down: bool) -> StyleKind {
+    let effects = if drop_down {
+        json!([{ "type": "drop_down" }])
+    } else {
+        json!([])
+    };
+    serde_json::from_value(
+        json!({ "type": "drag", "cap": cap, "forms": forms, "effects": effects }),
+    )
+    .expect("a drag")
+}
+
+const FORMS: [&str; 3] = ["ride", "evade_attack", "smash"];
+
+fn dg(cap: u8, forms: (bool, bool, bool), drop_down: bool) -> DragGrant {
+    DragGrant {
+        cap,
+        ride: forms.0,
+        evade_attack: forms.1,
+        smash: forms.2,
+        drop_down,
+    }
+}
+
+fn drag_all(kinds: &[StyleKind]) -> Option<DragGrant> {
+    let mut g = None;
+    for k in kinds {
+        drag_fold(&mut g, k);
+    }
+    g
+}
+
+#[test]
+fn the_drag_folds_along_the_path_and_the_effect_stays() {
+    let all = (true, true, true);
+    assert_eq!(
+        drag_all(&[drag_kind(8, &FORMS, false)]),
+        Some(dg(8, all, false))
+    );
+    assert_eq!(
+        drag_all(&[drag_kind(8, &FORMS, false), drag_kind(8, &FORMS, true)]),
+        Some(dg(8, all, true))
+    );
+    // Road Rage's four levels: the cap rises to 12 with the forms reordered, drop_down stays.
+    assert_eq!(
+        drag_all(&[
+            drag_kind(8, &FORMS, false),
+            drag_kind(8, &FORMS, true),
+            drag_kind(12, &["smash", "ride", "evade_attack"], false),
+        ]),
+        Some(dg(12, all, true))
+    );
+    // A forms list with one form folds to that form alone.
+    assert_eq!(
+        drag_all(&[drag_kind(3, &["smash"], false)]),
+        Some(dg(3, (false, false, true), false))
+    );
+}
+
+#[test]
+fn a_later_drag_never_lowers_the_cap_nor_changes_the_forms() {
+    let all = (true, true, true);
+    // Hand-built past the validator: a later cap of 4 leaves 8.
+    assert_eq!(
+        drag_all(&[drag_kind(8, &FORMS, false), drag_kind(4, &FORMS, false)]),
+        Some(dg(8, all, false))
+    );
+    // A later naming's different forms leave the first naming's.
+    assert_eq!(
+        drag_all(&[drag_kind(8, &FORMS, false), drag_kind(8, &["smash"], false)]),
+        Some(dg(8, all, false))
+    );
+}
+
+#[test]
+fn a_hand_built_drag_is_held_to_its_caps_again_and_other_kinds_change_nothing() {
+    assert_eq!(
+        drag_all(&[drag_kind(99, &FORMS, false)]).map(|g| g.cap),
+        Some(12)
+    );
+    assert_eq!(
+        drag_all(&[drag_kind(13, &FORMS, false)]).map(|g| g.cap),
+        Some(12)
+    );
+    assert_eq!(
+        drag_all(&[drag_kind(0, &FORMS, false)]).map(|g| g.cap),
+        Some(1)
+    );
+    assert_eq!(
+        drag_all(&[drag_kind(1, &FORMS, false)]).map(|g| g.cap),
+        Some(1)
+    );
+    assert_eq!(
+        drag_all(&[drag_kind(12, &FORMS, false)]).map(|g| g.cap),
+        Some(12)
+    );
+    assert_eq!(drag_all(&[StyleKind::RepeatSizeStack {}]), None);
+    assert_eq!(drag_all(&[]), None);
+}
+
+fn drag_json(cap: u32, drop_down: bool) -> Value {
+    let effects = if drop_down {
+        json!([{ "type": "drop_down" }])
+    } else {
+        json!([])
+    };
+    json!({ "type": "drag", "cap": cap, "forms": FORMS, "effects": effects })
+}
+
+fn repeat_json(step: Value, min_carried: Option<u32>) -> Value {
+    let mut k = json!({ "type": "repeat", "step": step, "after_ticks": 20, "repeat_pct": 100,
+        "anchor": "hit_list" });
+    if let Some(n) = min_carried {
+        k["min_carried"] = json!(n);
+    }
+    k
+}
+
+/// Road Rage's levels over the Sword rig: the drag at the style level, `drop_down` at upgrade 1,
+/// the cap raised at upgrade 2, and the capstone's repeats, one naming `min_carried` 5.
+fn drag_setup() -> Setup {
+    Setup::new(vec![drag_json(8, false)])
+        .level(0, vec![drag_json(8, true)])
+        .level(1, vec![drag_json(12, false)])
+        .level(
+            2,
+            vec![
+                repeat_json(json!(["main"]), Some(5)),
+                repeat_json(json!(["main", "main"]), None),
+            ],
+        )
+        .unchecked()
+}
+
+/// The same path with no drag and the same repeats naming no `min_carried`.
+fn drag_baseline_setup() -> Setup {
+    Setup::new(vec![area()])
+        .level(0, vec![neutral()])
+        .level(1, vec![area()])
+        .level(
+            2,
+            vec![
+                repeat_json(json!(["main"]), None),
+                repeat_json(json!(["main", "main"]), None),
+            ],
+        )
+        .unchecked()
+}
+
+#[test]
+fn the_world_folds_the_drag_along_the_path() {
+    let all = (true, true, true);
+    let mut r = rig(&drag_setup(), 1);
+    for (taken, want) in [
+        (0, dg(8, all, false)),
+        (1, dg(8, all, true)),
+        (2, dg(12, all, true)),
+        (3, dg(12, all, true)),
+    ] {
+        places(&mut r, taken);
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        assert!(world.has_drags);
+        assert_eq!(world.drag_of(state, ME).copied(), Some(want), "{taken}");
+    }
+}
+
+#[test]
+fn a_run_naming_no_drag_has_none() {
+    let mut r = rig(&drag_baseline_setup(), 1);
+    places(&mut r, 3);
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    assert!(!world.has_drags);
+    assert_eq!(world.drag_of(state, ME), None);
+}
+
+/// The `min_carried` of every repeat of the weapon, with the presses of its step.
+fn stamps(b: &crate::weapon::Branches, presses: &mut Vec<Press>, out: &mut Vec<(String, u8)>) {
+    for (press, step) in [(Press::Main, &b.main), (Press::Smash, &b.smash)] {
+        if let Some(step) = step {
+            presses.push(press);
+            for rep in &step.repeats {
+                out.push((format!("{presses:?}"), rep.min_carried));
+            }
+            stamps(&step.next, presses, out);
+            presses.pop();
+        }
+    }
+}
+
+#[test]
+fn min_carried_is_stamped_on_that_repeat_alone() {
+    let mut r = rig(&drag_setup(), 1);
+    // No repeat before the capstone.
+    places(&mut r, 2);
+    {
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        let mut out = Vec::new();
+        stamps(
+            &world.weapon_of(state, ME).unwrap().combo,
+            &mut Vec::new(),
+            &mut out,
+        );
+        assert!(out.is_empty(), "{out:?}");
+    }
+    places(&mut r, 3);
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let mut out = Vec::new();
+    stamps(
+        &world.weapon_of(state, ME).unwrap().combo,
+        &mut Vec::new(),
+        &mut out,
+    );
+    out.sort();
+    assert_eq!(
+        out,
+        vec![("[Main, Main]".to_owned(), 0), ("[Main]".to_owned(), 5)]
+    );
+}
+
+#[test]
+fn a_repeat_naming_nothing_carries_zero_and_a_hand_built_count_is_held() {
+    let mut r = rig(&drag_baseline_setup(), 1);
+    let Run::V2 { world, .. } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let base = world.weapon().expect("a base tree").clone();
+    let stamped = |n: Option<u32>| -> u8 {
+        let style: crate::expertise::Style = serde_json::from_value(json!({
+            "id": "hand_built", "effect": "none",
+            "kinds": [repeat_json(json!(["main"]), n)],
+            "upgrade_1": [], "upgrade_2": [], "capstone": []
+        }))
+        .expect("a style");
+        let w = crate::expertise::weapon_with_style(&base, &style, 0);
+        w.combo.main.as_ref().expect("a first step").repeats[0].min_carried
+    };
+    assert_eq!(stamped(None), 0);
+    assert_eq!(stamped(Some(1)), 1);
+    assert_eq!(stamped(Some(12)), 12);
+    assert_eq!(stamped(Some(13)), 12);
+    assert_eq!(stamped(Some(99)), 12);
+    assert_eq!(stamped(Some(0)), 0);
+}
+
+fn drag_probe(world: &crate::sim::world::World, state: &State) -> (bool, bool) {
+    let drag = world.drag_of(state, ME).copied();
+    (
+        drag.is_some(),
+        drag.is_some_and(|g| g.drop_down && g.cap == 12),
+    )
+}
+
+/// A style naming the drag and the condition plays as the same style naming neither: the same
+/// events, hashes after each part and at the end, streams, in a plain run, downed, revived and
+/// out; the repeat still fires, the carried list stays empty, and nobody is put down.
+#[test]
+fn a_run_naming_the_drag_plays_as_one_naming_none() {
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
+    for case in [Case::Plain, Case::Downed, Case::Revived, Case::Out] {
+        let base = play(&drag_baseline_setup(), case, drag_probe);
+        let dormant = play(&drag_setup(), case, drag_probe);
+        let hits = |p: &Played| {
+            p.log
+                .iter()
+                .filter(|(_, e)| matches!(e, DomainEvent::Hit { .. }))
+                .count()
+        };
+        let repeat_hits = |p: &Played| {
+            p.log
+                .iter()
+                .filter(|(_, e)| matches!(e, DomainEvent::Hit { repeat: true, .. }))
+                .count()
+        };
+        assert!(hits(&base) > 0, "{case:?}: the script lands hits");
+        assert!(
+            repeat_hits(&dormant) > 0,
+            "{case:?}: the repeat fires with min_carried named"
+        );
+        assert_eq!(repeat_hits(&dormant), repeat_hits(&base), "{case:?}");
+        assert_eq!(hits(&dormant), hits(&base), "{case:?}");
+        assert_eq!(dormant.log, base.log, "{case:?}: the same events");
+        assert_eq!(
+            dormant.parts, base.parts,
+            "{case:?}: the same events per part"
+        );
+        assert_eq!(
+            dormant.hashes, base.hashes,
+            "{case:?}: the same hash per part"
+        );
+        assert_eq!(dormant.hash, base.hash, "{case:?}: the same final hash");
+        assert_eq!(dormant.rng, base.rng, "{case:?}: the same streams");
+        // The dormant paths ran: the named world held the drag (drop_down, cap 12) while it
+        // played, also at the downed player's slot; the baseline none; the trouble happened.
+        assert_eq!(dormant.grants, (true, true), "{case:?}");
+        assert_eq!(base.grants, (false, false), "{case:?}");
+        assert_eq!(dormant.trouble, base.trouble, "{case:?}");
+        // The condition is inside the run: the dormant weapon copy holds the stamp on the
+        // capstone's first repeat and none on the other, the baseline's repeats hold zero; and no
+        // foe was put down by anything (the drag's effect has no rule yet).
+        assert_eq!(
+            dormant.stamps,
+            vec![("[Main, Main]".to_owned(), 0), ("[Main]".to_owned(), 5)],
+            "{case:?}"
+        );
+        assert_eq!(
+            base.stamps,
+            vec![("[Main, Main]".to_owned(), 0), ("[Main]".to_owned(), 0)],
+            "{case:?}"
+        );
+        assert_eq!(dormant.foe_down, 0, "{case:?}: no foe knocked down");
+        assert_eq!(base.foe_down, 0, "{case:?}");
+        let (hp, down_ticks, out) = dormant.trouble;
+        match case {
+            Case::Plain => assert!(hp > 0 && down_ticks == 0 && !out),
+            Case::Downed => assert_eq!((hp, out), (0, false), "downed"),
+            Case::Revived => assert!(hp > 0 && down_ticks == 0 && !out, "revived"),
+            Case::Out => assert_eq!((hp, out), (0, true), "out"),
+        }
+        if matches!(case, Case::Downed) {
+            assert_eq!(down_ticks, 1, "downed one tick ago");
+        }
+    }
+}
+
+/// A savepoint restores the named run: the same hash and the same next 120 ticks.
+#[test]
+fn a_savepoint_of_a_run_naming_the_drag_restores_it() {
+    let setup = drag_setup();
     let mut a = rig(&setup, 1);
     places(&mut a, 3);
     for i in 0..st(&mut a.e).players.len() {

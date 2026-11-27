@@ -404,6 +404,8 @@ pub enum StyleKindView {
         anchor: crate::weapon::RepeatAnchorKind,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         proc_pct: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min_carried: Option<u32>,
     },
     /// Each repeat of the style breaks the enemy orbs within `radius_px` of what it strikes, each
     /// with `chance_pct` percent.
@@ -558,6 +560,14 @@ pub enum StyleKindView {
         ram_pct: u32,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         on_beat: bool,
+    },
+    /// What the Bike carries: at most `cap` enemies, by the listed forms (`drop_down` only when
+    /// the level names it).
+    Drag {
+        cap: u32,
+        forms: Vec<crate::expertise::DragForm>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        drop_down: bool,
     },
     /// Each hit of the step fires a ready on-hit rune only at `proc_pct` percent.
     ProcFactor {

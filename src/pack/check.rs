@@ -506,6 +506,17 @@ pub(super) fn check_style_grants(
                                 message: "the weapon's base tree names no ride".into(),
                             });
                         }
+                        // A drag carrying the ride form needs the ride to carry with.
+                        (None, StyleKind::Drag(d)) => {
+                            for (f, form) in d.forms.iter().enumerate() {
+                                if matches!(form, crate::expertise::DragForm::Ride) {
+                                    issues.push(validate::Issue {
+                                        path: format!("{at}.forms[{f}]"),
+                                        message: "the weapon's base tree names no ride".into(),
+                                    });
+                                }
+                            }
+                        }
                         (Some(ride), StyleKind::Ride(r)) => {
                             // A naming's named percent replaces the earlier one, so each is held
                             // alone against the base.
@@ -761,8 +772,8 @@ pub(super) fn check_style_grants(
                         StyleKind::MarkCap(_) | StyleKind::MarkSpread(_) => continue,
                         // Nor does the segment burst.
                         StyleKind::SegmentBurst(_) => continue,
-                        // Nor does the ride bonus.
-                        StyleKind::Ride(_) => continue,
+                        // Nor do the ride bonus and the drag.
+                        StyleKind::Ride(_) | StyleKind::Drag(_) => continue,
                         // The stored step must reach a step of the tree.
                         StyleKind::StoredFinisher(s) => {
                             if s.step.members_in(&tree.combo).is_empty() {

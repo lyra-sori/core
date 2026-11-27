@@ -80,6 +80,10 @@ pub const MAX_GAUGE_SEGMENTS: u8 = 5;
 pub const MAX_SEGMENT_EFFECTS: usize = 2;
 /// The most effects an `accent` names (a placeholder).
 pub const MAX_ACCENT_EFFECTS: usize = 1;
+/// The most forms a `drag` lists (a placeholder: one per `DragForm` variant).
+pub const MAX_DRAG_FORMS: usize = 3;
+/// The most effects a `drag` names (a placeholder: one per `DragEffect` variant).
+pub const MAX_DRAG_EFFECTS: usize = 1;
 /// The most effects a `mark_cap` names (a placeholder: one per `MarkEffect` variant).
 pub const MAX_MARK_EFFECTS: usize = 3;
 /// The largest `pct` of a giant trigger's `hold_move_pct`: full speed, the `Hold.move_pct` ceiling.
@@ -155,12 +159,12 @@ mod step_names_tests;
 pub(crate) use style::{sooner_at, step_ref};
 pub use types::{
     Accent, AccentCounts, AccentEffect, AreaBonus, Beat, BeatEffect, Breaker, BreakerEffect,
-    BurstEffect, ComboTempo, CounterBonus, CounterEffect, Cull, CullEffect, CullThreshold, Encore,
-    ExpertiseEffect, ExpertiseFile, ExpertiseOption, Gauge, GaugeSpend, GiantTrigger,
-    KnockdownSteps, MarkCap, MarkEffect, MarkSpread, RideBonus, SecondHit, SegmentBurst,
-    SegmentEffect, SetStat, SmashRepeat, Spirit, SpiritEffect, StatusApply, StatusApplyOn,
-    StatusTune, StepGrant, StepGroup, StepRef, StoredFinisher, Style, StyleKind, StyleKindName,
-    TempoEffect, TriggerEffect, TriggerStart, WeaponExpertise,
+    BurstEffect, ComboTempo, CounterBonus, CounterEffect, Cull, CullEffect, CullThreshold, Drag,
+    DragEffect, DragForm, Encore, ExpertiseEffect, ExpertiseFile, ExpertiseOption, Gauge,
+    GaugeSpend, GiantTrigger, KnockdownSteps, MarkCap, MarkEffect, MarkSpread, RideBonus,
+    SecondHit, SegmentBurst, SegmentEffect, SetStat, SmashRepeat, Spirit, SpiritEffect,
+    StatusApply, StatusApplyOn, StatusTune, StepGrant, StepGroup, StepRef, StoredFinisher, Style,
+    StyleKind, StyleKindName, TempoEffect, TriggerEffect, TriggerStart, WeaponExpertise,
 };
 
 /// Expertise content that passed validation, and the SHA-256 of the bytes it came from.

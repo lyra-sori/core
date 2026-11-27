@@ -230,6 +230,13 @@ pub enum StyleKind {
         anchor: RepeatAnchorKind,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         proc_pct: Option<u32>,
+        /// The repeat fires only when the swing that queued it ends carrying at least this many
+        /// (absent: always): 1 to `MAX_DRAGGED`, and at most the style's drag `cap`; the style must
+        /// name a `drag` at or before the level (earlier in the path, or earlier in the same level's
+        /// kinds). Dormant until its rule ships.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(range(min = 1, max = u32::from(crate::limits::MAX_DRAGGED)))]
+        min_carried: Option<u32>,
     },
     /// From the level that names it on, every repeat the style queues breaks each breakable enemy
     /// orb within `radius_px` of what it strikes (round the place for a `place` anchor) with
@@ -446,6 +453,65 @@ pub enum StyleKind {
     /// does not name stays, and `on_beat` stays on once named. Dormant until its rule ships.
     /// `sim_version` 2 only.
     Ride(RideBonus),
+    /// The enemies the Bike's ride, evade attack or smash carries along: at most `cap` at once
+    /// (1 to `MAX_DRAGGED`), by the listed `forms`, with the `effects` it adds. May be named at
+    /// every level of a path (a level only once); `cap` never falls along the path, the forms are
+    /// the first naming's as a set, an effect a later level lists replaces the same effect and one
+    /// it does not list stays. Dormant until its rule ships. `sim_version` 2 only.
+    Drag(Drag),
+}
+
+/// The drag's numbers, each bounded by the validator and clamped again when the world is built
+/// (ADR-SVC-1).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Drag {
+    /// The most enemies carried at once: 1 to `MAX_DRAGGED`.
+    #[schemars(range(min = 1, max = u32::from(crate::limits::MAX_DRAGGED)))]
+    pub cap: u32,
+    /// What carries: 1 to `MAX_DRAG_FORMS` entries, each once.
+    pub forms: Vec<DragForm>,
+    /// What the drag adds, each variant at most once; 0 to `MAX_DRAG_EFFECTS` entries.
+    pub effects: Vec<DragEffect>,
+}
+
+/// The ways the Bike carries enemies: a closed list built into `core`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DragForm {
+    /// The ride itself.
+    Ride,
+    /// The attack the evade starts.
+    EvadeAttack,
+    /// A smash.
+    Smash,
+}
+
+/// What a drag adds: a closed list built into `core`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DragEffect {
+    /// What the drag carries is dropped down when it ends (the length is the rules' `down_ticks`,
+    /// so the effect has no number).
+    DropDown {},
+}
+
+impl DragEffect {
+    pub(super) fn name(&self) -> usize {
+        match self {
+            DragEffect::DropDown {} => 0,
+        }
+    }
+}
+
+impl DragForm {
+    pub(super) fn name(self) -> usize {
+        match self {
+            DragForm::Ride => 0,
+            DragForm::EvadeAttack => 1,
+            DragForm::Smash => 2,
+        }
+    }
 }
 
 /// The ride bonus's numbers, each bounded by the validator and clamped again when the world is
@@ -966,11 +1032,12 @@ pub enum StyleKindName {
     MarkSpread,
     SegmentBurst,
     Ride,
+    Drag,
 }
 
 impl StyleKindName {
     /// Every kind, in `StyleKind`'s declaration order (a test keeps it equal to the schema's).
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 33] = [
         Self::ReplaceStep,
         Self::SmashEffect,
         Self::Repeat,
@@ -1003,6 +1070,7 @@ impl StyleKindName {
         Self::MarkSpread,
         Self::SegmentBurst,
         Self::Ride,
+        Self::Drag,
     ];
 
     /// The kind's `type` tag in the JSON.
@@ -1040,6 +1108,7 @@ impl StyleKindName {
             Self::MarkSpread => "mark_spread",
             Self::SegmentBurst => "segment_burst",
             Self::Ride => "ride",
+            Self::Drag => "drag",
         }
     }
 }
@@ -1080,6 +1149,7 @@ impl StyleKind {
             Self::MarkSpread(_) => StyleKindName::MarkSpread,
             Self::SegmentBurst(_) => StyleKindName::SegmentBurst,
             Self::Ride(_) => StyleKindName::Ride,
+            Self::Drag(_) => StyleKindName::Drag,
         }
     }
 }
