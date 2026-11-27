@@ -17,6 +17,7 @@ use crate::limits::{MAX_PCT, MAX_STAGGER_BREAKS};
 use crate::sim::PlayerIdx;
 use crate::sim::state::{AgentState, Stagger, State, StatusKind, StatusState};
 use crate::sim::world::{AttackIndex, Tuning};
+use crate::statuses::Control;
 
 use super::attacks;
 use super::entity::Who;
@@ -24,6 +25,62 @@ use super::entity::Who;
 /// Whether `statuses` holds a stun.
 pub(super) fn stunned(statuses: &[StatusState]) -> bool {
     statuses.iter().any(|st| st.kind == StatusKind::Stun)
+}
+
+/// Whether `row` is a sleep row that a friendly hit wakes.
+fn breaks_on_hit(stage: &World, row: u8) -> bool {
+    matches!(
+        stage.status_table.get(row).and_then(|r| r.control),
+        Some(Control::Sleep {
+            breaks_on_hit: true
+        })
+    )
+}
+
+/// Whether enemy `e` is asleep: one of its content slots is a row whose `control` is `sleep`. One
+/// bool test of the table first, so a run with no sleep row pays nothing.
+pub(super) fn asleep(stage: &World, e: &AgentState) -> bool {
+    stage.status_table.has_sleep()
+        && e.statuses.content.iter().any(|c| {
+            stage
+                .status_table
+                .get(c.row)
+                .is_some_and(|r| r.control.is_some())
+        })
+}
+
+/// Wakes enemy `i`: removes its sleeping slots whose row breaks on a hit. A woken enemy keeps its
+/// hard-control count and its window (a broken sleep refunds nothing), starts no immunity and
+/// reports nothing.
+pub(super) fn wake(stage: &World, s: &mut State, i: usize) {
+    s.enemies[i]
+        .statuses
+        .content
+        .retain(|c| !breaks_on_hit(stage, c.row));
+}
+
+/// Whether a lull cannot land on enemy `e`: it is stunned, knocked down, stun-immune or already
+/// asleep (a second row never lengthens a sleep).
+pub(super) fn sleep_refused(stage: &World, e: &AgentState) -> bool {
+    stunned(&e.statuses) || e.control.knocked_down > 0 || e.stun_immune > 0 || asleep(stage, e)
+}
+
+/// The ticks a lull of `ticks` keeps on enemy `e` under the hard-control list (C42), or `None`
+/// when the list refuses it; with no list named the length is unchanged and nothing counts.
+pub(super) fn land_sleep(stage: &World, e: &mut AgentState, ticks: u32) -> Option<u32> {
+    if stage.tuning.control_repeat_len > 0 {
+        land_hard_control(e, &stage.tuning, ticks)
+    } else {
+        Some(ticks)
+    }
+}
+
+/// A lull has landed on enemy `i`: its running attack is cancelled as every control cancels it and
+/// its flinch ends. It puts no `vulnerable` and starts no stagger.
+pub(super) fn slept(stage: &World, s: &mut State, i: usize, events: &mut Vec<DomainEvent>) {
+    let id = s.enemies[i].id;
+    attacks::cancel_runs_of(stage, s, id);
+    end_flinch(stage, s, i, events);
 }
 
 /// What the n-th hard control on one enemy does (C42), when the rules name a list: the ticks it
@@ -99,7 +156,8 @@ fn apply_hit(
     let Who::Enemy(i) = target else {
         return;
     };
-    if s.enemies[i].stun_immune > 0 {
+    // A sleeper takes no stun and counts none: the first control wins.
+    if s.enemies[i].stun_immune > 0 || asleep(stage, &s.enemies[i]) {
         return;
     }
     let ticks = ticks.min(s.status_rows[StatusKind::Stun as usize].ticks);
@@ -271,6 +329,7 @@ pub(super) fn flinch(
         || e.control.flinch_immune > 0
         || e.control.knocked_down > 0
         || stunned(&e.statuses)
+        || asleep(stage, e)
         || (stage.has_stagger && e.elite.as_ref().is_some_and(|el| el.stagger.staggered > 0))
     {
         return;
@@ -564,7 +623,7 @@ pub(super) fn land_knock_down(
     let t = &stage.tuning;
     let source = s.players.id(me);
     let e = &mut s.enemies[i];
-    if e.hp == 0 || e.elite.is_some() {
+    if e.hp == 0 || e.elite.is_some() || asleep(stage, e) {
         return;
     }
     let id = e.id;
@@ -1119,6 +1178,69 @@ mod tests {
         knock_down(&w, &mut s, me(), 0, &mut Vec::new());
         assert!(s.runs.is_empty(), "the run is gone");
         assert_eq!(s.ranged_cooling.as_slice(), [(until, pool)]);
+    }
+
+    #[test]
+    fn a_sleeping_enemy_is_given_no_ranged_token() {
+        use crate::sim::world::status_table::{lull_slot_for_tests, lull_table_for_tests};
+        let (mut w, mut s) = downable();
+        w.status_table = lull_table_for_tests();
+        let up = super::super::select::Up::of(&s.players);
+        let granted = |w: &World, s: &mut State| {
+            super::attacks::grant_ranged(w, s, &up);
+            s.scratch
+                .ranged_grants
+                .iter()
+                .flatten()
+                .copied()
+                .collect::<Vec<_>>()
+        };
+        let standing = granted(&w, &mut s);
+        let id = *standing
+            .first()
+            .expect("a ready ranged enemy in the fixture");
+        let i = s.enemies.iter().position(|e| e.id == id).unwrap();
+        let source = s.enemies[i].id;
+        s.enemies[i]
+            .statuses
+            .content
+            .push(lull_slot_for_tests(source));
+        assert!(asleep(&w, &s.enemies[i]), "the path ran: it sleeps");
+        assert!(!granted(&w, &mut s).contains(&id), "no token for a sleeper");
+    }
+
+    #[test]
+    fn one_token_goes_to_the_nearer_enemy_until_it_sleeps_then_to_the_other() {
+        use crate::sim::world::status_table::{lull_slot_for_tests, lull_table_for_tests};
+        let (mut w, mut s) = downable();
+        w.status_table = lull_table_for_tests();
+        let up = super::super::select::Up::of(&s.players);
+        let granted = |w: &World, s: &mut State| {
+            super::attacks::grant_ranged(w, s, &up);
+            s.scratch
+                .ranged_grants
+                .iter()
+                .flatten()
+                .copied()
+                .collect::<Vec<_>>()
+        };
+        // Every ranged enemy in view, nearest first, with room for all of them.
+        let crowd = granted(&w, &mut s);
+        let keep: Vec<_> = crowd.iter().take(2).copied().collect();
+        assert_eq!(keep.len(), 2, "two ranged enemies in view");
+        s.enemies.retain(|e| keep.contains(&e.id));
+        w.tuning.ranged_zone_tokens = 1;
+        w.tuning.ranged_line_tokens = 1;
+        let (nearer, other) = (keep[0], keep[1]);
+        let before = granted(&w, &mut s);
+        assert_eq!(before, vec![nearer], "the token goes to the nearer");
+        let i = s.enemies.iter().position(|e| e.id == nearer).unwrap();
+        s.enemies[i]
+            .statuses
+            .content
+            .push(lull_slot_for_tests(nearer));
+        assert!(asleep(&w, &s.enemies[i]), "the path ran: the nearer sleeps");
+        assert_eq!(granted(&w, &mut s), vec![other], "now it goes to the other");
     }
 
     #[test]

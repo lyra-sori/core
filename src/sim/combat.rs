@@ -120,6 +120,7 @@ pub(super) fn deal_echoes(stage: &World, s: &mut State, events: &mut Vec<DomainE
         }
         let me = super::hitter(s, echo.source);
         let how = super::damage::Landing {
+            dot: false,
             id: echo.target,
             source: echo.source,
             damage_type: echo.damage_type,
@@ -575,6 +576,7 @@ fn repeat_hit(
         stage.tuning.defence_k,
     );
     let how = super::damage::Landing {
+        dot: false,
         id,
         source: s.players.id(me),
         damage_type,

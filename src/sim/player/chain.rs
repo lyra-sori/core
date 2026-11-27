@@ -139,17 +139,18 @@ fn reset(c: &mut ComboState, events: &mut Vec<DomainEvent>) {
 pub(super) enum Reset {
     /// The window after the last step ran out.
     Window,
-    /// A press that does not continue the combo, auto's restart, an evade or a broken charge.
+    /// A press that does not continue the combo, auto's restart, an evade, a broken charge, or the
+    /// end of a stored release's step (it has no window to run out).
     Continue,
 }
 
 /// Back to the root through `reset`, for every caller that has the whole world: the one place the
 /// combo's end is seen from outside the combo (ADR-SIM-9). A combo that was mid-combo ends the
 /// tempo's stacks, unless it ended on a smash pressed at full stacks and the tempo names
-/// `carry_at_full` and the reset is not the window running out: then they stand for the next combo,
-/// for one combo window. The reset restarts `window_left` at the weapon's `window_ticks` (a reset
-/// at the root keeps the running one, so a second evade does not restart it), and `combo` ends
-/// them when it runs out at the root. The carry of a broken charge or hold runs one tick longer
+/// `carry_at_full` and the reset is not a window running out (a stored release's end is not): then
+/// they stand for the next combo, for one combo window. The reset restarts `window_left` at the
+/// weapon's `window_ticks` (a reset at the root keeps the running one, so a second evade does not
+/// restart it), and `combo` ends them when it runs out at the root. The carry of a broken charge or hold runs one tick longer
 /// than the evade path: the `running` re-set in `combo` gives a fresh window on the next tick.
 pub(super) fn combo_reset(
     stage: &World,
@@ -225,7 +226,15 @@ pub(super) fn combo(
     // The window counts the ticks after the step on which a press continues the combo; once
     // they are used up, the combo is back at the root before this tick's press.
     if !busy && s.players[me].combo.depth > 0 && s.players[me].combo.window_left == 0 {
-        combo_reset(stage, s, me, Reset::Window, events);
+        // A stored release ends like a smash finisher, so a carried tempo keeps its stacks; the
+        // window running out is the only end that does not.
+        let kind = if s.players[me].combat.step_flags & crate::limits::STEP_FLAG_STORED_RELEASE != 0
+        {
+            Reset::Continue
+        } else {
+            Reset::Window
+        };
+        combo_reset(stage, s, me, kind, events);
     }
     // A press inside the beat's snap waits for it, whoever pressed (the buffered press stays
     // buffered, auto's comes again), and the combo's window is held meanwhile: no tick below

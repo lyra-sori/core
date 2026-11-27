@@ -375,6 +375,11 @@ pub(crate) enum Applied {
     Dropped,
     /// The target cannot hold it: not in the row's targets, an ally, dead or not damageable.
     NotThere,
+    /// The target is stunned, down, immune or already asleep (or the hard-control list refused the
+    /// lull): nothing was written or counted.
+    Refused,
+    /// An elite, a boss part or the boss resisted a lull: it filled the stagger gauge instead.
+    Resisted,
 }
 
 /// Who put a content row on an entity and how hard the hit that did it was.
@@ -439,6 +444,23 @@ impl State {
         let Some(kind) = self.row_kind(target) else {
             return Applied::NotThere;
         };
+        // A lull aimed at an elite, a boss part or the boss sleeps nothing: the value of
+        // `stagger_values.sleep` goes into its stagger gauge instead (before the targets test: a
+        // sleep row lists regular enemies alone).
+        if def.control.is_some() && kind != REGULAR {
+            if let Some(me) = self.players.of_id(source) {
+                super::stun::fill(
+                    stage,
+                    self,
+                    target,
+                    me,
+                    stage.tuning.stagger_sleep,
+                    power,
+                    events,
+                );
+            }
+            return Applied::Resisted;
+        }
         if def.targets & kind == 0 {
             return Applied::NotThere;
         }
@@ -461,6 +483,25 @@ impl State {
         let duration = u32::try_from(ticks)
             .unwrap_or(u32::MAX)
             .clamp(1, MAX_STATUS_TICKS);
+        let sleeps = def.control.is_some();
+        if let (true, Who::Enemy(i)) = (sleeps, target) {
+            if super::stun::sleep_refused(stage, &self.enemies[i]) {
+                return Applied::Refused;
+            }
+            if self.enemies[i].statuses.content.len() >= crate::limits::MAX_CONTENT_SLOTS {
+                self.status_drops = self.status_drops.saturating_add(1);
+                return Applied::Dropped;
+            }
+        }
+        let duration = match (sleeps, target) {
+            (true, Who::Enemy(i)) => {
+                match super::stun::land_sleep(stage, &mut self.enemies[i], duration) {
+                    Some(landed) => landed,
+                    None => return Applied::Refused,
+                }
+            }
+            _ => duration,
+        };
         let first_pulse = def
             .pulse
             .map_or(0, |p| u16::try_from(p.every_ticks).unwrap_or(u16::MAX));
@@ -502,6 +543,9 @@ impl State {
                 stacks
             }
         };
+        if let (true, Who::Enemy(i)) = (sleeps, target) {
+            super::stun::slept(stage, self, i, events);
+        }
         events.push(DomainEvent::StatusApplied {
             target: target_id,
             status: id,

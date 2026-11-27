@@ -13,6 +13,8 @@ use crate::rune::Rune;
 /// What a landed hit reports besides its target and damage.
 #[derive(Clone, Copy)]
 pub(super) struct Landing {
+    /// The hit is a damage-over-time tick or a status pulse (`Shot.dot`): it never wakes a sleeper.
+    pub dot: bool,
     /// The target's entity ID (`s.id_of(target)`), which the caller has already.
     pub id: EntityId,
     /// `Hit.source`, and whose aggro rises.
@@ -74,6 +76,13 @@ pub(super) fn land(
             }
         }
     }
+    // A friendly hit that deals damage and leaves a sleeper standing wakes it; a damage-over-time
+    // tick or a status pulse does not.
+    if foe && !dead && !how.dot && shown > 0 && stage.status_table.has_sleep() {
+        if let Who::Enemy(i) = target {
+            super::stun::wake(stage, s, i);
+        }
+    }
     report(stage, s, me, target, shown, (how, before), events);
     Landed { dead }
 }
@@ -99,6 +108,7 @@ pub(super) fn cull_kill(
         super::status_bursts::queue_death_bursts(stage, s, i);
     }
     let how = Landing {
+        dot: false,
         id: s.enemies[i].id,
         source: s.players.id(me),
         damage_type: None,
