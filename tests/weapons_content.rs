@@ -268,7 +268,10 @@ fn a_pack_with_two_trees_on_a_weapon_is_refused_before_its_files_are_read() {
 
 /// The sword's 13 player steps: name, path of `main`/`smash` keys from the tree's root, and the
 /// wind-up, active and recovery ticks before the move to 1.5 times (the table of the retune).
-const SWORD_STEPS: [(&str, &[&str], [u64; 3], [u64; 3]); 13] = [
+/// A step of the table: name, path, ticks before and ticks after.
+type SwordStep = (&'static str, &'static [&'static str], [u64; 3], [u64; 3]);
+
+const SWORD_STEPS: [SwordStep; 13] = [
     ("A", &["combo", "main"], [4, 3, 10], [6, 5, 15]),
     ("AA", &["combo", "main", "main"], [4, 3, 10], [6, 5, 15]),
     (
@@ -430,7 +433,7 @@ fn the_sword_steps_are_the_tempo_table() {
         assert_eq!(ticks, after, "{name}");
         assert_eq!(
             after,
-            before.map(|t| (3 * t + 1) / 2),
+            before.map(|t| (3 * t).div_ceil(2)), // (3t + 1) / 2, rounding half up
             "{name} is 1.5 times its old ticks"
         );
     }
