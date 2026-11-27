@@ -733,7 +733,7 @@ fn stamp_stored(stage: &World, s: &mut State, me: PlayerIdx) {
         return;
     }
     // A hand-built or loaded list longer than the grant's places is trimmed to the one free place.
-    while !p.stored.is_empty() && p.stored.len() >= usize::from(grant.slots) {
+    while !p.stored.is_empty() && p.stored.len() >= usize::from(grant.slots).max(1) {
         p.stored.remove(0);
     }
     p.stored.push(crate::sim::state::StoredStep {

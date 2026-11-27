@@ -168,6 +168,9 @@ fn the_world_has_none_when_no_style_names_them() {
 
 struct Played {
     log: Vec<(u32, DomainEvent)>,
+    hashes: Vec<u64>,
+    hash: u64,
+    rng: String,
     steps: usize,
     smashes: usize,
     raised: usize,
@@ -255,6 +258,7 @@ pub(super) fn take_a_hit(r: &mut Rig) {
 /// foes, then idle; written to a savepoint and restored, the copy hashes alike on.
 fn play(setup: &Setup) -> Played {
     let mut r = rig(setup, 2);
+    let mut hashes = Vec::new();
     let mut first_part = 0;
     for (i, (path, tail)) in [
         ("AAAAAB", 90),
@@ -275,6 +279,7 @@ fn play(setup: &Setup) -> Played {
         }
         r.walk(path, tail);
         r.reset_combo();
+        hashes.push(r.e.state_hash());
         if i == 0 {
             first_part = r.log.len();
         }
@@ -292,6 +297,9 @@ fn play(setup: &Setup) -> Played {
     Played {
         path_hits,
         smash_hits,
+        hash: r.e.state_hash(),
+        hashes,
+        rng: format!("{:?}", st(&mut r.e).rng),
         taken: count(|e| matches!(e, DomainEvent::PlayerHit { .. })),
         kills: count(|e| matches!(e, DomainEvent::Died { .. })),
         steps: count(|e| {
@@ -381,4 +389,24 @@ fn a_style_naming_the_stored_finisher_holds_its_grant() {
             assert!(world.tempo_of(state, ME).is_some_and(|t| t.on_beat_only));
         }
     }
+}
+
+/// A style naming the stored finisher on a path the script never completes plays as one naming
+/// none: the same events, hashes after each part and at the end, and streams. So a world with the
+/// kind and no stored step changes nothing, and the grant reads alone move no state.
+#[test]
+fn a_stored_finisher_whose_path_is_never_played_changes_nothing() {
+    let never = json!({ "type": "stored_finisher",
+        "step": ["main", "main", "main", "smash"], "slots": 2 });
+    let none = Setup::new(vec![tempo(vec![])]).smash_effect(Value::Null);
+    let named = Setup::new(vec![tempo(vec![]), never])
+        .smash_effect(Value::Null)
+        .unchecked();
+    let base = play(&none);
+    assert!(base.smashes > 0 && base.steps > 0, "the script plays steps");
+    let kind = play(&named);
+    assert_eq!(kind.log, base.log, "the same events");
+    assert_eq!(kind.hashes, base.hashes, "the same hash after each part");
+    assert_eq!(kind.hash, base.hash, "the same final hash");
+    assert_eq!(kind.rng, base.rng, "the same streams");
 }
