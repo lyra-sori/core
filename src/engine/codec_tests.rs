@@ -725,7 +725,7 @@ fn the_state_has_no_star_offer_fields() {
         (worst_case::warmed_up(), 144_100, 22 + 2 * 2),
         // its stage has no `stars` section: no offers to drop
         (hit_case::warmed_up(), 263_006, 0),
-        (time_limit_case::warmed_up(), 23_083, 22 + 2 * 141),
+        (time_limit_case::warmed_up(), 29_438, 22 + 2 * 141),
     ];
     for (e, base, removed) in cases {
         let len = crate::savepoint::encode_state(&e).len();
@@ -765,7 +765,7 @@ fn the_state_holds_the_combat_fields() {
     let cases = [
         (worst_case::warmed_up(), 144_100 - 22 - 2 * 2),
         (hit_case::warmed_up(), 263_006),
-        (time_limit_case::warmed_up(), 23_083 - 22 - 2 * 141),
+        (time_limit_case::warmed_up(), 29_438 - 22 - 2 * 141),
     ];
     for (e, base) in cases {
         let added = combat_bytes(&e);
@@ -806,7 +806,7 @@ fn the_state_holds_the_wave_three_fields() {
     let cases = [
         (worst_case::warmed_up(), 146_882),
         (hit_case::warmed_up(), 265_430),
-        (time_limit_case::warmed_up(), 25_167),
+        (time_limit_case::warmed_up(), 31_522),
     ];
     for (e, base) in cases {
         let added =
@@ -892,7 +892,7 @@ fn the_encoded_state_is_30_bytes_longer_a_player() {
     let cases = [
         (worst_case::warmed_up(), 152_710),
         (hit_case::warmed_up(), 271_258),
-        (time_limit_case::warmed_up(), 29_927),
+        (time_limit_case::warmed_up(), 36_282),
     ];
     for (e, before) in cases {
         let st = match e.run() {

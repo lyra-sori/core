@@ -489,25 +489,25 @@ fn the_encoding_is_pinned() {
         concat!(
             r#"{"schema_version":2,"sim_version":1,"seed":7,"#,
             r#""stage_sha256":"749df219b108a048afb8e402f18142140d03f971a80653b3e0251833f3e43784","#,
-            r#""ticks":35,"final_hash":"f41f6599e39fe57c","#,
-            r#""inputs":"AQEAAAIAAAACAgAAGQAAAAICAAADAAAA"}"#,
+            r#""ticks":42,"final_hash":"762b86c048eeced3","#,
+            r#""inputs":"AQEAAAIAAAACAgAAHgAAAAICAAAFAAAA"}"#,
             "\n"
         )
     );
     // The packed inputs, decoded by hand: one tick of evade (01 01 00 00), two idle
-    // (02 00 00 00), two of `main` (02 02 00 00), 25 idle (19 00 00 00), two of `main`, then
-    // three idle (03 00 00 00).
+    // (02 00 00 00), two of `main` (02 02 00 00), 30 idle (1e 00 00 00), two of `main`, then
+    // five idle (05 00 00 00).
     assert_eq!(
         base64::decode(&replay.inputs).unwrap(),
         [
-            1, 1, 0, 0, 2, 0, 0, 0, 2, 2, 0, 0, 25, 0, 0, 0, 2, 2, 0, 0, 3, 0, 0, 0
+            1, 1, 0, 0, 2, 0, 0, 0, 2, 2, 0, 0, 30, 0, 0, 0, 2, 2, 0, 0, 5, 0, 0, 0
         ]
     );
     // The content hash covers the replay file's bytes, so it moved once with the written schema
     // (the only byte that differs is the 1 that is now a 2).
     assert_eq!(
         to_hex(&content_hash(&stage, &bytes)),
-        "32c970fae27884cce6e803edf47525fc6993d5604a31455865a9bcb167254087"
+        "5f01a80eea7af3c6245ea1281d9a698ea9888f3480084d53deaf93c212ef8a23"
     );
 }
 
@@ -565,9 +565,9 @@ fn the_hashes_file_is_eight_little_endian_bytes_a_tick() {
         Ok(vec![1, 0x0123_4567_89ab_cdef])
     );
     let h = clearing_hashes();
-    assert_eq!(h.len(), 35);
+    assert_eq!(h.len(), 42);
     let bytes = hashes_to_bytes(&h);
-    assert_eq!(bytes.len(), 280);
+    assert_eq!(bytes.len(), 336);
     assert_eq!(hashes_from_bytes(&bytes), Ok(h));
     assert_eq!(hashes_from_bytes(&[]), Ok(vec![]));
 }

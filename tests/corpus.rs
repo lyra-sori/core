@@ -440,7 +440,7 @@ fn the_writers_write_their_files_and_remove_stale_hashes() {
     fs::write(case.join("hashes.txt"), "x\n").unwrap();
     write_case(&case, &common::stage_bytes(), &common::clearing_inputs());
     assert!(!case.join("hashes.txt").exists());
-    assert_eq!(fs::read(case.join("hashes.bin")).unwrap().len(), 280);
+    assert_eq!(fs::read(case.join("hashes.bin")).unwrap().len(), 336);
     assert_eq!(check_case(&case, &diff), Ok(()));
 
     let (case, diff) = changed_run_case("writer");
@@ -1394,8 +1394,9 @@ pub(crate) fn definitions() -> Vec<Definition> {
 pub(crate) type RunDefinition = (&'static str, RunSetup, Option<Vec<u8>>, Vec<Command>);
 
 /// How long the `tutorial_opening` case runs: under the tick of the bot's first equipment action
-/// (the first tree pick, step 292), so the case holds no action.
-const TUTORIAL_OPENING_TICKS: u32 = 240;
+/// (the first tree point is ready at tick 239 with the Sword's 1.5 times longer steps, so the cut
+/// is 200, below it), so the case holds no action.
+const TUTORIAL_OPENING_TICKS: u32 = 200;
 
 fn run_definitions() -> Vec<RunDefinition> {
     use common::run::{
@@ -1415,12 +1416,12 @@ fn run_definitions() -> Vec<RunDefinition> {
     let mut definitions = vec![
         // Three minutes of bats and one weak golem, which the bot kills.
         equipment_run_definition("tutorial", kept, KEPT_BOT_SEED),
-        // The tutorial's first 240 ticks: it ends before the bot's first equipment action, so it
+        // The tutorial's first 200 ticks: it ends before the bot's first equipment action, so it
         // is the one case that holds none (`schema2_corpus`).
         equipment_run_definition("tutorial_opening", kept, KEPT_BOT_SEED),
         // The trial: it ends Failed and hits every match-up; `trial_kinds` is the trial run that
-        // takes all five kinds of equipment action, which the chasing golem does not let a
-        // Failed run do.
+        // takes all five kinds of equipment action, however it ends (with the Sword's 1.5 times
+        // longer steps it also ends Failed, at tick 5400, as `trial` does).
         equipment_run_definition("trial", TRIAL_SEED, TRIAL_BOT_SEED),
         equipment_run_definition("trial_kinds", TRIAL_KINDS_SEED, TRIAL_KINDS_BOT_SEED),
         // Every point on attack; an elite's rare star offers the black hole.

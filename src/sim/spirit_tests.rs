@@ -585,7 +585,8 @@ fn the_top_level_adds_bleed_stacks_to_a_smash() {
     let after = |level: u8, a_step: bool| {
         let mut r = rig(1, true, 1);
         r.set_spirit(0, level, DECAY);
-        r.press(!a_step, 4);
+        // The smash winds up 6 ticks (it was 4): the press runs 6.
+        r.press(!a_step, 6);
         bleed(&mut r)
     };
     let own = after(0, false);
@@ -595,7 +596,7 @@ fn the_top_level_adds_bleed_stacks_to_a_smash() {
     assert_eq!(after(3, true), 0, "an A hit adds none");
     let mut capped = rig_with(1, true, 1, 40, Some(2));
     capped.set_spirit(0, 3, DECAY);
-    capped.press(true, 4);
+    capped.press(true, 6);
     assert_eq!(bleed(&mut capped), 2, "the bleed's own limit holds");
 }
 

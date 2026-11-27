@@ -21,7 +21,7 @@ pub const KEPT_BOT_SEED: u64 = 1;
 pub const STAGE_SKILL_SEED: u64 = 1;
 /// The building bot's seed of the `stage_skill` run case (the first pair of the search, with the
 /// golem chasing and the star pack, that uses the black hole and ends Failed).
-pub const STAGE_SKILL_BOT_SEED: u64 = 1;
+pub const STAGE_SKILL_BOT_SEED: u64 = 2;
 
 /// The world seed of the `time_limit_kill` run case, found by `search_corpus_run_seeds`: the first
 /// world seed in 1..=20 where the hand-played fight against the final boss ends in its kill.
@@ -32,9 +32,9 @@ pub const KILL_BOT_SEED: u64 = 1;
 /// The world seed of the `elites` run case, found by `search_corpus_run_seeds`: the first world
 /// seed in 1..=20 (with `ELITES_BOT_SEED`) where the scripted run meets every elite type, hits the
 /// cap of 5, and leaves a shrine and a mimic on the map when the boss calls.
-pub const ELITES_SEED: u64 = 4;
+pub const ELITES_SEED: u64 = 7;
 /// The building bot's seed of the `elites` run case.
-pub const ELITES_BOT_SEED: u64 = 1;
+pub const ELITES_BOT_SEED: u64 = 12;
 
 /// The world seed of the `trial` run case, found by `search_corpus_run_seeds`: the first world
 /// seed in 1..=20 (with `TRIAL_BOT_SEED`) whose run hits all four match-ups and ends Failed. The
@@ -54,9 +54,9 @@ pub const TRIAL_KINDS_BOT_SEED: u64 = 2;
 /// The world seed of the `time_limit` run case: the longest equipment run of the search, which
 /// ends in the top fifth of the time limit (the offers-era healing that kept the run alive to the limit
 /// is gone), found by `search_corpus_run_seeds`.
-pub const TIME_LIMIT_SEED: u64 = 1;
+pub const TIME_LIMIT_SEED: u64 = 2;
 /// The building bot's seed of the `time_limit` run case.
-pub const TIME_LIMIT_BOT_SEED: u64 = 2;
+pub const TIME_LIMIT_BOT_SEED: u64 = 9;
 
 /// How long the three Hammer run cases run: 4 minutes, after the capstone and the first hold of the
 /// styles with the bots' play, which is a pure function of the state.

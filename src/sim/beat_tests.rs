@@ -884,7 +884,14 @@ fn every_hit_of_the_full_gauge_slam_carries_the_on_beat_percent() {
 /// B5: the combo's depth is kept while auto's press waits inside the snap.
 #[test]
 fn auto_keeps_the_depth_across_the_snap() {
-    let mut r = rig(&beat_setup(), 1);
+    // The Sword's steps run 1.5 times as long, so the beat does too (45 ticks, a 9-tick snap):
+    // the 26-tick A ends inside the snap as the 17-tick A did in the 30-tick beat.
+    let period = PERIOD * 3 / 2;
+    let snap = 9;
+    let setup = Setup::new(vec![beat_kind(period, 6, snap, 20)])
+        .smash_effect(Value::Null)
+        .unchecked();
+    let mut r = rig(&setup, 1);
     r.idle(200);
     r.reset_combo();
     let target = r.foes[0];
@@ -895,13 +902,13 @@ fn auto_keeps_the_depth_across_the_snap() {
     let mut held_ticks = 0;
     let mut last = 0;
     for _ in 0..400 {
-        let ph = (st(&mut r.e).tick + 1 + PERIOD * 4 - st(&mut r.e).players[ME].combat.beat_anchor)
-            % PERIOD;
+        let ph = (st(&mut r.e).tick + 1 + period * 4 - st(&mut r.e).players[ME].combat.beat_anchor)
+            % period;
         st(&mut r.e).players[ME].target = Some(target);
         let depth_before = r.depth();
         let busy = r.combo_busy();
         r.tick(auto);
-        if (PERIOD - 6..PERIOD).contains(&ph) && !busy && depth_before > 0 {
+        if (period - snap..period).contains(&ph) && !busy && depth_before > 0 {
             // A held, idle combo keeps its depth and its window through the snap.
             held_ticks += 1;
             assert!(r.depth() >= depth_before, "depth lost at phase {ph}");
