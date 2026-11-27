@@ -301,12 +301,12 @@ fn a_level_names_one_gauge_and_the_restate_keeps_the_gauge_for_the_kinds_that_re
         "the level already names a gauge",
     );
     // A cull that reads the gauge is satisfied by a gauge restated at an earlier level.
-    let cull = json!({ "type": "cull", "below_pct": 10, "effects":
-        [{ "type": "full_gauge" }] });
+    let cull = json!({ "type": "cull", "threshold": { "pct": 5 }, "full_gauge": true,
+        "effects": [] });
     let file = path_with([
         Some(vec![gauge(1, 5)]),
         Some(vec![gauge(2, 5)]),
-        Some(vec![cull]),
+        Some(vec![cull.clone()]),
         None,
     ]);
     let issues = issues_of(&file, 2);
@@ -314,6 +314,9 @@ fn a_level_names_one_gauge_and_the_restate_keeps_the_gauge_for_the_kinds_that_re
         !issues.iter().any(|(_, m)| m.contains("weapon gauge")),
         "{issues:?}"
     );
+    // The same cull with no gauge at any level is refused: the check above bites.
+    let none = path_with([Some(vec![]), None, Some(vec![cull]), None]);
+    refused_at(&none, &format!("{U2}[0]"), "weapon gauge");
 }
 
 // ---- segment_burst ----

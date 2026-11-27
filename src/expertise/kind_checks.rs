@@ -1183,6 +1183,8 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
     let mut proc_set = false;
     let mut stack_set = false;
     let mut gauge_set = false;
+    // The path's first gauge naming: a later level names it again to restate the ram fill.
+    let mut first_gauge: Option<&Gauge> = None;
     let mut beat_set = false;
     // The most `cap` an earlier level's mark cap named, once one did.
     let mut mark_cap: Option<u32> = None;
@@ -1218,6 +1220,7 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
         let mut knockdown_here = false;
         let mut area_here = false;
         let mut cull_here = false;
+        let mut gauge_here = false;
         let mut beat_here = false;
         let mut accent_here = false;
         let mut stored_here = false;
@@ -1327,13 +1330,18 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                         );
                     }
                 }
-                StyleKind::Gauge(_) => {
-                    if gauge_set {
+                StyleKind::Gauge(g) => {
+                    if gauge_here {
                         issue(
                             format!("{path}[{k}]"),
-                            "the style already names a gauge".into(),
+                            "the level already names a gauge".into(),
                         );
+                    } else if let Some(first) = first_gauge {
+                        check_gauge_restate(issue, &format!("{path}[{k}]"), first, g);
+                    } else {
+                        first_gauge = Some(g);
                     }
+                    gauge_here = true;
                     gauge_set = true;
                 }
                 StyleKind::Spirit(_) => {
@@ -1627,6 +1635,46 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                 }
             }
         }
+    }
+}
+
+/// A later naming of the path's gauge restates the first naming: `max` and `spend` and every
+/// other field are the first naming's, only `per_ram_hit` and `ram_cap` may differ, and it
+/// names `per_ram_hit` (a restatement that changes nothing is refused).
+fn check_gauge_restate(issue: &mut impl FnMut(String, String), at: &str, first: &Gauge, g: &Gauge) {
+    if g.max != first.max {
+        issue(
+            format!("{at}.max"),
+            format!("the path's gauge max is the first naming's {}", first.max),
+        );
+    }
+    if g.spend != first.spend {
+        issue(
+            format!("{at}.spend"),
+            "restates the first naming's value".into(),
+        );
+    }
+    for (key, v, f) in [
+        ("per_step", g.per_step, first.per_step),
+        ("per_hit", g.per_hit, first.per_hit),
+        ("from_damage_pct", g.from_damage_pct, first.from_damage_pct),
+        ("step_cap", g.step_cap, first.step_cap),
+        ("per_rune", g.per_rune, first.per_rune),
+        ("per_soul", g.per_soul, first.per_soul),
+        ("per_song", g.per_song, first.per_song),
+        ("outer_half_pct", g.outer_half_pct, first.outer_half_pct),
+        ("per_smash_hit", g.per_smash_hit, first.per_smash_hit),
+        ("smash_cap", g.smash_cap, first.smash_cap),
+    ] {
+        if v != f {
+            issue(
+                format!("{at}.{key}"),
+                format!("restates the first naming's value {f} (found {v})"),
+            );
+        }
+    }
+    if g.per_ram_hit == 0 {
+        issue(at.to_owned(), "a restating gauge names per_ram_hit".into());
     }
 }
 

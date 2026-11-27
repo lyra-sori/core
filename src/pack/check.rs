@@ -619,8 +619,12 @@ pub(super) fn check_style_grants(
                             continue;
                         }
                         StyleKind::Gauge(g) => {
-                            let GaugeSpend::FullSmash { attack } = &g.spend;
-                            gauges.push((format!("{at}.spend.attack"), attack));
+                            // A later naming restates the first one's spend (the validator holds
+                            // it equal), so only the first is checked, once.
+                            if gauges.is_empty() {
+                                let GaugeSpend::FullSmash { attack } = &g.spend;
+                                gauges.push((format!("{at}.spend.attack"), attack));
+                            }
                             continue;
                         }
                         StyleKind::Spirit(s) => {
