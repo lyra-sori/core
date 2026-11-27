@@ -2163,9 +2163,8 @@ impl DormantName {
     /// `StoredFinisher` (the kind: its slots and release), `StaggerSleep` (the lull), `MarkCap` and
     /// `MarkSpread` (the mark row's marking, detonation, effects and spread), `SegmentBurst` (the
     /// spend at a smash's first landed hit, the sweep refund and the full burst: one name for all
-    /// three), `false` for
-    /// the others today, the song effects and the stored finisher's `counter_lull` and
-    /// `with_full_gauge` among them.
+    /// three), `false` for the others today, the song effects and the stored finisher's
+    /// `counter_lull` and `with_full_gauge` among them.
     pub fn shipped(self) -> bool {
         match self {
             DormantName::StatusApply => true,
