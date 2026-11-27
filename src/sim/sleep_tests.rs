@@ -977,3 +977,54 @@ fn an_echo_wakes_a_sleeper_through_deal_echoes() {
     assert!(slots_of(&mut r, Who::Enemy(0)).is_empty(), "and woke it");
     assert_eq!(counts_of(&mut r, 0).0, 1, "the count stays");
 }
+
+/// A friendly hit of `damage` on `target`, a plain (non-dot) one.
+fn hit_on(r: &mut Rig, target: Who, damage: u32) {
+    with(r, |w, s| {
+        let b = crate::sim::Shot {
+            at: s.at(target),
+            owner: s.players.id(slot(0)),
+            friendly: true,
+            damage,
+            damage_type: None,
+            breaks_charge: false,
+            smash: None,
+            combo: false,
+            rune: None,
+            chain: false,
+            dot: false,
+        };
+        crate::sim::damage(w, s, slot(0), b, target, &mut Vec::new());
+    });
+}
+
+#[test]
+fn a_hit_on_an_elite_or_a_boss_part_after_a_lull_adds_no_slot_and_moves_no_gauge() {
+    let mut r = elite_rig(&sleepy(vec![]), 1, 100);
+    assert_eq!(lull_on(&mut r, Who::Enemy(0)).0, Applied::Resisted);
+    assert_eq!(make_elite_foe_gauge(&mut r), (30, 0));
+    hit_on(&mut r, Who::Enemy(0), 1000);
+    assert!(
+        slots_of(&mut r, Who::Enemy(0)).is_empty(),
+        "an elite holds no slot"
+    );
+    assert_eq!(
+        make_elite_foe_gauge(&mut r),
+        (30, 0),
+        "the gauge is as the lull left it"
+    );
+    let mut r = boss_rig(&sleepy(vec![]), REACH, 1, 0, 0);
+    assert_eq!(lull_on(&mut r, Who::BossPart(0)).0, Applied::Resisted);
+    assert_eq!(boss_gauge(&mut r), 30);
+    hit_on(&mut r, Who::BossPart(0), 1000);
+    assert!(
+        slots_of(&mut r, Who::BossPart(0)).is_empty(),
+        "the part holds none"
+    );
+    assert!(slots_of(&mut r, Who::Boss).is_empty(), "nor does the boss");
+    assert_eq!(
+        boss_gauge(&mut r),
+        30,
+        "the boss gauge is as the lull left it"
+    );
+}
