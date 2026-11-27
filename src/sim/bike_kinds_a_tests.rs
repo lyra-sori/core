@@ -121,7 +121,7 @@ fn grant(segments: u8, radius_px: u16, pct: u32) -> SegmentGrant {
 #[test]
 fn the_levels_of_a_path_fold_to_one_grant() {
     let style = burst(5, 48, 30, vec![]);
-    assert_eq!(fold_all(&[style.clone()]), Some(grant(5, 48, 30)));
+    assert_eq!(fold_all(std::slice::from_ref(&style)), Some(grant(5, 48, 30)));
     let with_refund = burst(5, 48, 30, vec![refund(1)]);
     let mut want = grant(5, 48, 30);
     want.sweep_refund = Some(1);
