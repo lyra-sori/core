@@ -828,7 +828,7 @@ fn a_run_with_size_stacks_allocates_nothing_after_load() {
 
 /// The first flinch of a process allocates nothing: the shared `flinch` ID is built when the
 /// engine is (not on the first flinch, in the middle of a steady tick). The `time_limit` bench
-/// case's first flinch is on tick 54. Run it alone (`-- --exact`) to see it: another test that
+/// case's first flinch is on tick 53. Run it alone (`-- --exact`) to see it: another test that
 /// flinches first in the same process hides it.
 #[test]
 fn the_first_flinch_of_a_fresh_process_allocates_nothing() {
@@ -844,7 +844,7 @@ fn the_first_flinch_of_a_fresh_process_allocates_nothing() {
         let flinched = e.events().iter().any(|ev| {
             matches!(ev, DomainEvent::StatusApplied { status, .. } if status.as_str() == "flinch")
         });
-        if flinched && tick >= 54 {
+        if flinched && tick >= 53 {
             assert_eq!(counts, pin(0, 0, 0), "tick {tick}, the first flinch");
             return;
         }
