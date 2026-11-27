@@ -375,6 +375,11 @@ pub(crate) enum Applied {
     Dropped,
     /// The target cannot hold it: not in the row's targets, an ally, dead or not damageable.
     NotThere,
+    /// The target is stunned, down, immune or already asleep (or the hard-control list refused the
+    /// lull): nothing was written or counted.
+    Refused,
+    /// An elite, a boss part or the boss resisted a lull: it filled the stagger gauge instead.
+    Resisted,
 }
 
 /// Who put a content row on an entity and how hard the hit that did it was.

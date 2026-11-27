@@ -26,6 +26,14 @@ pub(super) fn stunned(statuses: &[StatusState]) -> bool {
     statuses.iter().any(|st| st.kind == StatusKind::Stun)
 }
 
+/// Whether enemy `e` is asleep: one of its content slots is a row whose `control` is `sleep`.
+pub(super) fn asleep(_stage: &World, _e: &AgentState) -> bool {
+    false
+}
+
+/// Wakes enemy `i`: removes its sleeping slots whose row breaks on a hit.
+pub(super) fn wake(_stage: &World, _s: &mut State, _i: usize) {}
+
 /// What the n-th hard control on one enemy does (C42), when the rules name a list: the ticks it
 /// keeps, or `None` when it is refused. Past the list the enemy turns immune for the rules'
 /// `control_immune_ticks` and its count starts over; a control scaled to 0 ticks does not land

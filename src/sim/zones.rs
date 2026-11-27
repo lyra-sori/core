@@ -262,6 +262,7 @@ fn pulse(stage: &World, s: &mut State, me: PlayerIdx, l: &Linger, events: &mut V
             stage.tuning.defence_k,
         );
         let how = Landing {
+            dot: false,
             id,
             source,
             damage_type: l.damage_type,

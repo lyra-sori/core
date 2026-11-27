@@ -4,9 +4,6 @@
 //! a boss part and the boss take `stagger_values.sleep` into the stagger gauge instead. The tests
 //! are a child of `down_tests` and play on its rig; every number is a test value, not content.
 
-// The rig is used by the tests added next.
-#![allow(dead_code)]
-
 use super::*;
 use crate::sim::entity::{Applied, Applier, Who};
 use crate::sim::state::ContentStatus;
@@ -125,4 +122,577 @@ fn a_pack_naming_sleep_rows_loads_and_the_rig_holds_them() {
     assert!(n, "the table holds the eight content rows");
     let r2 = rig(&sleepy(vec![]), 1);
     let _ = (r2, base_smash("lull"));
+}
+
+fn wake(r: &mut Rig, i: usize) {
+    with(r, |w, s| crate::sim::stun::wake(w, s, i));
+}
+
+fn asleep_of(r: &mut Rig, i: usize) -> bool {
+    with(r, |w, s| crate::sim::stun::asleep(w, &s.enemies[i]))
+}
+
+fn lull(r: &mut Rig) -> (Applied, Vec<DomainEvent>) {
+    let me = id_of(r, 0);
+    put(r, Who::Enemy(0), LULL, me, 1000)
+}
+
+fn ticks_of(r: &mut Rig) -> Vec<u32> {
+    slots_of(r, Who::Enemy(0))
+        .iter()
+        .map(|c| c.ticks_left)
+        .collect()
+}
+
+// ---- A. The apply on a regular enemy ----
+
+#[test]
+fn a_lull_writes_its_slot_counts_one_hard_control_and_reports_once() {
+    let mut r = rig(&setup(vec![]), 1);
+    let me = id_of(&mut r, 0);
+    let (got, ev) = lull(&mut r);
+    assert_eq!(got, Applied::Put);
+    assert_eq!(
+        slots_of(&mut r, Who::Enemy(0)),
+        vec![ContentStatus {
+            row: LULL,
+            stacks: 1,
+            variant: 0,
+            source: me,
+            ticks_left: 180,
+            total: 180,
+            value_pct: 0,
+            next_pulse: 0,
+            power: 1000,
+        }]
+    );
+    assert_eq!(counts_of(&mut r, 0), (1, 180, 0));
+    let target = st(&mut r.e).enemies[0].id;
+    assert_eq!(
+        ev,
+        vec![DomainEvent::StatusApplied {
+            target,
+            status: "lull".into(),
+            stacks: 1,
+            duration_ticks: 180,
+            source: Some(me),
+        }]
+    );
+    assert!(
+        st(&mut r.e).enemies[0].statuses.iter().next().is_none(),
+        "no vulnerable, no stun"
+    );
+    assert!(asleep_of(&mut r, 0));
+}
+
+#[test]
+fn the_hard_control_list_shortens_each_lull_and_refuses_the_fourth() {
+    let mut r = rig(&setup(vec![]), 1);
+    for (n, ticks) in [(1u8, 180u32), (2, 90), (3, 45)] {
+        assert_eq!(lull(&mut r).0, Applied::Put, "lull {n}");
+        assert_eq!(ticks_of(&mut r), vec![ticks], "lull {n}");
+        assert_eq!(counts_of(&mut r, 0).0, n);
+        wake(&mut r, 0);
+        assert!(slots_of(&mut r, Who::Enemy(0)).is_empty(), "woken {n}");
+    }
+    let (got, ev) = lull(&mut r);
+    assert_eq!(got, Applied::Refused);
+    assert!(ev.is_empty());
+    assert!(slots_of(&mut r, Who::Enemy(0)).is_empty());
+    assert_eq!(counts_of(&mut r, 0), (0, 0, 120));
+}
+
+#[test]
+fn the_count_resets_after_the_window_and_the_next_lull_is_whole_again() {
+    let mut r = rig(&setup(vec![]), 1);
+    lull(&mut r);
+    wake(&mut r, 0);
+    lull(&mut r);
+    wake(&mut r, 0);
+    assert_eq!(counts_of(&mut r, 0).0, 2);
+    r.idle(181);
+    assert_eq!(counts_of(&mut r, 0).0, 0, "the window ran out");
+    assert_eq!(lull(&mut r).0, Applied::Put);
+    assert_eq!(ticks_of(&mut r), vec![180]);
+}
+
+fn tuned() -> Setup {
+    setup(vec![
+        json!({ "type": "status_tune", "row": "lull", "ticks_pct": 150 }),
+    ])
+    .unchecked()
+}
+
+#[test]
+fn a_tuned_length_scales_the_lull_and_the_list_scales_it_again() {
+    let mut r = rig(&tuned(), 1);
+    lull(&mut r);
+    let c = slots_of(&mut r, Who::Enemy(0));
+    assert_eq!((c[0].ticks_left, c[0].total), (270, 270));
+    wake(&mut r, 0);
+    lull(&mut r);
+    assert_eq!(ticks_of(&mut r), vec![135]);
+}
+
+/// The slot list, the counts and the events of enemy 0 before and after `f` (nothing moves).
+fn nothing_moves(r: &mut Rig, f: impl FnOnce(&mut Rig)) {
+    let before = (slots_of(r, Who::Enemy(0)), counts_of(r, 0));
+    f(r);
+    assert_eq!((slots_of(r, Who::Enemy(0)), counts_of(r, 0)), before);
+}
+
+#[test]
+fn a_stunned_enemy_refuses_a_lull() {
+    let mut r = rig(&setup(vec![]), 1);
+    let me = id_of(&mut r, 0);
+    with(&mut r, |w, s| {
+        crate::sim::stun::apply(w, s, Who::Enemy(0), me, 120, &mut Vec::new())
+    });
+    assert_eq!(counts_of(&mut r, 0).0, 1);
+    nothing_moves(&mut r, |r| {
+        let (got, ev) = lull(r);
+        assert_eq!(got, Applied::Refused);
+        assert!(ev.is_empty());
+    });
+}
+
+#[test]
+fn a_downed_or_immune_enemy_refuses_a_lull() {
+    let mut r = rig(&setup(vec![]), 1);
+    st(&mut r.e).enemies[0].control.knocked_down = 60;
+    nothing_moves(&mut r, |r| assert_eq!(lull(r).0, Applied::Refused));
+    let mut r = rig(&setup(vec![]), 1);
+    st(&mut r.e).enemies[0].stun_immune = 50;
+    nothing_moves(&mut r, |r| assert_eq!(lull(r).0, Applied::Refused));
+}
+
+#[test]
+fn a_sleeper_refuses_a_second_row_and_keeps_its_ticks() {
+    let mut r = rig(&setup(vec![]), 1);
+    let me = id_of(&mut r, 0);
+    assert_eq!(put(&mut r, Who::Enemy(0), DEEP, me, 1).0, Applied::Put);
+    st(&mut r.e).enemies[0].statuses.content[0].ticks_left = 100;
+    for row in [DEEP, LULL] {
+        nothing_moves(&mut r, |r| {
+            let (got, ev) = put(r, Who::Enemy(0), row, me, 1);
+            assert_eq!(got, Applied::Refused);
+            assert!(ev.is_empty());
+        });
+    }
+    assert_eq!(ticks_of(&mut r), vec![100]);
+}
+
+#[test]
+fn a_stun_or_a_knockdown_does_not_land_on_a_sleeper_and_counts_nothing() {
+    let mut r = rig(&setup(vec![]), 1);
+    let me = id_of(&mut r, 0);
+    lull(&mut r);
+    with(&mut r, |w, s| {
+        crate::sim::stun::apply(w, s, Who::Enemy(0), me, 120, &mut Vec::new());
+        crate::sim::stun::knock_down(w, s, slot(0), 0, &mut Vec::new());
+    });
+    let e = &st(&mut r.e).enemies[0];
+    assert!(e.statuses.iter().next().is_none(), "no stun status");
+    assert_eq!(e.control.knocked_down, 0);
+    assert_eq!(e.control.hard_controls, 1);
+}
+
+#[test]
+fn six_places_then_a_drop_and_the_drop_counts_no_hard_control() {
+    let mut r = rig(&setup(vec![]), 1);
+    let me = id_of(&mut r, 0);
+    for row in [MARK, R1, R1 + 1, R1 + 2, R1 + 3, R1 + 4] {
+        assert_eq!(put(&mut r, Who::Enemy(0), row, me, 1).0, Applied::Put);
+    }
+    nothing_moves(&mut r, |r| {
+        let (got, ev) = lull(r);
+        assert_eq!(got, Applied::Dropped);
+        assert!(ev.is_empty());
+    });
+    assert_eq!(counts_of(&mut r, 0).0, 0);
+}
+
+#[test]
+fn a_seventh_row_on_a_sleeper_is_refused_not_dropped() {
+    let mut r = rig(&setup(vec![]), 1);
+    let me = id_of(&mut r, 0);
+    lull(&mut r);
+    for row in [MARK, R1, R1 + 1, R1 + 2, R1 + 3] {
+        assert_eq!(put(&mut r, Who::Enemy(0), row, me, 1).0, Applied::Put);
+    }
+    assert_eq!(slots_of(&mut r, Who::Enemy(0)).len(), 6);
+    assert_eq!(lull(&mut r).0, Applied::Refused);
+}
+
+#[test]
+fn nobody_else_takes_a_lull() {
+    let mut r = rig(&setup(vec![]), 1);
+    let me = id_of(&mut r, 0);
+    st(&mut r.e).enemies[0].hp = 0;
+    assert_eq!(lull(&mut r).0, Applied::NotThere, "dead");
+    let mut r = rig(&setup(vec![]), 1);
+    make_hidden_foe(&mut r);
+    assert_eq!(lull(&mut r).0, Applied::NotThere, "hidden");
+    assert_eq!(
+        put(&mut r, Who::Player(slot(0)), LULL, me, 1).0,
+        Applied::NotThere
+    );
+    assert_eq!(counts_of(&mut r, 0).0, 0);
+}
+
+fn make_hidden_foe(r: &mut Rig) {
+    make_elite(r, 0);
+    st(&mut r.e).enemies[0]
+        .elite
+        .as_mut()
+        .expect("an elite")
+        .disguised = true;
+}
+
+#[test]
+fn a_landing_lull_cancels_the_run_and_ends_the_flinch_a_refused_one_does_not() {
+    let mut r = rig(&setup(vec![]), 1);
+    r.walk("B", 1);
+    let foe = st(&mut r.e).enemies[0].id;
+    let mut run = st(&mut r.e).runs[0].clone();
+    run.owner = foe;
+    run.friendly = false;
+    st(&mut r.e).runs.push(run);
+    st(&mut r.e).enemies[0].control.flinch = 12;
+    assert_eq!(runs_of(&mut r, foe), 1);
+    st(&mut r.e).enemies[0].stun_immune = 50;
+    assert_eq!(lull(&mut r).0, Applied::Refused);
+    assert_eq!(runs_of(&mut r, foe), 1, "kept");
+    assert_eq!(st(&mut r.e).enemies[0].control.flinch, 12);
+    st(&mut r.e).enemies[0].stun_immune = 0;
+    let (got, ev) = lull(&mut r);
+    assert_eq!(got, Applied::Put);
+    assert_eq!(runs_of(&mut r, foe), 0, "cancelled");
+    assert_eq!(st(&mut r.e).enemies[0].control.flinch, 0);
+    assert!(ev.contains(&DomainEvent::FlinchEnded { target: foe }));
+}
+
+#[test]
+fn a_party_of_two_shares_the_enemys_count() {
+    let mut r = rig_party(&setup(vec![]), 1, 2);
+    let (a, b) = (id_of(&mut r, 0), id_of(&mut r, 1));
+    assert_eq!(put(&mut r, Who::Enemy(0), LULL, a, 1000).0, Applied::Put);
+    wake(&mut r, 0);
+    assert_eq!(put(&mut r, Who::Enemy(0), LULL, b, 1000).0, Applied::Put);
+    let c = slots_of(&mut r, Who::Enemy(0));
+    assert_eq!((c[0].source, c[0].ticks_left), (b, 90));
+    assert_eq!(counts_of(&mut r, 0).0, 2);
+}
+
+// ---- B. A sleeper does nothing ----
+
+#[test]
+fn a_sleeping_enemy_does_not_flinch_a_standing_one_does() {
+    let poised = |r: &mut Rig| {
+        with(r, |w, s| {
+            let me = s.players.id(slot(0));
+            crate::sim::stun::flinch(w, s, 0, 1_000_000, me, &mut Vec::new());
+            s.enemies[0].control.flinch
+        })
+    };
+    let mut r = rig(&setup(vec![]), 1);
+    set_poise_and_flinch(&mut r);
+    assert!(poised(&mut r) > 0, "a standing enemy flinches");
+    let mut r = rig(&setup(vec![]), 1);
+    set_poise_and_flinch(&mut r);
+    lull(&mut r);
+    assert_eq!(poised(&mut r), 0, "a sleeper does not");
+}
+
+fn set_poise_and_flinch(r: &mut Rig) {
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let def = state.enemies[0].def;
+    let w = std::sync::Arc::make_mut(world);
+    w.tuning.flinch_ticks = 20;
+    w.defs.agent_mut(def).poise = Some(1);
+}
+
+// ---- C. Waking ----
+
+fn smash_lull() -> Setup {
+    setup(vec![]).smash_effect(base_smash("lull")).unchecked()
+}
+
+fn dot_hit(r: &mut Rig, damage: u32, dot: bool) {
+    with(r, |w, s| {
+        let b = crate::sim::Shot {
+            at: s.at(Who::Enemy(0)),
+            owner: s.players.id(slot(0)),
+            friendly: true,
+            damage,
+            damage_type: None,
+            breaks_charge: false,
+            smash: None,
+            combo: false,
+            rune: None,
+            chain: false,
+            dot,
+        };
+        crate::sim::damage(w, s, slot(0), b, Who::Enemy(0), &mut Vec::new());
+    });
+}
+
+#[test]
+fn a_smash_lulls_after_its_own_hit_a_normal_hit_wakes_it_and_the_count_stays() {
+    let mut r = rig(&smash_lull(), 1);
+    r.walk("B", 5);
+    assert_eq!(
+        ticks_of(&mut r).len(),
+        1,
+        "a smash never wakes what it lulls"
+    );
+    assert_eq!(slots_of(&mut r, Who::Enemy(0))[0].total, 180);
+    r.reset_combo();
+    r.walk("A", 1);
+    assert!(
+        slots_of(&mut r, Who::Enemy(0)).is_empty(),
+        "the normal hit woke it"
+    );
+    let (n, reset, immune) = counts_of(&mut r, 0);
+    assert_eq!((n, immune), (1, 0));
+    assert!(reset > 0, "the window keeps counting");
+    r.reset_combo();
+    r.walk("B", 5);
+    assert_eq!(
+        slots_of(&mut r, Who::Enemy(0))[0].total,
+        90,
+        "a second smash lulls for 90"
+    );
+}
+
+#[test]
+fn a_row_without_breaks_on_hit_survives_a_normal_hit() {
+    let mut r = rig(&setup(vec![]), 1);
+    let me = id_of(&mut r, 0);
+    put(&mut r, Who::Enemy(0), DEEP, me, 1);
+    dot_hit(&mut r, 1000, false);
+    assert_eq!(slots_of(&mut r, Who::Enemy(0)).len(), 1);
+}
+
+#[test]
+fn a_friendly_hit_wakes_but_a_dot_tick_or_zero_damage_does_not() {
+    let mut r = rig(&setup(vec![]), 1);
+    lull(&mut r);
+    dot_hit(&mut r, 1000, true);
+    assert_eq!(slots_of(&mut r, Who::Enemy(0)).len(), 1, "a dot");
+    for _ in 0..60 {
+        dot_hit(&mut r, 5, true);
+    }
+    assert_eq!(slots_of(&mut r, Who::Enemy(0)).len(), 1, "60 dot ticks");
+    with(&mut r, |w, s| {
+        let how = crate::sim::damage::Landing {
+            dot: false,
+            id: s.enemies[0].id,
+            source: s.players.id(slot(0)),
+            damage_type: None,
+            match_up: crate::attack::MatchUp::None,
+            rune: None,
+            crit: false,
+            echo: true,
+            repeat: false,
+            buffed_by: None,
+        };
+        crate::sim::damage::land(w, s, slot(0), Who::Enemy(0), 0, how, &mut Vec::new());
+    });
+    assert_eq!(slots_of(&mut r, Who::Enemy(0)).len(), 1, "zero damage");
+    with(&mut r, |w, s| {
+        let how = crate::sim::damage::Landing {
+            dot: false,
+            id: s.enemies[0].id,
+            source: s.players.id(slot(0)),
+            damage_type: None,
+            match_up: crate::attack::MatchUp::None,
+            rune: None,
+            crit: false,
+            echo: true,
+            repeat: false,
+            buffed_by: None,
+        };
+        crate::sim::damage::land(w, s, slot(0), Who::Enemy(0), 1000, how, &mut Vec::new());
+    });
+    assert!(slots_of(&mut r, Who::Enemy(0)).is_empty(), "an echo wakes");
+}
+
+#[test]
+fn a_killing_hit_wakes_no_neighbour() {
+    let mut r = rig(&setup(vec![]), 2);
+    let me = id_of(&mut r, 0);
+    put(&mut r, Who::Enemy(1), LULL, me, 1);
+    st(&mut r.e).enemies[0].hp = 1;
+    dot_hit(&mut r, 1000, false);
+    assert_eq!(st(&mut r.e).enemies[0].hp, 0);
+    assert_eq!(slots_of(&mut r, Who::Enemy(1)).len(), 1);
+}
+
+#[test]
+fn a_repeat_and_a_lingering_area_wake_a_sleeper() {
+    use crate::sim::{linger_tests, repeat_tests};
+    let mut r = rig(&setup(vec![]), 1);
+    lull(&mut r);
+    with(&mut r, |w, s| {
+        let tick = s.tick;
+        let at = repeat_tests::list(s, &[0]);
+        s.repeats.push(repeat_tests::entry(w, 0, tick, 100, at));
+        crate::sim::combat::deal_repeats(w, s, &mut Vec::new());
+    });
+    assert!(slots_of(&mut r, Who::Enemy(0)).is_empty(), "a repeat");
+    lull_again_after_window(&mut r);
+    with(&mut r, |w, s| {
+        s.enemies[0].at = linger_tests::HERE;
+        s.lingers.push(linger_tests::linger(
+            0,
+            linger_tests::place(linger_tests::HERE),
+            10,
+            1,
+            1000,
+            100,
+        ));
+        linger_tests::pulse(w, s);
+    });
+    assert!(
+        slots_of(&mut r, Who::Enemy(0)).is_empty(),
+        "a lingering area"
+    );
+}
+
+fn lull_again_after_window(r: &mut Rig) {
+    r.idle(181);
+    assert_eq!(lull(r).0, Applied::Put);
+}
+
+// ---- D. Elite, part and boss ----
+
+fn make_elite_foe_gauge(r: &mut Rig) -> (u32, u16) {
+    elite_gauge(r, 0)
+}
+
+fn bundled_refill(r: &mut Rig) {
+    let Run::V2 { world, .. } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let w = std::sync::Arc::make_mut(world);
+    w.tuning.stagger_refill_pcts[..3].copy_from_slice(&[100, 75, 50]);
+    w.tuning.stagger_refill_len = 3;
+}
+
+fn lull_on(r: &mut Rig, who: Who) -> (Applied, Vec<DomainEvent>) {
+    let me = id_of(r, 0);
+    put(r, who, LULL, me, 1000)
+}
+
+#[test]
+fn a_lull_on_an_elite_fills_its_gauge_and_the_fourth_staggers_it() {
+    let mut r = elite_rig(&sleepy(vec![]), 1, 100);
+    bundled_refill(&mut r);
+    for want in [30, 60, 90] {
+        let (got, ev) = lull_on(&mut r, Who::Enemy(0));
+        assert_eq!(got, Applied::Resisted);
+        assert!(
+            !ev.iter()
+                .any(|e| matches!(e, DomainEvent::StatusApplied { .. }))
+        );
+        assert_eq!(make_elite_foe_gauge(&mut r), (want, 0));
+    }
+    assert!(slots_of(&mut r, Who::Enemy(0)).is_empty());
+    assert_eq!(counts_of(&mut r, 0).0, 0);
+    lull_on(&mut r, Who::Enemy(0));
+    let el = st(&mut r.e).enemies[0]
+        .elite
+        .as_ref()
+        .expect("an elite")
+        .stagger;
+    assert!(el.staggered > 0);
+    assert_eq!((el.gauge, el.breaks), (0, 1));
+    st(&mut r.e).enemies[0]
+        .elite
+        .as_mut()
+        .expect("an elite")
+        .stagger
+        .staggered = 0;
+    lull_on(&mut r, Who::Enemy(0));
+    assert_eq!(
+        make_elite_foe_gauge(&mut r).0,
+        22,
+        "30 * 75 / 100 on the second bar"
+    );
+}
+
+#[test]
+fn a_lull_on_the_boss_or_a_part_fills_the_boss_gauge_only() {
+    let mut r = boss_rig(&sleepy(vec![]), REACH, 1, 0, 0);
+    bundled_refill(&mut r);
+    assert_eq!(lull_on(&mut r, Who::Boss).0, Applied::Resisted);
+    assert_eq!(boss_gauge(&mut r), 30);
+    assert_eq!(lull_on(&mut r, Who::BossPart(0)).0, Applied::Resisted);
+    assert_eq!(boss_gauge(&mut r), 60);
+    assert!(slots_of(&mut r, Who::Boss).is_empty());
+    assert!(slots_of(&mut r, Who::BossPart(0)).is_empty());
+}
+
+#[test]
+fn nothing_is_added_where_the_gauge_does_not_take_it() {
+    // The rules name no sleep value.
+    let mut r = elite_rig(&setup(vec![]), 1, 100);
+    lull_on(&mut r, Who::Enemy(0));
+    assert_eq!(make_elite_foe_gauge(&mut r).0, 0, "no value");
+    // An elite already staggered.
+    let mut r = elite_rig(&sleepy(vec![]), 1, 100);
+    st(&mut r.e).enemies[0]
+        .elite
+        .as_mut()
+        .expect("an elite")
+        .stagger
+        .staggered = 50;
+    lull_on(&mut r, Who::Enemy(0));
+    assert_eq!(make_elite_foe_gauge(&mut r).0, 0, "staggered");
+    // A boss that is invulnerable, and one at 0.
+    let mut r = boss_rig(&sleepy(vec![]), REACH, 0, 0, 0);
+    st(&mut r.e).boss.as_mut().expect("a boss").invulnerable = 60;
+    lull_on(&mut r, Who::Boss);
+    assert_eq!(boss_gauge(&mut r), 0, "invulnerable");
+    st(&mut r.e).boss.as_mut().expect("a boss").invulnerable = 0;
+    st(&mut r.e).boss.as_mut().expect("a boss").hp = 0;
+    lull_on(&mut r, Who::Boss);
+    assert_eq!(boss_gauge(&mut r), 0, "dead boss");
+    // A dead elite, a downed applier and a source that is no player.
+    let mut r = elite_rig(&sleepy(vec![]), 1, 100);
+    st(&mut r.e).enemies[0].hp = 0;
+    lull_on(&mut r, Who::Enemy(0));
+    assert_eq!(make_elite_foe_gauge(&mut r).0, 0, "dead elite");
+    let mut r = elite_rig(&sleepy(vec![]), 1, 100);
+    st(&mut r.e).players[slot(0)].hp = 0;
+    lull_on(&mut r, Who::Enemy(0));
+    assert_eq!(make_elite_foe_gauge(&mut r).0, 0, "downed applier");
+    let mut r = elite_rig(&sleepy(vec![]), 1, 100);
+    let foe = st(&mut r.e).enemies[0].id;
+    put(&mut r, Who::Enemy(0), LULL, foe, 1000);
+    assert_eq!(make_elite_foe_gauge(&mut r).0, 0, "no player");
+}
+
+#[test]
+fn the_smash_effect_and_a_status_apply_entry_both_route_to_the_gauge_or_the_sleep() {
+    let entry = json!({ "type": "status_apply", "row": "lull", "on": "smash_hit", "stacks": 1 });
+    let by_entry = sleepy(vec![entry]);
+    let by_smash = sleepy(vec![]).smash_effect(base_smash("lull"));
+    for s in [&by_smash, &by_entry] {
+        let mut r = rig(s, 1);
+        make_elite(&mut r, 0);
+        arm_stagger(&mut r.e, 100);
+        r.walk("B", 5);
+        assert_eq!(make_elite_foe_gauge(&mut r).0, 30);
+        let mut r = rig(s, 1);
+        r.walk("B", 5);
+        assert_eq!(
+            slots_of(&mut r, Who::Enemy(0)).len(),
+            1,
+            "a regular enemy sleeps"
+        );
+    }
 }

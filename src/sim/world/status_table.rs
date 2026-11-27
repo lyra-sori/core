@@ -6,7 +6,7 @@
 use crate::attack::DamageType;
 use crate::id::ContentId;
 use crate::limits::MAX_BUILTIN_SLOTS;
-use crate::statuses::{SpreadStacks, StatusRow, StatusTarget};
+use crate::statuses::{Control, SpreadStacks, StatusRow, StatusTarget};
 
 /// Bit of a target kind in `ContentRow::targets` and `PulseRow::targets`.
 pub(crate) const REGULAR: u8 = 1;
@@ -66,6 +66,7 @@ pub(crate) struct ContentRow {
     pub vulnerable_pct: Option<u32>,
     pub pulse: Option<PulseRow>,
     pub on_death: Option<OnDeathRow>,
+    pub control: Option<Control>,
 }
 
 /// The content rows in table order: the row at table index `MAX_BUILTIN_SLOTS + i` is `rows[i]`.
@@ -91,6 +92,7 @@ impl StatusTable {
                     damage_pct: p.damage_pct,
                     targets: mask(&p.targets),
                 }),
+                control: r.control,
                 on_death: r.on_death.as_ref().map(|d| OnDeathRow {
                     burst: d.burst.as_ref().map(|b| DeathBurstRow {
                         radius_px: b.radius,
@@ -109,6 +111,11 @@ impl StatusTable {
             })
             .collect();
         StatusTable { rows }
+    }
+
+    /// Whether any content row puts its holder to sleep: one bool test before any sleep rule runs.
+    pub(crate) fn has_sleep(&self) -> bool {
+        false
     }
 
     pub(crate) fn is_empty(&self) -> bool {
