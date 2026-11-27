@@ -2076,11 +2076,12 @@ pub enum DormantName {
     RepeatMinCarried,
     WeaponElementCycle,
     ElementOf,
+    SmashRepeatElement,
 }
 
 impl DormantName {
     /// Every name, in the order of `tag`.
-    pub const ALL: [DormantName; 33] = [
+    pub const ALL: [DormantName; 34] = [
         DormantName::StatusApply,
         DormantName::StatusTune,
         DormantName::Beat,
@@ -2114,6 +2115,7 @@ impl DormantName {
         DormantName::RepeatMinCarried,
         DormantName::WeaponElementCycle,
         DormantName::ElementOf,
+        DormantName::SmashRepeatElement,
     ];
 
     /// The name as a guard test lists it: the kind, then `.` and the effect or field.
@@ -2152,6 +2154,7 @@ impl DormantName {
             DormantName::RepeatMinCarried => "repeat.min_carried",
             DormantName::WeaponElementCycle => "weapon.element_cycle",
             DormantName::ElementOf => "element_of",
+            DormantName::SmashRepeatElement => "smash_repeat.element",
         }
     }
 
@@ -2199,6 +2202,7 @@ impl DormantName {
             DormantName::RepeatMinCarried => false,
             DormantName::WeaponElementCycle => false,
             DormantName::ElementOf => false,
+            DormantName::SmashRepeatElement => false,
         }
     }
 
@@ -2238,6 +2242,7 @@ impl DormantName {
             DormantName::RepeatMinCarried => "the field min_carried is not built yet",
             DormantName::WeaponElementCycle => "the field element_cycle is not built yet",
             DormantName::ElementOf => "the kind element_of is not built yet",
+            DormantName::SmashRepeatElement => "the field element is not built yet",
         }
     }
 
@@ -2340,6 +2345,23 @@ impl DormantName {
             // The effect `drop_down` ships with the kind: one name.
             StyleKind::Drag(_) => found.push((DormantName::Drag, String::new())),
             StyleKind::ElementOf(_) => found.push((DormantName::ElementOf, String::new())),
+            StyleKind::Spirit(sp) => {
+                for (l, level) in sp.levels.iter().enumerate() {
+                    for (e, effect) in level.iter().enumerate() {
+                        let SpiritEffect::SmashRepeat { repeats } = effect else {
+                            continue;
+                        };
+                        for (r, repeat) in repeats.iter().enumerate() {
+                            if repeat.element.is_some() {
+                                found.push((
+                                    DormantName::SmashRepeatElement,
+                                    format!(".levels[{l}][{e}].repeats[{r}].element"),
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
             StyleKind::Repeat { min_carried, .. } => {
                 if min_carried.is_some() {
                     found.push((DormantName::RepeatMinCarried, ".min_carried".into()));
@@ -2381,7 +2403,6 @@ impl DormantName {
             | StyleKind::RepeatBleed { .. }
             | StyleKind::ProcFactor { .. }
             | StyleKind::ChargeSooner { .. }
-            | StyleKind::Spirit(_)
             | StyleKind::Breaker(_)
             | StyleKind::RepeatRangePct { .. }
             | StyleKind::RepeatProcPct { .. }

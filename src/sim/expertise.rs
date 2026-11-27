@@ -677,6 +677,7 @@ fn level_effects(effects: &[crate::expertise::SpiritEffect]) -> Vec<SpiritEffect
                             after_ticks: r.after_ticks,
                             repeat_pct: r.repeat_pct,
                             min_charge_level: r.min_charge_level,
+                            element: r.element,
                         })
                         .collect(),
                 })
