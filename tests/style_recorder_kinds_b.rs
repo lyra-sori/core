@@ -1101,3 +1101,28 @@ fn the_marks_still_refuse_a_vs_status_row_the_table_lacks() {
         "not a content row of the statuses table",
     );
 }
+
+#[test]
+fn the_rules_name_none_of_the_mark_keys() {
+    let pack: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
+    let keys: Vec<&String> = pack["rules"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .filter(|k| k.starts_with("mark_"))
+        .collect();
+    assert!(keys.is_empty(), "{keys:?}");
+    for key in [
+        "mark_max_stacks",
+        "mark_ticks",
+        "mark_burst_pct",
+        "mark_boss_pct",
+    ] {
+        let mut pack = pack.clone();
+        pack["rules"][key] = json!(5);
+        assert!(
+            Pack::from_bytes(&serde_json::to_vec(&pack).unwrap()).is_err(),
+            "{key} is an unknown field"
+        );
+    }
+}

@@ -1291,3 +1291,158 @@ fn a_seventh_row_is_dropped_and_counted_for_a_mark_add_too() {
     hit(&mut r, 0, Who::Enemy(0), false, 1000);
     assert_eq!(st(&mut r.e).status_drops, 2);
 }
+
+// ---- I. Dormancy, the path ran, the savepoint ----
+
+#[test]
+fn the_bundled_world_and_a_table_without_a_detonate_row_have_no_mark_row() {
+    let mut r = rig(&Setup::new(vec![]), 1);
+    with(&mut r, |w, _| {
+        assert!(!w.has_status_table);
+        assert!(!w.has_marks);
+        assert_eq!(w.status_table.mark_row(), None);
+    });
+    let mut plain = table();
+    plain[0].as_object_mut().expect("a row").remove("detonate");
+    let mut r = rig(&Setup::new(marks_style()).status_rows(plain).unchecked(), 1);
+    with(&mut r, |w, _| {
+        assert!(w.has_status_table);
+        assert_eq!(w.status_table.mark_row(), None, "only plain rows");
+    });
+    let mut r = rig(&setup(marks_style()), 1);
+    with(&mut r, |w, _| {
+        assert!(w.has_marks);
+        assert_eq!(w.status_table.mark_row(), Some(8));
+    });
+}
+
+/// What one scripted fight (two normal presses, a smash, 120 ticks) did.
+struct Fight {
+    log: Vec<(u32, DomainEvent)>,
+    hash: u64,
+}
+
+fn fight(setup: &Setup) -> Fight {
+    let mut r = rig(setup, 1);
+    r.walk("AAB", 120);
+    Fight {
+        hash: r.e.state_hash(),
+        log: r.log,
+    }
+}
+
+#[test]
+fn a_fight_on_the_live_table_marks_bursts_and_dooms_where_the_other_two_play_alike() {
+    let live = fight(&setup(marks_style()));
+    // The same style against a table whose `mark` row has no `detonate`, and the table with no
+    // style naming the marks: both play as the rig with no marks at all.
+    let mut plain = table();
+    plain[0].as_object_mut().expect("a row").remove("detonate");
+    let no_row = fight(&Setup::new(marks_style()).status_rows(plain).unchecked());
+    let no_grant = fight(&setup(vec![]));
+    assert_eq!(no_row.log, no_grant.log, "every log entry");
+    assert_eq!(no_row.hash, no_grant.hash, "and the hash");
+    assert_ne!(live.hash, no_grant.hash, "the mark path is the difference");
+    let applied: Vec<u16> = live
+        .log
+        .iter()
+        .filter_map(|(_, e)| match e {
+            DomainEvent::StatusApplied { status, stacks, .. } if status.as_str() == "mark" => {
+                Some(*stacks)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(applied.first(), Some(&1), "the first normal hit marks once");
+    let held = u32::from(*applied.iter().max().expect("a mark"));
+    let hits: Vec<(u32, u32, bool)> = live
+        .log
+        .iter()
+        .filter_map(|(t, e)| match e {
+            DomainEvent::Hit { damage, repeat, .. } => Some((*t, *damage, *repeat)),
+            _ => None,
+        })
+        .collect();
+    // The burst follows the smash hit it came from: a fifth a stack of that hit.
+    let burst = hits
+        .windows(2)
+        .find(|w| !w[1].2 && w[1].1 == w[0].1 * held * 20 / 100 && w[0].0 == w[1].0)
+        .expect("a burst of stacks times a fifth of the smash hit");
+    let doom = hits.iter().find(|h| h.2).expect("doom's repeat was dealt");
+    assert_eq!(doom.1, burst[1].1 / 2, "half the burst");
+    assert_eq!(doom.0 - burst[1].0, 60, "sixty ticks later");
+}
+
+#[test]
+fn a_run_holding_marks_a_spread_and_a_doom_entry_survives_a_savepoint() {
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
+    let setup = setup(marks_style());
+    let mut a = rig(&setup, 3);
+    with_run(&mut a);
+    let me = id_of(&mut a, 0);
+    put(&mut a, Who::Enemy(0), MARK, 5, me, 1000);
+    let at = st(&mut a.e).enemies[0].at;
+    let run = st(&mut a.e)
+        .runs
+        .iter()
+        .find(|x| x.owner == me)
+        .cloned()
+        .expect("a run");
+    let tick = st(&mut a.e).tick;
+    st(&mut a.e)
+        .status_bursts
+        .push(crate::sim::state::StatusBurst {
+            applier: me,
+            row: MARK,
+            at,
+            power: 1000,
+            radius: 0,
+            damage_pct: 0,
+            spread_count: 2,
+            spread_radius: 48,
+            spread_stacks: 5,
+        });
+    let id = st(&mut a.e).enemies[1].id;
+    st(&mut a.e).repeats.push(crate::sim::state::Repeat {
+        owner: 0,
+        due: tick + 30,
+        percent: 50,
+        proc_pct: Some(0),
+        anchor: crate::sim::state::RepeatAnchor::HitList([id].into_iter().collect()),
+        attack: run.attack,
+        phase: u8::try_from(run.phase).expect("phase"),
+        damage: 600,
+        width_pct: 0,
+        bleed: 0,
+        stack_given: 0,
+        queued: tick,
+        from_burst: 1,
+    });
+    let mut b = restored_rig(&a, &setup);
+    assert_eq!(a.e.state_hash(), b.e.state_hash());
+    for k in 0..120 {
+        a.tick(Input::default());
+        b.tick(Input::default());
+        assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {k}");
+    }
+    let repeat_hits = |r: &Rig| -> Vec<(u32, u32)> {
+        r.log
+            .iter()
+            .filter_map(|(t, e)| match e {
+                DomainEvent::Hit {
+                    repeat: true,
+                    damage,
+                    ..
+                } => Some((*t, *damage)),
+                _ => None,
+            })
+            .collect()
+    };
+    let damages_of = |r: &Rig| repeat_hits(r).iter().map(|h| h.1).collect::<Vec<_>>();
+    assert_eq!(damages_of(&a), damages_of(&b));
+    assert_eq!(
+        damages_of(&a).iter().filter(|d| **d == 300).count(),
+        1,
+        "the doom hit lands once, with the same damage, in both"
+    );
+}
