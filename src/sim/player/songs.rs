@@ -208,10 +208,10 @@ pub(super) fn songs_tick(
     let want = u32::try_from((u64::from(p.max_hp) * pct / 100).max(1)).unwrap_or(u32::MAX);
     let amount = want.min(p.max_hp - p.hp);
     p.hp += amount;
-    // A singer that healed itself, or one that has left, gives no support: the target is the
-    // source.
+    // A singer that has left gives no support: the receiver is the source then (and a singer
+    // that healed itself is the receiver already).
     let singer = PlayerIdx::new(source)
-        .filter(|g| s.players.is_present(*g) && *g != me)
+        .filter(|g| s.players.is_present(*g))
         .unwrap_or(me);
     events.push(DomainEvent::Healed {
         target: s.players.id(me),

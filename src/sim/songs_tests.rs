@@ -921,10 +921,7 @@ fn songs_on_paths_the_script_never_completes_play_as_a_songless_world() {
     }
     same_play(&mut a, &mut b, &ab_script());
     assert!(!a.log.is_empty(), "the script lands hits");
-    assert!(
-        a.steps.iter().any(|s| *s == (Press::Smash, 2)),
-        "AB is played"
-    );
+    assert!(a.steps.contains(&(Press::Smash, 2)), "AB is played");
     assert_eq!(timers_of(&mut a, 0), (0, 0, 0));
 }
 
@@ -978,4 +975,95 @@ fn a_savepoint_keeps_running_songs() {
     assert_eq!(timers_of(&mut b, 0), (179, 79, 0));
     assert!(!healed(&r).is_empty(), "the regen pulses");
     assert_eq!(healed(&r), healed(&b), "the regen pulses agree");
+}
+
+// ---- A. What plays none ----
+
+#[test]
+fn the_dash_branch_plays_none() {
+    let mut r = songs_rig(1);
+    r.walk("AAB", 0);
+    st(&mut r.e).players[ME].combo.dash = true;
+    r.idle(200);
+    assert_eq!(timers_of(&mut r, 0), (0, 0, 0));
+}
+
+#[test]
+fn a_step_with_a_hold_plays_none() {
+    let setup = Setup::new(Vec::new())
+        .songs(songs_json())
+        .with("AAB", "hold", hold_of())
+        .unchecked();
+    let mut r = rig_party(&setup, 1, 1);
+    r.at = vec![FAR];
+    st(&mut r.e).companions.clear();
+    r.walk("AAB", 300);
+    assert_eq!(timers_of(&mut r, 0), (0, 0, 0));
+}
+
+#[test]
+fn a_step_cancelled_by_an_evade_plays_none() {
+    let mut r = songs_rig(1);
+    r.walk("AAB", 0);
+    // The smash is taken and its wind-up runs: evade before its last active phase ends.
+    assert!(in_last_active(&mut r) || r.depth() == 3);
+    r.tick(Input {
+        evade: true,
+        ..Input::default()
+    });
+    r.idle(200);
+    assert_eq!(timers_of(&mut r, 0), (0, 0, 0));
+}
+
+#[test]
+fn the_full_gauge_attack_plays_none() {
+    let mut r = rig_of(vec![song_gauge(5, 20)], songs_json(), 1);
+    r.walk("AA", 0);
+    st(&mut r.e).players[ME].combat.weapon_gauge = 100;
+    r.walk_for(&[0], "B", 0);
+    r.idle(300);
+    assert_eq!(timers_of(&mut r, 0), (0, 0, 0));
+    assert!(
+        r.log
+            .iter()
+            .any(|(_, e)| matches!(e, DomainEvent::GaugeSpent { .. })),
+        "the full-gauge attack was played"
+    );
+}
+
+#[test]
+fn two_singers_share_one_timer_and_the_later_one_is_its_source() {
+    let mut r = songs_rig(2);
+    place_at(&mut r, 0, 0);
+    place_at(&mut r, 1, 50);
+    sing(&mut r, 0, "AAB");
+    r.reset_combo();
+    r.lead = 1;
+    r.walk_for(&[1], "AAB", 0);
+    for _ in 0..300 {
+        if sources_of(&mut r, 1).0 == 1 {
+            break;
+        }
+        r.tick_who(&[1], Input::default());
+    }
+    assert_eq!(timers_of(&mut r, 0).0, PLAYED);
+    assert_eq!(timers_of(&mut r, 1).0, PLAYED);
+    assert_eq!(sources_of(&mut r, 0).0, 1);
+    assert_eq!(sources_of(&mut r, 1).0, 1);
+}
+
+/// A receiver downed on the very tick of a pulse is not healed (the clear comes after the
+/// pulse in the same update, so only the pulse's own test keeps it down).
+#[test]
+fn a_downed_receiver_is_not_healed_on_a_pulse_tick() {
+    for offset in [0, 1] {
+        let mut r = songs_rig(2);
+        hurt(&mut r, 1, 0, 200);
+        set_timers(&mut r, 1, (0, 0, 120), 0);
+        let s = st(&mut r.e);
+        s.tick = (s.tick / 60 + 2) * 60 - offset;
+        let hp = hp_over(&mut r, 1, 3);
+        assert_eq!(hp, vec![0, 0, 0], "offset {offset}");
+        assert!(healed(&r).is_empty(), "offset {offset}");
+    }
 }
