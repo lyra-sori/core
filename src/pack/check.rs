@@ -470,6 +470,7 @@ pub(super) fn check_style_grants(
                 });
                 for (k, kind) in kinds.iter().enumerate() {
                     let at = format!("{path}[{k}]");
+                    element_cycle_issues(base, kind, &at, &mut issues);
                     // The song numbers need a base tree that names songs (ADR-SVC-1: data a rule
                     // could never read is refused, not carried).
                     if base.songs.is_none() {
@@ -999,6 +1000,51 @@ pub(super) fn dormant_expertise_issues(expertise: &Expertise) -> Vec<validate::I
         }
     }
     issues
+}
+
+/// The Staff's cycle is read off the base tree: an `element_of` source `cycle` or `last_smash`,
+/// and a spirit repeat's `element`, need a base tree that names an `element_cycle` (ADR-SVC-1:
+/// data a rule could never read is refused, not carried). A `fixed` source needs none.
+fn element_cycle_issues(
+    base: &crate::weapon::Weapon,
+    kind: &StyleKind,
+    at: &str,
+    out: &mut Vec<validate::Issue>,
+) {
+    if base.element_cycle.is_some() {
+        return;
+    }
+    let mut refuse = |path: String| {
+        out.push(validate::Issue {
+            path,
+            message: "the weapon's base tree names no element_cycle".into(),
+        });
+    };
+    match kind {
+        StyleKind::ElementOf(e) => {
+            if matches!(
+                e.source,
+                crate::expertise::ElementSource::Cycle | crate::expertise::ElementSource::LastSmash
+            ) {
+                refuse(format!("{at}.source"));
+            }
+        }
+        StyleKind::Spirit(spirit) => {
+            for (l, level) in spirit.levels.iter().enumerate() {
+                for (e, effect) in level.iter().enumerate() {
+                    let SpiritEffect::SmashRepeat { repeats } = effect else {
+                        continue;
+                    };
+                    for (r, repeat) in repeats.iter().enumerate() {
+                        if repeat.element.is_some() {
+                            refuse(format!("{at}.levels[{l}][{e}].repeats[{r}].element"));
+                        }
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 /// A weapon base tree's `smash` effect or own fields (`songs`) whose rule has not shipped.

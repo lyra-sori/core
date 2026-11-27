@@ -1267,7 +1267,7 @@ fn a_repeat_element_needs_a_base_tree_that_names_the_cycle() {
             vec![],
         ],
     );
-    assert!(!check_issues(&pack).iter().any(|(_, m)| m == NO_CYCLE));
+    assert!(!pack_issues(&pack).iter().any(|(_, m)| m == NO_CYCLE));
     for levels in [
         [
             vec![gauge(), repeat_spirit(next_entry())],
@@ -1311,12 +1311,12 @@ fn the_cross_check_names_each_unsatisfied_repeat_entry() {
 fn the_repeat_element_views_show_each_levels_own_entry() {
     let spirit = repeat_spirit(next_entry());
     let v = view_of(vec![gauge(), spirit]);
-    let repeat = &v["levels"][1][0]["repeats"][0];
+    let repeat = &v["effects"][0]["effect"]["repeats"][0];
     assert_eq!(repeat["element"], "next", "{v}");
     assert_eq!(repeat["after_ticks"], 20);
     // A plain entry prints no key: the Base's bytes.
     let v = view_of(vec![gauge(), repeat_spirit(plain_entry())]);
-    let repeat = &v["levels"][1][0]["repeats"][0];
+    let repeat = &v["effects"][0]["effect"]["repeats"][0];
     assert!(repeat.get("element").is_none(), "{v}");
     // The restated place shows its own entry.
     let again = json!({ "type": "spirit", "decay_ticks": 1200, "levels": [
@@ -1327,9 +1327,9 @@ fn the_repeat_element_views_show_each_levels_own_entry() {
         vec![],
         vec![],
     ]);
-    let first = &along[0][1]["levels"][1][0]["repeats"][0];
+    let first = &along[0][1]["effects"][0]["effect"]["repeats"][0];
     assert_eq!(first["element"], "next", "{first}");
-    let second = &along[1][0]["levels"][1][0]["repeats"][0];
+    let second = &along[1][0]["effects"][0]["effect"]["repeats"][0];
     assert!(second.get("element").is_none(), "{second}");
 }
 
