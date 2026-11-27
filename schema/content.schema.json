@@ -4979,6 +4979,45 @@
       ],
       "type": "object"
     },
+    "DragEffect": {
+      "description": "What a drag adds: a closed list built into `core`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "What the drag carries is dropped down when it ends (the length is the rules' `down_ticks`,\nso the effect has no number).",
+          "properties": {
+            "type": {
+              "const": "drop_down",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DragForm": {
+      "description": "The ways the Bike carries enemies: a closed list built into `core`.",
+      "oneOf": [
+        {
+          "const": "ride",
+          "description": "The ride itself.",
+          "type": "string"
+        },
+        {
+          "const": "evade_attack",
+          "description": "The attack the evade starts.",
+          "type": "string"
+        },
+        {
+          "const": "smash",
+          "description": "A smash.",
+          "type": "string"
+        }
+      ]
+    },
     "EffectEntry": {
       "additionalProperties": false,
       "description": "One effect of a reward: an effect kind with the fields that kind takes.",
@@ -14113,6 +14152,16 @@
             "anchor": {
               "$ref": "#/$defs/RepeatAnchorKind"
             },
+            "min_carried": {
+              "description": "The repeat fires only when the swing that queued it ends carrying at least this many\n(absent: always): 1 to `MAX_DRAGGED`, and at most the style's drag `cap`; the style must\nname a `drag` at or before the level. Dormant until its rule ships.",
+              "format": "uint32",
+              "maximum": 12,
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "proc_pct": {
               "format": "uint32",
               "minimum": 0,
@@ -15244,6 +15293,44 @@
             "type"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The enemies the Bike's ride, evade attack or smash carries along: at most `cap` at once\n(1 to `MAX_DRAGGED`), by the listed `forms`, with the `effects` it adds. May be named at\nevery level of a path (a level only once); `cap` never falls along the path, the forms are\nthe first naming's as a set, an effect a later level lists replaces the same effect and one\nit does not list stays. Dormant until its rule ships. `sim_version` 2 only.",
+          "properties": {
+            "cap": {
+              "description": "The most enemies carried at once: 1 to `MAX_DRAGGED`.",
+              "format": "uint32",
+              "maximum": 12,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "effects": {
+              "description": "What the drag adds, each variant at most once; 0 to `MAX_DRAG_EFFECTS` entries.",
+              "items": {
+                "$ref": "#/$defs/DragEffect"
+              },
+              "type": "array"
+            },
+            "forms": {
+              "description": "What carries: 1 to `MAX_DRAG_FORMS` entries, each once.",
+              "items": {
+                "$ref": "#/$defs/DragForm"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "drag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "cap",
+            "forms",
+            "effects"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -15301,6 +15388,14 @@
             },
             "anchor": {
               "$ref": "#/$defs/RepeatAnchorKind"
+            },
+            "min_carried": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
             },
             "proc_pct": {
               "format": "uint32",
@@ -16058,6 +16153,36 @@
           },
           "required": [
             "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "What the Bike carries: at most `cap` enemies, by the listed forms (`drop_down` only when\nthe level names it).",
+          "properties": {
+            "cap": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "drop_down": {
+              "type": "boolean"
+            },
+            "forms": {
+              "items": {
+                "$ref": "#/$defs/DragForm"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "drag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "cap",
+            "forms"
           ],
           "type": "object"
         },
