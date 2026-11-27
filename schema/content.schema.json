@@ -9648,6 +9648,16 @@
         }
       ]
     },
+    "RepeatElement": {
+      "description": "What element a spirit smash's repeat takes: a closed list built into `core`.",
+      "oneOf": [
+        {
+          "const": "next",
+          "description": "The element after the smash's in the weapon's cycle.",
+          "type": "string"
+        }
+      ]
+    },
     "Replay": {
       "additionalProperties": false,
       "properties": {
@@ -12004,6 +12014,17 @@
           "minimum": 1,
           "type": "integer"
         },
+        "element": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RepeatElement"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The element the repeat's hits take; absent: the smash's own. `next` is the element\nafter the smash's in the weapon's cycle (needs the base tree's `element_cycle`: the pack\ncheck). Not built yet: the guard refuses it until its rule ships."
+        },
         "min_charge_level": {
           "description": "Queued only when the smash's charge reached this level (1 is the first level); absent:\nalways. 1 to `MAX_CHARGE_LEVELS`, and the style's tree must have a smash step whose\ncharge has that many levels (the pack check).",
           "format": "uint32",
@@ -12036,6 +12057,16 @@
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "element": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RepeatElement"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "min_charge_level": {
           "format": "uint32",
