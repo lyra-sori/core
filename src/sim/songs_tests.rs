@@ -781,7 +781,7 @@ fn the_shorter_song_reaches_the_allies_in_range_and_no_other() {
     place_at(&mut r, 0, 0);
     place_at(&mut r, 1, 100);
     place_at(&mut r, 2, 500);
-    let _ = played(&mut r, "AAAB", ON);
+    assert_eq!(played(&mut r, "AAAB", ON), (PLAYED, PLAYED, 0));
     assert_eq!(timers_of(&mut r, 1), (PLAYED, PLAYED, 0));
     assert_eq!(timers_of(&mut r, 2), (0, 0, 0));
 }
@@ -1005,8 +1005,23 @@ fn a_step_with_a_hold_plays_none() {
 fn a_step_cancelled_by_an_evade_plays_none() {
     let mut r = songs_rig(1);
     r.walk("AAB", 0);
-    // The smash is taken and its wind-up runs: evade before its last active phase ends.
-    assert!(in_last_active(&mut r) || r.depth() == 3);
+    // The smash is taken: run its wind-up, then evade on a tick that finds the run inside its
+    // last active phase, strictly before that phase ends.
+    for _ in 0..60 {
+        if in_last_active(&mut r) {
+            break;
+        }
+        r.tick(Input::default());
+    }
+    assert!(
+        in_last_active(&mut r),
+        "the run reaches its last active phase"
+    );
+    assert_eq!(
+        timers_of(&mut r, 0),
+        (0, 0, 0),
+        "and has played nothing yet"
+    );
     r.tick(Input {
         evade: true,
         ..Input::default()
@@ -1066,4 +1081,62 @@ fn a_downed_receiver_is_not_healed_on_a_pulse_tick() {
         assert_eq!(hp, vec![0, 0, 0], "offset {offset}");
         assert!(healed(&r).is_empty(), "offset {offset}");
     }
+}
+
+/// The regen pulse lands exactly on the tick the global clock is a multiple of 60: none one tick
+/// before or after, 102 at the first pulse and 104 at the second.
+#[test]
+fn the_regen_pulse_lands_on_the_clock_and_nowhere_else() {
+    let mut r = songs_rig(1);
+    hurt(&mut r, 0, 100, 200);
+    set_timers(&mut r, 0, (0, 0, 300), 0);
+    let s = st(&mut r.e);
+    s.tick = (s.tick / 60 + 2) * 60 - 3;
+    let mut hps = Vec::new();
+    for _ in 0..130 {
+        let before = st(&mut r.e).players[ME].hp;
+        bare_tick(&mut r, Input::default());
+        let s = st(&mut r.e);
+        let (hp, clock) = (s.players[ME].hp, s.tick);
+        // The heal lands on the step that ends on a multiple of 60, and on none other.
+        assert_eq!(hp != before, clock % 60 == 0, "clock {clock}");
+        if hp != before {
+            hps.push(hp);
+        }
+    }
+    assert_eq!(hps, vec![102, 104, 106]);
+}
+
+/// A song named on a lone smash (depth 1): the dash branch's smash, pressed right after an evade,
+/// has the same path and depth and plays none; the same smash from neutral plays it.
+#[test]
+fn the_dash_branchs_smash_plays_none_where_the_combos_plays() {
+    let mut s = songs_json();
+    s["attack"]["step"] = json!(["smash"]);
+    let setup = Setup::new(Vec::new()).songs(s).unchecked();
+    let mut plain = rig_party(&setup, 1, 1);
+    plain.at = vec![FAR];
+    plain.walk("B", 0);
+    assert_eq!(heard(&mut plain, 0), (PLAYED, 0, 0), "from neutral");
+    let mut r = rig_party(&setup, 1, 1);
+    r.at = vec![FAR];
+    r.idle(2);
+    r.tick(Input {
+        evade: true,
+        move_x: 100,
+        ..Input::default()
+    });
+    let mut taken = false;
+    for _ in 0..40 {
+        r.tick(press(true));
+        r.tick(Input::default());
+        if r.depth() == 1 {
+            taken = true;
+            break;
+        }
+    }
+    assert!(taken, "a smash is taken after the evade");
+    assert!(st(&mut r.e).players[ME].combo.dash, "in the dash branch");
+    r.idle(300);
+    assert_eq!(timers_of(&mut r, 0), (0, 0, 0));
 }
