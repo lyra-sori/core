@@ -40,16 +40,16 @@ pub(crate) use defs::{AgentDef, AgentDefs, BossDef, HordeDefs, HordeSpec};
 use defs::{leash_eligible, roams};
 pub(crate) use grants::{
     AccentGrant, AreaGrant, BeatGrant, BreakerGrant, BurstGrant, CounterGrant, CullGrant,
-    DownGrant, DragGrant, EncoreGrant, MarkGrant, OrbBreakGrant, RallyGrant, RideBonusGrant,
-    RideGrant, SegmentGrant, SongsGrant, SpiritGrant, StatusGrant, StatusTuneGrant, StoredGrant,
-    TempoGrant, TriggerGrant,
+    DownGrant, DragGrant, ElementCycleGrant, ElementOfGrant, EncoreGrant, MarkGrant, OrbBreakGrant,
+    RallyGrant, RideBonusGrant, RideGrant, SegmentGrant, SongsGrant, SpiritGrant, StatusGrant,
+    StatusTuneGrant, StoredGrant, TempoGrant, TriggerGrant,
 };
 #[cfg(test)]
 pub(super) use grants::{
     FullBurstGrant, RideRamGrant, accent_fold, area_fold, beat_fold, clamped, counter_fold,
-    cull_fold, down_fold, drag_fold, encore_fold, gauge_fold, mark_fold, ride_bonus_fold,
-    ride_fold, segment_fold, songs_fold, spirit_fold, status_fold, stored_fold, tempo_fold,
-    trigger_fold,
+    cull_fold, down_fold, drag_fold, element_cycle_fold, element_of_fold, encore_fold, gauge_fold,
+    mark_fold, ride_bonus_fold, ride_fold, segment_fold, songs_fold, spirit_fold, status_fold,
+    stored_fold, tempo_fold, trigger_fold,
 };
 pub(crate) use tuning::Tuning;
 
@@ -294,6 +294,17 @@ pub(crate) struct World {
     grant_drags: Vec<Option<DragGrant>>,
     #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub has_drags: bool,
+    /// The base weapon's element cycle, folded; none for a base tree that names none. Read by no
+    /// rule yet.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    element_cycle: Option<ElementCycleGrant>,
+    /// The element grant each of those copies has (the `element_of` kinds along the path,
+    /// folded), at the same index; empty when no style names one. Read by no rule yet.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    grant_element_ofs: Vec<Option<ElementOfGrant>>,
+    /// Some style folds to an element grant: one bool test before the lookup.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    pub has_element_of: bool,
     /// Some style names a beat, an accent or a stored finisher: one bool test each.
     pub has_beat: bool,
     pub has_accent: bool,
@@ -553,6 +564,28 @@ impl World {
             return None;
         }
         self.grant_ride_bonuses
+            .get(self.grant_slot(s, me)?)?
+            .as_ref()
+    }
+
+    /// The base weapon's element cycle, folded; none for a base tree that names none.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    pub(crate) fn element_cycle(&self) -> Option<&ElementCycleGrant> {
+        self.element_cycle.as_ref()
+    }
+
+    /// The element grant player `me`'s style gives; none after one bool test for a run that names
+    /// none.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    pub(crate) fn element_of(
+        &self,
+        s: &super::state::State,
+        me: PlayerIdx,
+    ) -> Option<&ElementOfGrant> {
+        if !self.has_element_of {
+            return None;
+        }
+        self.grant_element_ofs
             .get(self.grant_slot(s, me)?)?
             .as_ref()
     }

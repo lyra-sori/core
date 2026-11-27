@@ -246,6 +246,8 @@ pub(crate) const BENCH_TICK_ALLOCS: [(&str, Allocs); 8] = [
 /// Then with the Sword's steps 1.5 times as long (the bench cases' peak ticks moved, so the saved engines hold other
 /// enemies and zones): `rollback` 341/15 -> 342/17 (allocs/reallocs), `rollback_equip` reallocs 23 -> 24,
 /// `rollback_combat_3p` reallocs 11 -> 10; no steady tick or bench tick moves.
+/// Then a clone keeps its source's event capacity, so the first replayed tick no longer grows the 133 KB event list: `rollback`
+/// reallocs 17 -> 16, `rollback_equip` 24 -> 23, `rollback_combat` 11 -> 10 (`rollback_combat_3p` stays at 10: its saved engine already held room for the first tick).
 /// `worst_tick_status`, `status_save_full` and `status_resave_full` (`benches/worst_tick_status.rs`) are new
 /// rows. The tick is (0, 0, 0): a tick with the stores and the queue full leaves the buffers alone.
 /// `status_save_full` is one `Engine::clone` into an empty ring, 345 allocs and 8 reallocs; the queue
@@ -253,9 +255,9 @@ pub(crate) const BENCH_TICK_ALLOCS: [(&str, Allocs); 8] = [
 /// (0, 0, 0): a reused slot keeps every buffer, the queue's included.
 pub(crate) const PARTY_BENCH_ALLOCS: [(&str, Allocs); 8] = [
     ("worst_tick_3p", pin(0, 0, 0)),
-    ("rollback", pin(342, 17, 0)),
-    ("rollback_equip", pin(455, 24, 111)),
-    ("rollback_combat", pin(333, 11, 0)),
+    ("rollback", pin(342, 16, 0)),
+    ("rollback_equip", pin(455, 23, 111)),
+    ("rollback_combat", pin(333, 10, 0)),
     ("rollback_combat_3p", pin(347, 10, 0)),
     ("worst_tick_status", pin(0, 0, 0)),
     ("status_save_full", pin(345, 8, 0)),

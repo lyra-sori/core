@@ -2,7 +2,7 @@
 //! slot that already holds an engine, whatever that slot held.
 
 use super::*;
-use crate::bench_fixtures::{equip_case, party_case};
+use crate::bench_fixtures::{combat_case, equip_case, party_case};
 use crate::id::PlayerIdx;
 
 /// The engines the copy is tried on: the three-player equipment run and the dense party minute,
@@ -526,4 +526,100 @@ fn an_agent_keeps_its_size_and_alignment() {
     use crate::sim::state::AgentState;
     assert_eq!(size_of::<AgentState>(), 752);
     assert_eq!(align_of::<AgentState>(), 8);
+}
+
+/// The capacity the saved combat engine reached by doubling from the room of a fresh run.
+const COMBAT_SAVED_CAPACITY: usize = 8_832;
+
+/// Plays `ROLLBACK_TICKS` ticks on `engine` with `play`, returning each tick's (event count,
+/// capacity before the tick, capacity after it).
+fn replay_capacities(
+    engine: &mut Engine,
+    play: impl Fn(&mut Engine, u32),
+) -> Vec<(usize, usize, usize)> {
+    (0..party_case::ROLLBACK_TICKS)
+        .map(|_| {
+            let before = engine.events.capacity();
+            let tick = engine.tick() + 1;
+            play(engine, tick);
+            (engine.events.len(), before, engine.events.capacity())
+        })
+        .collect()
+}
+
+#[test]
+fn a_clone_keeps_the_event_room_of_its_source() {
+    let src = combat_case::warmed_up();
+    assert_eq!(src.events.len(), 3_340);
+    assert_eq!(src.events.capacity(), COMBAT_SAVED_CAPACITY);
+    let c = src.clone();
+    assert_eq!(c.events.capacity(), COMBAT_SAVED_CAPACITY);
+    assert_eq!(c.events(), src.events());
+}
+
+#[test]
+fn the_first_replayed_combat_tick_does_not_grow_the_event_list() {
+    let mut c = combat_case::warmed_up().clone();
+    let ticks = replay_capacities(&mut c, combat_case::play);
+    assert_eq!(ticks.len(), 8);
+    // Tick 451 emits 3,341 events, one more than the saved engine held.
+    assert_eq!(ticks[0].0, 3_341);
+    for (len, before, after) in ticks {
+        assert!(len <= COMBAT_SAVED_CAPACITY);
+        assert_eq!(
+            (before, after),
+            (COMBAT_SAVED_CAPACITY, COMBAT_SAVED_CAPACITY)
+        );
+    }
+}
+
+#[test]
+fn the_party_replay_keeps_its_event_list_where_it_is() {
+    // The saved party engine holds 3,342 events, which already covers the 3,341 of tick 451, so the
+    // replay never grew its list; the clone's room (not the replay) is what is red before the change.
+    let src = combat_case::warmed_up_party(combat_case::PARTY);
+    assert_eq!(src.events.len(), 3_342);
+    let mut c = src.clone();
+    let room = c.events.capacity();
+    assert_eq!(room, src.events.capacity());
+    let ticks = replay_capacities(&mut c, |e, t| {
+        combat_case::play_party(e, t, combat_case::PARTY)
+    });
+    assert_eq!(ticks[0].0, 3_341);
+    for (_, before, after) in ticks {
+        assert_eq!((before, after), (room, room));
+    }
+}
+
+#[test]
+fn a_clone_has_at_least_its_sources_and_a_fresh_runs_room() {
+    // Guard: the old promise stays.
+    for (name, engine) in cases() {
+        let c = engine.clone();
+        assert!(
+            c.events.capacity() >= engine.run.events_room(),
+            "{name}: room"
+        );
+        assert!(
+            c.events.capacity() >= engine.events.capacity(),
+            "{name}: source"
+        );
+    }
+    let fresh = combat_case::start();
+    assert!(fresh.events.len() < fresh.run.events_room());
+    assert!(fresh.clone().events.capacity() >= fresh.run.events_room());
+}
+
+#[test]
+fn a_clone_and_its_source_play_the_same_combat_ticks() {
+    // Guard: capacity is the only thing that differs.
+    let mut src = combat_case::warmed_up();
+    let mut c = src.clone();
+    for _ in 0..party_case::ROLLBACK_TICKS {
+        let tick = src.tick() + 1;
+        combat_case::play(&mut src, tick);
+        combat_case::play(&mut c, tick);
+        assert_eq!(c.state_hash(), src.state_hash(), "tick {tick}");
+        assert_eq!(c.events(), src.events(), "tick {tick}");
+    }
 }
