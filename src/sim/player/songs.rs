@@ -23,7 +23,12 @@ enum Kind {
 /// the full-gauge attack, has just ended its last `active` phase: the song its path names plays.
 /// Cold: the caller has checked `World::songs`.
 #[inline(never)]
-pub(in crate::sim) fn song_check(world: &World, s: &mut State, run: usize) {
+pub(in crate::sim) fn song_check(
+    world: &World,
+    s: &mut State,
+    run: usize,
+    events: &mut Vec<DomainEvent>,
+) {
     let Some(songs) = world.songs().copied() else {
         return;
     };
@@ -74,6 +79,7 @@ pub(in crate::sim) fn song_check(world: &World, s: &mut State, run: usize) {
     for (kind, grant) in all {
         if let Some(g) = grant.filter(|g| g.path == path && g.depth == depth) {
             play(s, me, songs.reach_px, kind, length(g.ticks));
+            fill(world, s, me, events);
             own_depth = Some(g.depth);
         }
     }
@@ -88,6 +94,23 @@ pub(in crate::sim) fn song_check(world: &World, s: &mut State, run: usize) {
         .max_by_key(|(_, g)| g.depth);
     if let Some((kind, g)) = below {
         play(s, me, songs.reach_px, kind, length(g.ticks));
+        fill(world, s, me, events);
+    }
+}
+
+/// One song was played: the singer's weapon gauge rises by the style gauge's `per_song`, never
+/// past its `max`. It is no step fill: it ignores `step_cap` and adds nothing to
+/// `gauge_step_fill`. The event only when something was added.
+fn fill(world: &World, s: &mut State, me: PlayerIdx, events: &mut Vec<DomainEvent>) {
+    let Some(g) = world.gauge_of(s, me) else {
+        return;
+    };
+    let (max, per_song) = (g.max, g.per_song);
+    let c = &mut s.players[me].combat;
+    let added = per_song.min(max.saturating_sub(c.weapon_gauge));
+    if added > 0 {
+        c.weapon_gauge += added;
+        super::gauge_filled(events, world, s, me, added);
     }
 }
 

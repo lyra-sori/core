@@ -62,7 +62,7 @@ pub(in crate::sim) fn advance_runs(world: &World, s: &mut State, events: &mut Ve
             }
             // So does the step's song, if the base tree names songs.
             if world.songs().is_some() && last_active_ends(world, &s.runs[kept]) {
-                crate::sim::player::song_check(world, s, kept);
+                crate::sim::player::song_check(world, s, kept, events);
             }
             let r = &mut s.runs[kept];
             r.phase += 1;

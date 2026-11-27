@@ -849,10 +849,15 @@ fn the_fill_stops_at_the_bar_and_ignores_the_step_cap() {
     st(&mut r.e).players[ME].combat.weapon_gauge = 98;
     sing(&mut r, 0, "AAB");
     assert_eq!(fills(&r), vec![(2, 100, true)]);
-    let mut r = rig_of(vec![song_gauge(5, 20)], songs_json(), 1);
-    st(&mut r.e).players[ME].combat.weapon_gauge = 100;
-    sing(&mut r, 0, "AAB");
-    assert!(fills(&r).is_empty());
+    // The first song fills the bar; the song below finds it full and adds no event.
+    let kinds = vec![
+        song_gauge(5, 20),
+        beat_with(ON, json!([{ "type": "song_below" }])),
+    ];
+    let mut r = rig_of(kinds, songs_json(), 1);
+    st(&mut r.e).players[ME].combat.weapon_gauge = 95;
+    assert_eq!(played(&mut r, "AAAAAB", ON), (0, PLAYED, PLAYED));
+    assert_eq!(fills(&r), vec![(5, 100, true)]);
     assert_eq!(gauge_of(&mut r).0, 100);
     // A step cap of 1 does not hold it.
     let mut r = rig_of(vec![song_gauge(5, 1)], songs_json(), 1);
