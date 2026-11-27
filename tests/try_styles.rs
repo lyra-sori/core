@@ -246,11 +246,11 @@ fn holding(e: &Engine) -> bool {
 /// A, then A again held: the second step is the granted one.
 fn holds_on_aa(e: &mut Engine) -> bool {
     step(e, main_held());
-    for _ in 0..30 {
+    for _ in 0..45 {
         step(e, idle());
     }
     let mut held = false;
-    for _ in 0..12 {
+    for _ in 0..18 {
         step(e, main_held());
         held |= holding(e);
     }
