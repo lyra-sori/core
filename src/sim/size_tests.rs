@@ -792,7 +792,7 @@ fn a_zone_does_not_pull() {
     let run = |level: u8| {
         let mut r = rig(cfg, 2);
         at_level(&mut r, level);
-        r.step_placed(false, &[24, 150], 5, 40);
+        r.step_placed(false, &[24, 80], 7, 60);
         r
     };
     let (mut pulled, mut plain) = (run(2), run(1));
@@ -804,7 +804,7 @@ fn a_zone_does_not_pull() {
     assert_eq!(p.at, q.at);
 }
 
-/// A rune's own run does not pull: the explosion reaches an enemy 72 px out that the step (it
+/// A rune's own run does not pull: the explosion reaches an enemy 80 px out that the step (it
 /// reaches 54 px) never touches, and it stands where the same step with no pull leaves it.
 #[test]
 fn a_rune_run_does_not_pull() {
@@ -822,7 +822,11 @@ fn a_rune_run_does_not_pull() {
             });
         }
         at_level(&mut r, level);
-        r.step_placed(false, &[24, 72], 5, 40);
+        // The A winds up 6 ticks (it was 4) and is active 5 (3): the foes stay placed 7 ticks, one
+        // past the first hit as 5 were, and the run is watched for 60 ticks (40). The explosion
+        // draws the second foe 24 px in and the longer active phase then reaches it (traced: the
+        // step's own normal pull took it at 72 px), so it stands at 80 px, out of the step's 54.
+        r.step_placed(false, &[24, 80], 7, 60);
         r
     };
     let (mut pulled, mut plain) = (run(2), run(1));
