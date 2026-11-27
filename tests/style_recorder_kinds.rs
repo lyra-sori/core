@@ -799,8 +799,8 @@ fn the_views_print_the_new_kinds_with_only_named_fields() {
 }
 
 /// A tick after load allocates and frees what it did without the new kinds, and an idle tick
-/// nothing (T1b): the beat is read but allocates nothing, the stored finisher is read by no
-/// rule. The kinds are built without the pack check; the style is picked as a player would (`TreePick`), then a script presses and idles.
+/// nothing (T1b): the beat and the stored finisher are read but allocate nothing, and the stored
+/// finisher's store and release each run in the script. The kinds are built without the pack check; the style is picked as a player would (`TreePick`), then a script presses and idles.
 #[test]
 fn a_style_naming_the_recorder_kinds_allocates_as_one_naming_none() {
     use stella_rain_core::id::PlayerIdx;
@@ -843,6 +843,21 @@ fn a_style_naming_the_recorder_kinds_allocates_as_one_naming_none() {
                 tick(&mut e, Input::default());
             }
         }
+        // A lone B from neutral: a plain smash for a style without the stored finisher, the
+        // release of the AB its presses above stored for one with it.
+        for _ in 0..80 {
+            tick(&mut e, Input::default());
+        }
+        tick(
+            &mut e,
+            Input {
+                smash: true,
+                ..Input::default()
+            },
+        );
+        for _ in 0..40 {
+            tick(&mut e, Input::default());
+        }
         for _ in 0..120 {
             tick(&mut e, Input::default());
         }
@@ -861,11 +876,16 @@ fn a_style_naming_the_recorder_kinds_allocates_as_one_naming_none() {
             json!({ "type": "on_beat_only" }),
         ]),
     ];
-    let with_stored = vec![gauge(), speed, stored()];
-    // The stored finisher is still read by no rule: it plays as a style naming none.
-    let named = run(with_stored);
-    assert_eq!(named.1, none_hashes, "the same hash every tick");
-    assert_eq!(named.0, none_seen, "the same allocations every tick");
+    // The stored finisher is read: AB stored at the script's finishing press (no gauge, so no
+    // spend), released by the lone B. Its world hashes differently, yet allocates alike.
+    let (plain_seen, plain_hashes) = run(vec![speed.clone()]);
+    let ab = json!({ "type": "stored_finisher", "step": ["main", "smash"], "slots": 2 });
+    let named = run(vec![speed, ab]);
+    assert_ne!(
+        named.1, plain_hashes,
+        "the stored world is not the plain one"
+    );
+    assert_eq!(named.0, plain_seen, "the same allocations every tick");
     let idle = &named.0[named.0.len() - 120..];
     assert!(
         idle.iter().all(|c| c == zero),

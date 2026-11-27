@@ -168,9 +168,6 @@ fn the_world_has_none_when_no_style_names_them() {
 
 struct Played {
     log: Vec<(u32, DomainEvent)>,
-    hashes: Vec<u64>,
-    hash: u64,
-    rng: String,
     steps: usize,
     smashes: usize,
     raised: usize,
@@ -258,7 +255,6 @@ pub(super) fn take_a_hit(r: &mut Rig) {
 /// foes, then idle; written to a savepoint and restored, the copy hashes alike on.
 fn play(setup: &Setup) -> Played {
     let mut r = rig(setup, 2);
-    let mut hashes = Vec::new();
     let mut first_part = 0;
     for (i, (path, tail)) in [
         ("AAAAAB", 90),
@@ -279,7 +275,6 @@ fn play(setup: &Setup) -> Played {
         }
         r.walk(path, tail);
         r.reset_combo();
-        hashes.push(r.e.state_hash());
         if i == 0 {
             first_part = r.log.len();
         }
@@ -319,19 +314,15 @@ fn play(setup: &Setup) -> Played {
         }),
         raised: count(|e| matches!(e, DomainEvent::TempoRaised { .. })),
         full_gauge: count(|e| matches!(e, DomainEvent::GaugeSpent { .. })),
-        hash: r.e.state_hash(),
-        hashes,
-        rng: format!("{:?}", st(&mut r.e).rng),
         log: r.log,
     }
 }
 
-/// A style naming the Recorder's stored finisher, which no rule reads yet, plays as one naming
-/// none: the same events, the same state hash after each script part and at the end, the same
-/// streams. The dormant kinds are built without the pack check. The named world does hold every grant, and the script does exercise the
-/// rules they sit beside, so the comparison is never vacuous.
+/// The Recorder's stored finisher is read now (`stored_tests.rs` plays its rules): a world naming
+/// it holds its grant for the player, and the script still exercises the rules it sits beside,
+/// so the checks below are never vacuous. The dormant kinds are built without the pack check.
 #[test]
-fn a_style_naming_the_stored_finisher_plays_as_one_naming_none() {
+fn a_style_naming_the_stored_finisher_holds_its_grant() {
     assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
     let beat = json!({ "type": "beat", "period_ticks": 30, "window_ticks": 4, "snap_ticks": 6,
         "on_beat_pct": 20,
@@ -370,16 +361,6 @@ fn a_style_naming_the_stored_finisher_plays_as_one_naming_none() {
     assert!(base.smash_hits > 0, "a smash hit lands");
     assert!(base.taken > 0, "a hit is taken");
     assert!(base.kills > 0, "a kill happens");
-    // The beat, the accent and `on_beat_only` are read now: the world naming them is no longer
-    // one naming none (the beat's own tests assert where it differs and where it does not).
-    {
-        let dormant = play(&with_stored);
-        assert_eq!(dormant.log, base.log, "the same events");
-        assert_eq!(dormant.hashes, base.hashes, "the same hash after each part");
-        assert_eq!(dormant.hash, base.hash, "the same final hash");
-        assert_eq!(dormant.rng, base.rng, "the same streams");
-    }
-
     // The named worlds hold every grant for the player.
     for (named, beat, accent, stored) in [
         (&with_beat, true, true, false),
