@@ -522,7 +522,7 @@ fn a_ride_bonus_is_bounded_and_names_something() {
     for kind in [bonus(0, 0, false)] {
         refused_at(
             &alone(vec![kind]),
-            K0,
+            &format!("{K0}[0]"),
             "names at least one of max_ticks_pct and ram_pct",
         );
     }

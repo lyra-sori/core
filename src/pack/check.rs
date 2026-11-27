@@ -717,6 +717,8 @@ pub(super) fn check_style_grants(
                         StyleKind::MarkCap(_) | StyleKind::MarkSpread(_) => continue,
                         // Nor does the segment burst.
                         StyleKind::SegmentBurst(_) => continue,
+                        // Nor does the ride bonus.
+                        StyleKind::Ride(_) => continue,
                         // The stored step must reach a step of the tree.
                         StyleKind::StoredFinisher(s) => {
                             if s.step.members_in(&tree.combo).is_empty() {
