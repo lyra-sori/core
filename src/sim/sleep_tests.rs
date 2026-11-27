@@ -1103,3 +1103,29 @@ fn the_breaker_burst_of_an_elites_lull_takes_the_lulls_power() {
         );
     }
 }
+
+#[test]
+fn a_style_knockdown_in_the_same_hit_as_a_base_lull_loses_to_the_lull() {
+    let kinds = vec![knock(json!(["smashes"]), None, None)];
+    // The control: the same style and hit with no lull knocks the enemy down.
+    let mut control = rig(&Setup::new(kinds.clone()).unchecked(), 1);
+    places(&mut control, 1);
+    control.walk("B", 5);
+    assert!(
+        st(&mut control.e).enemies[0].control.knocked_down > 0,
+        "the control falls"
+    );
+    let mut r = rig(
+        &setup(kinds).smash_effect(base_smash("lull")).unchecked(),
+        1,
+    );
+    places(&mut r, 1);
+    r.walk("B", 5);
+    assert_eq!(slots_of(&mut r, Who::Enemy(0)).len(), 1, "the lull landed");
+    assert_eq!(
+        st(&mut r.e).enemies[0].control.knocked_down,
+        0,
+        "the fall did not"
+    );
+    assert_eq!(counts_of(&mut r, 0).0, 1, "and only the lull counted");
+}
