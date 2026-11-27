@@ -1845,8 +1845,10 @@ mod gauge {
 
     #[test]
     fn sight_reads_the_gauge_full() {
-        let bot = building(2);
-        let mut e = engine_of("giant_sword", 2);
+        // Seed 6, the first of 1 to 40 (bot and world) whose gauge fills inside the 3000 ticks, at
+        // tick 2079: seed 2 filled it before the Sword's steps ran 1.5 times as long.
+        let bot = building(6);
+        let mut e = engine_of("giant_sword", 6);
         let mut seen_full = false;
         for t in 0..3000u32 {
             let g = e.snapshot().players[0].gauge.clone();

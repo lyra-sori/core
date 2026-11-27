@@ -697,12 +697,13 @@ fn spawns_and_relocations(
 fn no_bundled_mode_spawn_is_relocated_on_its_spawn_tick() {
     type Case = (&'static str, RunSetup, u32, usize);
     let cases: [Case; 3] = [
-        // Seed 2, the first of 1 to 199 whose bot spawns the 16 this floor has always wanted: with
-        // the 64 px circle the trial seed's bot takes stars and fails at tick 1204 (13 spawns).
+        // Seed 9, the first of 1 to 199 whose bot spawns the 16 this floor has always wanted (seed 2,
+        // before the Sword's steps ran 1.5 times as long, now spawns 15; the floor is not lowered):
+        // with the 64 px circle the trial seed's bot takes stars and fails early.
         (
             "trial",
             RunSetup {
-                seed: 2,
+                seed: 9,
                 ..trial_setup()
             },
             5_400,

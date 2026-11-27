@@ -473,17 +473,43 @@ fn preset(id: &str) -> Value {
 
 #[test]
 fn a_preset_is_the_one_weapon_both_buttons_play() {
-    // The giant_sword's A slashes; the giant_hammer's A is its own spin, no preset.
-    let first = |weapon: &str| {
-        let mut e = engine(&armed(far(), preset(weapon)));
+    // The giant_sword's A is its own inline step now and the giant_hammer's A is its own spin: the
+    // snapshot names no preset for either. A stage weapon whose A names the `slash` preset still
+    // shows it (the preset path stays covered).
+    let first = |weapon: Value| {
+        let mut e = engine(&armed(far(), weapon));
         e.step(&[pressing_main(), Default::default(), Default::default()]);
         e.snapshot().players[0].attacks[0]
             .preset
             .clone()
             .map(|p| p.to_string())
     };
-    assert_eq!(first("giant_hammer"), None);
-    assert_eq!(first("giant_sword").as_deref(), Some("slash"));
+    assert_eq!(first(preset("giant_hammer")), None);
+    assert_eq!(first(preset("giant_sword")), None);
+    let mut tree =
+        serde_json::to_value(Weapons::bundled().tree("giant_sword", None).unwrap()).unwrap();
+    tree["combo"]["main"]["attack"] = preset("slash");
+    assert_eq!(first(json!({ "inline": tree })).as_deref(), Some("slash"));
+}
+
+#[test]
+fn the_bundled_swords_first_a_runs_6_5_and_15_ticks() {
+    let mut e = engine(&armed(far(), preset("giant_sword")));
+    let mut seen: Vec<(u8, u32)> = Vec::new();
+    for t in 0..40 {
+        let main = if t == 0 {
+            pressing_main()
+        } else {
+            Default::default()
+        };
+        e.step(&[main, Default::default(), Default::default()]);
+        if let Some(a) = e.snapshot().players[0].attacks.first() {
+            if seen.last() != Some(&(a.phase, a.ticks)) {
+                seen.push((a.phase, a.ticks));
+            }
+        }
+    }
+    assert_eq!(seen, [(0, 6), (1, 5), (2, 15)]);
 }
 
 #[test]

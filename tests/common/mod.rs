@@ -146,7 +146,7 @@ pub fn stage_bytes() -> Vec<u8> {
     serde_json::to_vec(&clearing_stage_json()).unwrap()
 }
 
-pub const CLEAR_TICK: u32 = 35;
+pub const CLEAR_TICK: u32 = 42;
 
 /// Inputs that clear `clearing_stage_json`: an evade toward the boss, a dash-strike (the
 /// `giant_sword`'s thrust) during the dash, then, once it has run out, a slash from the root.
@@ -154,7 +154,7 @@ pub fn clearing_inputs() -> Vec<Input> {
     (0..CLEAR_TICK)
         .map(|t| Input {
             evade: t == 0,
-            main: (3..5).contains(&t) || (30..32).contains(&t),
+            main: (3..5).contains(&t) || (35..37).contains(&t),
             ..Input::default()
         })
         .collect()

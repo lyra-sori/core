@@ -4,7 +4,7 @@
 //! (ADR-REPL-2).
 
 use crate::common::run_steps;
-use crate::corpus::case_content;
+use crate::corpus::{case_content, check_case};
 use crate::corpus_pins::case_pack;
 use crate::data_root::data_root;
 use std::fs;
@@ -94,11 +94,15 @@ fn a_schema_2_log_with_a_picks_record_is_refused() {
 
 #[test]
 fn the_stage_replay_writer_writes_schema_2_and_keeps_interact() {
-    let dir = tree("v1").join("stages/clear");
-    let stage = fs::read(dir.join("stage.json")).unwrap();
-    let old = Replay::from_bytes(&fs::read(dir.join("run.replay")).unwrap()).unwrap();
+    let frozen = tree("v1").join("stages/clear");
+    let old = Replay::from_bytes(&fs::read(frozen.join("run.replay")).unwrap()).unwrap();
     assert_eq!(old.schema_version, 1);
-    let mut inputs = old.unpack_inputs(u32::MAX).unwrap();
+    // The frozen replay's inputs are timed to the Sword it was recorded with, so the writer runs
+    // on the regenerated clear, which the bundled content clears.
+    let dir = tree("current").join("stages/clear");
+    let stage = fs::read(dir.join("stage.json")).unwrap();
+    let now = Replay::from_bytes(&fs::read(dir.join("run.replay")).unwrap()).unwrap();
+    let mut inputs = now.unpack_inputs(u32::MAX).unwrap();
     let plain = replay::record(&stage, &inputs).unwrap();
     inputs[3].interact = true;
     let held = replay::record(&stage, &inputs).unwrap();
@@ -163,8 +167,8 @@ fn a_schema_1_file_of_each_type_still_loads() {
         assert!(verify_run_with(&run.to_bytes(), &content).is_ok());
     }
     let dir = v1.join("stages/clear");
-    let stage = fs::read(dir.join("stage.json")).unwrap();
-    assert!(replay::verify(&stage, &fs::read(dir.join("run.replay")).unwrap()).is_ok());
+    // The frozen stage replays on the content its case pins (the Sword it was recorded with).
+    assert_eq!(check_case(&dir, &std::env::temp_dir()), Ok(()));
     let pack = case_pack(&v1.join("runs/trial")).unwrap();
     assert_eq!(
         pack.sha256(),

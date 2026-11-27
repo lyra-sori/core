@@ -103,7 +103,7 @@ fn a_clear_is_verified_and_reported() {
     assert_eq!(
         out(&o),
         format!(
-            "result: cleared\nticks: 35\nfinal_hash: {}\ncontent_hash: {}\n\
+            "result: cleared\nticks: 42\nfinal_hash: {}\ncontent_hash: {}\n\
              parsed_stage_hash: {}\n",
             hash_to_hex(engine.state_hash()),
             to_hex(&content_hash(&c.stage, &c.replay)),
@@ -169,7 +169,7 @@ fn per_tick_hashes_name_the_first_tick_that_differs() {
     let o = run(&[&stage, &replay, "--hashes", &old]);
     assert_eq!(o.status.code(), Some(2));
     assert!(
-        err(&o).starts_with("error: the hashes file is 595 bytes"),
+        err(&o).starts_with("error: the hashes file is 714 bytes"),
         "{}",
         err(&o)
     );
@@ -199,7 +199,7 @@ fn a_share_code_is_verified_from_a_file_or_standard_input() {
     let file = c.dir.file("code.txt", format!("  {code}\n").as_bytes());
     let o = run(&["--share-code", &file]);
     assert_eq!(o.status.code(), Some(0), "{}", err(&o));
-    assert!(out(&o).starts_with("result: cleared\nticks: 35\n"));
+    assert!(out(&o).starts_with("result: cleared\nticks: 42\n"));
     let o = run_with_stdin(&["--share-code", "-"], code.as_bytes());
     assert_eq!(o.status.code(), Some(0), "{}", err(&o));
 

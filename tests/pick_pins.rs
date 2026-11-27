@@ -31,6 +31,8 @@ fn after_commands(name: &str, take: usize) -> Vec<Pin> {
 /// The first six equipment actions of three run cases: the state hash, the events and the tick
 /// after each. The hash column was re-pinned when the swing's hit record replaced `sweep_count`, and again for `step_flags`, and again
 /// when the bundled rules named `sweep_min_enemies` (`easy` and `rainy` move, `elites` does not), and again for `FoeControl::exposed` (all three move), and again for a player's store dropping the content slots (all three move); the events and ticks are as they were.
+/// All three runs moved again with the Sword's steps 1.5 times as long (`elites` also re-seeded): the bot's first
+/// six actions come at other ticks, with other events, so all three columns changed.
 /// The hash column moved again for the player's mode state and the knockdown window moving into
 /// the status store (format 19), and for the run's `status_drops` counter (format 20); the events
 /// and ticks columns are identical.
@@ -38,34 +40,34 @@ const PINS: [(&str, [Pin; 6]); 3] = [
     (
         "easy",
         [
-            (3950669381621372410, 0, 142),
-            (12739009620041033393, 3, 202),
-            (16081846747758218185, 0, 262),
-            (12052048012401352261, 0, 292),
-            (1172580920636463610, 3, 322),
-            (13116282530988646146, 0, 352),
+            (993297415671094394, 0, 172),
+            (7543353894415233824, 0, 202),
+            (12134975451183009153, 0, 292),
+            (15233943674239736869, 0, 322),
+            (4971462962847837509, 0, 352),
+            (2382749471184108398, 0, 382),
         ],
     ),
     (
         "elites",
         [
-            (12730270362346252356, 0, 4042),
-            (423607028190041656, 0, 4072),
-            (9447382697046648953, 0, 4102),
-            (17063601953789678939, 0, 4132),
-            (17689334396030285487, 0, 23122),
-            (12628295960451184672, 0, 23152),
+            (11115209003634066776, 0, 4508),
+            (9851730233179521159, 0, 23048),
+            (18003114545849832098, 0, 23378),
+            (7854445487709646191, 0, 23408),
+            (2054000442881117876, 0, 23438),
+            (10246975911267460605, 0, 23798),
         ],
     ),
     (
         "rainy",
         [
-            (14531395443979779851, 3, 202),
-            (4437174806084197195, 0, 262),
-            (3941793014041498861, 3, 322),
-            (2491222404280094562, 0, 352),
-            (13439446165586489613, 0, 382),
-            (1207776043286708212, 0, 412),
+            (14269115618713327287, 0, 232),
+            (11456962941114242871, 0, 322),
+            (6326970450583919495, 0, 382),
+            (17265437328702642839, 0, 412),
+            (11471002724215217254, 0, 502),
+            (1307439811062077564, 0, 592),
         ],
     ),
 ];
