@@ -770,11 +770,11 @@ fn a_hit_list_repeat_lands_on_what_the_step_hit_after_its_delay() {
     let d = step[0].2;
     assert!(d > 1 && step.iter().all(|h| h.2 == d && h.0 == step[0].0));
     assert_eq!(repeats.len(), 2, "{seen:?}");
-    // The 4 active ticks end 4 ticks after the hit; the delay is 10 more.
+    // The 6 active ticks end 6 ticks after the hit; the delay is 10 more.
     assert!(
         repeats
             .iter()
-            .all(|h| h.0 == step[0].0 + 14 && h.2 == d * 50 / 100)
+            .all(|h| h.0 == step[0].0 + 16 && h.2 == d * 50 / 100)
     );
     assert_eq!(
         repeats.iter().map(|h| h.1).collect::<Vec<_>>(),
@@ -797,7 +797,7 @@ fn two_repeats_of_a_step_land_on_their_own_ticks() {
     let repeats: Vec<_> = seen.iter().filter(|h| h.3).map(|h| (h.0, h.2)).collect();
     assert_eq!(
         repeats,
-        vec![(hit.0 + 4 + 5, hit.2 / 2), (hit.0 + 4 + 12, hit.2)]
+        vec![(hit.0 + 6 + 5, hit.2 / 2), (hit.0 + 6 + 12, hit.2)]
     );
 }
 
@@ -878,8 +878,8 @@ fn a_place_repeat_with_nothing_to_hit_is_queued_and_hits_nothing() {
 }
 
 /// I1 (a whole run): a style naming the repeat bleed puts a `repeat_bleed` stack on each enemy
-/// its repeat hits, on the repeat's tick (the step's hit tick, its 4 active ticks and the 10 of
-/// the delay: 14 later), and none before; the same style without the kind puts none.
+/// its repeat hits, on the repeat's tick (the step's hit tick, its 6 active ticks and the 10 of
+/// the delay: 16 later), and none before; the same style without the kind puts none.
 #[test]
 fn a_repeat_of_a_bleeding_style_puts_a_stack_on_what_it_hits() {
     let repeat = json!({ "type": "repeat", "step": ["main"], "after_ticks": 10,
@@ -918,7 +918,7 @@ fn a_repeat_of_a_bleeding_style_puts_a_stack_on_what_it_hits() {
     let (hit, seen) = applied(vec![repeat.clone(), bleed]);
     assert_eq!(
         seen,
-        vec![(hit + 14, 1, 180), (hit + 14, 1, 180)],
+        vec![(hit + 16, 1, 180), (hit + 16, 1, 180)],
         "{seen:?}"
     );
     let (_, none) = applied(vec![repeat]);
