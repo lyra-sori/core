@@ -147,10 +147,10 @@ pub(super) enum Reset {
 /// Back to the root through `reset`, for every caller that has the whole world: the one place the
 /// combo's end is seen from outside the combo (ADR-SIM-9). A combo that was mid-combo ends the
 /// tempo's stacks, unless it ended on a smash pressed at full stacks and the tempo names
-/// `carry_at_full` and the reset is not a window running out (a stored release's end is not): then they stand for the next combo,
-/// for one combo window. The reset restarts `window_left` at the weapon's `window_ticks` (a reset
-/// at the root keeps the running one, so a second evade does not restart it), and `combo` ends
-/// them when it runs out at the root. The carry of a broken charge or hold runs one tick longer
+/// `carry_at_full` and the reset is not a window running out (a stored release's end is not): then
+/// they stand for the next combo, for one combo window. The reset restarts `window_left` at the
+/// weapon's `window_ticks` (a reset at the root keeps the running one, so a second evade does not
+/// restart it), and `combo` ends them when it runs out at the root. The carry of a broken charge or hold runs one tick longer
 /// than the evade path: the `running` re-set in `combo` gives a fresh window on the next tick.
 pub(super) fn combo_reset(
     stage: &World,
