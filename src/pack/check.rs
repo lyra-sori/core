@@ -932,16 +932,18 @@ pub(super) fn dormant_expertise_issues(expertise: &Expertise) -> Vec<validate::I
     issues
 }
 
-/// A weapon base tree's `smash` effect or own field (`songs`) whose rule has not shipped.
+/// A weapon base tree's `smash` effect or own fields (`songs`) whose rule has not shipped.
 pub(super) fn check_dormant_weapon(weapons: &Weapons) -> Result<(), PackError> {
     let mut issues = Vec::new();
     for (w, entry) in weapons.list().iter().enumerate() {
         for (t, tree) in entry.trees.iter().enumerate() {
-            if let Some(name) = DormantName::of_weapon(&tree.weapon).filter(|n| !n.shipped()) {
-                issues.push(validate::Issue {
-                    path: format!("$.weapons[{w}].trees[{t}].weapon.songs"),
-                    message: name.message().into(),
-                });
+            for (name, key) in DormantName::of_weapon(&tree.weapon) {
+                if !name.shipped() {
+                    issues.push(validate::Issue {
+                        path: format!("$.weapons[{w}].trees[{t}].weapon.{key}"),
+                        message: name.message().into(),
+                    });
+                }
             }
             if let Some(name) = tree.weapon.smash.as_ref().and_then(DormantName::of_smash) {
                 if !name.shipped() {

@@ -47,8 +47,10 @@ impl<'a> Ctx<'a> {
         {
             self.key("smash", |c| c.fail(name.message()));
         }
-        if let Some(name) = crate::expertise::DormantName::of_weapon(w).filter(|n| !n.shipped()) {
-            self.key("songs", |c| c.fail(name.message()));
+        for (name, key) in crate::expertise::DormantName::of_weapon(w) {
+            if !name.shipped() {
+                self.key(key, |c| c.fail(name.message()));
+            }
         }
         if self.sim_version < 2 {
             for key in w.named_fields() {

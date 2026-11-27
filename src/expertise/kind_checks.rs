@@ -2029,10 +2029,14 @@ impl DormantName {
         }
     }
 
-    /// The dormant name a base tree's or a stage weapon's own field is, if it names one
-    /// (`songs`; the smash is `of_smash`'s).
-    pub fn of_weapon(w: &crate::weapon::Weapon) -> Option<DormantName> {
-        w.songs.as_ref().map(|_| DormantName::WeaponSongs)
+    /// Each dormant name a base tree's or a stage weapon's own fields hold, with the field's JSON
+    /// key (`songs`; the smash is `of_smash`'s).
+    pub fn of_weapon(w: &crate::weapon::Weapon) -> Vec<(DormantName, &'static str)> {
+        let mut found = Vec::new();
+        if w.songs.is_some() {
+            found.push((DormantName::WeaponSongs, "songs"));
+        }
+        found
     }
 
     /// The dormant name a rules file's key is, if it names one (`stagger_values.sleep`).
