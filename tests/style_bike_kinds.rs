@@ -319,6 +319,68 @@ fn a_level_names_one_gauge_and_the_restate_keeps_the_gauge_for_the_kinds_that_re
     refused_at(&none, &format!("{U2}[0]"), "weapon gauge");
 }
 
+fn stored_with_gauge() -> Value {
+    json!({ "type": "stored_finisher", "step": ["main","main","main","main","main","smash"],
+        "slots": 2, "with_full_gauge": true })
+}
+
+#[test]
+fn a_stored_finisher_reading_the_gauge_sees_a_gauge_restated_at_an_earlier_level() {
+    let need = "the field reads the weapon gauge: the style names a gauge at or before the level";
+    // The gauge is named at the style level and restated at upgrade 1: upgrade 2 sees it.
+    let file = path_with([
+        Some(vec![gauge(1, 5)]),
+        Some(vec![gauge(2, 5)]),
+        Some(vec![stored_with_gauge()]),
+        None,
+    ]);
+    let issues = issues_of(&file, 2);
+    assert!(!issues.iter().any(|(_, m)| m.contains(need)), "{issues:?}");
+    // The same stored finisher with no gauge at any level is refused: the check above bites.
+    let none = path_with([Some(vec![]), None, Some(vec![stored_with_gauge()]), None]);
+    refused_at(&none, &format!("{U2}[0].with_full_gauge"), need);
+}
+
+#[test]
+fn a_restating_gauge_that_differs_in_any_other_fill_is_refused_at_that_field() {
+    let at = format!("{U1}[0]");
+    for (key, value) in [
+        ("from_damage_pct", 10),
+        ("per_rune", 1),
+        ("per_song", 1),
+        ("outer_half_pct", 10),
+    ] {
+        refused_at(
+            &two_levels(gauge(1, 5), with(gauge(2, 5), key, json!(value))),
+            &format!("{at}.{key}"),
+            "restates the first naming's value 0 (found",
+        );
+    }
+    // The smash fill is named with its cap: each is refused at its own path.
+    let later = with(
+        with(gauge(2, 5), "per_smash_hit", json!(1)),
+        "smash_cap",
+        json!(2),
+    );
+    let file = two_levels(gauge(1, 5), later);
+    refused_at(
+        &file,
+        &format!("{at}.per_smash_hit"),
+        "restates the first naming's value 0 (found 1)",
+    );
+    refused_at(
+        &file,
+        &format!("{at}.smash_cap"),
+        "restates the first naming's value 0 (found 2)",
+    );
+    // The first naming's own fill, repeated, is accepted.
+    let first = with(gauge(1, 5), "per_rune", json!(1));
+    valid(&two_levels(
+        first.clone(),
+        with(gauge(2, 5), "per_rune", json!(1)),
+    ));
+}
+
 // ---- segment_burst ----
 
 fn with_gauge(kind: Value) -> Value {
@@ -558,6 +620,44 @@ fn the_effects_raise_no_name_of_their_own_and_a_plain_gauge_is_not_held() {
     assert!(DormantName::located(&plain).is_empty());
 }
 
+/// The pack check passes a `segment_burst` over (it changes no step): the only issue a pack naming
+/// one at every level gets is the guard's, at each kind, and nothing from the step grants.
+#[test]
+fn the_pack_check_reads_a_segment_burst_as_a_kind_that_changes_no_step() {
+    let mut pack = hammer_pack(vec![gauge(0, 0), burst(5, vec![])]);
+    let at = hammer_at(&pack);
+    for (field, kinds) in [
+        ("upgrade_1", vec![burst(5, vec![refund(1)])]),
+        ("upgrade_2", vec![burst(5, vec![full_burst()])]),
+    ] {
+        let level = &mut pack["expertise"]["weapons"][at]["styles"][0][field][0];
+        level["effect"] = json!("none");
+        level.as_object_mut().unwrap().remove("amount");
+        level["kinds"] = json!(kinds);
+    }
+    let mut issues = pack_issues(&pack);
+    issues.sort();
+    let base = format!("$.weapons[{at}].styles[0]");
+    let want = [
+        (
+            format!("{base}.kinds[1]"),
+            "the kind segment_burst is not built yet",
+        ),
+        (
+            format!("{base}.upgrade_1[0].kinds[0]"),
+            "the kind segment_burst is not built yet",
+        ),
+        (
+            format!("{base}.upgrade_2[0].kinds[0]"),
+            "the kind segment_burst is not built yet",
+        ),
+    ];
+    let mut want: Vec<(String, String)> =
+        want.into_iter().map(|(p, m)| (p, m.to_owned())).collect();
+    want.sort();
+    assert_eq!(issues, want);
+}
+
 #[test]
 fn the_bundled_pack_names_none_of_them() {
     Pack::from_bytes(Pack::BUNDLED).expect("the bundled pack loads");
@@ -654,53 +754,108 @@ fn the_gauge_view_shows_the_ram_fill_and_the_burst_its_numbers() {
     );
 }
 
-#[test]
-fn each_level_shows_its_own_naming_of_the_burst() {
-    let with_both = view_of(vec![gauge(0, 0), burst(5, vec![refund(1), full_burst()])]);
-    assert_eq!(
-        with_both[1],
-        json!({ "type": "segment_burst", "segments": 5, "radius_px": 48, "damage_pct": 30,
-            "damage_type": "strike", "sweep_refund": 1,
-            "full_burst": { "radius_px": 120, "damage_pct": 150 } })
-    );
-    let refund_only = view_of(vec![gauge(0, 0), burst(5, vec![refund(1)])]);
-    assert_eq!(refund_only[1]["sweep_refund"], json!(1));
-    assert!(refund_only[1].get("full_burst").is_none());
-    let burst_only = view_of(vec![gauge(0, 0), burst(5, vec![full_burst()])]);
-    assert!(burst_only[1].get("sweep_refund").is_none());
-    assert_eq!(
-        burst_only[1]["full_burst"],
-        json!({ "radius_px": 120, "damage_pct": 150 })
-    );
+/// The kinds the first option of each level shows in `tree_ready`, level by level: the style
+/// level before any pick, then upgrade 1, upgrade 2 and the capstone after each `TreePick`.
+fn level_views(levels: [Vec<Value>; 4]) -> Vec<Value> {
+    use stella_rain_core::id::PlayerIdx;
+    use stella_rain_core::input::EquipAction;
+    let mut e = crate::style_grants::build(hammer_expertise(levels));
+    let mut views = Vec::new();
+    for _ in 0..4 {
+        let snap = e.snapshot();
+        let ready = serde_json::to_value(snap.players[0].tree_ready.as_ref().unwrap()).unwrap();
+        views.push(ready["kinds"][0].clone());
+        e.act(PlayerIdx::SOLO, EquipAction::TreePick { option: 0 })
+            .expect("a pick");
+    }
+    views
 }
+
+fn burst_view(sweep_refund: Option<u32>, full_burst: Option<(u32, u32)>) -> Value {
+    let mut v = json!({ "type": "segment_burst", "segments": 5, "radius_px": 48,
+        "damage_pct": 30, "damage_type": "strike" });
+    if let Some(n) = sweep_refund {
+        v["sweep_refund"] = json!(n);
+    }
+    if let Some((radius_px, damage_pct)) = full_burst {
+        v["full_burst"] = json!({ "radius_px": radius_px, "damage_pct": damage_pct });
+    }
+    v
+}
+
+#[test]
+fn each_level_shows_its_own_naming_in_its_own_view() {
+    let views = level_views([
+        vec![gauge(1, 5), burst(5, vec![])],
+        vec![gauge(2, 5)],
+        vec![burst(5, vec![refund(1)])],
+        vec![burst(5, vec![full_burst()])],
+    ]);
+    let fill = |amount: u32| {
+        json!({ "type": "gauge", "max": 100, "spend": "full_smash",
+            "fills": [{ "type": "per_ram_hit", "amount": amount, "cap": 5 }] })
+    };
+    // The style level: the gauge's first naming and a burst with no effect.
+    assert_eq!(views[0], json!([fill(1), burst_view(None, None)]));
+    // Upgrade 1: the restated gauge shows its own, doubled, ram fill.
+    assert_eq!(views[1], json!([fill(2)]));
+    // Upgrade 2: the refund, and no full_burst key.
+    assert_eq!(views[2], json!([burst_view(Some(1), None)]));
+    assert!(views[2][0].get("full_burst").is_none());
+    // The capstone: the full burst, and no sweep_refund key.
+    assert_eq!(views[3], json!([burst_view(None, Some((120, 150)))]));
+    assert!(views[3][0].get("sweep_refund").is_none());
+}
+
+#[test]
+fn a_burst_naming_both_effects_shows_both() {
+    let both = view_of(vec![gauge(0, 0), burst(5, vec![refund(1), full_burst()])]);
+    assert_eq!(both[1], burst_view(Some(1), Some((120, 150))));
+}
+
+/// The Base's bytes for the same gauge with no ram fill, printed by `interim` before this change.
+const BASE_GAUGE_VIEW: &str = r#"[{"type":"gauge","max":100,"spend":"full_smash"}]"#;
 
 #[test]
 fn a_gauge_with_no_ram_fill_prints_the_bases_bytes() {
-    let base = r#"[{"type":"gauge","max":100,"spend":"full_smash"}]"#;
-    let g = with(gauge(0, 0), "per_step", json!(0));
-    assert_eq!(view_text(vec![g]), base);
+    assert_eq!(view_text(vec![gauge(0, 0)]), BASE_GAUGE_VIEW);
+    // A ram fill named as 0 is no fill: the same bytes.
+    let zero = with(
+        with(gauge(0, 0), "per_ram_hit", json!(0)),
+        "ram_cap",
+        json!(0),
+    );
+    assert_eq!(view_text(vec![zero]), BASE_GAUGE_VIEW);
 }
 
+/// The Base's `tree_ready` of the bundled Hammer with a no-kinds style level, printed by `interim`
+/// before this change: the whole value, so a level that names none prints it byte for byte.
+const BASE_TREE_READY: &str = r#"{"kind":"style","level":1,"held":4,"options":["titan_trigger","momentum","breaker"],"kinds":[[],[{"type":"replace_step","step":["main","main","main"],"grant":"hold"},{"type":"combo_tempo_pct","max_stacks":5,"pct_per_stack":4,"armour_at_full":true,"range_pct_at_full":0,"carry_at_full":false}],[{"type":"replace_step","step":["smash"],"grant":"charge"},{"type":"smash_effect","effect":"knockback"},{"type":"breaker","stagger_pct":200,"poise_pct":200,"part_break_pct":0,"stagger_ticks_pct":0}]]}"#;
+
 #[test]
-fn a_level_with_no_kinds_prints_as_the_base_does() {
+fn a_level_with_no_kinds_prints_the_whole_tree_ready_as_the_base_does() {
+    let snap =
+        crate::style_grants::build(hammer_expertise([vec![], vec![], vec![], vec![]])).snapshot();
+    let text = serde_json::to_string(&snap.players[0].tree_ready).unwrap();
+    assert_eq!(text, BASE_TREE_READY);
     assert_eq!(view_text(vec![]), "[]");
-    assert_eq!(view_of(vec![]), json!([]));
 }
 
 // ---- Allocations ----
 
-/// The Hammer run of `style_grants::build` with the expertise given.
+/// The Hammer run of `style_grants::build` with the expertise given and one foe within reach of
+/// the first swing (so a swing lands, fills the gauge, and the full-gauge attack hits).
 fn engine_with(expertise: Expertise) -> stella_rain_core::engine::Engine {
     use crate::common::equip::{Parts, equipped_in};
     use crate::common::*;
-    let far = START_Y - 90_000;
+    let near = START_Y - 4_000;
     let mut w = wave(
         1,
         1,
         0,
-        enemy(1_000_000, hold(START_X, far), json!([])),
+        enemy(1_000_000, hold(START_X, near), json!([])),
         START_X,
-        far,
+        near,
     );
     w["expertise"] = json!({ "hit": 0, "kill": 10 });
     let mut stage = armed(
@@ -721,67 +876,216 @@ fn engine_with(expertise: Expertise) -> stella_rain_core::engine::Engine {
     e
 }
 
-/// A tick after load of a run whose style names the Bike's gauge half at every level allocates and
-/// frees as the same run naming none on every tick, and an idle tick nothing (T1b): no fold is
-/// read per tick.
-#[test]
-fn a_run_naming_the_bikes_gauge_half_allocates_as_one_naming_none() {
+/// A gauge that part-fills (20 a step, cap 20), with the ram fill given.
+fn part_gauge(ram: Option<(u32, u32)>) -> Value {
+    let mut g = with(gauge(0, 0), "per_step", json!(20));
+    g["step_cap"] = json!(20);
+    if let Some((hit, cap)) = ram {
+        g["per_ram_hit"] = json!(hit);
+        g["ram_cap"] = json!(cap);
+    }
+    g
+}
+
+struct Run {
+    /// The allocation counts and the state hash of every tick.
+    seen: Vec<String>,
+    hashes: Vec<u64>,
+    /// The events of each script part, and the gauge after it.
+    parts: Vec<Vec<stella_rain_core::event::DomainEvent>>,
+    gauges: Vec<u32>,
+    /// The kinds each level showed before its pick, and the path taken in the end.
+    levels: Vec<Value>,
+    path_len: usize,
+    style_taken: bool,
+}
+
+/// Takes the four tree points, then plays AA, B (below full), AAAAA and B (the gauge is full: the
+/// full-gauge attack), each press 40 ticks apart, and idles 120 ticks.
+fn play_script(levels: [Vec<Value>; 4]) -> Run {
     use stella_rain_core::id::PlayerIdx;
     use stella_rain_core::input::{EquipAction, Input};
-    let run = |levels: [Vec<Value>; 4]| {
-        let mut e = engine_with(hammer_expertise(levels));
+    let mut e = engine_with(hammer_expertise(levels));
+    let mut seen = Vec::new();
+    let mut hashes = Vec::new();
+    let mut parts = Vec::new();
+    let mut gauges = Vec::new();
+    let mut views = Vec::new();
+    for _ in 0..4 {
+        let snap = e.snapshot();
+        let ready = serde_json::to_value(snap.players[0].tree_ready.as_ref().unwrap()).unwrap();
+        views.push(ready["kinds"][0].clone());
         e.act(PlayerIdx::SOLO, EquipAction::TreePick { option: 0 })
             .expect("a pick");
-        let mut seen = Vec::new();
-        let mut hashes = Vec::new();
-        let mut tick = |e: &mut stella_rain_core::engine::Engine, input: Input| {
-            let counts = crate::alloc::counted3(|| {
-                e.step(&[input, Input::default(), Input::default()]);
-            });
-            seen.push(format!("{counts:?}"));
-            hashes.push(e.state_hash());
-        };
-        for _ in 0..80 {
-            tick(&mut e, Input::default());
-        }
-        for _ in 0..4 {
+    }
+    let events = std::cell::RefCell::new(Vec::new());
+    let mut tick = |e: &mut stella_rain_core::engine::Engine, input: Input| {
+        let counts = crate::alloc::counted3(|| {
+            e.step(&[input, Input::default(), Input::default()]);
+        });
+        seen.push(format!("{counts:?}"));
+        hashes.push(e.state_hash());
+        events.borrow_mut().extend(e.events().iter().cloned());
+    };
+    for _ in 0..80 {
+        tick(&mut e, Input::default());
+    }
+    events.borrow_mut().clear();
+    for presses in ["AA", "B", "AAAAA", "B"] {
+        for p in presses.chars() {
             tick(
                 &mut e,
                 Input {
-                    main: true,
+                    main: p == 'A',
+                    smash: p == 'B',
                     ..Input::default()
                 },
             );
-            for _ in 0..20 {
-                tick(&mut e, Input::default());
-            }
-            tick(
-                &mut e,
-                Input {
-                    smash: true,
-                    ..Input::default()
-                },
-            );
-            for _ in 0..30 {
+            for _ in 0..40 {
                 tick(&mut e, Input::default());
             }
         }
         for _ in 0..120 {
             tick(&mut e, Input::default());
         }
-        (seen, hashes)
-    };
-    let none = run([vec![gauge(0, 0)], vec![], vec![], vec![]]);
-    let zero = "Allocs { allocs: 0, reallocs: 0, frees: 0 }";
-    let named = run([
-        vec![gauge(1, 5), burst(5, vec![])],
-        vec![gauge(2, 5)],
+        parts.push(std::mem::take(&mut *events.borrow_mut()));
+        gauges.push(
+            e.snapshot().players[0]
+                .gauge
+                .as_ref()
+                .expect("a gauge")
+                .value,
+        );
+    }
+    let snap = e.snapshot();
+    let view = snap.expertise.clone().expect("an expertise");
+    Run {
+        seen,
+        hashes,
+        parts,
+        gauges,
+        levels: views,
+        path_len: view.path.len(),
+        style_taken: view.style.is_some(),
+    }
+}
+
+/// A tick after load of a run whose style names the Bike's gauge half at every level allocates and
+/// frees as the same run naming none on every tick, and an idle tick nothing (T1b): no fold is
+/// read per tick. Both runs take all four tree points, reach the same places and play the script
+/// that reaches the dormant paths: AA fills 40, B below full spends nothing, AAAAA fills the bar,
+/// B plays the full-gauge attack.
+#[test]
+fn a_run_naming_the_bikes_gauge_half_allocates_as_one_naming_none() {
+    use stella_rain_core::event::{DomainEvent, Press};
+    // A first run warms what the process builds once (a lazily built table in the first smash), so
+    // neither measured run pays for it.
+    let _ = play_script([vec![part_gauge(None)], vec![], vec![], vec![]]);
+    let none = play_script([vec![part_gauge(None)], vec![], vec![], vec![]]);
+    let named = play_script([
+        vec![part_gauge(Some((1, 5))), burst(5, vec![])],
+        vec![with(part_gauge(Some((2, 5))), "per_rune", json!(0))],
         vec![burst(5, vec![refund(1)])],
         vec![burst(5, vec![full_burst()])],
     ]);
-    assert_eq!(named.1, none.1, "the same hash every tick");
-    assert_eq!(named.0, none.0, "the same allocations every tick");
-    let idle = &named.0[named.0.len() - 120..];
+    // Both runs took the style and the three places of its path.
+    for run in [&none, &named] {
+        assert!(run.style_taken);
+        assert_eq!(run.path_len, 3, "the places were taken");
+    }
+    // The named run's levels carry the dormant kinds (the grants the world folds from them).
+    assert_eq!(named.levels[0][0]["fills"][0]["type"], "per_ram_hit");
+    assert_eq!(named.levels[0][1]["type"], "segment_burst");
+    assert_eq!(named.levels[1][0]["fills"][0]["amount"], 2);
+    assert_eq!(named.levels[2][0]["sweep_refund"], 1);
+    assert_eq!(named.levels[3][0]["full_burst"]["radius_px"], 120);
+    assert_eq!(none.levels[0].as_array().map(Vec::len), Some(1));
+    // The script reached the dormant paths: the gauge after each part, the below-full B, the
+    // full-gauge attack.
+    for run in [&none, &named] {
+        assert_eq!(run.gauges, [40, 40, 100, 0]);
+        let filled: Vec<(u32, bool)> = run
+            .parts
+            .iter()
+            .flatten()
+            .filter_map(|e| match e {
+                DomainEvent::GaugeFilled { value, full, .. } => Some((*value, *full)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            filled,
+            [
+                (20, false),
+                (40, false),
+                (60, false),
+                (80, false),
+                (100, true)
+            ]
+        );
+        let steps = |part: usize| -> Vec<(Press, u8)> {
+            run.parts[part]
+                .iter()
+                .filter_map(|e| match e {
+                    DomainEvent::ComboStep { press, depth } => Some((*press, *depth)),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(steps(0), [(Press::Main, 1), (Press::Main, 2)]);
+        assert_eq!(steps(1), [(Press::Smash, 1)], "the B below full");
+        assert!(
+            run.parts[1]
+                .iter()
+                .all(|e| !matches!(e, DomainEvent::GaugeSpent { .. })),
+            "a B below full spends nothing"
+        );
+        assert_eq!(
+            steps(2),
+            [
+                (Press::Main, 1),
+                (Press::Main, 2),
+                (Press::Main, 3),
+                (Press::Main, 4),
+                (Press::Main, 5)
+            ]
+        );
+        // A normal hit lands on each step of AAAAA.
+        let mut hits = [0usize; 5];
+        let mut at = 0usize;
+        for e in &run.parts[2] {
+            match e {
+                DomainEvent::ComboStep { depth, .. } => at = usize::from(*depth),
+                DomainEvent::Hit { repeat: false, .. } if (1..=5).contains(&at) => {
+                    hits[at - 1] += 1;
+                }
+                _ => {}
+            }
+        }
+        assert!(hits.iter().all(|&n| n > 0), "a hit on each step: {hits:?}");
+        let spent: Vec<u32> = run.parts[3]
+            .iter()
+            .filter_map(|e| match e {
+                DomainEvent::GaugeSpent { amount, .. } => Some(*amount),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            spent,
+            [100],
+            "the full-gauge attack plays once, in the last B"
+        );
+    }
+    assert_eq!(named.hashes, none.hashes, "the same hash every tick");
+    let first = named.seen.iter().zip(&none.seen).position(|(a, b)| a != b);
+    assert_eq!(
+        first.map(|i| (i, &named.seen[i], &none.seen[i])),
+        None,
+        "the same allocations every tick"
+    );
+    assert_eq!(named.seen.len(), none.seen.len());
+    let zero = "Allocs { allocs: 0, reallocs: 0, frees: 0 }";
+    let idle = &named.seen[named.seen.len() - 120..];
     assert!(
         idle.iter().all(|c| c == zero),
         "an idle tick allocates nothing: {:?}",
