@@ -292,6 +292,25 @@ fn segment_hook(
     }
 }
 
+/// The hooks a landed hit runs once it has resolved, behind one test of the two flags so that a run
+/// naming neither pays one branch: the accent's spin ring and the segment burst. Cold.
+#[inline(never)]
+fn hit_hooks(
+    stage: &World,
+    s: &mut State,
+    w: &Swing,
+    me: PlayerIdx,
+    at: crate::fixed::Point,
+    events: &mut Vec<DomainEvent>,
+) {
+    if stage.has_accent {
+        spin_hook(stage, s, w, me, events);
+    }
+    if stage.has_segments {
+        segment_hook(stage, s, w, me, at, events);
+    }
+}
+
 /// The boss, its parts and the enemies, in entity-ID order. An invulnerable boss shields its
 /// parts, as it does from orbs.
 pub(super) fn hit_enemy_side(
@@ -330,11 +349,8 @@ pub(super) fn hit_enemy_side(
                         knockdown_fill(stage, s, w, Who::Boss, events);
                     }
                 }
-                if stage.has_accent {
-                    spin_hook(stage, s, w, me, events);
-                }
-                if stage.has_segments {
-                    segment_hook(stage, s, w, me, at, events);
+                if stage.has_accent | stage.has_segments {
+                    hit_hooks(stage, s, w, me, at, events);
                 }
             }
             let parts = s.boss.as_ref().map_or(0, |b| b.parts.len());
@@ -370,12 +386,9 @@ pub(super) fn hit_enemy_side(
                             knockdown_fill(stage, s, w, Who::BossPart(i), events);
                         }
                     }
-                    if stage.has_accent {
-                        spin_hook(stage, s, w, me, events);
-                    }
-                    if stage.has_segments {
+                    if stage.has_accent | stage.has_segments {
                         let at = s.at(Who::BossPart(i));
-                        segment_hook(stage, s, w, me, at, events);
+                        hit_hooks(stage, s, w, me, at, events);
                     }
                 }
             }
@@ -502,11 +515,8 @@ pub(super) fn hit_enemy_side(
             {
                 flinch_by(stage, s, me, i, w, events);
             }
-            if stage.has_accent {
-                spin_hook(stage, s, w, me, events);
-            }
-            if stage.has_segments {
-                segment_hook(stage, s, w, me, at, events);
+            if stage.has_accent | stage.has_segments {
+                hit_hooks(stage, s, w, me, at, events);
             }
         }
     }
