@@ -1265,7 +1265,9 @@ fn a_running_combo_is_not_restarted_and_a_continued_step_starts_nothing() {
     r.walk("AAAAAB", 40);
     assert_eq!(r.window().1, 1, "the window opened mid-combo");
     assert_eq!(combo_of(&mut r, 0).1, 6, "the combo is where it was");
-    r.idle(60);
+    // The B runs 73 ticks (it ran 48) and its 36-tick window follows: 85 idle ticks leave the
+    // 16 ticks of margin that 60 left past the old 84.
+    r.idle(85);
     assert_eq!(combo_of(&mut r, 0).1, 0, "the combo ended");
     r.steps.clear();
     r.walk("A", 0);
@@ -1631,7 +1633,8 @@ fn every_kind_of_step_takes_the_encore_speed() {
     r.walk("AA", 0);
     r.tick(idle_input());
     r.tick(press(false));
-    for _ in 0..5 {
+    // The AAA wind-up is 9 ticks (it was 6): the button is held 3 ticks longer to reach the charge.
+    for _ in 0..8 {
         r.tick(press(false));
     }
     assert!(st(&mut r.e).players[ME].combo.charge.is_some(), "charging");

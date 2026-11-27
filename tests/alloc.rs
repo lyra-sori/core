@@ -243,6 +243,9 @@ pub(crate) const BENCH_TICK_ALLOCS: [(&str, Allocs); 8] = [
 /// run holds, not tick cost: every steady tick stays at 0.
 /// Then up by one each, once: the run's `status_bursts` queue reserves its buffer at load, so a build and a clone allocate it: `rollback` 340 -> 341,
 /// `rollback_equip` 454 -> 455, `rollback_combat` 332 -> 333, `rollback_combat_3p` 346 -> 347; no steady tick or bench tick moves.
+/// Then with the Sword's steps 1.5 times as long (the bench cases' peak ticks moved, so the saved engines hold other
+/// enemies and zones): `rollback` 341/15 -> 342/17 (allocs/reallocs), `rollback_equip` reallocs 23 -> 24,
+/// `rollback_combat_3p` reallocs 11 -> 10; no steady tick or bench tick moves.
 /// `worst_tick_status`, `status_save_full` and `status_resave_full` (`benches/worst_tick_status.rs`) are new
 /// rows. The tick is (0, 0, 0): a tick with the stores and the queue full leaves the buffers alone.
 /// `status_save_full` is one `Engine::clone` into an empty ring, 345 allocs and 8 reallocs; the queue
@@ -250,10 +253,10 @@ pub(crate) const BENCH_TICK_ALLOCS: [(&str, Allocs); 8] = [
 /// (0, 0, 0): a reused slot keeps every buffer, the queue's included.
 pub(crate) const PARTY_BENCH_ALLOCS: [(&str, Allocs); 8] = [
     ("worst_tick_3p", pin(0, 0, 0)),
-    ("rollback", pin(341, 15, 0)),
-    ("rollback_equip", pin(455, 23, 111)),
+    ("rollback", pin(342, 17, 0)),
+    ("rollback_equip", pin(455, 24, 111)),
     ("rollback_combat", pin(333, 11, 0)),
-    ("rollback_combat_3p", pin(347, 11, 0)),
+    ("rollback_combat_3p", pin(347, 10, 0)),
     ("worst_tick_status", pin(0, 0, 0)),
     ("status_save_full", pin(345, 8, 0)),
     ("status_resave_full", pin(0, 0, 0)),
@@ -828,7 +831,7 @@ fn a_run_with_size_stacks_allocates_nothing_after_load() {
 
 /// The first flinch of a process allocates nothing: the shared `flinch` ID is built when the
 /// engine is (not on the first flinch, in the middle of a steady tick). The `time_limit` bench
-/// case's first flinch is on tick 54. Run it alone (`-- --exact`) to see it: another test that
+/// case's first flinch is on tick 53. Run it alone (`-- --exact`) to see it: another test that
 /// flinches first in the same process hides it.
 #[test]
 fn the_first_flinch_of_a_fresh_process_allocates_nothing() {
@@ -844,7 +847,7 @@ fn the_first_flinch_of_a_fresh_process_allocates_nothing() {
         let flinched = e.events().iter().any(|ev| {
             matches!(ev, DomainEvent::StatusApplied { status, .. } if status.as_str() == "flinch")
         });
-        if flinched && tick >= 54 {
+        if flinched && tick >= 53 {
             assert_eq!(counts, pin(0, 0, 0), "tick {tick}, the first flinch");
             return;
         }
