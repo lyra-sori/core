@@ -388,17 +388,10 @@ pub(super) fn grant_gauges(
         return Vec::new();
     };
     let gauge_of = |s: &crate::expertise::Style, taken: usize| {
-        let places = crate::expertise::style_levels(s)
-            .into_iter()
-            .take(taken)
-            .filter_map(|(_, o)| o.map(|o| o.kinds.as_slice()));
-        std::iter::once(s.kinds.as_slice())
-            .chain(places)
-            .flatten()
-            .find_map(|k| match k {
-                StyleKind::Gauge(g) => Some(clamped(g)),
-                _ => None,
-            })
+        path_kinds(s, taken).find_map(|k| match k {
+            StyleKind::Gauge(g) => Some(clamped(g)),
+            _ => None,
+        })
     };
     let mut out = Vec::new();
     for style in &expertise.styles {
