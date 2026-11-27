@@ -82,3 +82,30 @@ fn play(s: &mut State, me: PlayerIdx, reach_px: u16, kind: Kind, ticks: u16) {
         *src = source;
     }
 }
+
+/// The percent the attack song adds to every attack `owner` starts: nothing yet.
+pub(in crate::sim) fn attack_pct(
+    _world: &World,
+    _s: &State,
+    _owner: crate::sim::entity::Who,
+    _me: PlayerIdx,
+) -> u32 {
+    0
+}
+
+/// The percent the speed song adds to `me`'s attack speed: nothing yet.
+pub(super) fn speed_pct(_world: &World, _s: &State, _me: PlayerIdx) -> u32 {
+    0
+}
+
+/// One tick of `me`'s timers: nothing yet.
+pub(super) fn songs_tick(
+    _world: &World,
+    _s: &mut State,
+    _me: PlayerIdx,
+    _events: &mut Vec<crate::event::DomainEvent>,
+) {
+}
+
+/// A down ends `me`'s own songs: nothing yet.
+pub(super) fn songs_clear(_s: &mut State, _me: PlayerIdx) {}

@@ -244,3 +244,232 @@ fn only_the_ally_in_reach_of_three_hears_it() {
     assert_eq!(timers_of(&mut r, 2), (0, 0, 0));
     assert_eq!(timers_of(&mut r, 0), (600, 0, 0));
 }
+
+// ---- C. Effects ----
+
+/// One tick that leaves every player's hit points as the test set them (the rig's own tick tops
+/// them up).
+fn bare_tick(r: &mut Rig, input: Input) {
+    r.place();
+    r.e.step(&[input, Input::default(), Input::default()]);
+    r.ticks += 1;
+    for ev in r.e.events() {
+        r.log.push((r.ticks, ev.clone()));
+    }
+}
+
+fn set_timers(r: &mut Rig, i: u8, timers: (u16, u16, u16), source: u8) {
+    let c = &mut st(&mut r.e).players[slot(i)].combat;
+    c.song_attack_ticks = timers.0;
+    c.song_speed_ticks = timers.1;
+    c.song_regen_ticks = timers.2;
+    (
+        c.song_attack_source,
+        c.song_speed_source,
+        c.song_regen_source,
+    ) = (source, source, source);
+}
+
+/// The hit points the foe loses to the first main press, with the attack timer at `timer`.
+fn first_hit(timer: u16) -> u64 {
+    let mut r = songs_rig(1);
+    r.at = vec![REACH];
+    set_timers(&mut r, 0, (timer, 0, 0), 0);
+    r.walk("A", 40);
+    r.dealt
+}
+
+#[test]
+fn the_attack_song_raises_every_hit_the_receiver_starts() {
+    let plain = first_hit(0);
+    assert!(plain > 0);
+    assert_eq!(first_hit(600), plain + plain * 20 / 100);
+}
+
+#[test]
+fn the_attack_song_is_read_when_the_run_starts() {
+    // A timer of 1 is still up at the press that starts the run; the run keeps it.
+    let plain = first_hit(0);
+    let mut r = songs_rig(1);
+    r.at = vec![REACH];
+    r.tick(Input::default());
+    set_timers(&mut r, 0, (2, 0, 0), 0);
+    r.tick(press(false));
+    r.idle(60);
+    assert_eq!(r.dealt, plain + plain * 20 / 100);
+}
+
+/// The speed of the combo run the first press starts, with the speed timer at `timer`.
+fn first_run_speed(timer: u16, cap: Option<u32>) -> u32 {
+    let mut r = songs_rig(1);
+    set_timers(&mut r, 0, (0, timer, 0), 0);
+    if let Some(cap) = cap {
+        st(&mut r.e).max_attack_speed_pct = cap;
+    }
+    r.tick(Input::default());
+    r.tick(press(false));
+    for _ in 0..10 {
+        if let Some(x) = st(&mut r.e)
+            .runs
+            .iter()
+            .find(|x| x.slot == crate::sim::player::COMBO_SLOT)
+        {
+            return x.speed_pct;
+        }
+        r.tick(Input::default());
+    }
+    panic!("no combo run");
+}
+
+#[test]
+fn the_speed_song_adds_to_the_attack_speed_under_the_cap() {
+    let plain = first_run_speed(0, None);
+    assert_eq!(first_run_speed(600, None), plain + 15);
+    assert_eq!(first_run_speed(600, Some(10)), 10);
+    assert_eq!(first_run_speed(0, Some(10)), plain.min(10));
+}
+
+/// Plays `ticks` bare ticks and returns the hit points after each.
+fn hp_over(r: &mut Rig, i: u8, ticks: u32) -> Vec<u32> {
+    (0..ticks)
+        .map(|_| {
+            bare_tick(r, Input::default());
+            st(&mut r.e).players[slot(i)].hp
+        })
+        .collect()
+}
+
+fn healed(r: &Rig) -> Vec<(EntityId, u32, Option<EntityId>)> {
+    r.log
+        .iter()
+        .filter_map(|(_, e)| match e {
+            DomainEvent::Healed {
+                target,
+                amount,
+                source,
+            } => Some((*target, *amount, *source)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn hurt(r: &mut Rig, i: u8, hp: u32, max: u32) {
+    let p = &mut st(&mut r.e).players[slot(i)];
+    p.hp = hp;
+    p.max_hp = max;
+}
+
+#[test]
+fn the_regen_song_heals_a_percent_of_the_most_a_second() {
+    let mut r = songs_rig(1);
+    hurt(&mut r, 0, 100, 200);
+    set_timers(&mut r, 0, (0, 0, 120), 0);
+    let hp = hp_over(&mut r, 0, 130);
+    let id = st(&mut r.e).players.id(ME);
+    assert_eq!(hp.last(), Some(&104), "two pulses of 2");
+    let steps: Vec<u32> = hp.windows(2).map(|w| w[1] - w[0]).collect();
+    assert_eq!(steps.iter().filter(|d| **d == 2).count(), 2);
+    assert_eq!(steps.iter().filter(|d| **d == 0).count(), 127);
+    assert_eq!(healed(&r), vec![(id, 2, Some(id)), (id, 2, Some(id))]);
+}
+
+#[test]
+fn the_regen_song_heals_at_least_one_and_never_past_the_most() {
+    let mut r = songs_rig(1);
+    hurt(&mut r, 0, 10, 50);
+    set_timers(&mut r, 0, (0, 0, 120), 0);
+    assert_eq!(
+        hp_over(&mut r, 0, 130).last(),
+        Some(&12),
+        "1 a pulse at max 50"
+    );
+    let mut r = songs_rig(1);
+    hurt(&mut r, 0, 199, 200);
+    set_timers(&mut r, 0, (0, 0, 120), 0);
+    assert_eq!(hp_over(&mut r, 0, 130).last(), Some(&200));
+    assert_eq!(
+        healed(&r).len(),
+        1,
+        "the second pulse is at full hit points"
+    );
+    assert_eq!(healed(&r)[0].1, 1);
+}
+
+#[test]
+fn the_regen_song_names_its_singer_and_skips_a_downed_receiver() {
+    let mut r = songs_rig(2);
+    hurt(&mut r, 1, 100, 200);
+    set_timers(&mut r, 1, (0, 0, 120), 0);
+    hp_over(&mut r, 1, 130);
+    let (a, b) = {
+        let s = st(&mut r.e);
+        (s.players.id(slot(0)), s.players.id(slot(1)))
+    };
+    assert_eq!(healed(&r), vec![(b, 2, Some(a)), (b, 2, Some(a))]);
+    let mut r = songs_rig(2);
+    hurt(&mut r, 1, 0, 200);
+    set_timers(&mut r, 1, (0, 0, 120), 0);
+    assert_eq!(hp_over(&mut r, 1, 130).last(), Some(&0));
+    assert!(healed(&r).is_empty());
+}
+
+#[test]
+fn a_timer_counts_down_and_clears_its_source_at_zero() {
+    let mut r = songs_rig(2);
+    set_timers(&mut r, 1, (3, 2, 1), 1);
+    bare_tick(&mut r, Input::default());
+    assert_eq!(timers_of(&mut r, 1), (2, 1, 0));
+    assert_eq!(sources_of(&mut r, 1), (1, 1, 0));
+    bare_tick(&mut r, Input::default());
+    assert_eq!(timers_of(&mut r, 1), (1, 0, 0));
+    assert_eq!(sources_of(&mut r, 1), (1, 0, 0));
+    bare_tick(&mut r, Input::default());
+    assert_eq!(timers_of(&mut r, 1), (0, 0, 0));
+    assert_eq!(sources_of(&mut r, 1), (0, 0, 0));
+}
+
+#[test]
+fn only_the_receivers_own_runs_read_the_attack_song() {
+    let mut r = songs_rig(2);
+    set_timers(&mut r, 1, (600, 0, 0), 0);
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules")
+    };
+    use crate::sim::entity::Who;
+    use crate::sim::player::attack_pct;
+    assert_eq!(attack_pct(world, state, Who::Player(slot(1)), slot(1)), 20);
+    assert_eq!(attack_pct(world, state, Who::Player(slot(0)), slot(0)), 0);
+    assert_eq!(attack_pct(world, state, Who::Enemy(0), slot(1)), 0);
+}
+
+// ---- G. Down ----
+
+#[test]
+fn a_down_ends_the_players_own_timers_and_keeps_the_ones_it_set() {
+    let mut r = songs_rig(2);
+    set_timers(&mut r, 0, (50, 60, 70), 1);
+    set_timers(&mut r, 1, (50, 60, 70), 0);
+    hurt(&mut r, 0, 0, 200);
+    bare_tick(&mut r, Input::default());
+    assert_eq!(timers_of(&mut r, 0), (0, 0, 0));
+    assert_eq!(sources_of(&mut r, 0), (0, 0, 0));
+    assert_eq!(timers_of(&mut r, 1), (49, 59, 69));
+    assert_eq!(sources_of(&mut r, 1), (0, 0, 0));
+    hurt(&mut r, 0, 100, 200);
+    bare_tick(&mut r, Input::default());
+    assert_eq!(timers_of(&mut r, 0), (0, 0, 0), "a stand holds none");
+}
+
+#[test]
+fn a_standing_player_keeps_its_timers_and_a_songless_world_never_clears() {
+    let mut r = songs_rig(1);
+    set_timers(&mut r, 0, (50, 60, 70), 0);
+    bare_tick(&mut r, Input::default());
+    assert_eq!(timers_of(&mut r, 0), (49, 59, 69));
+    let mut none = rig_party(&Setup::new(Vec::new()), 1, 1);
+    none.at = vec![FAR];
+    set_timers(&mut none, 0, (50, 60, 70), 0);
+    hurt(&mut none, 0, 0, 200);
+    bare_tick(&mut none, Input::default());
+    assert_eq!(timers_of(&mut none, 0), (50, 60, 70));
+}
