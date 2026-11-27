@@ -394,6 +394,10 @@ fn play(content: &crate::run_content::RunContent, case: Case) -> Played {
         if let Some(g) = st(&mut r.e).players.career_mut(me).expertise.as_mut() {
             g.path = vec![0; 3].into_iter().collect();
         }
+        // The spirit's level 2 holds for the run (a direct write, alike in both runs).
+        let c = &mut st(&mut r.e).players[me].combat;
+        c.spirit_level = 2;
+        c.spirit_decay = 1200;
     }
     let mut hashes = Vec::new();
     let mut parts = Vec::new();
@@ -558,5 +562,100 @@ fn a_savepoint_of_a_run_naming_the_cycle_restores_it() {
         a.tick(Input::default());
         b.tick(Input::default());
         assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
+    }
+}
+
+// ---- The repeat's element ----
+
+fn spirit_with(entry: Value) -> Value {
+    json!({ "type": "spirit", "decay_ticks": 1200, "levels": [
+        [], [{ "type": "smash_repeat", "repeats": [entry] }], []] })
+}
+
+fn spirit_of(mut v: Value) -> crate::expertise::Spirit {
+    v.as_object_mut().unwrap().remove("type");
+    serde_json::from_value(v).expect("a spirit")
+}
+
+/// The clone at the fold carries `element`; a later spirit restating `smash_repeat` at the
+/// index without it has none; one listing only `damage_pct` leaves it.
+#[test]
+fn the_fold_carries_the_repeat_element() {
+    use crate::expertise::RepeatElement;
+    use crate::sim::world::{SpiritGrant, spirit_fold};
+    let next = json!({ "after_ticks": 20, "repeat_pct": 20, "element": "next" });
+    let plain = json!({ "after_ticks": 20, "repeat_pct": 20 });
+    let fold = |spirits: &[Value]| {
+        let mut g = SpiritGrant::none();
+        for v in spirits {
+            spirit_fold(&mut g, &spirit_of(v.clone()));
+        }
+        g
+    };
+    let g = fold(&[spirit_with(next.clone())]);
+    assert_eq!(
+        g.levels[1].smash_repeat[0].element,
+        Some(RepeatElement::Next)
+    );
+    assert_eq!(g.levels[0].smash_repeat.len(), 0);
+    let g = fold(&[spirit_with(next.clone()), spirit_with(plain.clone())]);
+    assert_eq!(
+        g.levels[1].smash_repeat[0].element, None,
+        "restated without it"
+    );
+    let only = json!({ "type": "spirit", "decay_ticks": 1200, "levels": [
+        [], [{ "type": "damage_pct", "pct": 10 }]] });
+    let g = fold(&[spirit_with(next), only]);
+    assert_eq!(
+        g.levels[1].smash_repeat[0].element,
+        Some(RepeatElement::Next)
+    );
+}
+
+fn repeat_setups() -> (Setup, Setup) {
+    let named = Setup::new(vec![
+        gauge(),
+        spirit_with(json!({ "after_ticks": 20, "repeat_pct": 20, "element": "next" })),
+    ])
+    .unchecked();
+    let bare = Setup::new(vec![
+        gauge(),
+        spirit_with(json!({ "after_ticks": 20, "repeat_pct": 20 })),
+    ])
+    .unchecked();
+    (named, bare)
+}
+
+/// A spirit repeat naming `element` plays as the same repeat naming none, on a weapon with and
+/// without the cycle: the same events (the repeat fires), hashes, streams; the cycle row stays 0.
+/// Passes at once: nothing reads the element.
+#[test]
+fn a_repeat_naming_the_element_plays_as_one_naming_none() {
+    let (named, bare) = repeat_setups();
+    let named = content_with_cycle(&named, &CYCLE);
+    let bare = bare.content();
+    let no_repeat = json!({ "type": "spirit", "decay_ticks": 1200, "levels": [
+        [], [{ "type": "damage_pct", "pct": 1 }], []] });
+    let no_repeat = Setup::new(vec![gauge(), no_repeat]).unchecked().content();
+    for case in [Case::Plain, Case::Downed, Case::Revived, Case::Out] {
+        let none = play(&no_repeat, case);
+        let base = play(&bare, case);
+        let dormant = play(&named, case);
+        let hits = |p: &Played| {
+            p.log
+                .iter()
+                .filter(|(_, e)| matches!(e, DomainEvent::Hit { .. }))
+                .count()
+        };
+        // The repeat fires: the same script with the spirit's level 2 holding no repeat lands fewer
+        // hits.
+        assert!(hits(&base) > hits(&none), "{case:?}: the repeat fires");
+        assert_eq!(hits(&dormant), hits(&base), "{case:?}");
+        assert_eq!(dormant.log, base.log, "{case:?}");
+        assert_eq!(dormant.parts, base.parts, "{case:?}");
+        assert_eq!(dormant.hashes, base.hashes, "{case:?}");
+        assert_eq!(dormant.hash, base.hash, "{case:?}");
+        assert_eq!(dormant.rng, base.rng, "{case:?}");
+        assert_eq!(dormant.trouble, base.trouble, "{case:?}");
     }
 }
