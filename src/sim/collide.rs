@@ -297,6 +297,13 @@ pub(super) fn damage(
             _ => !dead,
         };
         if stands && stage.has_status_table && b.friendly && !State::is_ally(target) {
+            if stage.has_marks {
+                if super::player::last_press_smash(&s.players[me].combo) {
+                    super::status_bursts::detonate(stage, s, me, &b, target, false, events);
+                } else {
+                    super::status_bursts::mark_hit(stage, s, me, b.owner, target, dealt, events);
+                }
+            }
             apply_rows(stage, s, me, b.owner, target, dealt, events);
         }
         if !s.players[me].runes.is_empty() {

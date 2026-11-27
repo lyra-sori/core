@@ -9,6 +9,7 @@ use super::world::status_table::{ELITE, REGULAR};
 use super::{Shot, World, overlaps};
 use crate::event::DomainEvent;
 use crate::fixed::Fx;
+use crate::id::{EntityId, PlayerIdx};
 use crate::limits::{
     MAX_BURST_SPREAD_COUNT, MAX_PCT, MAX_PENDING_BURSTS, MAX_STATUS_POWER, MAX_STATUS_STACKS,
 };
@@ -64,6 +65,33 @@ pub(super) fn queue_death_bursts(stage: &World, s: &mut State, i: usize) {
             s.status_bursts.push(entry);
         }
     }
+}
+
+/// Marks the enemy a normal friendly combo hit of player `me` left standing: one stack of the mark
+/// row, to the applier's cap, `power` the damage the hit dealt.
+pub(super) fn mark_hit(
+    _stage: &World,
+    _s: &mut State,
+    _me: PlayerIdx,
+    _owner: EntityId,
+    _target: Who,
+    _power: u32,
+    _events: &mut Vec<DomainEvent>,
+) {
+}
+
+/// A smash hit of player `me` on `target`, which it left standing: consumes every stack of the mark
+/// row and bursts. `shot` is the hit's `Shot`, `vs_held` whether the foe held the `vs_status` row
+/// before the hit.
+pub(super) fn detonate(
+    _stage: &World,
+    _s: &mut State,
+    _me: PlayerIdx,
+    _shot: &Shot,
+    _target: Who,
+    _vs_held: bool,
+    _events: &mut Vec<DomainEvent>,
+) {
 }
 
 /// The spread's fixed pick array: the savepoint decoder's bound, as a length.
