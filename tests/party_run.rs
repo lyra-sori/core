@@ -885,8 +885,10 @@ fn the_party_promises_name_what_a_run_misses() {
         joined.contains("tick 600") || joined.contains("Running"),
         "{joined}"
     );
-    // A run that fails early is no Running run: join_two (1, 1) ends Failed before 3000 ticks.
-    let failed = play(party_case("join_two", 2, 6));
+    // A run that fails early is no Running run: join_two (1, 11), the first pair of worlds and bots
+    // 1 to 20 (world first) that does, ends Failed at tick 2164 (the pair (2, 6) did, before the
+    // Sword's steps ran 1.5 times as long).
+    let failed = play(party_case("join_two", 1, 11));
     assert_ne!(failed.ticks, 3000, "the run this test needs fails early");
     let miss = party_promise_miss("join_two", &failed).expect("not Running at 3000");
     assert!(miss.contains("Running at 3000"), "{miss}");
