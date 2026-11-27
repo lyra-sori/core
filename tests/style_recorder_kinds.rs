@@ -45,6 +45,12 @@ fn stored() -> Value {
         "counter_lull": true, "song_pct": 50, "with_full_gauge": true })
 }
 
+/// A stored finisher naming neither unbuilt field nor a song.
+fn stored_bare() -> Value {
+    json!({ "type": "stored_finisher",
+        "step": ["main","main","main","main","main","smash"], "slots": 2 })
+}
+
 fn gauge() -> Value {
     json!({ "type": "gauge", "max": 100, "per_step": 100, "step_cap": 100,
         "spend": { "type": "full_smash",
@@ -539,7 +545,9 @@ fn the_beat_names_ship_and_the_song_and_spin_names_do_not() {
         ("beat", true),
         ("accent", true),
         ("combo_tempo_pct.on_beat_only", true),
-        ("stored_finisher", false),
+        ("stored_finisher", true),
+        ("stored_finisher.counter_lull", false),
+        ("stored_finisher.with_full_gauge", false),
         ("beat.song_ticks", false),
         ("beat.song_below", false),
         ("accent.spin", false),
@@ -568,9 +576,17 @@ fn a_pack_naming_an_unbuilt_effect_or_kind_is_refused_at_its_path() {
             "the effect spin is not built yet",
         ),
         (
-            vec![gauge(), stored_plain()],
-            "[1]",
-            "the kind stored_finisher is not built yet",
+            vec![gauge(), with(stored_plain(), "counter_lull", json!(true))],
+            "[1].counter_lull",
+            "the field counter_lull is not built yet",
+        ),
+        (
+            vec![
+                gauge(),
+                with(stored_plain(), "with_full_gauge", json!(true)),
+            ],
+            "[1].with_full_gauge",
+            "the field with_full_gauge is not built yet",
         ),
     ];
     for (kinds, tail, message) in cases {
@@ -605,6 +621,21 @@ fn the_guard_names_the_song_effects_and_the_spin_at_their_effects() {
         located(accent()),
         [(DormantName::AccentSpin, ".effects[0]".to_owned())]
     );
+    let named = |tag: &str| *DormantName::ALL.iter().find(|n| n.tag() == tag).unwrap();
+    assert_eq!(
+        located(stored()),
+        [
+            (
+                named("stored_finisher.counter_lull"),
+                ".counter_lull".to_owned()
+            ),
+            (
+                named("stored_finisher.with_full_gauge"),
+                ".with_full_gauge".to_owned()
+            ),
+        ]
+    );
+    assert!(located(stored_bare()).is_empty(), "the kind ships");
     assert!(located(beat_plain()).is_empty());
     assert!(located(with(accent(), "effects", json!([]))).is_empty());
     assert!(
@@ -631,6 +662,22 @@ fn a_beat_an_accent_and_on_beat_only_load_when_they_name_no_song_or_spin() {
         let issues = pack_issues(&hammer_pack(kinds));
         assert!(issues.is_empty(), "{issues:?}");
     }
+}
+
+/// A plain stored finisher loads at `sim_version` 2 on a step the base tree has, and
+/// `sim_version` 1 still refuses it.
+#[test]
+fn a_plain_stored_finisher_loads_and_sim_version_1_refuses_it() {
+    let issues = pack_issues(&hammer_pack(vec![stored_bare()]));
+    assert!(issues.is_empty(), "{issues:?}");
+    valid(&alone(stored_bare()));
+    let issues = issues_of(&alone(stored_bare()), 1);
+    assert!(
+        issues
+            .iter()
+            .any(|(_, m)| m.contains("kinds need sim_version 2")),
+        "{issues:?}"
+    );
 }
 
 #[test]
