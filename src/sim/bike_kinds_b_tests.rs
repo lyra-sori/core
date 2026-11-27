@@ -231,6 +231,10 @@ struct Played {
     hash: u64,
     rng: String,
     parts: Vec<Vec<DomainEvent>>,
+    /// Player 0's `(hp, down_ticks, out)` after the case's trouble.
+    trouble: (u32, u32, bool),
+    /// The grants the world held while it played: `(ride, bonus at player 0)`.
+    grants: (bool, bool),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -254,6 +258,17 @@ fn play(setup: &Setup, case: Case) -> Played {
     }
     let mut hashes = Vec::new();
     let mut parts = Vec::new();
+    let mut trouble = (0, 0, false);
+    let mut grants = (true, true);
+    let held = |r: &mut Rig| {
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        (
+            world.ride().is_some(),
+            world.ride_bonus_of(state, ME).is_some(),
+        )
+    };
     let empty = |r: &mut Rig| {
         for i in 0..2 {
             let p = &st(&mut r.e).players[slot(i)];
@@ -278,9 +293,15 @@ fn play(setup: &Setup, case: Case) -> Played {
                     st(&mut r.e).players[ME].hp = 0;
                     r.tick(Input::default());
                     if matches!(case, Case::Revived) {
-                        r.idle(40);
-                        st(&mut r.e).players[ME].hp = 1_000_000;
-                        r.idle(1);
+                        // The second player holds interact beside the downed one until it is up.
+                        let held = Input {
+                            interact: true,
+                            ..Input::default()
+                        };
+                        for _ in 0..=crate::sim::state::REVIVE_HOLD_TICKS {
+                            r.tick_who(&[1], held);
+                        }
+                        r.idle(5);
                     }
                 }
                 Case::Out => {
@@ -289,6 +310,9 @@ fn play(setup: &Setup, case: Case) -> Played {
                     r.tick(Input::default());
                 }
             }
+            let p = &st(&mut r.e).players[ME];
+            trouble = (p.hp, p.down_ticks, p.out);
+            grants = held(&mut r);
             empty(&mut r);
         }
     }
@@ -301,7 +325,14 @@ fn play(setup: &Setup, case: Case) -> Played {
     empty(&mut r);
     hashes.push(r.e.state_hash());
     parts.push(r.log[from..].iter().map(|(_, e)| e.clone()).collect());
+    let grants = {
+        let now = held(&mut r);
+        assert_eq!(now, grants, "the grants stand to the end of the script");
+        now
+    };
     Played {
+        trouble,
+        grants,
         hash: r.e.state_hash(),
         hashes,
         parts,
@@ -338,6 +369,25 @@ fn a_run_naming_the_ride_plays_as_one_naming_none() {
         );
         assert_eq!(dormant.hash, base.hash, "{case:?}: the same final hash");
         assert_eq!(dormant.rng, base.rng, "{case:?}: the same streams");
+        // The dormant paths ran: the named world held both grants (at the downed player's slot
+        // too) while it played, the baseline none, and the case's trouble really happened.
+        assert_eq!(dormant.grants, (true, true), "{case:?}");
+        assert_eq!(base.grants, (false, false), "{case:?}");
+        assert_eq!(dormant.trouble, base.trouble, "{case:?}");
+        let (hp, down_ticks, out) = dormant.trouble;
+        match case {
+            Case::Plain => assert!(hp > 0 && down_ticks == 0 && !out),
+            Case::Downed => assert_eq!((hp, out), (0, false), "downed"),
+            Case::Revived => assert!(
+                hp > 0 && down_ticks == 0 && !out,
+                "revived {:?}",
+                dormant.trouble
+            ),
+            Case::Out => assert_eq!((hp, out), (0, true), "out"),
+        }
+        if matches!(case, Case::Downed) {
+            assert_eq!(down_ticks, 1, "downed one tick ago");
+        }
     }
     // The named world holds both grants at a downed player's slot too.
     let mut r = rig_party(&path_setup(), 1, 2);

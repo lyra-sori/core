@@ -5,7 +5,7 @@
 //! ships and the views. Test code only: the numbers are test values.
 
 use serde_json::{Value, json};
-use stella_rain_core::expertise::{DormantName, Expertise, StyleKind};
+use stella_rain_core::expertise::{DormantName, Expertise, StyleKind, StyleKindName};
 use stella_rain_core::pack::{Pack, PackError};
 use stella_rain_core::validate::Error;
 use stella_rain_core::version::Versions;
@@ -195,6 +195,17 @@ fn the_schema_names_the_bounds() {
             .len(),
         2
     );
+}
+
+/// The kinds this part added keep their places: `segment_burst` is still the 31st and
+/// `mark_spread` the one before it. The kinds named after them (the ride's) only add to the end,
+/// so the total moved from 31 to 32 and the count itself is pinned beside them, in
+/// `style_bike_kinds_b`.
+#[test]
+fn the_newest_kind_of_this_part_is_still_where_it_was() {
+    let tags: Vec<&str> = StyleKindName::ALL.iter().map(|n| n.tag()).collect();
+    assert_eq!(tags[30], "segment_burst");
+    assert_eq!(tags[29], "mark_spread");
 }
 
 // ---- The gauge's ram fill ----

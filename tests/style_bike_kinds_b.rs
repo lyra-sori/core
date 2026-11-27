@@ -383,6 +383,34 @@ fn the_rams_rate_is_held_to_the_rides_own_ticks() {
     ride_valid(ride_with(&["ram", "rate_ticks"], json!(1)));
 }
 
+/// A ride whose own length is out of range is held against the schema's 360 instead, so the rate
+/// has one reading at every edge.
+#[test]
+fn the_rams_rate_at_the_edges_of_the_rides_length() {
+    for ticks in [361, 0] {
+        let mut r = ride_with(&["ticks"], json!(ticks));
+        r["ram"]["rate_ticks"] = json!(361);
+        ride_refused(r, ".ram.rate_ticks", "1 to 360 (found 361)");
+    }
+    // The longest ride may pulse as seldom as once: no issue at the rate.
+    let mut r = ride_with(&["ticks"], json!(360));
+    r["ram"]["rate_ticks"] = json!(360);
+    let issues = weapon_issues(r.clone(), 2);
+    assert!(
+        !issues.iter().any(|(p, _)| p.ends_with(".ram.rate_ticks")),
+        "{issues:?}"
+    );
+    ride_valid(r);
+    // One past it is refused against the ride's own length.
+    let mut r = ride_with(&["ticks"], json!(360));
+    r["ram"]["rate_ticks"] = json!(361);
+    ride_refused(
+        r,
+        ".ram.rate_ticks",
+        "1 to the ride's ticks 360 (found 361)",
+    );
+}
+
 #[test]
 fn the_ends_are_each_named_once_and_the_list_may_be_empty() {
     ride_valid(ride_with(&["ends_on"], json!(["stun"])));
@@ -863,4 +891,172 @@ fn the_ram_bonus_may_not_take_the_ram_past_the_cap() {
     );
     let pack = pack_with_ride(180, 30, [vec![bonus(0, 30, false)], vec![], vec![], vec![]]);
     assert_eq!(ride_check_issues(&pack), vec![]);
+}
+
+// ---- Allocations ----
+
+/// The Hammer run of `style_grants::build` with the expertise given and one foe within reach of
+/// the first swing (so a swing lands and fills the gauge).
+fn engine_with(expertise: Expertise) -> stella_rain_core::engine::Engine {
+    use crate::common::equip::{Parts, equipped_in};
+    use crate::common::*;
+    let near = START_Y - 4_000;
+    let mut w = wave(
+        1,
+        1,
+        0,
+        enemy(1_000_000, hold(START_X, near), json!([])),
+        START_X,
+        near,
+    );
+    w["expertise"] = json!({ "hit": 0, "kill": 10 });
+    let mut stage = armed(
+        stage_full(18_000, Some(far_boss()), vec![w], vec![]),
+        json!({ "preset": { "id": "giant_hammer" } }),
+    );
+    stage.sim_version = 2;
+    let parts = Parts {
+        expertise: Some(expertise),
+        expertise_points: 550,
+        ..Parts::default()
+    };
+    let file = json!({ "rarities": crate::common::rarities(), "rewards": [
+        { "id": "reach", "rarity": "common", "effect": "range_pct", "amount": 30, "limit": 2 }
+    ] });
+    let mut e = equipped_in(&stage, file, parts, &[], 1);
+    e.step(&[
+        crate::common::idle(),
+        Default::default(),
+        Default::default(),
+    ]);
+    e
+}
+
+/// A gauge that part-fills (20 a step, cap 20) so the script has a bar to fill.
+fn part_gauge() -> Value {
+    json!({ "type": "gauge", "max": 100, "per_step": 20, "step_cap": 20,
+        "spend": { "type": "full_smash",
+                   "attack": { "preset": { "id": "slash", "args": [] } } } })
+}
+
+struct Played {
+    /// The allocation counts and the state hash of every tick.
+    seen: Vec<String>,
+    hashes: Vec<u64>,
+    events: Vec<stella_rain_core::event::DomainEvent>,
+    levels: Vec<Value>,
+    path_len: usize,
+}
+
+/// Takes the four tree points, then plays AA, B, AAAAA and B, each press 40 ticks apart, and
+/// idles 120 ticks.
+fn play_script(levels: [Vec<Value>; 4]) -> Played {
+    use stella_rain_core::id::PlayerIdx;
+    use stella_rain_core::input::{EquipAction, Input};
+    let mut e = engine_with(hammer_expertise(levels));
+    let mut seen = Vec::new();
+    let mut hashes = Vec::new();
+    let mut views = Vec::new();
+    for _ in 0..4 {
+        let snap = e.snapshot();
+        let ready = serde_json::to_value(snap.players[0].tree_ready.as_ref().unwrap()).unwrap();
+        views.push(ready["kinds"][0].clone());
+        e.act(PlayerIdx::SOLO, EquipAction::TreePick { option: 0 })
+            .expect("a pick");
+    }
+    let events = std::cell::RefCell::new(Vec::new());
+    let mut tick = |e: &mut stella_rain_core::engine::Engine, input: Input| {
+        let counts = crate::alloc::counted3(|| {
+            e.step(&[input, Input::default(), Input::default()]);
+        });
+        seen.push(format!("{counts:?}"));
+        hashes.push(e.state_hash());
+        events.borrow_mut().extend(e.events().iter().cloned());
+    };
+    for _ in 0..80 {
+        tick(&mut e, Input::default());
+    }
+    events.borrow_mut().clear();
+    for presses in ["AA", "B", "AAAAA", "B"] {
+        for p in presses.chars() {
+            tick(
+                &mut e,
+                Input {
+                    main: p == 'A',
+                    smash: p == 'B',
+                    ..Input::default()
+                },
+            );
+            for _ in 0..40 {
+                tick(&mut e, Input::default());
+            }
+        }
+        for _ in 0..120 {
+            tick(&mut e, Input::default());
+        }
+    }
+    let snap = e.snapshot();
+    let view = snap.expertise.clone().expect("an expertise");
+    Played {
+        seen,
+        hashes,
+        events: events.into_inner(),
+        levels: views,
+        path_len: view.path.len(),
+    }
+}
+
+/// A tick after load of a run whose style names the ride bonus at every level allocates and
+/// frees as the same run naming none on every tick, and an idle tick nothing (T1b): no fold is
+/// read per tick. Both runs take all four tree points and play the same script, which lands hits
+/// and fills the gauge.
+#[test]
+fn a_run_naming_the_ride_allocates_as_one_naming_none() {
+    use stella_rain_core::event::DomainEvent;
+    // A first run warms what the process builds once, so neither measured run pays for it.
+    let _ = play_script([vec![part_gauge()], vec![], vec![], vec![]]);
+    let none = play_script([vec![part_gauge()], vec![], vec![], vec![]]);
+    let named = play_script([
+        vec![part_gauge(), bonus(50, 0, false)],
+        vec![bonus(0, 30, false)],
+        vec![bonus(20, 0, false)],
+        vec![bonus(0, 10, false)],
+    ]);
+    for run in [&none, &named] {
+        assert_eq!(run.path_len, 3, "the places were taken");
+        let hits = run
+            .events
+            .iter()
+            .filter(|e| matches!(e, DomainEvent::Hit { .. }))
+            .count();
+        assert!(hits > 0, "the script lands hits");
+        let filled = run
+            .events
+            .iter()
+            .filter(|e| matches!(e, DomainEvent::GaugeFilled { .. }))
+            .count();
+        assert_eq!(filled, 5, "the gauge fills a step at a time");
+    }
+    // The named run's levels carry the dormant kinds, the baseline's none.
+    assert_eq!(named.levels[0][1]["max_ticks_pct"], 50);
+    assert_eq!(named.levels[1][0]["ram_pct"], 30);
+    assert_eq!(named.levels[2][0]["max_ticks_pct"], 20);
+    assert_eq!(named.levels[3][0]["ram_pct"], 10);
+    assert_eq!(none.levels[0].as_array().map(Vec::len), Some(1));
+    assert_eq!(named.events, none.events, "the same events");
+    assert_eq!(named.hashes, none.hashes, "the same hash every tick");
+    let first = named.seen.iter().zip(&none.seen).position(|(a, b)| a != b);
+    assert_eq!(
+        first.map(|i| (i, &named.seen[i], &none.seen[i])),
+        None,
+        "the same allocations every tick"
+    );
+    assert_eq!(named.seen.len(), none.seen.len());
+    let zero = "Allocs { allocs: 0, reallocs: 0, frees: 0 }";
+    let idle = &named.seen[named.seen.len() - 120..];
+    assert!(
+        idle.iter().all(|c| c == zero),
+        "an idle tick allocates nothing: {:?}",
+        idle.iter().find(|c| *c != zero)
+    );
 }
