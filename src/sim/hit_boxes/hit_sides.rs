@@ -224,6 +224,35 @@ fn harvest_hook(
     }
 }
 
+/// The accent's spin ring: a player's own combo swing has just landed a hit (all of it resolved:
+/// damage, cull, harvest, fills, flinch) on a step that is an accent and has not rung yet. The
+/// step's ring bit is set before anything is dealt, so the ring's own hits and every later hit
+/// of the step ring nothing more. A rune's, a skill's, a zone's or a companion's swing, a
+/// downed or absent owner and a zero-damage swing start nothing. Cold: the caller has checked
+/// `World::has_accent`.
+#[inline(never)]
+fn spin_hook(
+    stage: &World,
+    s: &mut State,
+    w: &Swing,
+    me: PlayerIdx,
+    events: &mut Vec<DomainEvent>,
+) {
+    use crate::limits::{STEP_FLAG_ACCENT, STEP_FLAG_RING_DONE};
+    if !w.combo || w.damage == 0 || s.players.of_id(w.owner) != Some(me) || !s.players[me].is_up() {
+        return;
+    }
+    let flags = s.players[me].combat.step_flags;
+    if flags & STEP_FLAG_ACCENT == 0 || flags & STEP_FLAG_RING_DONE != 0 {
+        return;
+    }
+    if stage.accent_of(s, me).is_none_or(|a| a.spin.is_none()) {
+        return;
+    }
+    s.players[me].combat.step_flags |= STEP_FLAG_RING_DONE;
+    crate::sim::player::spin_ring(stage, s, me, w.damage, events);
+}
+
 /// The boss, its parts and the enemies, in entity-ID order. An invulnerable boss shields its
 /// parts, as it does from orbs.
 pub(super) fn hit_enemy_side(
@@ -262,6 +291,9 @@ pub(super) fn hit_enemy_side(
                         knockdown_fill(stage, s, w, Who::Boss, events);
                     }
                 }
+                if stage.has_accent {
+                    spin_hook(stage, s, w, me, events);
+                }
             }
             let parts = s.boss.as_ref().map_or(0, |b| b.parts.len());
             for i in 0..parts {
@@ -295,6 +327,9 @@ pub(super) fn hit_enemy_side(
                         if stage.has_down_grant {
                             knockdown_fill(stage, s, w, Who::BossPart(i), events);
                         }
+                    }
+                    if stage.has_accent {
+                        spin_hook(stage, s, w, me, events);
                     }
                 }
             }
@@ -420,6 +455,9 @@ pub(super) fn hit_enemy_side(
                 && stage.defs.agent(s.enemies[i].def).poise.is_some()
             {
                 flinch_by(stage, s, me, i, w, events);
+            }
+            if stage.has_accent {
+                spin_hook(stage, s, w, me, events);
             }
         }
     }

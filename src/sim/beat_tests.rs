@@ -24,7 +24,7 @@ pub(super) fn spin_effect() -> Value {
     json!({ "type": "spin", "radius_px": 48, "damage_pct": 50, "damage_type": "strike" })
 }
 
-fn tempo_kind(only: bool) -> Value {
+pub(super) fn tempo_kind(only: bool) -> Value {
     let mut effects = vec![json!({ "type": "speed_pct", "pct": 5 })];
     if only {
         effects.push(json!({ "type": "on_beat_only" }));
@@ -105,7 +105,7 @@ impl Rig {
             .collect()
     }
 
-    fn tempo_raised(&self) -> usize {
+    pub(super) fn tempo_raised(&self) -> usize {
         self.log
             .iter()
             .filter(|(_, e)| matches!(e, DomainEvent::TempoRaised { .. }))

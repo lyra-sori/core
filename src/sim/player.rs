@@ -131,8 +131,8 @@ use evade::{dash, start_evade};
 mod tempo;
 use tempo::{accent_range_pct, beat_bonus_pct, beat_holds, beat_on, tempo_carries, tempo_on_smash};
 pub(super) use tempo::{
-    accent_stagger_pct, beat_restart, tempo_armoured, tempo_from_hits, tempo_hit, tempo_lose,
-    tempo_range_pct, tempo_speed_pct,
+    accent_stagger_pct, beat_restart, spin_ring, tempo_armoured, tempo_from_hits, tempo_hit,
+    tempo_lose, tempo_range_pct, tempo_speed_pct,
 };
 mod counter;
 pub(super) use counter::{

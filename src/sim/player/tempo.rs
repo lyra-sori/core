@@ -5,6 +5,7 @@ use crate::event::DomainEvent;
 use crate::id::EntityId;
 use crate::limits::{STEP_FLAG_ACCENT, STEP_FLAG_ON_BEAT};
 use crate::sim::World;
+use crate::sim::entity::Who;
 use crate::sim::state::{PlayerIdx, State};
 
 /// Where `me`'s own beat is now: the ticks since its anchor, modulo the period (`period` is at
@@ -225,4 +226,79 @@ fn tempo_raised(events: &mut Vec<DomainEvent>, me: PlayerIdx, stacks: u8) {
 #[inline(never)]
 fn tempo_lost(events: &mut Vec<DomainEvent>, me: PlayerIdx) {
     events.push(DomainEvent::TempoLost { player: me });
+}
+
+/// The accent's spin ring, landed at the first landed hit of an accent step (the caller has set
+/// the step's ring bit and checked that `me` is up and owns the swing): every foe inside the
+/// grant's radius around the player takes the grant's percent of `hit_damage`, the landing
+/// swing's own damage, at least 1 and one number for all. The boss, then its parts by index,
+/// then the enemies in entity-ID order; an invulnerable boss shields its parts, a shrine and a
+/// hidden mimic take nothing and a foe at 0 hit points is skipped. The shot is the player's own
+/// non-combo damage, as a kill burst's is: it neither crits nor echoes and fills no stagger
+/// gauge, tempo stack or counter. No draw, no allocation.
+pub(in crate::sim) fn spin_ring(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    hit_damage: u32,
+    events: &mut Vec<DomainEvent>,
+) {
+    let Some(spin) = stage.accent_of(s, me).and_then(|a| a.spin) else {
+        return;
+    };
+    let radius = i64::from(spin.radius_px) * i64::from(crate::fixed::Fx::px(1).0);
+    let radius = i32::try_from(radius).unwrap_or(i32::MAX);
+    let centre = s.players[me].at;
+    let amount = u32::try_from(u64::from(hit_damage) * u64::from(spin.damage_pct) / 100)
+        .unwrap_or(u32::MAX)
+        .max(1);
+    let shot = crate::sim::Shot {
+        at: centre,
+        owner: s.players.id(me),
+        friendly: true,
+        damage: amount,
+        damage_type: Some(spin.damage_type),
+        breaks_charge: false,
+        smash: None,
+        combo: false,
+        rune: None,
+        chain: true,
+        dot: false,
+    };
+    if let Some((def, boss)) = s.boss_pair(stage) {
+        if boss.invulnerable == 0 {
+            let (hp, at, body) = (boss.hp, boss.at, def.radius.0);
+            if hp > 0 && crate::sim::collide::overlaps(centre, radius, at, body) {
+                crate::sim::damage(stage, s, me, shot, Who::Boss, events);
+            }
+            let parts = s.boss.as_ref().map_or(0, |b| b.parts.len());
+            for i in 0..parts {
+                let Some(part) = s.boss.as_ref().map(|b| &b.parts[i]) else {
+                    break;
+                };
+                let (hp, size) = (part.hp, part.radius);
+                if hp > 0
+                    && crate::sim::collide::overlaps(centre, radius, s.at(Who::BossPart(i)), size)
+                {
+                    crate::sim::damage(stage, s, me, shot, Who::BossPart(i), events);
+                }
+            }
+        }
+    }
+    for i in 0..s.enemies.len() {
+        let e = &s.enemies[i];
+        if e.hp == 0
+            || e.shrine.is_some()
+            || e.hidden()
+            || !crate::sim::collide::overlaps(
+                centre,
+                radius,
+                e.at,
+                stage.defs.agent(e.def).radius.0,
+            )
+        {
+            continue;
+        }
+        crate::sim::damage(stage, s, me, shot, Who::Enemy(i), events);
+    }
 }
