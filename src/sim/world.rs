@@ -40,13 +40,14 @@ pub(crate) use defs::{AgentDef, AgentDefs, BossDef, HordeDefs, HordeSpec};
 use defs::{leash_eligible, roams};
 pub(crate) use grants::{
     AccentGrant, AreaGrant, BeatGrant, BreakerGrant, BurstGrant, CounterGrant, CullGrant,
-    DownGrant, EncoreGrant, MarkGrant, OrbBreakGrant, RallyGrant, SongsGrant, SpiritGrant,
-    StatusGrant, StatusTuneGrant, StoredGrant, TempoGrant, TriggerGrant,
+    DownGrant, EncoreGrant, MarkGrant, OrbBreakGrant, RallyGrant, SegmentGrant, SongsGrant,
+    SpiritGrant, StatusGrant, StatusTuneGrant, StoredGrant, TempoGrant, TriggerGrant,
 };
 #[cfg(test)]
 pub(super) use grants::{
     accent_fold, area_fold, beat_fold, clamped, counter_fold, cull_fold, down_fold, encore_fold,
-    mark_fold, songs_fold, spirit_fold, status_fold, stored_fold, tempo_fold, trigger_fold,
+    gauge_fold, mark_fold, segment_fold, songs_fold, spirit_fold, status_fold, stored_fold,
+    tempo_fold, trigger_fold,
 };
 pub(crate) use tuning::Tuning;
 
@@ -275,6 +276,12 @@ pub(crate) struct World {
     grant_marks: Vec<Option<MarkGrant>>,
     #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub has_marks: bool,
+    /// The segment burst each of those copies has (the `segment_burst` kinds along the path,
+    /// folded), at the same index; empty when no style names one. Read by no rule yet.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    grant_segments: Vec<Option<SegmentGrant>>,
+    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    pub has_segments: bool,
     /// Some style names a beat, an accent or a stored finisher: one bool test each.
     pub has_beat: bool,
     pub has_accent: bool,
@@ -521,6 +528,20 @@ impl World {
             return None;
         }
         self.grant_marks.get(self.grant_slot(s, me)?)?.as_ref()
+    }
+
+    /// The segment burst player `me`'s style gives; none after one bool test for a run that names
+    /// none.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    pub(crate) fn segment_of(
+        &self,
+        s: &super::state::State,
+        me: PlayerIdx,
+    ) -> Option<&SegmentGrant> {
+        if !self.has_segments {
+            return None;
+        }
+        self.grant_segments.get(self.grant_slot(s, me)?)?.as_ref()
     }
 
     /// The stored finisher player `me`'s style gives; none after one bool test for a run that

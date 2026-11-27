@@ -381,28 +381,11 @@ pub(super) fn grant_gauges(
     base: Option<&Weapon>,
     content: &RunContent,
 ) -> Vec<Option<Gauge>> {
-    let (WeaponRef::Preset { id, .. }, Some(_)) = (main, base) else {
-        return Vec::new();
-    };
-    let Some(expertise) = content.expertise().weapon(id) else {
-        return Vec::new();
-    };
-    let gauge_of = |s: &crate::expertise::Style, taken: usize| {
-        path_kinds(s, taken).find_map(|k| match k {
-            StyleKind::Gauge(g) => Some(clamped(g)),
-            _ => None,
-        })
-    };
-    let mut out = Vec::new();
-    for style in &expertise.styles {
-        for taken in 0..PATH_PLACES {
-            out.push(gauge_of(style, taken));
+    grant_along(main, base, content, |grant, k| {
+        if let StyleKind::Gauge(g) = k {
+            gauge_fold(grant, g);
         }
-    }
-    if out.iter().all(Option::is_none) {
-        out.clear();
-    }
-    out
+    })
 }
 
 /// The kinds of a style's own level, then of each of the first `taken` places of its path, in
@@ -1702,6 +1685,46 @@ pub(super) fn grant_marks(
 ) -> Vec<Option<MarkGrant>> {
     let rows = content.statuses().rows();
     grant_along(main, base, content, |grant, k| mark_fold(grant, k, rows))
+}
+
+/// A path's gauge naming laid over the folded gauge: the first naming is `clamped`; a later one
+/// replaces the ram fill, and nothing else (the validator holds the rest equal).
+pub(in crate::sim) fn gauge_fold(folded: &mut Option<Gauge>, g: &Gauge) {
+    if folded.is_none() {
+        *folded = Some(clamped(g));
+    }
+}
+
+/// A style's segment burst resolved once along its path, read by no rule yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SegmentGrant {
+    pub segments: u8,
+    pub radius_px: u16,
+    pub damage_pct: u32,
+    pub damage_type: crate::attack::DamageType,
+    pub sweep_refund: Option<u8>,
+    pub full_burst: Option<FullBurstGrant>,
+}
+
+/// The burst a segment burst adds to the full-gauge attack.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FullBurstGrant {
+    pub radius_px: u16,
+    pub damage_pct: u32,
+}
+
+/// `kind` laid over the segment grant `g`; any kind but a segment burst changes nothing.
+pub(in crate::sim) fn segment_fold(g: &mut Option<SegmentGrant>, kind: &StyleKind) {
+    let _ = (g, kind);
+}
+
+/// The segment burst of each style and place of its path (see `grant_along`).
+pub(super) fn grant_segments(
+    main: &WeaponRef<Weapon>,
+    base: Option<&Weapon>,
+    content: &RunContent,
+) -> Vec<Option<SegmentGrant>> {
+    grant_along(main, base, content, segment_fold)
 }
 
 /// `g` with every number inside its cap.
