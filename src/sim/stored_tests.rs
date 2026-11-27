@@ -1094,6 +1094,9 @@ fn a_release_at_full_stacks_carries_them_for_the_window() {
     let mut r = rig(&carry_setup(true, true), 1);
     r.idle(60);
     let plain_a = r.a_length();
+    // The A is 26 ticks (6/5/15), but the rig's level adds 9 percent attack speed, so it runs
+    // round(26 / 1.09) = 24 (`faster_ticks`) and `a_length` counts the press tick too: 25. (The
+    // 17-tick A gave round(17 / 1.09) = 16 and 17 the same way.)
     assert_eq!(plain_a, 25, "a plain A at no stacks");
     assert_eq!(faster(plain_a, 20), 21, "and at 5 stacks of 4 percent");
     r.reset_combo();

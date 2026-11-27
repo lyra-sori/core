@@ -1420,8 +1420,8 @@ fn run_definitions() -> Vec<RunDefinition> {
         // is the one case that holds none (`schema2_corpus`).
         equipment_run_definition("tutorial_opening", kept, KEPT_BOT_SEED),
         // The trial: it ends Failed and hits every match-up; `trial_kinds` is the trial run that
-        // takes all five kinds of equipment action, which the chasing golem does not let a
-        // Failed run do.
+        // takes all five kinds of equipment action, however it ends (with the Sword's 1.5 times
+        // longer steps it also ends Failed, at tick 5400, as `trial` does).
         equipment_run_definition("trial", TRIAL_SEED, TRIAL_BOT_SEED),
         equipment_run_definition("trial_kinds", TRIAL_KINDS_SEED, TRIAL_KINDS_BOT_SEED),
         // Every point on attack; an elite's rare star offers the black hole.

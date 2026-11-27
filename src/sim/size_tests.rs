@@ -792,7 +792,9 @@ fn a_zone_does_not_pull() {
     let run = |level: u8| {
         let mut r = rig(cfg, 2);
         at_level(&mut r, level);
-        r.step_placed(false, &[24, 80], 7, 60);
+        // The A winds up 6 ticks (it was 4): the foes stay placed 7 ticks, one past the first hit as 5
+        // were, and the run is watched for 60 ticks (40). The distance, 150 px, is unchanged.
+        r.step_placed(false, &[24, 150], 7, 60);
         r
     };
     let (mut pulled, mut plain) = (run(2), run(1));
