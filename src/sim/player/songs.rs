@@ -4,8 +4,10 @@
 //! `World::songs` first, so a run naming none reads nothing here.
 
 use super::{COMBO_SLOT, step_at};
+use crate::event::DomainEvent;
 use crate::fixed::Fx;
 use crate::sim::World;
+use crate::sim::loadout::REGEN_TICKS;
 use crate::sim::state::{PlayerIdx, State};
 
 /// Which of the three songs.
@@ -83,29 +85,93 @@ fn play(s: &mut State, me: PlayerIdx, reach_px: u16, kind: Kind, ticks: u16) {
     }
 }
 
-/// The percent the attack song adds to every attack `owner` starts: nothing yet.
+/// The percent the attack song adds to every attack `owner` starts: the song's percent while
+/// the main character's own attack timer runs, nothing for any other attacker. Read when the
+/// run starts, so it is fixed for that run.
 pub(in crate::sim) fn attack_pct(
-    _world: &World,
-    _s: &State,
-    _owner: crate::sim::entity::Who,
-    _me: PlayerIdx,
+    world: &World,
+    s: &State,
+    owner: crate::sim::entity::Who,
+    me: PlayerIdx,
 ) -> u32 {
-    0
+    if owner != crate::sim::entity::Who::Player(me) || s.players[me].combat.song_attack_ticks == 0 {
+        return 0;
+    }
+    world.songs().and_then(|g| g.attack).map_or(0, |g| g.pct)
 }
 
-/// The percent the speed song adds to `me`'s attack speed: nothing yet.
-pub(super) fn speed_pct(_world: &World, _s: &State, _me: PlayerIdx) -> u32 {
-    0
+/// The percent the speed song adds to `me`'s attack speed while its timer runs.
+pub(super) fn speed_pct(world: &World, s: &State, me: PlayerIdx) -> u32 {
+    if s.players[me].combat.song_speed_ticks == 0 {
+        return 0;
+    }
+    world.songs().and_then(|g| g.speed).map_or(0, |g| g.pct)
 }
 
-/// One tick of `me`'s timers: nothing yet.
+/// One tick of `me`'s timers, for a downed player too: the regen song heals an up player a
+/// percent of its most hit points on the global second (read before this tick's countdown), and
+/// each timer falls by 1, its source cleared on the tick it reaches 0. Cold: the caller has
+/// checked `World::songs`.
+#[inline(never)]
 pub(super) fn songs_tick(
-    _world: &World,
-    _s: &mut State,
-    _me: PlayerIdx,
-    _events: &mut Vec<crate::event::DomainEvent>,
+    world: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    events: &mut Vec<DomainEvent>,
 ) {
+    let c = &s.players[me].combat;
+    let pulse = c.song_regen_ticks > 0 && s.tick % REGEN_TICKS == 0;
+    let source = c.song_regen_source;
+    let c = &mut s.players[me].combat;
+    for (timer, src) in [
+        (&mut c.song_attack_ticks, &mut c.song_attack_source),
+        (&mut c.song_speed_ticks, &mut c.song_speed_source),
+        (&mut c.song_regen_ticks, &mut c.song_regen_source),
+    ] {
+        if *timer > 0 {
+            *timer -= 1;
+            if *timer == 0 {
+                *src = 0;
+            }
+        }
+    }
+    if !pulse {
+        return;
+    }
+    let Some(pct) = world
+        .songs()
+        .and_then(|g| g.regen)
+        .map(|g| u64::from(g.pct))
+    else {
+        return;
+    };
+    let p = &mut s.players[me];
+    if !p.is_up() || p.hp >= p.max_hp {
+        return;
+    }
+    let want = u32::try_from((u64::from(p.max_hp) * pct / 100).max(1)).unwrap_or(u32::MAX);
+    let amount = want.min(p.max_hp - p.hp);
+    p.hp += amount;
+    // A singer that healed itself, or one that has left, gives no support: the target is the
+    // source.
+    let singer = PlayerIdx::new(source)
+        .filter(|g| s.players.is_present(*g) && *g != me)
+        .unwrap_or(me);
+    events.push(DomainEvent::Healed {
+        target: s.players.id(me),
+        amount,
+        source: Some(s.players.id(singer)),
+    });
 }
 
-/// A down ends `me`'s own songs: nothing yet.
-pub(super) fn songs_clear(_s: &mut State, _me: PlayerIdx) {}
+/// A down ends the songs `me` was hearing, its own three timers and sources; the ones it sang
+/// for others run out.
+pub(super) fn songs_clear(s: &mut State, me: PlayerIdx) {
+    let c = &mut s.players[me].combat;
+    c.song_attack_ticks = 0;
+    c.song_speed_ticks = 0;
+    c.song_regen_ticks = 0;
+    c.song_attack_source = 0;
+    c.song_speed_source = 0;
+    c.song_regen_source = 0;
+}

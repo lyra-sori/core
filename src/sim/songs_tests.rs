@@ -19,6 +19,8 @@ fn songs_rig(players: u8) -> Rig {
     let setup = Setup::new(Vec::new()).songs(songs_json()).unchecked();
     let mut r = rig_party(&setup, 1, players);
     r.at = vec![FAR];
+    // No companion heals or fights beside the players.
+    st(&mut r.e).companions.clear();
     r
 }
 
@@ -47,18 +49,31 @@ fn sources_of(r: &mut Rig, i: u8) -> (u8, u8, u8) {
     )
 }
 
-/// Player `i` plays `presses`, then waits for the step to end and its recovery to pass.
+/// A song of 600 ticks seen at the end of the tick it is played in: the same tick's countdown
+/// has already taken one.
+const PLAYED: u16 = 599;
+
+/// Player `i` plays `presses`, then the rig ticks until some player hears a song (at most 300
+/// ticks), and stops at the end of that tick.
 fn sing(r: &mut Rig, i: u8, presses: &str) {
     r.lead = i;
-    r.walk_for(&[i], presses, 120);
+    r.walk_for(&[i], presses, 0);
+    for _ in 0..300 {
+        if (0..3)
+            .any(|j| slot(j).get() < st(&mut r.e).players.len() && timers_of(r, j) != (0, 0, 0))
+        {
+            return;
+        }
+        r.tick_who(&[i], Input::default());
+    }
 }
 
 #[test]
 fn a_smash_path_plays_its_song() {
     for (presses, want) in [
-        ("AAB", (600, 0, 0)),
-        ("AAAB", (0, 600, 0)),
-        ("AAAAAB", (0, 0, 600)),
+        ("AAB", (PLAYED, 0, 0)),
+        ("AAAB", (0, PLAYED, 0)),
+        ("AAAAAB", (0, 0, PLAYED)),
         ("B", (0, 0, 0)),
         ("AB", (0, 0, 0)),
         ("AAAAB", (0, 0, 0)),
@@ -76,7 +91,7 @@ fn a_song_names_its_singer() {
     assert_eq!(sources_of(&mut r, 0), (0, 0, 0));
     let mut r = songs_rig(2);
     sing(&mut r, 1, "AAAB");
-    assert_eq!(timers_of(&mut r, 1), (0, 600, 0));
+    assert_eq!(timers_of(&mut r, 1), (0, PLAYED, 0));
     assert_eq!(sources_of(&mut r, 1), (0, 1, 0));
 }
 
@@ -121,7 +136,7 @@ fn the_song_plays_at_the_last_active_tick_hit_or_miss() {
             "the tick before, the run stands in its last active phase"
         );
         assert!(!in_last_active(&mut r), "and the phase has ended");
-        assert_eq!(timers_of(&mut r, 0), (600, 0, 0));
+        assert_eq!(timers_of(&mut r, 0), (PLAYED, 0, 0));
     }
 }
 
@@ -144,11 +159,11 @@ fn a_replay_restarts_the_timer_and_never_adds() {
     assert!(risen.is_some(), "the song plays");
     assert_eq!(
         timers_of(&mut r, 0).0,
-        600,
+        PLAYED,
         "the longer old timer is replaced"
     );
     r.idle(10);
-    assert_eq!(timers_of(&mut r, 0).0, 590);
+    assert_eq!(timers_of(&mut r, 0).0, PLAYED - 10);
 }
 
 #[test]
@@ -156,7 +171,7 @@ fn a_song_of_no_songs_world_is_nothing() {
     let none = Setup::new(Vec::new());
     let mut r = rig_party(&none, 1, 1);
     r.at = vec![FAR];
-    r.walk("AAB", 120);
+    sing(&mut r, 0, "AAB");
     assert_eq!(timers_of(&mut r, 0), (0, 0, 0));
 }
 
@@ -164,8 +179,8 @@ fn a_song_of_no_songs_world_is_nothing() {
 fn a_downed_singer_plays_nothing() {
     // The control: the same script, standing, plays.
     let mut up = songs_rig(1);
-    up.walk("AAB", 120);
-    assert_eq!(timers_of(&mut up, 0), (600, 0, 0));
+    sing(&mut up, 0, "AAB");
+    assert_eq!(timers_of(&mut up, 0), (PLAYED, 0, 0));
     let mut r = songs_rig(1);
     r.walk("AAB", 0);
     st(&mut r.e).players[ME].hp = 0;
@@ -186,7 +201,7 @@ fn two_at(distance: i32) -> Rig {
 fn an_ally_inside_the_reach_hears_the_song() {
     let mut r = two_at(100);
     sing(&mut r, 0, "AAB");
-    assert_eq!(timers_of(&mut r, 1), (600, 0, 0));
+    assert_eq!(timers_of(&mut r, 1), (PLAYED, 0, 0));
     assert_eq!(sources_of(&mut r, 1), (0, 0, 0));
     let mut r = songs_rig(2);
     place_at(&mut r, 1, 0);
@@ -199,11 +214,11 @@ fn an_ally_inside_the_reach_hears_the_song() {
 fn the_reach_is_inclusive_at_160_px() {
     let mut r = two_at(160);
     sing(&mut r, 0, "AAB");
-    assert_eq!(timers_of(&mut r, 1), (600, 0, 0), "at 160");
+    assert_eq!(timers_of(&mut r, 1), (PLAYED, 0, 0), "at 160");
     let mut r = two_at(161);
     sing(&mut r, 0, "AAB");
     assert_eq!(timers_of(&mut r, 1), (0, 0, 0), "at 161");
-    assert_eq!(timers_of(&mut r, 0), (600, 0, 0), "the singer");
+    assert_eq!(timers_of(&mut r, 0), (PLAYED, 0, 0), "the singer");
 }
 
 #[test]
@@ -212,7 +227,7 @@ fn a_downed_ally_does_not_hear_it() {
     st(&mut r.e).players[slot(1)].hp = 0;
     sing(&mut r, 0, "AAB");
     assert_eq!(timers_of(&mut r, 1), (0, 0, 0));
-    assert_eq!(timers_of(&mut r, 0), (600, 0, 0));
+    assert_eq!(timers_of(&mut r, 0), (PLAYED, 0, 0));
 }
 
 #[test]
@@ -230,7 +245,7 @@ fn a_reach_of_nothing_is_the_singer_alone() {
     place_at(&mut r, 1, 10);
     sing(&mut r, 0, "AAB");
     assert_eq!(timers_of(&mut r, 1), (0, 0, 0));
-    assert_eq!(timers_of(&mut r, 0), (600, 0, 0));
+    assert_eq!(timers_of(&mut r, 0), (PLAYED, 0, 0));
 }
 
 #[test]
@@ -240,9 +255,9 @@ fn only_the_ally_in_reach_of_three_hears_it() {
     place_at(&mut r, 1, 120);
     place_at(&mut r, 2, 400);
     sing(&mut r, 0, "AAB");
-    assert_eq!(timers_of(&mut r, 1), (600, 0, 0));
+    assert_eq!(timers_of(&mut r, 1), (PLAYED, 0, 0));
     assert_eq!(timers_of(&mut r, 2), (0, 0, 0));
-    assert_eq!(timers_of(&mut r, 0), (600, 0, 0));
+    assert_eq!(timers_of(&mut r, 0), (PLAYED, 0, 0));
 }
 
 // ---- C. Effects ----
