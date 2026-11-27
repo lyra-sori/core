@@ -1318,8 +1318,7 @@ fn a_regen_song_of_zero_is_refused_at_its_path() {
     let bytes = serde_json::to_vec(&weapons).unwrap();
     let crate::validate::Error::Invalid(issues) =
         crate::weapons::Weapons::parse(&bytes, crate::version::Versions::CURRENT)
-            .err()
-            .expect("refused")
+            .expect_err("refused")
     else {
         panic!("an invalid pack")
     };
@@ -1330,4 +1329,105 @@ fn a_regen_song_of_zero_is_refused_at_its_path() {
                 && i.message.contains("1 to 10 (found 0)")),
         "{issues:?}"
     );
+}
+
+/// Auto mode replays the last hand-played combo (AAB here) at a target; the path alone decides,
+/// so the attack song plays again.
+#[test]
+fn auto_mode_plays_the_path_it_replays() {
+    let mut r = songs_rig(1);
+    r.at = vec![REACH];
+    r.walk("AAB", 0);
+    r.reset_combo();
+    set_timers(&mut r, 0, (0, 0, 0), 0);
+    let target = r.foes[0];
+    let from = r.steps.len();
+    let mut rose = false;
+    for _ in 0..400 {
+        st(&mut r.e).players[ME].target = Some(target);
+        r.tick(Input {
+            auto: true,
+            ..Input::default()
+        });
+        if timers_of(&mut r, 0) != (0, 0, 0) {
+            rose = true;
+            break;
+        }
+    }
+    assert!(rose, "auto's AAB plays the attack song");
+    assert_eq!(timers_of(&mut r, 0), (PLAYED, 0, 0));
+    assert_eq!(
+        r.steps[from..],
+        [(Press::Main, 1), (Press::Main, 2), (Press::Smash, 3)]
+    );
+}
+
+/// A combo the encore starts two deep (a smash pressed first plays AAB) plays the song by path.
+#[test]
+fn an_encore_started_combo_plays_its_song() {
+    let encore = json!({ "type": "encore", "step": ["main","main","main","main","main","smash"],
+        "skip_presses": 2, "ticks": 180, "speed_pct": 25 });
+    let setup = Setup::new(vec![encore])
+        .songs(songs_json())
+        .smash_effect(Value::Null)
+        .unchecked();
+    let mut r = rig_party(&setup, 1, 1);
+    r.at = vec![FAR];
+    st(&mut r.e).companions.clear();
+    let c = &mut st(&mut r.e).players[ME].combat;
+    c.encore_ticks = 600;
+    c.encore_ready = 1;
+    r.walk("B", 0);
+    assert_eq!(r.steps, [(Press::Smash, 3)], "the encore starts AAB");
+    assert_eq!(heard(&mut r, 0), (PLAYED, 0, 0));
+}
+
+/// A savepoint written with a timer running on an ally (source 0) and the singer's own restores
+/// to an equal hash; the two tick on alike, the pulses and the countdown agreeing.
+#[test]
+fn a_savepoint_keeps_a_song_running_on_an_ally() {
+    let setup = Setup::new(Vec::new()).songs(songs_json()).unchecked();
+    let mut r = rig_party(&setup, 1, 2);
+    r.at = vec![FAR];
+    st(&mut r.e).companions.clear();
+    hurt(&mut r, 1, 100, 200);
+    set_timers(&mut r, 0, (300, 0, 0), 0);
+    set_timers(&mut r, 1, (200, 150, 100), 0);
+    bare_tick(&mut r, Input::default());
+    let content = setup.content();
+    let run = RunSetup {
+        mode: "time_limit".into(),
+        weapon: "giant_sword".into(),
+        seed: 20_261_123,
+        ..RunSetup::default()
+    };
+    let fresh = Engine::start_party_with(&run, &content, 2).expect("a run");
+    let bytes = crate::savepoint::encode_state(&r.e);
+    let (state, ledger, counted, stats) =
+        crate::savepoint::decode_state(&bytes, &fresh).expect("the state decodes");
+    let mut b = Rig {
+        e: fresh.with_saved(state, ledger, counted, stats),
+        at: r.at.clone(),
+        lead: 0,
+        foes: r.foes.clone(),
+        boss: r.boss,
+        flags: Vec::new(),
+        hurt: 0,
+        steps: Vec::new(),
+        dealt: 0,
+        log: Vec::new(),
+        ticks: 0,
+        hp_cap: None,
+        hps: Vec::new(),
+    };
+    assert_eq!(r.e.state_hash(), b.e.state_hash(), "restored");
+    for tick in 0..130 {
+        bare_tick(&mut r, Input::default());
+        bare_tick(&mut b, Input::default());
+        assert_eq!(r.e.state_hash(), b.e.state_hash(), "tick {tick}");
+    }
+    assert_eq!(timers_of(&mut b, 1), (69, 19, 0));
+    assert_eq!(sources_of(&mut b, 1), (0, 0, 0));
+    assert_eq!(healed(&r), healed(&b), "the pulses agree");
+    assert!(!healed(&b).is_empty());
 }

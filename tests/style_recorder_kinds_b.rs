@@ -423,19 +423,8 @@ fn a_stage_weapon_naming_songs_needs_version_two_and_loads_at_two() {
             .any(|(p, m)| p == STAGE_SONGS && m.contains("needs sim_version 2")),
         "{found:?}"
     );
-    // At version 2 the songs load: no guard issue, and no version issue.
-    match stella_rain_core::validate::validate(&inline_stage(songs(), 2)) {
-        Ok(_) => {}
-        Err(Error::Invalid(issues)) => {
-            assert!(
-                !issues
-                    .iter()
-                    .any(|i| i.path == STAGE_SONGS || i.message.contains("not built yet")),
-                "{issues:?}"
-            );
-        }
-        other => panic!("unexpected {other:?}"),
-    }
+    // At version 2 the stage loads: no guard issue, no version issue.
+    stella_rain_core::validate::validate(&inline_stage(songs(), 2)).expect("the stage loads");
 }
 
 #[test]
