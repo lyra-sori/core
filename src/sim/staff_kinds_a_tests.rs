@@ -91,7 +91,7 @@ fn a_later_naming_replaces_the_earlier_one_wholesale() {
     let infusion = of_steps(json!("last_smash"), json!("normals"));
     let spellcard = of_gauge(json!("cycle"));
     assert_eq!(
-        fold_all(&[infusion.clone()]),
+        fold_all(std::slice::from_ref(&infusion)),
         Some(normals_grant(ElementSource::LastSmash))
     );
     // Nothing of the earlier naming stays: `steps` is none after.
@@ -117,7 +117,7 @@ fn a_naming_the_validator_would_refuse_changes_nothing() {
     let infusion = of_steps(json!("last_smash"), json!("normals"));
     // A fixed attack type: none at first, and an earlier grant stays.
     let strike = of_steps(json!({ "fixed": "strike" }), json!("normals"));
-    assert_eq!(fold_all(&[strike.clone()]), None);
+    assert_eq!(fold_all(std::slice::from_ref(&strike)), None);
     assert_eq!(
         fold_all(&[infusion.clone(), strike]),
         Some(normals_grant(ElementSource::LastSmash))
@@ -129,7 +129,7 @@ fn a_naming_the_validator_would_refuse_changes_nothing() {
         "full_gauge": true }),
     );
     for bad in [neither, both] {
-        assert_eq!(fold_all(&[bad.clone()]), None);
+        assert_eq!(fold_all(std::slice::from_ref(&bad)), None);
         assert_eq!(
             fold_all(&[infusion.clone(), bad]),
             Some(normals_grant(ElementSource::LastSmash))
@@ -140,7 +140,7 @@ fn a_naming_the_validator_would_refuse_changes_nothing() {
 #[test]
 fn any_other_kind_changes_nothing() {
     let other = kind(json!({ "type": "down_bonus_pct", "pct": 1 }));
-    assert_eq!(fold_all(&[other.clone()]), None);
+    assert_eq!(fold_all(std::slice::from_ref(&other)), None);
     let infusion = of_steps(json!("last_smash"), json!("normals"));
     assert_eq!(
         fold_all(&[infusion, other]),

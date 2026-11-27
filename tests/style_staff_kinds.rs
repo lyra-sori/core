@@ -484,7 +484,8 @@ fn a_level_names_one_element_of_and_every_level_may() {
 
 #[test]
 fn the_kinds_at_version_one_are_refused_at_the_kinds_list() {
-    for kinds in [vec![of_steps(json!({ "fixed": "geo" }), json!("normals"))]] {
+    {
+        let kinds = vec![of_steps(json!({ "fixed": "geo" }), json!("normals"))];
         let issues = issues_of(&alone(kinds), 1);
         assert!(
             issues
