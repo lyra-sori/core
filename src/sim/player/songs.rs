@@ -6,6 +6,7 @@
 use super::{COMBO_SLOT, step_at};
 use crate::event::DomainEvent;
 use crate::fixed::Fx;
+use crate::limits::{MAX_SONG_TICKS, STEP_FLAG_ON_BEAT, STEP_FLAG_STORED_RELEASE};
 use crate::sim::World;
 use crate::sim::loadout::REGEN_TICKS;
 use crate::sim::state::{PlayerIdx, State};
@@ -46,15 +47,47 @@ pub(in crate::sim) fn song_check(world: &World, s: &mut State, run: usize) {
     if crate::sim::hit_boxes::is_full_gauge_run(world, s, me, r) {
         return;
     }
-    let (path, depth) = (p.combo.path, p.combo.depth);
-    for (kind, grant) in [
+    let (path, depth, flags) = (p.combo.path, p.combo.depth, p.combat.step_flags);
+    // The beat lengthens the songs of an on-beat step (and may add the song below), a stored
+    // release's `song_pct` lengthens them after it; each is read from the singer's own grants.
+    let on_beat = flags & STEP_FLAG_ON_BEAT != 0;
+    let beat = world.beat_of(s, me).copied().filter(|_| on_beat);
+    let extra = beat.map_or(0, |b| u64::from(b.song_ticks));
+    let pct = if flags & STEP_FLAG_STORED_RELEASE != 0 {
+        world.stored_of(s, me).map_or(0, |g| u64::from(g.song_pct))
+    } else {
+        0
+    };
+    let length = |ticks: u16| -> u16 {
+        let mut len = u64::from(ticks) + extra;
+        if pct > 0 {
+            len = len * (100 + pct) / 100;
+        }
+        u16::try_from(len.min(u64::from(MAX_SONG_TICKS))).unwrap_or(MAX_SONG_TICKS)
+    };
+    let all = [
         (Kind::Attack, songs.attack),
         (Kind::Speed, songs.speed),
         (Kind::Regen, songs.regen),
-    ] {
+    ];
+    let mut own_depth = None;
+    for (kind, grant) in all {
         if let Some(g) = grant.filter(|g| g.path == path && g.depth == depth) {
-            play(s, me, songs.reach_px, kind, g.ticks);
+            play(s, me, songs.reach_px, kind, length(g.ticks));
+            own_depth = Some(g.depth);
         }
+    }
+    // `song_below`: a step that played a song also plays the song of the greatest depth below
+    // it, once (not a chain).
+    let Some(own) = own_depth.filter(|_| beat.is_some_and(|b| b.song_below)) else {
+        return;
+    };
+    let below = all
+        .into_iter()
+        .filter_map(|(kind, g)| g.filter(|g| g.depth < own).map(|g| (kind, g)))
+        .max_by_key(|(_, g)| g.depth);
+    if let Some((kind, g)) = below {
+        play(s, me, songs.reach_px, kind, length(g.ticks));
     }
 }
 

@@ -634,6 +634,8 @@ fn rig_of(kinds: Vec<Value>, songs: Value, players: u8) -> Rig {
     let mut r = rig_party(&setup, 1, players);
     r.at = vec![FAR];
     st(&mut r.e).companions.clear();
+    // The beat's phase is read as ticks since its anchor: let a period pass first.
+    r.idle(130);
     r
 }
 
