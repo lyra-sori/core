@@ -440,7 +440,7 @@ fn the_writers_write_their_files_and_remove_stale_hashes() {
     fs::write(case.join("hashes.txt"), "x\n").unwrap();
     write_case(&case, &common::stage_bytes(), &common::clearing_inputs());
     assert!(!case.join("hashes.txt").exists());
-    assert_eq!(fs::read(case.join("hashes.bin")).unwrap().len(), 280);
+    assert_eq!(fs::read(case.join("hashes.bin")).unwrap().len(), 336);
     assert_eq!(check_case(&case, &diff), Ok(()));
 
     let (case, diff) = changed_run_case("writer");
