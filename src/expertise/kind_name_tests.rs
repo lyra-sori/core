@@ -104,23 +104,10 @@ fn the_segment_slots_cover_every_effect() {
     );
 }
 
-/// The once-per-level arrays of `check_drag` have a slot for every form and effect variant.
+/// 32 kinds, the newest `ride` last (the order is the declaration's).
 #[test]
-fn the_drag_slots_cover_every_form_and_effect() {
-    assert_eq!(
-        tags_of::<super::DragForm>().len(),
-        super::kind_checks::DRAG_FORM_KINDS
-    );
-    assert_eq!(
-        tags_of::<super::DragEffect>().len(),
-        super::kind_checks::DRAG_EFFECT_KINDS
-    );
-}
-
-/// 33 kinds, the newest `ride` and `drag` last (the order is the declaration's).
-#[test]
-fn there_are_thirty_three_kinds_and_the_newest_are_ride_and_drag() {
-    assert_eq!(StyleKindName::ALL.len(), 33);
+fn there_are_thirty_two_kinds_and_the_newest_is_ride() {
+    assert_eq!(StyleKindName::ALL.len(), 32);
     let tail: Vec<&str> = StyleKindName::ALL[25..].iter().map(|n| n.tag()).collect();
     assert_eq!(
         tail,
@@ -131,8 +118,7 @@ fn there_are_thirty_three_kinds_and_the_newest_are_ride_and_drag() {
             "mark_cap",
             "mark_spread",
             "segment_burst",
-            "ride",
-            "drag"
+            "ride"
         ]
     );
     assert_eq!(StyleKindName::ALL[24].tag(), "status_tune");
