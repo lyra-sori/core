@@ -1210,6 +1210,40 @@ mod tests {
     }
 
     #[test]
+    fn one_token_goes_to_the_nearer_enemy_until_it_sleeps_then_to_the_other() {
+        use crate::sim::world::status_table::{lull_slot_for_tests, lull_table_for_tests};
+        let (mut w, mut s) = downable();
+        w.status_table = lull_table_for_tests();
+        let up = super::super::select::Up::of(&s.players);
+        let granted = |w: &World, s: &mut State| {
+            super::attacks::grant_ranged(w, s, &up);
+            s.scratch
+                .ranged_grants
+                .iter()
+                .flatten()
+                .copied()
+                .collect::<Vec<_>>()
+        };
+        // Every ranged enemy in view, nearest first, with room for all of them.
+        let crowd = granted(&w, &mut s);
+        let keep: Vec<_> = crowd.iter().take(2).copied().collect();
+        assert_eq!(keep.len(), 2, "two ranged enemies in view");
+        s.enemies.retain(|e| keep.contains(&e.id));
+        w.tuning.ranged_zone_tokens = 1;
+        w.tuning.ranged_line_tokens = 1;
+        let (nearer, other) = (keep[0], keep[1]);
+        let before = granted(&w, &mut s);
+        assert_eq!(before, vec![nearer], "the token goes to the nearer");
+        let i = s.enemies.iter().position(|e| e.id == nearer).unwrap();
+        s.enemies[i]
+            .statuses
+            .content
+            .push(lull_slot_for_tests(nearer));
+        assert!(asleep(&w, &s.enemies[i]), "the path ran: the nearer sleeps");
+        assert_eq!(granted(&w, &mut s), vec![other], "now it goes to the other");
+    }
+
+    #[test]
     fn a_downed_enemy_is_given_no_ranged_token() {
         let (w, mut s) = downable();
         let up = super::super::select::Up::of(&s.players);
