@@ -390,6 +390,32 @@ fn a_step_spends_once_and_the_next_smash_spends_again() {
     assert_eq!(r.spent(from), vec![40]);
 }
 
+/// A7 (the step's bit): a smash of two boxed phases lands twice; the gauge refilled between them
+/// is not spent again, the bit set by the first landing holds for the step.
+#[test]
+fn a_second_phase_of_the_step_spends_nothing() {
+    let s = setup(5, vec![]).with("B", "attack", two_phases(false));
+    let mut r = super::rig(&s, 1);
+    r.foes_at(&[16]);
+    r.idle(60);
+    r.reset_combo();
+    r.idle(1);
+    r.set_gauge(40);
+    let from = r.log.len();
+    r.tick(press(true));
+    let mut n = 0;
+    while r.step_bits() & STEP_FLAG_SEGMENTS_DONE == 0 {
+        r.tick(Input::default());
+        n += 1;
+        assert!(n < 60, "the step never lands");
+    }
+    assert_eq!(r.gauge(), 0, "spent at the first landing");
+    r.set_gauge(40);
+    r.idle(30);
+    assert_eq!(r.spent(from), vec![40], "once");
+    assert_eq!(r.gauge(), 40, "the refill stays");
+}
+
 /// A8: the centre is the impact: the first landed hit is on the foe at 50 px, so a foe 40 px
 /// beyond it (90 px, out of the swing's reach) is burst, and one behind the player at -20 px (70
 /// px from the impact, 10 from the player) is not.
