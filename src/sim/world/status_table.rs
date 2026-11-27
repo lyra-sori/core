@@ -73,12 +73,14 @@ pub(crate) struct ContentRow {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct StatusTable {
     rows: Vec<ContentRow>,
+    /// Some row's `control` is `sleep`.
+    sleep: bool,
 }
 
 impl StatusTable {
     /// The content rows of `table` (every row after the built-ins).
     pub(crate) fn of(table: &[StatusRow]) -> StatusTable {
-        let rows = table
+        let rows: Vec<ContentRow> = table
             .iter()
             .skip(MAX_BUILTIN_SLOTS)
             .map(|r| ContentRow {
@@ -110,12 +112,13 @@ impl StatusTable {
                 }),
             })
             .collect();
-        StatusTable { rows }
+        let sleep = rows.iter().any(|r| r.control.is_some());
+        StatusTable { rows, sleep }
     }
 
     /// Whether any content row puts its holder to sleep: one bool test before any sleep rule runs.
     pub(crate) fn has_sleep(&self) -> bool {
-        false
+        self.sleep
     }
 
     pub(crate) fn is_empty(&self) -> bool {
