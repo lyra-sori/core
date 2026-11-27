@@ -1670,6 +1670,19 @@ pub struct SmashRepeat {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = crate::validate::limits::MAX_CHARGE_LEVELS))]
     pub min_charge_level: Option<u32>,
+    /// The element the repeat's hits take; absent: the smash's own. `next` is the element
+    /// after the smash's in the weapon's cycle (needs the base tree's `element_cycle`: the pack
+    /// check). Not built yet: the guard refuses it until its rule ships.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub element: Option<RepeatElement>,
+}
+
+/// What element a spirit smash's repeat takes: a closed list built into `core`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RepeatElement {
+    /// The element after the smash's in the weapon's cycle.
+    Next,
 }
 
 impl SpiritEffect {
