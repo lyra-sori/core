@@ -750,7 +750,7 @@ fn spaced(r: &mut Rig, at: &[i32]) {
 fn kill_marks_marks_the_enemies_near_a_detonation_kill_in_index_order_to_the_cap() {
     let mut r = rig(&setup(marks_style()), 4);
     let me = id_of(&mut r, 0);
-    spaced(&mut r, &[50, 70, 60]);
+    spaced(&mut r, &[50, 100, 60]);
     hold(&mut r, Who::Enemy(0), 3);
     hold(&mut r, Who::Enemy(1), 4);
     make_hidden(&mut r, 3);
@@ -858,6 +858,35 @@ fn doom_queues_a_repeat_of_the_burst_that_the_repeat_pass_deals_later() {
 }
 
 #[test]
+fn doom_is_dealt_on_its_due_tick_at_half_the_burst() {
+    let mut r = rig(&setup(marks_style()), 1);
+    with_run(&mut r);
+    hold(&mut r, Who::Enemy(0), 3);
+    let due = st(&mut r.e).tick + 60;
+    r.log.clear();
+    hit(&mut r, 0, Who::Enemy(0), true, 1000);
+    let repeats = |r: &Rig| -> Vec<u32> {
+        r.log
+            .iter()
+            .filter_map(|(_, e)| match e {
+                DomainEvent::Hit {
+                    repeat: true,
+                    damage,
+                    ..
+                } => Some(*damage),
+                _ => None,
+            })
+            .collect()
+    };
+    while st(&mut r.e).tick + 1 < due {
+        r.tick(Input::default());
+    }
+    assert!(repeats(&r).is_empty(), "one tick before it is due");
+    r.tick(Input::default());
+    assert_eq!(repeats(&r), vec![300], "on the due tick: 600 at 50 percent");
+}
+
+#[test]
 fn doom_does_not_queue_without_the_grant_or_after_a_kill() {
     let mut r = rig(
         &setup(vec![json!({ "type": "mark_cap", "cap": 5, "effects": [] })]),
@@ -930,7 +959,7 @@ fn a_party_member_who_smashes_owns_the_burst_the_doom_and_the_credit() {
     let mut r = rig_party(&setup(marks_style()), 1, 2);
     let (_p0, p1) = (id_of(&mut r, 0), id_of(&mut r, 1));
     hold(&mut r, Who::Enemy(0), 3);
-    with_run(&mut r);
+    r.lead = 1;
     r.walk_for(&[1], "B", 1);
     let before = st(&mut r.e).repeats.len();
     set_hp(&mut r, 0, 1500);
@@ -951,6 +980,23 @@ fn a_party_member_who_smashes_owns_the_burst_the_doom_and_the_credit() {
 }
 
 // ---- E. The spread ----
+
+/// Foe `k` of the rig by its ID, wherever the dead ones removed in a tick left it.
+fn marks_of_foe(r: &mut Rig, k: usize) -> Vec<ContentStatus> {
+    let w = foe(r, k);
+    marks_of(r, w)
+}
+
+fn stacks_of_foe(r: &mut Rig, k: usize) -> Vec<u8> {
+    let w = foe(r, k);
+    stacks_of(r, w)
+}
+
+fn foe(r: &mut Rig, k: usize) -> Who {
+    let id = r.foes[k];
+    let at = st(&mut r.e).enemies.iter().position(|e| e.id == id);
+    Who::Enemy(at.expect("the foe is still there"))
+}
 
 fn scene(own: Vec<Value>, near: &[i32], hp: u32) -> Rig {
     let n = u32::try_from(near.len() + 1).expect("few");
@@ -981,14 +1027,11 @@ fn a_marked_enemys_death_passes_its_stacks_to_the_nearest_in_reach_a_tick_later(
     assert_eq!(queued(&mut r).len(), 1);
     r.tick(Input::default());
     for k in [1, 2] {
-        let got = marks_of(&mut r, Who::Enemy(k));
+        let got = marks_of_foe(&mut r, k);
         assert_eq!(got.len(), 1, "enemy {k}");
         assert_eq!((got[0].stacks, got[0].source, got[0].power), (3, me, 1000));
     }
-    assert!(
-        marks_of(&mut r, Who::Enemy(3)).is_empty(),
-        "60 px is out of reach"
-    );
+    assert!(marks_of_foe(&mut r, 3).is_empty(), "60 px is out of reach");
     let bursts: Vec<_> = r
         .log
         .iter()
@@ -1014,9 +1057,9 @@ fn the_spread_skips_enemies_that_hold_the_mark_already() {
     put(&mut r, Who::Enemy(1), MARK, 1, me, 1);
     kill_marked(&mut r, 3);
     r.tick(Input::default());
-    assert_eq!(stacks_of(&mut r, Who::Enemy(1)), vec![1], "skipped");
-    assert_eq!(stacks_of(&mut r, Who::Enemy(2)), vec![3]);
-    assert_eq!(stacks_of(&mut r, Who::Enemy(3)), vec![3]);
+    assert_eq!(stacks_of_foe(&mut r, 1), vec![1], "skipped");
+    assert_eq!(stacks_of_foe(&mut r, 2), vec![3]);
+    assert_eq!(stacks_of_foe(&mut r, 3), vec![3]);
 }
 
 #[test]
@@ -1025,66 +1068,60 @@ fn only_a_source_with_mark_spread_spreads_and_its_numbers_win() {
     kill_marked(&mut r, 3);
     assert!(queued(&mut r).is_empty(), "mark_cap alone spreads nothing");
     r.tick(Input::default());
-    assert!(marks_of(&mut r, Who::Enemy(1)).is_empty());
+    assert!(marks_of_foe(&mut r, 1).is_empty());
     let mut own = vec![marks_style()[0].clone()];
     own.push(json!({ "type": "mark_spread", "count": 1, "radius": 20 }));
     let mut r = scene(own, &[10, 15, 40], 100_000);
     kill_marked(&mut r, 3);
     r.tick(Input::default());
     assert_eq!(
-        stacks_of(&mut r, Who::Enemy(1)),
+        stacks_of_foe(&mut r, 1),
         vec![3],
         "the one nearest in 20 px"
     );
-    assert!(marks_of(&mut r, Who::Enemy(2)).is_empty(), "count 1");
-    assert!(marks_of(&mut r, Who::Enemy(3)).is_empty(), "radius 20");
+    assert!(marks_of_foe(&mut r, 2).is_empty(), "count 1");
+    assert!(marks_of_foe(&mut r, 3).is_empty(), "radius 20");
 }
 
 #[test]
 fn a_source_who_left_queues_no_entry_and_counts_no_drop() {
-    let mut r = rig_party(&setup(marks_style()), 2, 2);
-    hold(&mut r, Who::Enemy(0), 3);
-    with(&mut r, |_, s| s.players[slot(0)].out = true);
+    let mut r = rig_party(&setup(marks_style()), 1, 2);
+    let p1 = id_of(&mut r, 1);
+    put(&mut r, Who::Enemy(0), MARK, 3, p1, 1000);
+    assert_eq!(r.e.leave(slot(1)), Ok(()));
     set_hp(&mut r, 0, 100);
-    hit(&mut r, 1, Who::Enemy(0), false, 1_000);
+    hit(&mut r, 0, Who::Enemy(0), false, 1_000);
     assert!(queued(&mut r).is_empty());
     assert_eq!(st(&mut r.e).status_drops, 0);
 }
 
 #[test]
-fn one_hop_a_tick_and_the_queue_waits_past_eight_entries() {
-    let mut r = scene(marks_style(), &[30, 40], 100_000);
+fn one_hop_a_tick_and_a_copy_that_dies_spreads_a_tick_later() {
+    let mut r = scene(marks_style(), &[30, 40, 70], 100_000);
     kill_marked(&mut r, 3);
     r.tick(Input::default());
-    set_hp(&mut r, 1, 1);
-    r.hps[1] = 0;
-    // Enemy 1 died this tick after receiving the marks: its own entry resolves a tick later.
-    with(&mut r, |w, s| {
-        let mut ev = Vec::new();
-        crate::sim::damage(
-            w,
-            s,
-            slot(0),
-            crate::sim::Shot {
-                at: s.at(Who::Enemy(1)),
-                owner: s.players.id(slot(0)),
-                friendly: true,
-                damage: 10,
-                damage_type: None,
-                breaks_charge: false,
-                smash: None,
-                combo: false,
-                rune: None,
-                chain: false,
-                dot: false,
-            },
-            Who::Enemy(1),
-            &mut ev,
-        );
-    });
-    assert_eq!(queued(&mut r).len(), 1, "queued, not resolved");
+    assert_eq!(stacks_of_foe(&mut r, 1), vec![3]);
+    assert_eq!(stacks_of_foe(&mut r, 2), vec![3]);
     assert!(
-        marks_of(&mut r, Who::Enemy(2)).is_empty() || stacks_of(&mut r, Who::Enemy(2)) == vec![3]
+        marks_of_foe(&mut r, 3).is_empty(),
+        "70 px from the first death"
+    );
+    assert!(queued(&mut r).is_empty());
+    // The copy on foe 1 dies: its own entry waits for the next tick.
+    let Who::Enemy(b) = foe(&mut r, 1) else {
+        panic!("an enemy")
+    };
+    set_hp(&mut r, b, 1_000);
+    hit(&mut r, 0, Who::Enemy(b), false, 1_000);
+    r.hps[1] = 0;
+    r.place();
+    assert_eq!(queued(&mut r).len(), 1, "queued, not resolved");
+    assert!(marks_of_foe(&mut r, 3).is_empty());
+    r.tick(Input::default());
+    assert_eq!(
+        stacks_of_foe(&mut r, 3),
+        vec![3],
+        "40 px from the second death"
     );
 }
 
@@ -1162,8 +1199,17 @@ fn an_elite_neighbour_takes_the_copy_a_dead_one_does_not_and_a_dying_boss_queues
     r.place();
     kill_marked(&mut r, 3);
     r.tick(Input::default());
-    assert_eq!(stacks_of(&mut r, Who::Enemy(1)), vec![3], "an elite");
-    assert!(marks_of(&mut r, Who::Enemy(2)).is_empty(), "a dead one");
+    let elite = foe(&mut r, 1);
+    assert_eq!(stacks_of(&mut r, elite), vec![3], "an elite");
+    let spread: Vec<u8> = r
+        .log
+        .iter()
+        .filter_map(|(_, e)| match e {
+            DomainEvent::StatusBurst { spread, .. } => Some(*spread),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(spread, vec![1], "the dead one took none of the two copies");
     let mut b = boss_rig(&setup(marks_style()), 16, 0, 0, 0);
     b.place();
     hold(&mut b, Who::Boss, 3);
