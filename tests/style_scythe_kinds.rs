@@ -604,6 +604,7 @@ fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
                 | "giant_trigger.start_counter"
                 | "counter_bonus.harvest_on_kill"
                 | "stagger_values.sleep"
+                | "segment_burst"
         );
         assert_eq!(
             a.shipped(),

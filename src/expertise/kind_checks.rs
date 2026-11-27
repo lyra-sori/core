@@ -2113,7 +2113,9 @@ impl DormantName {
     /// the six names of the reaper form (the trigger's `speed_pct`, `harvest_extend`, `rally` and
     /// `soul_heal_pct`, the counter start and `harvest_on_kill`) and `Beat`, `Accent` and
     /// `TempoOnBeatOnly` (the shared beat), `AccentSpin` (the accent's ring at its first landed hit),
-    /// `StoredFinisher` (the kind: its slots and release) and `StaggerSleep` (the lull), `false` for
+    /// `StoredFinisher` (the kind: its slots and release) and `StaggerSleep` (the lull),
+    /// `SegmentBurst` (the spend at a smash's first landed hit, the sweep refund and the full
+    /// burst: one name for all three), `false` for
     /// the others today, the song effects and the stored finisher's `counter_lull` and
     /// `with_full_gauge` among them.
     pub fn shipped(self) -> bool {
@@ -2144,7 +2146,7 @@ impl DormantName {
             DormantName::StoredCounterLull => false,
             DormantName::StoredWithFullGauge => false,
             DormantName::GaugePerRamHit => false,
-            DormantName::SegmentBurst => false,
+            DormantName::SegmentBurst => true,
             DormantName::WeaponRide => false,
             DormantName::RideKind => false,
             DormantName::Drag => false,

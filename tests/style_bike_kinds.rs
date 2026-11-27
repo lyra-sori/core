@@ -577,12 +577,13 @@ fn expect_issue(pack: &Value, path: &str, message: &str) {
 }
 
 #[test]
-fn this_tasks_two_names_are_dormant_and_listed_once() {
-    for tag in ["gauge.per_ram_hit", "segment_burst"] {
+fn the_segment_burst_has_shipped_and_the_ram_fill_has_not() {
+    for (tag, shipped) in [("gauge.per_ram_hit", false), ("segment_burst", true)] {
         let found: Vec<_> = DormantName::ALL.iter().filter(|n| n.tag() == tag).collect();
-        assert_eq!(found.len(), 1, "{tag}");
-        assert!(!found[0].shipped(), "{tag}: flip this when its rule ships");
+        assert_eq!(found.len(), 1, "{tag}: listed once");
+        assert_eq!(found[0].shipped(), shipped, "{tag}");
     }
+    assert_eq!(DormantName::ALL.len(), 31, "no name was added");
 }
 
 #[test]
@@ -607,22 +608,25 @@ fn a_pack_naming_one_of_them_is_refused_at_its_path() {
             ".per_ram_hit".to_owned()
         )]
     );
-    // The kind's own prerequisite refusal would hide the guard at kinds[0]: name a gauge first.
+    // A shipped kind is no longer refused: the same pack, naming the burst and its effects, loads.
     let pack = hammer_pack(vec![gauge(0, 0), burst(5, vec![refund(1), full_burst()])]);
-    let at = hammer_at(&pack);
-    expect_issue(
-        &pack,
-        &format!("$.weapons[{at}].styles[0].kinds[1]"),
-        "the kind segment_burst is not built yet",
-    );
+    assert_eq!(pack_issues(&pack), Vec::<(String, String)>::new());
 }
 
 #[test]
 fn the_effects_raise_no_name_of_their_own_and_a_plain_gauge_is_not_held() {
     let kind: StyleKind =
         serde_json::from_value(burst(5, vec![refund(1), full_burst()])).expect("a kind");
-    assert_eq!(DormantName::named(&kind).len(), 1);
-    assert_eq!(DormantName::named(&kind)[0].tag(), "segment_burst");
+    // Shipped, the burst and its effects hold no dormant name; the name itself is still the one
+    // the closed list reports for the kind (`found` before the shipped ones are dropped).
+    assert!(DormantName::named(&kind).is_empty());
+    assert_eq!(
+        DormantName::ALL
+            .iter()
+            .filter(|n| n.tag() == "segment_burst")
+            .count(),
+        1
+    );
     let g: StyleKind = serde_json::from_value(gauge(1, 5)).expect("a gauge");
     assert_eq!(
         DormantName::located(&g)
@@ -635,42 +639,23 @@ fn the_effects_raise_no_name_of_their_own_and_a_plain_gauge_is_not_held() {
     assert!(DormantName::located(&plain).is_empty());
 }
 
-/// The pack check passes a `segment_burst` over (it changes no step): the only issue a pack naming
-/// one at every level gets is the guard's, at each kind, and nothing from the step grants.
+/// The pack check passes a `segment_burst` over (it changes no step) and, its rule shipped, the
+/// guard no longer refuses it: a pack naming one at every level, with each effect, loads clean.
 #[test]
-fn the_pack_check_reads_a_segment_burst_as_a_kind_that_changes_no_step() {
+fn a_pack_naming_a_segment_burst_at_every_level_loads() {
     let mut pack = hammer_pack(vec![gauge(0, 0), burst(5, vec![])]);
     let at = hammer_at(&pack);
     for (field, kinds) in [
         ("upgrade_1", vec![burst(5, vec![refund(1)])]),
         ("upgrade_2", vec![burst(5, vec![full_burst()])]),
+        ("capstone", vec![burst(5, vec![refund(2), full_burst()])]),
     ] {
         let level = &mut pack["expertise"]["weapons"][at]["styles"][0][field][0];
         level["effect"] = json!("none");
         level.as_object_mut().unwrap().remove("amount");
         level["kinds"] = json!(kinds);
     }
-    let mut issues = pack_issues(&pack);
-    issues.sort();
-    let base = format!("$.weapons[{at}].styles[0]");
-    let want = [
-        (
-            format!("{base}.kinds[1]"),
-            "the kind segment_burst is not built yet",
-        ),
-        (
-            format!("{base}.upgrade_1[0].kinds[0]"),
-            "the kind segment_burst is not built yet",
-        ),
-        (
-            format!("{base}.upgrade_2[0].kinds[0]"),
-            "the kind segment_burst is not built yet",
-        ),
-    ];
-    let mut want: Vec<(String, String)> =
-        want.into_iter().map(|(p, m)| (p, m.to_owned())).collect();
-    want.sort();
-    assert_eq!(issues, want);
+    assert_eq!(pack_issues(&pack), Vec::<(String, String)>::new());
 }
 
 #[test]
