@@ -165,9 +165,11 @@ pub(crate) use chain::combo_view;
 pub(super) use chain::counted_presses;
 pub(super) use chain::{
     COMBO_SLOT, TRIGGER_RING_SLOT, combo_proc, initial_combo, last_press_smash, level_of, step_at,
-    toward,
+    stored_clear, toward,
 };
 use chain::{Reset, combo, combo_reset, press_of_pressed, stamp_beat, strike, with_level};
+#[cfg(test)]
+pub(super) use chain::{stamp_stored, store_step};
 
 /// The stick's full deflection on each axis; −128 counts as −127.
 const STICK_MAX: i8 = 127;
@@ -263,6 +265,10 @@ pub(super) fn update(
         // The beat counts from the stand: held at this tick for as long as the player is down.
         if stage.has_beat {
             beat_restart(s, me);
+        }
+        // The stored steps are the player's own: a down (or an exit for good) empties them.
+        if stage.has_stored {
+            stored_clear(&mut s.players[me]);
         }
         return;
     }

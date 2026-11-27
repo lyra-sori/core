@@ -45,6 +45,12 @@ fn stored() -> Value {
         "counter_lull": true, "song_pct": 50, "with_full_gauge": true })
 }
 
+/// A stored finisher naming neither unbuilt field nor a song.
+fn stored_bare() -> Value {
+    json!({ "type": "stored_finisher",
+        "step": ["main","main","main","main","main","smash"], "slots": 2 })
+}
+
 fn gauge() -> Value {
     json!({ "type": "gauge", "max": 100, "per_step": 100, "step_cap": 100,
         "spend": { "type": "full_smash",
@@ -539,7 +545,9 @@ fn the_beat_names_ship_and_the_song_and_spin_names_do_not() {
         ("beat", true),
         ("accent", true),
         ("combo_tempo_pct.on_beat_only", true),
-        ("stored_finisher", false),
+        ("stored_finisher", true),
+        ("stored_finisher.counter_lull", false),
+        ("stored_finisher.with_full_gauge", false),
         ("beat.song_ticks", false),
         ("beat.song_below", false),
         ("accent.spin", false),
@@ -568,9 +576,17 @@ fn a_pack_naming_an_unbuilt_effect_or_kind_is_refused_at_its_path() {
             "the effect spin is not built yet",
         ),
         (
-            vec![gauge(), stored_plain()],
-            "[1]",
-            "the kind stored_finisher is not built yet",
+            vec![gauge(), with(stored_plain(), "counter_lull", json!(true))],
+            "[1].counter_lull",
+            "the field counter_lull is not built yet",
+        ),
+        (
+            vec![
+                gauge(),
+                with(stored_plain(), "with_full_gauge", json!(true)),
+            ],
+            "[1].with_full_gauge",
+            "the field with_full_gauge is not built yet",
         ),
     ];
     for (kinds, tail, message) in cases {
@@ -605,6 +621,21 @@ fn the_guard_names_the_song_effects_and_the_spin_at_their_effects() {
         located(accent()),
         [(DormantName::AccentSpin, ".effects[0]".to_owned())]
     );
+    let named = |tag: &str| *DormantName::ALL.iter().find(|n| n.tag() == tag).unwrap();
+    assert_eq!(
+        located(stored()),
+        [
+            (
+                named("stored_finisher.counter_lull"),
+                ".counter_lull".to_owned()
+            ),
+            (
+                named("stored_finisher.with_full_gauge"),
+                ".with_full_gauge".to_owned()
+            ),
+        ]
+    );
+    assert!(located(stored_bare()).is_empty(), "the kind ships");
     assert!(located(beat_plain()).is_empty());
     assert!(located(with(accent(), "effects", json!([]))).is_empty());
     assert!(
@@ -631,6 +662,22 @@ fn a_beat_an_accent_and_on_beat_only_load_when_they_name_no_song_or_spin() {
         let issues = pack_issues(&hammer_pack(kinds));
         assert!(issues.is_empty(), "{issues:?}");
     }
+}
+
+/// A plain stored finisher loads at `sim_version` 2 on a step the base tree has, and
+/// `sim_version` 1 still refuses it.
+#[test]
+fn a_plain_stored_finisher_loads_and_sim_version_1_refuses_it() {
+    let issues = pack_issues(&hammer_pack(vec![stored_bare()]));
+    assert!(issues.is_empty(), "{issues:?}");
+    valid(&alone(stored_bare()));
+    let issues = issues_of(&alone(stored_bare()), 1);
+    assert!(
+        issues
+            .iter()
+            .any(|(_, m)| m.contains("kinds need sim_version 2")),
+        "{issues:?}"
+    );
 }
 
 #[test]
@@ -752,8 +799,8 @@ fn the_views_print_the_new_kinds_with_only_named_fields() {
 }
 
 /// A tick after load allocates and frees what it did without the new kinds, and an idle tick
-/// nothing (T1b): the beat is read but allocates nothing, the stored finisher is read by no
-/// rule. The kinds are built without the pack check; the style is picked as a player would (`TreePick`), then a script presses and idles.
+/// nothing (T1b): the beat and the stored finisher are read but allocate nothing, and the stored
+/// finisher's store and release each run in the script. The kinds are built without the pack check; the style is picked as a player would (`TreePick`), then a script presses and idles.
 #[test]
 fn a_style_naming_the_recorder_kinds_allocates_as_one_naming_none() {
     use stella_rain_core::id::PlayerIdx;
@@ -796,6 +843,21 @@ fn a_style_naming_the_recorder_kinds_allocates_as_one_naming_none() {
                 tick(&mut e, Input::default());
             }
         }
+        // A lone B from neutral: a plain smash for a style without the stored finisher, the
+        // release of the AB its presses above stored for one with it.
+        for _ in 0..80 {
+            tick(&mut e, Input::default());
+        }
+        tick(
+            &mut e,
+            Input {
+                smash: true,
+                ..Input::default()
+            },
+        );
+        for _ in 0..40 {
+            tick(&mut e, Input::default());
+        }
         for _ in 0..120 {
             tick(&mut e, Input::default());
         }
@@ -814,11 +876,16 @@ fn a_style_naming_the_recorder_kinds_allocates_as_one_naming_none() {
             json!({ "type": "on_beat_only" }),
         ]),
     ];
-    let with_stored = vec![gauge(), speed, stored()];
-    // The stored finisher is still read by no rule: it plays as a style naming none.
-    let named = run(with_stored);
-    assert_eq!(named.1, none_hashes, "the same hash every tick");
-    assert_eq!(named.0, none_seen, "the same allocations every tick");
+    // The stored finisher is read: AB stored at the script's finishing press (no gauge, so no
+    // spend), released by the lone B. Its world hashes differently, yet allocates alike.
+    let (plain_seen, plain_hashes) = run(vec![speed.clone()]);
+    let ab = json!({ "type": "stored_finisher", "step": ["main", "smash"], "slots": 2 });
+    let named = run(vec![speed, ab]);
+    assert_ne!(
+        named.1, plain_hashes,
+        "the stored world is not the plain one"
+    );
+    assert_eq!(named.0, plain_seen, "the same allocations every tick");
     let idle = &named.0[named.0.len() - 120..];
     assert!(
         idle.iter().all(|c| c == zero),
@@ -836,4 +903,74 @@ fn a_style_naming_the_recorder_kinds_allocates_as_one_naming_none() {
         "an idle tick allocates nothing: {:?}",
         idle.iter().find(|c| *c != zero)
     );
+}
+
+/// A release of the stored `AAAAAB` allocates nothing on its own (T1b): the six presses store the
+/// path (the snapshot shows one slot), the combo runs out, and the tick of a lone B from neutral
+/// plays the stored smash at depth 6 with no `Main` step, empties the slot, and allocates and frees
+/// nothing (as an idle tick of the same world, the one before it).
+#[test]
+fn the_release_of_a_stored_aaaaab_allocates_nothing() {
+    use stella_rain_core::event::{DomainEvent, Press};
+    use stella_rain_core::id::PlayerIdx;
+    use stella_rain_core::input::{EquipAction, Input};
+    let mut e = crate::style_grants::build(hammer_expertise(vec![stored_bare()]));
+    e.act(PlayerIdx::SOLO, EquipAction::TreePick { option: 0 })
+        .expect("a pick");
+    let held = |e: &stella_rain_core::engine::Engine| e.snapshot().players[0].stored;
+    let step = |e: &mut stella_rain_core::engine::Engine, input: Input| {
+        crate::alloc::counted3(|| {
+            e.step(&[input, Input::default(), Input::default()]);
+        })
+    };
+    for _ in 0..80 {
+        step(&mut e, Input::default());
+    }
+    assert_eq!(held(&e), 0);
+    for _ in 0..5 {
+        step(
+            &mut e,
+            Input {
+                main: true,
+                ..Input::default()
+            },
+        );
+        for _ in 0..20 {
+            step(&mut e, Input::default());
+        }
+    }
+    step(
+        &mut e,
+        Input {
+            smash: true,
+            ..Input::default()
+        },
+    );
+    assert_eq!(held(&e), 1, "the finishing press stored the path");
+    // The combo runs out: no window left, back at the root.
+    for _ in 0..300 {
+        step(&mut e, Input::default());
+    }
+    let zero = "Allocs { allocs: 0, reallocs: 0, frees: 0 }";
+    let idle = step(&mut e, Input::default());
+    assert_eq!(format!("{idle:?}"), zero, "an idle tick");
+    assert_eq!(held(&e), 1, "the slot waits");
+    let release = step(
+        &mut e,
+        Input {
+            smash: true,
+            ..Input::default()
+        },
+    );
+    let steps: Vec<_> = e
+        .events()
+        .iter()
+        .filter_map(|ev| match ev {
+            DomainEvent::ComboStep { press, depth } => Some((*press, *depth)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(steps, [(Press::Smash, 6)], "the release tick ran");
+    assert_eq!(held(&e), 0, "and emptied the slot");
+    assert_eq!(format!("{release:?}"), zero, "the release tick");
 }
