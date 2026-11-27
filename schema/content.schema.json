@@ -6420,6 +6420,27 @@
       ],
       "type": "object"
     },
+    "FullBurstView": {
+      "additionalProperties": false,
+      "description": "A segment burst's extra burst at the full-gauge attack, in the compact form a snapshot carries.",
+      "properties": {
+        "damage_pct": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "radius_px": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "radius_px",
+        "damage_pct"
+      ],
+      "type": "object"
+    },
     "GaugeFillView": {
       "description": "One extra fill of a style's weapon gauge, in the compact form a snapshot carries.",
       "oneOf": [
@@ -6526,6 +6547,32 @@
           "required": [
             "type",
             "amount"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Each enemy a ram pulse hits adds `amount`, up to `cap` enemies a pulse.",
+          "properties": {
+            "amount": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "cap": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "per_ram_hit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "amount",
+            "cap"
           ],
           "type": "object"
         }
@@ -10948,6 +10995,60 @@
       ],
       "type": "object"
     },
+    "SegmentEffect": {
+      "description": "What a segment burst adds: a closed list built into `core`, each bounded alone.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A crowd sweep refunds `segments` segments: 1 to `MAX_GAUGE_SEGMENTS`, and at most the\nkind's own `segments`.",
+          "properties": {
+            "segments": {
+              "format": "uint32",
+              "maximum": 5,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "sweep_refund",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "segments"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The full-gauge attack also bursts round the player: `radius_px` 1 to `MAX_BURST_RADIUS_PX`,\n`damage_pct` 1 to `MAX_PCT`, in the kind's own damage type.",
+          "properties": {
+            "damage_pct": {
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "radius_px": {
+              "format": "uint32",
+              "maximum": 240,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "full_burst",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "radius_px",
+            "damage_pct"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Selector": {
       "description": "Who a rule, condition or skill acts on. Ties break by squared fixed-point distance, then\nentity ID (ADR-SIM-4).",
       "oneOf": [
@@ -14107,6 +14208,12 @@
               "minimum": 0,
               "type": "integer"
             },
+            "per_ram_hit": {
+              "description": "Each enemy a ram pulse hits adds this to the gauge, up to `ram_cap` enemies a pulse;\nabsent (0): no rule. At most `max`, and named together with `ram_cap`. A later level that\nnames the same gauge again replaces it (and `ram_cap`). Dormant until its rule ships.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
             "per_rune": {
               "description": "Each on-hit rune of the player that fires from its combo hit adds this, inside the step's\ncap, after `per_step` and `per_hit`; absent (0): no rule. At most `max`. A rune a repeat, a\nrune's own run or a smash step fires adds nothing.",
               "format": "uint32",
@@ -14134,6 +14241,13 @@
             "per_step": {
               "description": "Added once to a normal step the first time one of its hit boxes hits an enemy; absent\n(0): no rule. At most `max`.",
               "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "ram_cap": {
+              "description": "The most enemies one ram pulse fills the gauge for: 1 to `MAX_RAM_CAP` (the most a pulse\ncan hit) when named, absent (0): no rule. Named together with `per_ram_hit`.",
+              "format": "uint32",
+              "maximum": 32,
               "minimum": 0,
               "type": "integer"
             },
@@ -14963,6 +15077,56 @@
             "radius"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The weapon gauge's `segments` equal bars, each filled bar a burst round the player when the\nbig button is pressed below full (the segments are derived, `gauge * segments / max`, no\nstate). May be named at every level of a path (a level only once; it needs a `gauge` at or\nbefore its level); a later naming restates the numbers, `segments` staying the first\nnaming's, and an effect a level lists replaces the same effect of an earlier one. Dormant\nuntil its rule ships. `sim_version` 2 only.",
+          "properties": {
+            "damage_pct": {
+              "description": "The damage of one burst, a percent of the hit's: 1 to `MAX_PCT`.",
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "damage_type": {
+              "$ref": "#/$defs/DamageType"
+            },
+            "effects": {
+              "description": "What the segments add, each variant at most once; 0 to `MAX_SEGMENT_EFFECTS` entries.",
+              "items": {
+                "$ref": "#/$defs/SegmentEffect"
+              },
+              "type": "array"
+            },
+            "radius_px": {
+              "description": "The reach of one burst: 1 to `MAX_BURST_RADIUS_PX`.",
+              "format": "uint32",
+              "maximum": 240,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "segments": {
+              "description": "The bar's equal segments: 2 to `MAX_GAUGE_SEGMENTS` (with one the bar is empty or full).",
+              "format": "uint32",
+              "maximum": 5,
+              "minimum": 2,
+              "type": "integer"
+            },
+            "type": {
+              "const": "segment_burst",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "segments",
+            "radius_px",
+            "damage_pct",
+            "damage_type",
+            "effects"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -15696,6 +15860,60 @@
             "type",
             "count",
             "radius"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The gauge's `segments` bars, each a burst of `damage_pct` percent within `radius_px`, with\nthe effects the level names.",
+          "properties": {
+            "damage_pct": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "damage_type": {
+              "$ref": "#/$defs/DamageType"
+            },
+            "full_burst": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FullBurstView"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "radius_px": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "segments": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "sweep_refund": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "segment_burst",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "segments",
+            "radius_px",
+            "damage_pct",
+            "damage_type"
           ],
           "type": "object"
         },

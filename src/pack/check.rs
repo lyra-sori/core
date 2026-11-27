@@ -619,8 +619,12 @@ pub(super) fn check_style_grants(
                             continue;
                         }
                         StyleKind::Gauge(g) => {
-                            let GaugeSpend::FullSmash { attack } = &g.spend;
-                            gauges.push((format!("{at}.spend.attack"), attack));
+                            // A later naming restates the first one's spend (the validator holds
+                            // it equal), so only the first is checked, once.
+                            if gauges.is_empty() {
+                                let GaugeSpend::FullSmash { attack } = &g.spend;
+                                gauges.push((format!("{at}.spend.attack"), attack));
+                            }
                             continue;
                         }
                         StyleKind::Spirit(s) => {
@@ -711,6 +715,8 @@ pub(super) fn check_style_grants(
                         StyleKind::Beat(_) | StyleKind::Accent(_) => continue,
                         // Nor do the marks.
                         StyleKind::MarkCap(_) | StyleKind::MarkSpread(_) => continue,
+                        // Nor does the segment burst.
+                        StyleKind::SegmentBurst(_) => continue,
                         // The stored step must reach a step of the tree.
                         StyleKind::StoredFinisher(s) => {
                             if s.step.members_in(&tree.combo).is_empty() {

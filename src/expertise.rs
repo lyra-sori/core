@@ -70,6 +70,14 @@ pub const MAX_TEMPO_EFFECTS: usize = 5;
 pub const MAX_BEAT_PERIOD: u32 = 120;
 /// The most effects a `beat` names (a placeholder).
 pub const MAX_BEAT_EFFECTS: usize = 2;
+/// The most enemies one ram pulse fills the gauge for: the most a lingering area's pulse can hit
+/// (a placeholder; a larger cap would be dead data).
+pub const MAX_RAM_CAP: u32 = 32;
+const _: () = assert!(MAX_RAM_CAP as usize == crate::limits::MAX_LINGER_TARGETS);
+/// The most segments a weapon gauge is cut into (a placeholder).
+pub const MAX_GAUGE_SEGMENTS: u8 = 5;
+/// The most effects a `segment_burst` names (a placeholder: one per `SegmentEffect` variant).
+pub const MAX_SEGMENT_EFFECTS: usize = 2;
 /// The most effects an `accent` names (a placeholder).
 pub const MAX_ACCENT_EFFECTS: usize = 1;
 /// The most effects a `mark_cap` names (a placeholder: one per `MarkEffect` variant).
@@ -149,10 +157,10 @@ pub use types::{
     Accent, AccentCounts, AccentEffect, AreaBonus, Beat, BeatEffect, Breaker, BreakerEffect,
     BurstEffect, ComboTempo, CounterBonus, CounterEffect, Cull, CullEffect, CullThreshold, Encore,
     ExpertiseEffect, ExpertiseFile, ExpertiseOption, Gauge, GaugeSpend, GiantTrigger,
-    KnockdownSteps, MarkCap, MarkEffect, MarkSpread, SecondHit, SetStat, SmashRepeat, Spirit,
-    SpiritEffect, StatusApply, StatusApplyOn, StatusTune, StepGrant, StepGroup, StepRef,
-    StoredFinisher, Style, StyleKind, StyleKindName, TempoEffect, TriggerEffect, TriggerStart,
-    WeaponExpertise,
+    KnockdownSteps, MarkCap, MarkEffect, MarkSpread, SecondHit, SegmentBurst, SegmentEffect,
+    SetStat, SmashRepeat, Spirit, SpiritEffect, StatusApply, StatusApplyOn, StatusTune, StepGrant,
+    StepGroup, StepRef, StoredFinisher, Style, StyleKind, StyleKindName, TempoEffect,
+    TriggerEffect, TriggerStart, WeaponExpertise,
 };
 
 /// Expertise content that passed validation, and the SHA-256 of the bytes it came from.
