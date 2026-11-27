@@ -2164,9 +2164,10 @@ impl DormantName {
     /// `soul_heal_pct`, the counter start and `harvest_on_kill`) and `Beat`, `Accent` and
     /// `TempoOnBeatOnly` (the shared beat), `AccentSpin` (the accent's ring at its first landed hit),
     /// `StoredFinisher` (the kind: its slots and release), `StaggerSleep` (the lull), `MarkCap` and
-    /// `MarkSpread` (the mark row's marking, detonation, effects and spread), `false` for
-    /// the others today, the song effects and the stored finisher's `counter_lull` and
-    /// `with_full_gauge` among them.
+    /// `MarkSpread` (the mark row's marking, detonation, effects and spread), the four song names
+    /// (the base tree's `songs`, the gauge's `per_song`, the beat's `song_ticks` and `song_below`),
+    /// `false` for the others today, the stored finisher's `counter_lull` and `with_full_gauge`
+    /// among them.
     pub fn shipped(self) -> bool {
         match self {
             DormantName::StatusApply => true,
@@ -2175,8 +2176,8 @@ impl DormantName {
             DormantName::Accent => true,
             DormantName::StoredFinisher => true,
             DormantName::TempoOnBeatOnly => true,
-            DormantName::WeaponSongs => false,
-            DormantName::GaugePerSong => false,
+            DormantName::WeaponSongs => true,
+            DormantName::GaugePerSong => true,
             DormantName::MarkCap => true,
             DormantName::MarkSpread => true,
             DormantName::StaggerSleep => true,
@@ -2189,8 +2190,8 @@ impl DormantName {
             DormantName::TriggerSoulHealPct => true,
             DormantName::TriggerStartCounter => true,
             DormantName::CounterHarvestOnKill => true,
-            DormantName::BeatSongTicks => false,
-            DormantName::BeatSongBelow => false,
+            DormantName::BeatSongTicks => true,
+            DormantName::BeatSongBelow => true,
             DormantName::AccentSpin => true,
             DormantName::StoredCounterLull => false,
             DormantName::StoredWithFullGauge => false,

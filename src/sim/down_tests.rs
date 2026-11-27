@@ -188,6 +188,8 @@ mod marks_tests;
 mod row_gate_tests;
 #[path = "sleep_tests.rs"]
 mod sleep_tests;
+#[path = "songs_tests.rs"]
+mod songs_tests;
 #[path = "spin_tests.rs"]
 mod spin_tests;
 #[path = "status_bursts_tests.rs"]

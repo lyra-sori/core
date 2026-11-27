@@ -268,8 +268,7 @@ pub(crate) struct World {
     grant_beats: Vec<Option<BeatGrant>>,
     grant_accents: Vec<Option<AccentGrant>>,
     grant_storeds: Vec<Option<StoredGrant>>,
-    /// The base weapon's songs, folded (none when its base tree names none). Read by no rule yet.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    /// The base weapon's songs, folded (none when its base tree names none).
     songs: Option<SongsGrant>,
     /// The marks each copy has (the `mark_cap` and `mark_spread` kinds along the path, folded), at
     /// the same index as the grants; empty when no style names one.
@@ -543,7 +542,6 @@ impl World {
     }
 
     /// The base weapon's songs, folded; none for a base tree that names none.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub(crate) fn songs(&self) -> Option<&SongsGrant> {
         self.songs.as_ref()
     }

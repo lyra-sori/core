@@ -128,6 +128,9 @@ pub(super) use movement::{move_by, tether};
 mod evade;
 pub(super) use evade::{add_evade_charges, near_miss, perfect_slow, slowed};
 use evade::{dash, start_evade};
+mod songs;
+pub(in crate::sim) use songs::{attack_pct, song_check};
+use songs::{songs_clear, songs_tick, speed_pct};
 mod tempo;
 use tempo::{accent_range_pct, beat_bonus_pct, beat_holds, beat_on, tempo_carries, tempo_on_smash};
 pub(super) use tempo::{
@@ -249,6 +252,10 @@ pub(super) fn update(
     size_tick(stage, s, me);
     // The encore's window counts down too (one compare when none runs).
     encore_tick(s, me);
+    // The songs' timers count down too, and pulse the regen.
+    if stage.songs().is_some() {
+        songs_tick(stage, s, me, events);
+    }
     // The spirit's countdown runs for a downed player too, and is read before this tick's press.
     if stage.has_spirit {
         spirit_tick(stage, s, me, events);
@@ -269,6 +276,10 @@ pub(super) fn update(
         // The stored steps are the player's own: a down (or an exit for good) empties them.
         if stage.has_stored {
             stored_clear(&mut s.players[me]);
+        }
+        // So are the songs it sang for itself to hear.
+        if stage.songs().is_some() {
+            songs_clear(s, me);
         }
         return;
     }

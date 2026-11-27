@@ -16,7 +16,7 @@ use stella_rain_core::weapons::Weapons;
 const K0: &str = "$.weapons[0].styles[0].kinds";
 const U1: &str = "$.weapons[0].styles[0].upgrade_1[0].kinds";
 
-fn songs() -> Value {
+pub(crate) fn songs() -> Value {
     json!({ "reach_px": 160,
         "attack": { "step": ["main","main","smash"], "ticks": 600, "pct": 20 },
         "speed": { "step": ["main","main","main","smash"], "ticks": 600, "pct": 15 },
@@ -39,7 +39,7 @@ fn spread() -> Value {
     json!({ "type": "mark_spread", "count": 2, "radius": 48 })
 }
 
-fn gauge_with(per_song: Option<u32>) -> Value {
+pub(crate) fn gauge_with(per_song: Option<u32>) -> Value {
     let mut g = json!({ "type": "gauge", "max": 100, "step_cap": 20,
         "spend": { "type": "full_smash",
                    "attack": { "preset": { "id": "slash", "args": [] } } } });
@@ -223,7 +223,7 @@ fn the_schema_names_the_bounds() {
 
 // ---- songs (a weapons file on the bundled Hammer's tree) ----
 
-fn weapons_with(songs: Option<Value>) -> Value {
+pub(crate) fn weapons_with(songs: Option<Value>) -> Value {
     let pack: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
     let mut w = pack["weapons"].clone();
     let at = w["weapons"]
@@ -415,7 +415,7 @@ fn stage_issues(stage: &stella_rain_core::stage::Stage) -> Vec<(String, String)>
 }
 
 #[test]
-fn a_stage_weapon_naming_songs_needs_version_two_and_meets_the_guard() {
+fn a_stage_weapon_naming_songs_needs_version_two_and_loads_at_two() {
     let found = stage_issues(&inline_stage(songs(), 1));
     assert!(
         found
@@ -423,17 +423,8 @@ fn a_stage_weapon_naming_songs_needs_version_two_and_meets_the_guard() {
             .any(|(p, m)| p == STAGE_SONGS && m.contains("needs sim_version 2")),
         "{found:?}"
     );
-    let found = stage_issues(&inline_stage(songs(), 2));
-    assert!(
-        found
-            .iter()
-            .any(|(p, m)| p == STAGE_SONGS && m.contains("the field songs is not built yet")),
-        "{found:?}"
-    );
-    assert!(
-        !found.iter().any(|(_, m)| m.contains("needs sim_version 2")),
-        "{found:?}"
-    );
+    // At version 2 the stage loads: no guard issue, no version issue.
+    stella_rain_core::validate::validate(&inline_stage(songs(), 2)).expect("the stage loads");
 }
 
 #[test]
@@ -695,16 +686,18 @@ fn with_songs(mut pack: Value) -> Value {
 }
 
 #[test]
-fn this_tasks_names_are_listed_once_the_songs_dormant_and_the_marks_shipped() {
-    for (tag, shipped) in [
-        ("weapon.songs", false),
-        ("gauge.per_song", false),
-        ("mark_cap", true),
-        ("mark_spread", true),
+fn the_four_song_names_have_shipped_and_are_listed_once() {
+    for tag in [
+        "weapon.songs",
+        "gauge.per_song",
+        "beat.song_ticks",
+        "beat.song_below",
+        "mark_cap",
+        "mark_spread",
     ] {
         let found: Vec<_> = DormantName::ALL.iter().filter(|n| n.tag() == tag).collect();
         assert_eq!(found.len(), 1, "{tag}");
-        assert_eq!(found[0].shipped(), shipped, "{tag}");
+        assert!(found[0].shipped(), "{tag}");
     }
 }
 
@@ -726,20 +719,18 @@ fn a_pack_naming_the_sleep_value_loads() {
 }
 
 #[test]
-fn a_pack_naming_one_of_them_is_refused_at_its_path() {
-    // songs: the weapons file.
-    let pack = with_songs(hammer_pack(vec![gauge_with(None)]));
-    let at = pack["weapons"]["weapons"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .position(|x| x["id"] == "giant_hammer")
-        .unwrap();
+fn a_pack_naming_a_field_still_unbuilt_is_refused_at_its_path() {
+    // The base tree's `ride` is the next dormant field of the weapons file.
+    let mut pack = hammer_pack(vec![gauge_with(None)]);
+    let at = hammer_at(&pack);
+    pack["weapons"]["weapons"][at]["trees"][0]["weapon"]["ride"] = json!({ "ticks": 180,
+        "speed_pct": 75, "ram": { "radius_px": 48, "rate_ticks": 15, "damage_pct": 30 },
+        "ends_on": ["stun"] });
     expect_issue(
         &pack,
         "weapons",
-        &format!("$.weapons[{at}].trees[0].weapon.songs"),
-        "the field songs is not built yet",
+        &format!("$.weapons[{at}].trees[0].weapon.ride"),
+        "the field ride is not built yet",
     );
 }
 
@@ -793,18 +784,29 @@ fn song_numbers_need_a_base_tree_that_names_songs() {
 }
 
 #[test]
-fn with_songs_the_song_numbers_pass_the_cross_check() {
+fn with_songs_the_song_numbers_pass_the_cross_check_and_the_pack_loads() {
     let stored = json!({ "type": "stored_finisher",
         "step": ["main","main","main","main","main","smash"], "slots": 2, "song_pct": 50 });
     let pack = with_songs(hammer_pack(vec![stored]));
-    // The weapons file is refused first for the dormant `songs`; the style check passes.
-    let (file, _) = pack_error(&pack).expect("refused by the guard");
-    assert_eq!(file, "weapons");
+    assert!(pack_error(&pack).is_none(), "{:?}", pack_error(&pack));
+}
+
+/// A base tree naming songs, a style naming a beat with both song effects, a stored finisher
+/// with `song_pct` and a gauge with `per_song`: the pack loads.
+#[test]
+fn a_pack_naming_songs_a_beat_effect_and_a_song_pct_loads() {
+    let beat = json!({ "type": "beat", "period_ticks": 30, "window_ticks": 4, "snap_ticks": 6,
+        "on_beat_pct": 20,
+        "effects": [ { "type": "song_ticks", "ticks": 60 }, { "type": "song_below" } ] });
+    let stored = json!({ "type": "stored_finisher",
+        "step": ["main","main","main","main","main","smash"], "slots": 2, "song_pct": 50 });
+    let pack = with_songs(hammer_pack(vec![gauge_with(Some(5)), beat, stored]));
+    assert!(pack_error(&pack).is_none(), "{:?}", pack_error(&pack));
 }
 
 // ---- Views ----
 
-fn hammer_expertise(kinds: Vec<Value>) -> Expertise {
+pub(crate) fn hammer_expertise(kinds: Vec<Value>) -> Expertise {
     let mut file: Value = serde_json::from_slice(crate::common::bundled_file("expertise")).unwrap();
     file["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
     let w = file["weapons"]
@@ -896,7 +898,7 @@ fn a_level_naming_none_of_them_prints_as_the_base_does() {
 // ---- Allocations ----
 
 /// The Hammer run of `style_grants::build` with the weapons and rules files of the run given.
-fn engine_with(
+pub(crate) fn engine_with(
     expertise: Expertise,
     weapons: Weapons,
     rules: Rules,
@@ -1021,23 +1023,24 @@ fn a_run_naming_the_second_recorder_set_allocates_as_one_naming_none() {
 
 // ---- Guard and view gaps ----
 
-/// The gauge's `per_song` is refused by the style guard at the field, with the exact message.
-/// A pack that names it also needs songs in its base tree, which the weapons file refuses first,
-/// so the style guard is read through `located` (what `check_dormant_expertise` calls per kind).
+/// A gauge's `per_ram_hit` is still refused by the style guard at the field, with the exact
+/// message (the ride is unbuilt).
 #[test]
-fn a_gauge_naming_per_song_is_refused_by_the_style_guard_at_the_field() {
-    let kind: StyleKind = serde_json::from_value(gauge_with(Some(5))).expect("a gauge");
+fn a_gauge_naming_per_ram_hit_is_refused_by_the_style_guard_at_the_field() {
+    let mut g = gauge_with(None);
+    g["per_ram_hit"] = json!(5);
+    let kind: StyleKind = serde_json::from_value(g).expect("a gauge");
     assert_eq!(
         DormantName::located(&kind),
-        vec![(DormantName::GaugePerSong, ".per_song".to_owned())]
+        vec![(DormantName::GaugePerRamHit, ".per_ram_hit".to_owned())]
     );
     assert_eq!(
-        DormantName::GaugePerSong.message(),
-        "the field per_song is not built yet"
+        DormantName::GaugePerRamHit.message(),
+        "the field per_ram_hit is not built yet"
     );
-    assert_eq!(DormantName::GaugePerSong.tag(), "gauge.per_song");
-    // A gauge that names no per_song is not held by it.
-    let plain: StyleKind = serde_json::from_value(gauge_with(None)).expect("a gauge");
+    assert_eq!(DormantName::GaugePerRamHit.tag(), "gauge.per_ram_hit");
+    // A gauge that names no per_ram_hit is not held by it, and per_song ships.
+    let plain: StyleKind = serde_json::from_value(gauge_with(Some(5))).expect("a gauge");
     assert!(DormantName::located(&plain).is_empty());
 }
 
