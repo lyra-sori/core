@@ -492,6 +492,50 @@ pub(super) fn check_style_grants(
                             _ => {}
                         }
                     }
+                    // The ride numbers need a base tree that names a ride, and a bonus may not
+                    // take the ride or its ram past their caps (the same helpers the run reads,
+                    // so a refusal and the run cannot disagree).
+                    match (&base.ride, kind) {
+                        (None, StyleKind::Ride(_)) => issues.push(validate::Issue {
+                            path: at.clone(),
+                            message: "the weapon's base tree names no ride".into(),
+                        }),
+                        (None, StyleKind::Gauge(g)) if g.per_ram_hit != 0 => {
+                            issues.push(validate::Issue {
+                                path: format!("{at}.per_ram_hit"),
+                                message: "the weapon's base tree names no ride".into(),
+                            });
+                        }
+                        (Some(ride), StyleKind::Ride(r)) => {
+                            // A naming's named percent replaces the earlier one, so each is held
+                            // alone against the base.
+                            if r.max_ticks_pct != 0 {
+                                let found = ride.ticks_after(r.max_ticks_pct);
+                                if found > u64::from(crate::limits::MAX_RIDE_TICKS) {
+                                    issues.push(validate::Issue {
+                                        path: format!("{at}.max_ticks_pct"),
+                                        message: format!(
+                                            "takes the ride past MAX_RIDE_TICKS {} (found {found})",
+                                            crate::limits::MAX_RIDE_TICKS
+                                        ),
+                                    });
+                                }
+                            }
+                            if r.ram_pct != 0 {
+                                let found = ride.ram.damage_after(r.ram_pct);
+                                if found > u64::from(crate::limits::MAX_PCT) {
+                                    issues.push(validate::Issue {
+                                        path: format!("{at}.ram_pct"),
+                                        message: format!(
+                                            "takes the ram past MAX_PCT {} (found {found})",
+                                            crate::limits::MAX_PCT
+                                        ),
+                                    });
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
                     let field = match kind {
                         StyleKind::ReplaceStep { step, grant } => {
                             if !grant_step(&mut tree, step, grant) {

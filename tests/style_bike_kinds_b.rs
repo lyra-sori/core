@@ -623,41 +623,43 @@ fn a_pack_naming_each_is_refused_at_its_path() {
         &format!("$.weapons[{at}].trees[0].weapon.ride"),
         "the field ride is not built yet",
     );
-    // A style naming `ride` (no on_beat, so no prerequisite hides the guard).
-    let pack = hammer_pack([vec![bonus(50, 0, false)], vec![], vec![], vec![]]);
-    let at = hammer_at(&pack);
-    let base = format!("$.weapons[{at}].styles[0]");
-    expect_issue(
-        &pack,
-        &format!("{base}.kinds[0]"),
-        "the kind ride is not built yet",
+    // A style naming `ride` is refused: with no base ride by the cross-check (the next test), and
+    // with one the weapon's own guard speaks first, so the kind's name is read off the closed list
+    // the pack's guard walks, at the kind itself.
+    let kind: StyleKind = serde_json::from_value(bonus(50, 0, true)).unwrap();
+    assert_eq!(
+        DormantName::located(&kind)
+            .into_iter()
+            .map(|(n, at)| (n.tag(), n.message(), at))
+            .collect::<Vec<_>>(),
+        vec![("ride", "the kind ride is not built yet", String::new())]
     );
 }
 
-/// The pack check passes `ride` over (it changes no step): a pack naming it at three levels
-/// reports only the guard's issues, one at each kind, and nothing from the step grants.
+/// The pack check passes `ride` over (it changes no step): a pack naming it at three levels on a
+/// base tree with a ride has no issue from the step grants, and a base tree's ride is the one
+/// thing the guard still refuses.
 #[test]
 fn the_pack_check_reads_the_ride_kind_as_a_kind_that_changes_no_step() {
-    let pack = hammer_pack([
-        vec![bonus(50, 0, false)],
-        vec![bonus(0, 30, false)],
-        vec![],
-        vec![bonus(20, 10, false)],
-    ]);
+    let pack = pack_with_ride(
+        180,
+        30,
+        [
+            vec![bonus(50, 0, false)],
+            vec![bonus(0, 30, false)],
+            vec![],
+            vec![bonus(20, 10, false)],
+        ],
+    );
+    assert_eq!(ride_check_issues(&pack), vec![]);
     let at = hammer_at(&pack);
-    let base = format!("$.weapons[{at}].styles[0]");
-    let mut issues = pack_issues(&pack);
-    issues.sort();
-    let mut want: Vec<(String, String)> = [
-        format!("{base}.kinds[0]"),
-        format!("{base}.upgrade_1[0].kinds[0]"),
-        format!("{base}.capstone[0].kinds[0]"),
-    ]
-    .into_iter()
-    .map(|p| (p, "the kind ride is not built yet".to_owned()))
-    .collect();
-    want.sort();
-    assert_eq!(issues, want);
+    assert_eq!(
+        pack_issues(&pack),
+        vec![(
+            format!("$.weapons[{at}].trees[0].weapon.ride"),
+            "the field ride is not built yet".to_owned()
+        )]
+    );
 }
 
 #[test]
@@ -715,4 +717,156 @@ fn the_views_show_each_levels_own_naming() {
         v.get("max_ticks_pct").is_none() && v.get("on_beat").is_none(),
         "{v}"
     );
+}
+
+// ---- The pack's cross-checks against the base tree's ride ----
+
+/// The Hammer's base tree names `ride` (with the given base length and ram damage) and its style
+/// names `kinds` at its own level.
+fn pack_with_ride(ticks: u32, damage_pct: u32, levels: [Vec<Value>; 4]) -> Value {
+    let mut pack = hammer_pack(levels);
+    let (w, _) = hammer_weapons(Some(ride_with(&["ticks"], json!(ticks))));
+    pack["weapons"] = w;
+    let at = pack["weapons"]["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|x| x["id"] == "giant_hammer")
+        .unwrap();
+    pack["weapons"]["weapons"][at]["trees"][0]["weapon"]["ride"]["ram"]["damage_pct"] =
+        json!(damage_pct);
+    pack
+}
+
+/// The issues the pack's grant check finds, read through the content files' export: it checks
+/// the grants before the pack's own guard, which would otherwise refuse a base tree naming `ride`
+/// first. A pack the grant check passes ends at the guard's refusal of the base tree's ride.
+fn ride_check_issues(pack: &Value) -> Vec<(String, String)> {
+    let mut files = stella_rain_core::pack::ContentFiles::bundled().clone();
+    for slot in ["weapons", "expertise"] {
+        assert!(files.insert(slot, serde_json::to_vec(&pack[slot]).unwrap()));
+    }
+    match files.export() {
+        Err(PackError::File {
+            error: Error::Invalid(issues),
+            ..
+        }) => issues
+            .into_iter()
+            .map(|i| (i.path, i.message))
+            .filter(|(_, m)| !m.contains("not built yet"))
+            .collect(),
+        Err(e) => panic!("expected a file refusal, got {e:?}"),
+        Ok(_) => panic!("a ride in the base tree is dormant: the pack cannot load"),
+    }
+}
+
+#[test]
+fn a_ride_kind_needs_a_base_tree_that_names_a_ride() {
+    let pack = hammer_pack([vec![bonus(50, 0, false)], vec![], vec![], vec![]]);
+    let at = hammer_at(&pack);
+    expect_issue(
+        &pack,
+        &format!("$.weapons[{at}].styles[0].kinds[0]"),
+        "the weapon's base tree names no ride",
+    );
+    // A gauge naming per_ram_hit reads the ram the same way.
+    let gauge = json!({ "type": "gauge", "max": 100, "per_step": 3, "step_cap": 5,
+        "per_ram_hit": 2, "ram_cap": 4,
+        "spend": { "type": "full_smash",
+                   "attack": { "preset": { "id": "slash", "args": [] } } } });
+    let pack = hammer_pack([vec![gauge.clone()], vec![], vec![], vec![]]);
+    expect_issue(
+        &pack,
+        &format!("$.weapons[{at}].styles[0].kinds[0].per_ram_hit"),
+        "the weapon's base tree names no ride",
+    );
+    // A gauge without the ram fill needs no ride, and a base tree with a ride satisfies both.
+    let mut plain = gauge.clone();
+    plain.as_object_mut().unwrap().remove("per_ram_hit");
+    plain.as_object_mut().unwrap().remove("ram_cap");
+    let pack = hammer_pack([vec![plain], vec![], vec![], vec![]]);
+    assert!(
+        !pack_issues(&pack)
+            .iter()
+            .any(|(_, m)| m.contains("names no ride")),
+        "a plain gauge needs no ride"
+    );
+    let pack = pack_with_ride(180, 30, [vec![bonus(50, 0, false)], vec![], vec![], vec![]]);
+    assert_eq!(ride_check_issues(&pack), vec![]);
+}
+
+#[test]
+fn the_length_bonus_may_not_take_the_ride_past_the_cap() {
+    for (pct, ok) in [(50, true), (100, true), (101, false)] {
+        let pack = pack_with_ride(
+            180,
+            30,
+            [vec![bonus(pct, 0, false)], vec![], vec![], vec![]],
+        );
+        let at = hammer_at(&pack);
+        let issues = ride_check_issues(&pack);
+        if ok {
+            assert_eq!(issues, vec![], "{pct}");
+        } else {
+            // 180 + ceil(180 * 101 / 100) = 362
+            assert_eq!(
+                issues,
+                vec![(
+                    format!("$.weapons[{at}].styles[0].kinds[0].max_ticks_pct"),
+                    "takes the ride past MAX_RIDE_TICKS 360 (found 362)".to_owned()
+                )]
+            );
+        }
+    }
+    // A later level's naming replaces the earlier one in the check: 101 then 50 is only the
+    // first one's refusal, never a sum.
+    let pack = pack_with_ride(
+        180,
+        30,
+        [
+            vec![bonus(101, 0, false)],
+            vec![bonus(50, 0, false)],
+            vec![],
+            vec![],
+        ],
+    );
+    let at = hammer_at(&pack);
+    assert_eq!(
+        ride_check_issues(&pack),
+        vec![(
+            format!("$.weapons[{at}].styles[0].kinds[0].max_ticks_pct"),
+            "takes the ride past MAX_RIDE_TICKS 360 (found 362)".to_owned()
+        )]
+    );
+    // 50 then 50 is two replacing namings, each held alone: 270 both times.
+    let pack = pack_with_ride(
+        180,
+        30,
+        [
+            vec![bonus(50, 0, false)],
+            vec![bonus(50, 0, false)],
+            vec![],
+            vec![],
+        ],
+    );
+    assert_eq!(ride_check_issues(&pack), vec![]);
+}
+
+#[test]
+fn the_ram_bonus_may_not_take_the_ram_past_the_cap() {
+    let pack = pack_with_ride(
+        180,
+        900,
+        [vec![bonus(0, 20, false)], vec![], vec![], vec![]],
+    );
+    let at = hammer_at(&pack);
+    assert_eq!(
+        ride_check_issues(&pack),
+        vec![(
+            format!("$.weapons[{at}].styles[0].kinds[0].ram_pct"),
+            "takes the ram past MAX_PCT 1000 (found 1080)".to_owned()
+        )]
+    );
+    let pack = pack_with_ride(180, 30, [vec![bonus(0, 30, false)], vec![], vec![], vec![]]);
+    assert_eq!(ride_check_issues(&pack), vec![]);
 }
