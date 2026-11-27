@@ -30,7 +30,7 @@ fn expand_presets(v: &mut Value) {
                 assert_eq!(
                     p["args"],
                     json!([]),
-                    "the sword's presets take no arguments"
+                    "the bundled presets take no arguments"
                 );
                 map.remove("preset");
                 map.insert("inline".to_string(), preset_phases(&id));
@@ -57,9 +57,10 @@ fn the_bundled_weapons_file_holds_the_hammer_and_sword_trees_as_before() {
     let moved_hold = aaa(&mut before, "giant_hammer")
         .remove("hold")
         .expect("a hold");
-    // The Sword's steps are inline copies of the presets they named: expand each preset of the
-    // old tree the same way, so the compare still proves its steps, keys and branches.
+    // The Sword's and the Hammer's steps are inline copies of the presets they named: expand each
+    // preset of the old tree the same way, so the compare still proves its steps, keys and branches.
     expand_presets(&mut before["giant_sword"]);
+    expand_presets(&mut before["giant_hammer"]);
     let mut now = serde_json::Map::new();
     // The weapons the old file held: a weapon the old content never had (the Yo-Yo, the Umbrella) is
     // read by `yo_yo_content` and `umbrella_content`, not matched against `BEFORE`.
@@ -435,6 +436,180 @@ fn the_sword_steps_are_the_tempo_table() {
             after,
             before.map(|t| (3 * t).div_ceil(2)), // (3t + 1) / 2, rounding half up
             "{name} is 1.5 times its old ticks"
+        );
+    }
+}
+
+// --- The Hammer's tempo -----------------------------------------------------------------------
+
+/// The hammer's 13 player steps: name, path, and the wind-up, active and recovery ticks before the
+/// move to 1.5 times and after it (the same table as the Sword's, `SwordStep`).
+const HAMMER_STEPS: [SwordStep; 13] = [
+    ("A", &["combo", "main"], [6, 4, 14], [9, 6, 21]),
+    ("AA", &["combo", "main", "main"], [6, 5, 14], [9, 8, 21]),
+    (
+        "AAA",
+        &["combo", "main", "main", "main"],
+        [8, 6, 20],
+        [12, 9, 30],
+    ),
+    (
+        "AAAA",
+        &["combo", "main", "main", "main", "main"],
+        [8, 6, 20],
+        [12, 9, 30],
+    ),
+    (
+        "AAAAA",
+        &["combo", "main", "main", "main", "main", "main"],
+        [10, 6, 24],
+        [15, 9, 36],
+    ),
+    ("B", &["combo", "smash"], [12, 4, 20], [18, 6, 30]),
+    ("AB", &["combo", "main", "smash"], [14, 4, 22], [21, 6, 33]),
+    (
+        "AAB",
+        &["combo", "main", "main", "smash"],
+        [12, 4, 22],
+        [18, 6, 33],
+    ),
+    (
+        "AAAB",
+        &["combo", "main", "main", "main", "smash"],
+        [16, 5, 26],
+        [24, 8, 39],
+    ),
+    (
+        "AAAAB",
+        &["combo", "main", "main", "main", "main", "smash"],
+        [18, 5, 28],
+        [27, 8, 42],
+    ),
+    (
+        "AAAAAB",
+        &["combo", "main", "main", "main", "main", "main", "smash"],
+        [22, 6, 30],
+        [33, 9, 45],
+    ),
+    ("dash main", &["dash", "main"], [2, 3, 8], [3, 5, 12]),
+    ("dash smash", &["dash", "smash"], [12, 4, 20], [18, 6, 30]),
+];
+
+fn hammer_tree() -> Value {
+    let file = bundled_file();
+    file["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["id"] == "giant_hammer")
+        .expect("the hammer")["trees"][0]["weapon"]
+        .clone()
+}
+
+/// The step at `path` of the bundled hammer tree (as `sword_step`).
+fn hammer_step(path: &[&str]) -> Value {
+    let tree = hammer_tree();
+    let mut at = &tree[path[0]];
+    for (i, key) in path[1..].iter().enumerate() {
+        if i > 0 {
+            at = &at["next"];
+        }
+        at = &at[*key];
+    }
+    at["attack"].clone()
+}
+
+#[test]
+fn the_hammer_steps_are_inline_copies_of_the_slam_they_used() {
+    for (name, path, _, _) in HAMMER_STEPS {
+        let step = hammer_step(path);
+        assert!(step.get("preset").is_none(), "{name} still names a preset");
+        assert!(step.get("inline").is_some(), "{name} is not inline");
+    }
+    // B and the dash smash are the `slam` preset's copy in every field but the ticks.
+    for name in ["B", "dash smash"] {
+        let (_, path, _, _) = HAMMER_STEPS.iter().find(|s| s.0 == name).unwrap();
+        assert_eq!(
+            without_ticks(&hammer_step(path)["inline"]),
+            without_ticks(&preset_phases("slam")),
+            "{name} is not slam's copy"
+        );
+    }
+    // The enemies' and the creator's `slam` keeps its speed.
+    assert_eq!(
+        phase_ticks(&json!({"inline": preset_phases("slam")})),
+        [12, 4, 20]
+    );
+    // What the retune leaves alone.
+    let tree = hammer_tree();
+    assert_eq!(tree["window_ticks"], json!(24));
+    assert_eq!(tree["dash_strike_ticks"], json!(10));
+    assert_eq!(tree["assist_range"], json!(32768));
+    assert_eq!(tree["smash"], json!({"type": "stun", "ticks": 30}));
+}
+
+/// The phase ticks of an inline attack, in order (a wind-up, actives, a recovery).
+fn all_ticks(attack: &Value) -> Vec<u64> {
+    attack["inline"]
+        .as_array()
+        .expect("an inline attack")
+        .iter()
+        .map(|p| p["ticks"].as_u64().unwrap())
+        .collect()
+}
+
+#[test]
+fn the_hammers_style_attacks_and_rewards_keep_their_speed() {
+    let file: Value = serde_json::from_slice(
+        &std::fs::read(crate::data_root::data_root().join("content/expertise.json")).unwrap(),
+    )
+    .unwrap();
+    let hammer = file["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["weapon"] == "giant_hammer")
+        .expect("the hammer's styles");
+    let style = |id: &str| {
+        hammer["styles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == id)
+            .unwrap_or_else(|| panic!("style {id}"))
+    };
+    let titan = style("titan_trigger");
+    let ring = &titan["kinds"][1]["spend"]["attack"];
+    assert_eq!(titan["kinds"][1]["spend"]["type"], json!("full_smash"));
+    assert_eq!(all_ticks(ring), [20, 3, 3, 3, 24]);
+    // The AAA hold: its loop and release, in Titan's second upgrade and in Momentum.
+    let titan_hold = &titan["upgrade_2"][0]["kinds"][1]["grant"]["hold"];
+    let momentum_hold = &style("momentum")["kinds"][0]["grant"]["hold"];
+    for hold in [titan_hold, momentum_hold] {
+        assert_eq!(all_ticks(&hold["loop"]), [8]);
+        assert_eq!(all_ticks(&hold["release"]), [10, 5, 24]);
+    }
+    // The Breaker's two charge levels.
+    let levels = &style("breaker")["kinds"][0]["grant"]["charge"]["levels"];
+    assert_eq!(all_ticks(&levels[0]["attack"]), [14, 5, 24]);
+    assert_eq!(all_ticks(&levels[1]["attack"]), [18, 5, 28]);
+    // The attack-speed rewards.
+    for id in ["titan_trigger", "momentum"] {
+        let by_level: Vec<u64> = style(id)["stats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["effect"] == "attack_speed_pct")
+            .unwrap()["by_level"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap())
+            .collect();
+        assert_eq!(
+            by_level,
+            [20, 40, 60, 80, 100, 120, 140, 160, 180, 200],
+            "{id}"
         );
     }
 }

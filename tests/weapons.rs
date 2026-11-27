@@ -513,6 +513,23 @@ fn the_bundled_swords_first_a_runs_6_5_and_15_ticks() {
 }
 
 #[test]
+fn the_bundled_hammers_smash_is_an_inline_step() {
+    let mut e = engine(&armed(far(), preset("giant_hammer")));
+    let mut named = None;
+    for t in 0..80 {
+        let smash = Input {
+            smash: t == 0,
+            ..Input::default()
+        };
+        e.step(&[smash, Default::default(), Default::default()]);
+        if let Some(a) = e.snapshot().players[0].attacks.first() {
+            named = Some(a.preset.clone());
+        }
+    }
+    assert_eq!(named, Some(None), "the smash names no preset");
+}
+
+#[test]
 fn a_preset_and_its_inline_copy_run_the_same() {
     let preset_of = |id: &str| Weapons::bundled().tree(id, None).expect("a weapon preset");
     let copy = |w: Value| json!({ "inline": w });
