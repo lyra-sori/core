@@ -395,7 +395,9 @@ fn c6_only_the_counters_step() {
     // The step after the counter's: its kill harvests nothing.
     let mut r = arena(&s, 1, &[MAX], 5);
     take(&mut r, false);
-    for _ in 0..60 {
+    // The counter's dash step runs 32 ticks (it ran 21) and its 36-tick window follows: 71 idle
+    // ticks put the A press past the window as 60 did, leaving the same 5 ticks of margin.
+    for _ in 0..71 {
         r.tick_keep(&[0], Input::default());
     }
     r.hps = vec![1];
@@ -565,8 +567,11 @@ fn p2_the_sum_and_the_cap() {
         run_state(&mut r, 600);
         step_lens(&mut r, &[0], |_| {})[0]
     };
-    // Held to the run's cap: 90 under a cap of 50 is 50.
-    assert_eq!(at(90, 50), at(50, 500));
+    // Held to the run's cap: 90 under a cap of 50 is a total of 50. The rig's level adds 9 percent
+    // of attack speed (`style_speed_pct`), so the same total uncapped is 41 here, not 50 (50 here
+    // is 59 in all; the 17-tick step rounded both to 12 ticks and hid it, the 26-tick one does not).
+    assert_eq!(at(90, 50), at(41, 500));
+    assert!(at(50, 500) < at(90, 50));
     assert!(at(90, 500) < at(90, 50));
     // It joins the tempo's term before the cap: 20 here and 20 there is 40 of either.
     assert_eq!(len_with_tempo(20, 1, Some(20)), len_with_tempo(40, 1, None));

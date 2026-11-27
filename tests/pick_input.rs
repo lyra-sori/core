@@ -46,7 +46,8 @@ fn a_version_1_run_takes_a_one_entry_slice() {
     let stage = parse_and_validate(&fs::read(case.join("stage.json")).unwrap()).unwrap();
     let recorded = Replay::from_bytes(&fs::read(case.join("run.replay")).unwrap()).unwrap();
     let hashes = replay::hashes_from_bytes(&fs::read(case.join("hashes.bin")).unwrap()).unwrap();
-    let mut engine = Engine::new(&stage).unwrap();
+    // The frozen stage plays the Sword it was recorded with: the content its case.json pins.
+    let mut engine = Engine::new_with(&stage, &case_content(&case).unwrap()).unwrap();
     assert_eq!(engine.players(), 1);
     let inputs = recorded.unpack_inputs(stage.length_ticks).unwrap();
     assert_eq!(inputs.len(), hashes.len());
