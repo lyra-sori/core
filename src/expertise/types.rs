@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::style::step_ref;
 use super::{
     MAX_BEAT_PERIOD, MAX_CHARGE_SOONER_PCT, MAX_COUNTED_PRESSES, MAX_CULL_PCT,
-    MAX_CULL_VULNERABLE_TICKS, MAX_HOLD_MOVE_PCT, MAX_ORB_BREAK_PCT, MAX_PROC_PCT,
+    MAX_CULL_VULNERABLE_TICKS, MAX_HOLD_MOVE_PCT, MAX_ORB_BREAK_PCT, MAX_PROC_PCT, MAX_RAM_CAP,
     MAX_REPEAT_AFTER_TICKS, MAX_REPEAT_BLEED_STACKS, MAX_RUNE_SURGE_STEPS, MAX_SMASH_REPEATS,
     MAX_SPIRIT_BLEED_STACKS, MAX_VULNERABLE_AFTER_TICKS, REPEAT_BLEED_INTERVAL_TICKS,
 };
@@ -1547,6 +1547,16 @@ pub struct Gauge {
     /// (0): no rule. At most `max`, and named together with `per_smash_hit`.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub smash_cap: u32,
+    /// Each enemy a ram pulse hits adds this to the gauge, up to `ram_cap` enemies a pulse;
+    /// absent (0): no rule. At most `max`, and named together with `ram_cap`. A later level that
+    /// names the same gauge again replaces it (and `ram_cap`). Dormant until its rule ships.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub per_ram_hit: u32,
+    /// The most enemies one ram pulse fills the gauge for: 1 to `MAX_RAM_CAP` (the most a pulse
+    /// can hit) when named, absent (0): no rule. Named together with `per_ram_hit`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[schemars(range(min = 0, max = MAX_RAM_CAP))]
+    pub ram_cap: u32,
 }
 
 /// What a full gauge is spent on: a closed list, one variant now.

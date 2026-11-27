@@ -6,7 +6,7 @@ use super::{
     GaugeSpend, GiantTrigger, KnockdownSteps, MAX_ACCENT_EFFECTS, MAX_BEAT_EFFECTS,
     MAX_BEAT_PERIOD, MAX_COUNTED_PRESSES, MAX_COUNTER_EFFECTS, MAX_CULL_EFFECTS, MAX_CULL_PCT,
     MAX_CULL_VULNERABLE_TICKS, MAX_HOLD_MOVE_PCT, MAX_KNOCKDOWN_STEPS, MAX_LEVEL_KINDS,
-    MAX_MARK_EFFECTS, MAX_PROC_PCT, MAX_REPEAT_AFTER_TICKS, MAX_RUNE_SURGE_STEPS,
+    MAX_MARK_EFFECTS, MAX_PROC_PCT, MAX_RAM_CAP, MAX_REPEAT_AFTER_TICKS, MAX_RUNE_SURGE_STEPS,
     MAX_SMASH_REPEATS, MAX_SPIRIT_BLEED_STACKS, MAX_TEMPO_EFFECTS, MAX_TRIGGER_EFFECTS,
     MAX_VULNERABLE_AFTER_TICKS, MarkCap, MarkEffect, MarkSpread, SmashRepeat, Spirit, SpiritEffect,
     StatusApply, StatusApplyOn, StatusTune, StepGroup, StepRef, StoredFinisher, Style, StyleKind,
@@ -97,6 +97,23 @@ pub(super) fn check_gauge(issue: &mut impl FnMut(String, String), at: &str, g: &
                 g.smash_cap, g.per_smash_hit
             ),
         );
+    }
+    // `per_ram_hit` and `ram_cap` are named together; the cap counts enemies, never gauge units.
+    if g.per_ram_hit > most {
+        issue(
+            format!("{at}.per_ram_hit"),
+            format!("0 to the gauge's max {most} (found {})", g.per_ram_hit),
+        );
+    }
+    if g.ram_cap > MAX_RAM_CAP {
+        issue(
+            format!("{at}.ram_cap"),
+            format!("1 to {MAX_RAM_CAP} (found {})", g.ram_cap),
+        );
+    } else if g.per_ram_hit != 0 && g.ram_cap == 0 {
+        issue(format!("{at}.ram_cap"), "needs ram_cap".into());
+    } else if g.ram_cap != 0 && g.per_ram_hit == 0 {
+        issue(format!("{at}.ram_cap"), "needs per_ram_hit".into());
     }
     if g.from_damage_pct > MAX_GAUGE_DAMAGE_PCT {
         issue(
@@ -1691,11 +1708,12 @@ pub enum DormantName {
     BeatSongTicks,
     BeatSongBelow,
     AccentSpin,
+    GaugePerRamHit,
 }
 
 impl DormantName {
     /// Every name, in the order of `tag`.
-    pub const ALL: [DormantName; 23] = [
+    pub const ALL: [DormantName; 24] = [
         DormantName::StatusApply,
         DormantName::StatusTune,
         DormantName::Beat,
@@ -1719,6 +1737,7 @@ impl DormantName {
         DormantName::BeatSongTicks,
         DormantName::BeatSongBelow,
         DormantName::AccentSpin,
+        DormantName::GaugePerRamHit,
     ];
 
     /// The name as a guard test lists it: the kind, then `.` and the effect or field.
@@ -1747,6 +1766,7 @@ impl DormantName {
             DormantName::BeatSongTicks => "beat.song_ticks",
             DormantName::BeatSongBelow => "beat.song_below",
             DormantName::AccentSpin => "accent.spin",
+            DormantName::GaugePerRamHit => "gauge.per_ram_hit",
         }
     }
 
@@ -1781,6 +1801,7 @@ impl DormantName {
             DormantName::BeatSongTicks => false,
             DormantName::BeatSongBelow => false,
             DormantName::AccentSpin => false,
+            DormantName::GaugePerRamHit => false,
         }
     }
 
@@ -1810,6 +1831,7 @@ impl DormantName {
             DormantName::BeatSongTicks => "the effect song_ticks is not built yet",
             DormantName::BeatSongBelow => "the effect song_below is not built yet",
             DormantName::AccentSpin => "the effect spin is not built yet",
+            DormantName::GaugePerRamHit => "the field per_ram_hit is not built yet",
         }
     }
 
@@ -1883,6 +1905,9 @@ impl DormantName {
                 }
                 if g.per_song != 0 {
                     found.push((DormantName::GaugePerSong, ".per_song".into()));
+                }
+                if g.per_ram_hit != 0 {
+                    found.push((DormantName::GaugePerRamHit, ".per_ram_hit".into()));
                 }
             }
             StyleKind::MarkCap(_) => found.push((DormantName::MarkCap, String::new())),

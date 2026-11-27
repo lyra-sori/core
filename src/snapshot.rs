@@ -268,6 +268,8 @@ pub enum GaugeFillView {
     PerSoul { amount: u32 },
     /// Each song the player plays adds `amount`.
     PerSong { amount: u32 },
+    /// Each enemy a ram pulse hits adds `amount`, up to `cap` enemies a pulse.
+    PerRamHit { amount: u32, cap: u32 },
 }
 
 /// What a counter bonus gives beyond the six effects it always had, in the compact form a snapshot

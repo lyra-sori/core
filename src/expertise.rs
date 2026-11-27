@@ -70,6 +70,10 @@ pub const MAX_TEMPO_EFFECTS: usize = 5;
 pub const MAX_BEAT_PERIOD: u32 = 120;
 /// The most effects a `beat` names (a placeholder).
 pub const MAX_BEAT_EFFECTS: usize = 2;
+/// The most enemies one ram pulse fills the gauge for: the most a lingering area's pulse can hit
+/// (a placeholder; a larger cap would be dead data).
+pub const MAX_RAM_CAP: u32 = 32;
+const _: () = assert!(MAX_RAM_CAP as usize == crate::limits::MAX_LINGER_TARGETS);
 /// The most effects an `accent` names (a placeholder).
 pub const MAX_ACCENT_EFFECTS: usize = 1;
 /// The most effects a `mark_cap` names (a placeholder: one per `MarkEffect` variant).

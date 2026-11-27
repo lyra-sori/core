@@ -1720,6 +1720,8 @@ pub(in crate::sim) fn clamped(g: &Gauge) -> Gauge {
         outer_half_pct: g.outer_half_pct.min(MAX_PCT),
         per_smash_hit: g.per_smash_hit.min(max),
         smash_cap: g.smash_cap.min(max),
+        per_ram_hit: g.per_ram_hit.min(max),
+        ram_cap: g.ram_cap.min(crate::expertise::MAX_RAM_CAP),
     }
 }
 

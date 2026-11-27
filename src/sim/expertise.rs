@@ -610,6 +610,12 @@ fn gauge_fills(g: &crate::expertise::Gauge) -> Vec<GaugeFillView> {
     if g.per_song != 0 {
         fills.push(GaugeFillView::PerSong { amount: g.per_song });
     }
+    if g.per_ram_hit != 0 || g.ram_cap != 0 {
+        fills.push(GaugeFillView::PerRamHit {
+            amount: g.per_ram_hit,
+            cap: g.ram_cap,
+        });
+    }
     fills
 }
 
