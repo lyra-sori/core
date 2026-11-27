@@ -873,6 +873,51 @@ fn the_bursts_add_no_tempo_stack() {
     assert_eq!(with.0, without.0);
 }
 
+/// A9: the bursts add nothing a swing's own hits add: no gauge fill, no entry in the crowd sweep's
+/// hit list, no accent count and no stagger burst (the combo tempo is D5's, a style holds four kinds).
+/// The same smash with and without the kind, over three foes of which the burst reaches two the
+/// swing does not, leaves those four and the fills equal, and with the kind the segments were spent.
+#[test]
+fn the_bursts_add_nothing_a_swing_hit_adds() {
+    let accent = super::beat_tests::accent_kind(4, 60, 100, vec![]);
+    let run = |kinds: Vec<Value>| {
+        let s = Setup::new(kinds).smash_effect(Value::Null).unchecked();
+        let mut r = rig(&s, 3);
+        three(&mut r);
+        r.idle(60);
+        let from = smash_at(&mut r, 40);
+        let p = &st(&mut r.e).players[ME];
+        let seen = (p.combat.accent_count, p.sweep_hits.len());
+        let staggers = r.log[from..]
+            .iter()
+            .filter(|(_, e)| matches!(e, DomainEvent::StaggerBurst { .. }))
+            .count();
+        (
+            seen,
+            r.filled(from),
+            staggers,
+            r.spent(from),
+            r.hits(from).len(),
+        )
+    };
+    let beat = super::beat_tests::beat_kind(super::beat_tests::PERIOD, 4, 6, 20);
+    let own = vec![seg_gauge(100), beat, accent.clone()];
+    let with = run([own.clone(), vec![seg_kind(5, vec![])]].concat());
+    let without = run(own);
+    assert_eq!(with.3, vec![40], "the segments were spent");
+    assert_eq!(without.3, Vec::<u32>::new());
+    assert!(
+        with.4 > without.4,
+        "the bursts landed hits: {} > {}",
+        with.4,
+        without.4
+    );
+    assert_eq!(with.0, without.0, "accent count, sweep hits");
+    assert_eq!(with.1, without.1, "gauge fills");
+    assert_eq!(with.2, without.2, "stagger bursts");
+    assert_eq!(with.2, 0);
+}
+
 /// One played script: the events and state hash of each part, the hash after every tick of the
 /// parts that reach no rule, and the rng streams at the end.
 struct Played {
