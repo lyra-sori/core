@@ -1028,3 +1028,44 @@ fn a_hit_on_an_elite_or_a_boss_part_after_a_lull_adds_no_slot_and_moves_no_gauge
         "the boss gauge is as the lull left it"
     );
 }
+
+#[test]
+fn a_stun_on_a_sleeper_still_fills_the_resisted_share_before_it_is_refused() {
+    let mut r = elite_rig(&setup(vec![]), 1, 100);
+    let me = id_of(&mut r, 0);
+    {
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        let w = std::sync::Arc::make_mut(world);
+        w.tuning.stagger_values[0] = 40;
+        state.stun.elite_pct = 50;
+        let at = state.enemies[0].id;
+        state.enemies[0].statuses.content.push(ContentStatus {
+            row: LULL,
+            stacks: 1,
+            variant: 0,
+            source: at,
+            ticks_left: 180,
+            total: 180,
+            value_pct: 0,
+            next_pulse: 0,
+            power: 1,
+        });
+    }
+    assert!(
+        asleep_of(&mut r, 0),
+        "the path ran: the elite holds a sleeping slot"
+    );
+    with(&mut r, |w, s| {
+        crate::sim::stun::apply(w, s, Who::Enemy(0), me, 120, &mut Vec::new());
+    });
+    assert_eq!(
+        make_elite_foe_gauge(&mut r),
+        (20, 0),
+        "40 * (100 - 50) / 100 filled"
+    );
+    let e = &st(&mut r.e).enemies[0];
+    assert!(e.statuses.iter().next().is_none(), "but no stun landed");
+    assert_eq!(e.control.hard_controls, 0, "and nothing counted");
+}
