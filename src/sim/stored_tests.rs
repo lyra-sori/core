@@ -561,6 +561,13 @@ fn a_hit_an_evade_and_a_reset_keep_the_slots() {
     r.walk("A", 0);
     r.reset_combo();
     assert_eq!(r.stored(), vec![aab()]);
+    // Still there to release after all three.
+    r.lone_b();
+    assert_eq!(
+        r.bits() & STEP_FLAG_STORED_RELEASE,
+        STEP_FLAG_STORED_RELEASE
+    );
+    assert_eq!(r.stored(), vec![]);
 }
 
 /// T13: the beat meets the release: it is a step on the beat, with bits 6 and 8 and one more
