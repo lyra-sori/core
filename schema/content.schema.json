@@ -15381,7 +15381,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The element the selected hits take: `source` is the Staff's cycle (the next element), the\nelement the last smash took, or a fixed element; the hits are the `steps` (a path of presses\nor a group) or the full-gauge attack, exactly one of the two. May be named at every level\nof a path (a level only once); a later naming replaces the earlier wholesale. A `cycle` or\n`last_smash` source needs a base tree that names an `element_cycle` (the pack check).\nDormant until its rule ships. `sim_version` 2 only.",
+          "description": "The element the selected hits take: `source` is the Staff's cycle (the next element), the\nelement the last smash took, or a fixed element; the hits are the `steps` (a path of presses\nor a group) or the full-gauge attack, exactly one of the two. May be named at every level\nof a path (a level only once); a later naming replaces the earlier wholesale. A `cycle` or\n`last_smash` source reads the base tree's `element_cycle`.\nDormant until its rule ships. `sim_version` 2 only.",
           "properties": {
             "full_gauge": {
               "description": "Whether the full-gauge attack's hits take it; the key is absent when false. Needs a gauge.",
