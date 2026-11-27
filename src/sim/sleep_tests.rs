@@ -340,6 +340,30 @@ fn nobody_else_takes_a_lull() {
     assert_eq!(counts_of(&mut r, 0).0, 0);
 }
 
+#[test]
+fn a_companion_and_a_shrine_take_no_lull() {
+    let mut r = rig(&setup(vec![]), 2);
+    let me = id_of(&mut r, 0);
+    let s = st(&mut r.e);
+    let mut c = s.enemies[0].clone();
+    c.id = EntityId(s.next_id);
+    s.next_id += 1;
+    s.companions.push(c);
+    assert_eq!(
+        put(&mut r, Who::Companion(0), LULL, me, 1).0,
+        Applied::NotThere,
+        "a companion"
+    );
+    st(&mut r.e).enemies[1].shrine = Some(Box::new(crate::sim::state::ShrineState {
+        fight: None,
+        guardians: vec![],
+    }));
+    let (got, ev) = put(&mut r, Who::Enemy(1), LULL, me, 1);
+    assert_eq!((got, ev.len()), (Applied::NotThere, 0), "a shrine");
+    assert!(slots_of(&mut r, Who::Enemy(1)).is_empty());
+    assert_eq!(counts_of(&mut r, 1), (0, 0, 0), "nothing counted");
+}
+
 fn make_hidden_foe(r: &mut Rig) {
     make_elite(r, 0);
     st(&mut r.e).enemies[0]
@@ -638,6 +662,14 @@ fn a_lull_on_the_boss_or_a_part_fills_the_boss_gauge_only() {
 
 #[test]
 fn nothing_is_added_where_the_gauge_does_not_take_it() {
+    // The elite's gauge is off (`has_stagger` false) although the rules name the value.
+    let mut r = elite_rig(&sleepy(vec![]), 1, 100);
+    let Run::V2 { world, .. } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    std::sync::Arc::make_mut(world).has_stagger = false;
+    assert_eq!(lull_on(&mut r, Who::Enemy(0)).0, Applied::Resisted);
+    assert_eq!(make_elite_foe_gauge(&mut r), (0, 0), "no gauge");
     // The rules name no sleep value.
     let mut r = elite_rig(&setup(vec![]), 1, 100);
     lull_on(&mut r, Who::Enemy(0));
