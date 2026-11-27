@@ -129,7 +129,12 @@ fn a_bundled_weapon_gates_the_pass_on_what_its_content_names() {
     let mut ids = 0;
     for entry in content.weapons().list() {
         let id = &entry.id;
-        let oracle = named(serde_json::to_string(&entry.trees[0]).unwrap())
+        let direct = matches!(
+            entry.trees[0].weapon.smash,
+            Some(crate::weapon::SmashEffect::ApplyRow { .. })
+        );
+        let oracle = direct
+            || named(serde_json::to_string(&entry.trees[0]).unwrap())
             || named(
                 serde_json::to_string(&content.expertise().weapon(id).unwrap().styles).unwrap(),
             );
@@ -160,55 +165,70 @@ fn a_bundled_weapon_gates_the_pass_on_what_its_content_names() {
 
 // ---- Guard: every applier turns the gate on ----
 
-fn holds_infection(mut r: Rig) -> bool {
-    held(&mut r).iter().any(|c| c.row == INFECTION)
+/// The gate is on in `s` and a played `presses` leaves enemy 0 holding `infection`.
+fn lands(s: &Setup, presses: &str) -> (bool, bool) {
+    let mut r = rig(s, 1);
+    r.walk(presses, 30);
+    (
+        gate(&mut r).0,
+        held(&mut r).iter().any(|c| c.row == INFECTION),
+    )
 }
 
 #[test]
-fn each_applier_turns_the_gate_on_and_lands_its_row() {
-    let counter = |s: &Setup| {
-        let mut r = rig(s, 1);
-        r.tick(Input::default());
-        r.tick(press(false));
-        st(&mut r.e).players[slot(0)].combat.counter_bonus_step = 1;
-        r.idle(30);
-        r
-    };
-    let walked = |s: &Setup, presses: &str| {
-        let mut r = rig(s, 1);
-        r.walk(presses, 30);
-        r
-    };
-    let smash_style = json!({ "type": "smash_effect", "effect": apply_row() });
-    let cases: Vec<(&str, Setup, Rig)> = {
-        let a = probe(vec![apply_kind("normal_hit", None)]);
-        let b = probe(vec![apply_kind("smash_hit", Some(json!("smashes")))]);
-        let c = probe(vec![apply_kind("counter", None)]);
-        let d = probe(vec![]).smash_effect(apply_row());
-        let e = probe(vec![smash_style]);
-        vec![
-            ("normal_hit", a.clone(), walked(&a, "A")),
-            ("smash_hit", b.clone(), walked(&b, "B")),
-            ("counter", c.clone(), counter(&c)),
-            ("base smash", d.clone(), walked(&d, "B")),
-            ("style smash", e.clone(), walked(&e, "B")),
-        ]
-    };
-    assert_eq!(cases.len(), 5);
-    for (name, _, mut r) in cases {
-        assert!(gate(&mut r).0, "{name}: gate");
-        assert!(holds_infection(r), "{name}: the row landed");
-    }
+fn a_normal_hit_applier_turns_the_gate_on_and_lands_its_row() {
+    let s = probe(vec![apply_kind("normal_hit", None)]);
+    assert_eq!(lands(&s, "A"), (true, true));
 }
 
 #[test]
-fn a_mark_or_a_tune_alone_turns_the_gate_on() {
+fn a_smash_hit_applier_turns_the_gate_on_and_lands_its_row() {
+    let s = probe(vec![apply_kind("smash_hit", Some(json!("smashes")))]);
+    assert_eq!(lands(&s, "B"), (true, true));
+}
+
+#[test]
+fn a_counter_applier_turns_the_gate_on_and_lands_its_row() {
+    let mut r = rig(&probe(vec![apply_kind("counter", None)]), 1);
+    r.tick(Input::default());
+    r.tick(press(false));
+    st(&mut r.e).players[slot(0)].combat.counter_bonus_step = 1;
+    r.idle(30);
+    assert_eq!(
+        (
+            gate(&mut r).0,
+            held(&mut r).iter().any(|c| c.row == INFECTION)
+        ),
+        (true, true)
+    );
+}
+
+#[test]
+fn the_base_weapons_apply_row_smash_turns_the_gate_on_and_lands_its_row() {
+    let s = probe(vec![]).smash_effect(apply_row());
+    assert_eq!(lands(&s, "B"), (true, true));
+}
+
+#[test]
+fn a_styles_apply_row_smash_turns_the_gate_on_and_lands_its_row() {
+    let s = probe(vec![
+        json!({ "type": "smash_effect", "effect": apply_row() }),
+    ]);
+    assert_eq!(lands(&s, "B"), (true, true));
+}
+
+#[test]
+fn a_mark_alone_turns_the_gate_on() {
     let mark = json!({ "type": "mark_cap", "cap": 2, "effects": [] });
+    let mut r = rig(&probe(vec![mark]), 1);
+    assert!(gate(&mut r).0);
+}
+
+#[test]
+fn a_tune_alone_turns_the_gate_on() {
     let tune = json!({ "type": "status_tune", "row": "infection", "spread_count": 3 });
-    for (name, kind) in [("mark_cap", mark), ("status_tune", tune)] {
-        let mut r = rig(&probe(vec![kind]), 1);
-        assert!(gate(&mut r).0, "{name}");
-    }
+    let mut r = rig(&probe(vec![tune]), 1);
+    assert!(gate(&mut r).0);
 }
 
 #[test]
@@ -274,4 +294,36 @@ fn a_world_that_cannot_apply_plays_as_one_without_a_table() {
     let plain = play(&Setup::new(vec![]));
     assert!(!plain.0.is_empty(), "the script does something");
     assert_eq!(play(&Setup::new(vec![]).status_rows(rows())), plain);
+}
+
+/// `play` for the applying style, also the rows enemy 0 holds at the end and the
+/// `StatusApplied` events, which the table run alone has.
+fn play_applying(s: &Setup) -> (Vec<(u32, DomainEvent)>, u64, Vec<u8>) {
+    let mut r = rig(s, 2);
+    r.walk("AB", 60);
+    let rows = held(&mut r).iter().map(|c| c.row).collect();
+    (r.log.clone(), r.e.state_hash(), rows)
+}
+
+#[test]
+fn an_applying_world_differs_from_one_without_the_table_only_by_the_rows() {
+    let kinds = || vec![apply_kind("normal_hit", None)];
+    let with = play_applying(&probe(kinds()));
+    let without = play_applying(&Setup::new(kinds()).smash_effect(Value::Null).unchecked());
+    let is_infection = |e: &DomainEvent| matches!(e, DomainEvent::StatusApplied { status, .. } if status.as_str() == "infection");
+    let applied = |log: &[(u32, DomainEvent)]| log.iter().filter(|(_, e)| is_infection(e)).count();
+    assert_eq!(applied(&without.0), 0, "no table, no application");
+    assert_eq!(applied(&with.0), 2, "the table run applies");
+    let rest: Vec<_> = with
+        .0
+        .iter()
+        .filter(|(_, e)| !is_infection(e))
+        .cloned()
+        .collect();
+    assert_eq!(rest, without.0, "the other events are the same");
+    assert_eq!(
+        (with.2.as_slice(), without.2.as_slice()),
+        (&[INFECTION][..], &[][..])
+    );
+    assert_ne!(with.1, without.1, "the held slot is in the hash");
 }
