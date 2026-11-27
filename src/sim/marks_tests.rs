@@ -1446,3 +1446,80 @@ fn a_run_holding_marks_a_spread_and_a_doom_entry_survives_a_savepoint() {
         "the doom hit lands once, with the same damage, in both"
     );
 }
+
+// ---- J. The full-gauge attack, the dash branch and a broken part ----
+
+/// A gauge a normal press fills, whose full-gauge attack hits for 9,000.
+fn fed_gauge() -> Value {
+    json!({ "type": "gauge", "max": 100, "per_step": 100, "step_cap": 100,
+        "spend": { "type": "full_smash", "attack": { "inline": [
+            { "kind": "wind_up", "ticks": 1 },
+            { "kind": "active", "ticks": 2, "type": "slash", "damage": 9000,
+              "hit_box": { "type": "circle", "radius": 12000,
+                           "offset": { "forward": 0, "right": 0 } } },
+            { "kind": "recovery", "ticks": 6 }] } } })
+}
+
+#[test]
+fn the_full_gauge_attack_detonates_and_dooms_like_any_smash() {
+    let mut own = vec![fed_gauge()];
+    own.extend(marks_style());
+    let mut r = rig(&setup(own), 1);
+    hold(&mut r, Who::Enemy(0), 3);
+    r.walk("AB", 80);
+    assert_eq!(
+        r.log
+            .iter()
+            .filter(|(_, e)| matches!(e, DomainEvent::GaugeSpent { .. }))
+            .count(),
+        1,
+        "the full-gauge attack played"
+    );
+    let hits: Vec<(u32, bool)> = r
+        .log
+        .iter()
+        .filter_map(|(_, e)| match e {
+            DomainEvent::Hit { damage, repeat, .. } => Some((*damage, *repeat)),
+            _ => None,
+        })
+        .collect();
+    // Three held and one added by the normal press: the attack hits for 10,800 (the weapon's own
+    // bonuses on its 9,000) and bursts 4 stacks of a fifth, 8,640; doom repeats half of that.
+    let at = hits
+        .iter()
+        .position(|h| *h == (8640, false))
+        .expect("the burst of the full-gauge attack");
+    assert_eq!(
+        hits[at - 1],
+        (10_800, false),
+        "right after the hit it came from"
+    );
+    assert!(hits.contains(&(4320, true)), "and doom's repeat of it");
+    assert!(marks_of(&mut r, Who::Enemy(0)).is_empty());
+}
+
+#[test]
+fn a_dash_branch_smash_detonates() {
+    let mut r = rig(&setup(marks_style()), 1);
+    hold(&mut r, Who::Enemy(0), 3);
+    with(&mut r, |_, s| s.players[slot(0)].combo.dash = true);
+    assert_eq!(
+        damages(&hit(&mut r, 0, Who::Enemy(0), true, 1000)),
+        vec![1000, 600]
+    );
+}
+
+#[test]
+fn a_smash_that_breaks_a_part_leaves_the_bosss_marks_where_they_are() {
+    let mut r = boss_rig(&setup(marks_style()), 16, 1, 0, 0);
+    r.place();
+    hold(&mut r, Who::Boss, 3);
+    st(&mut r.e).boss.as_mut().expect("a boss").parts[0].hp = 1;
+    let ev = hit(&mut r, 0, Who::BossPart(0), true, 1000);
+    assert_eq!(damages(&ev), vec![1000], "the part broke: no burst");
+    assert_eq!(stacks_of(&mut r, Who::Boss), vec![3], "the marks stand");
+    // A normal hit on the broken part's boss still marks it.
+    let ev = hit(&mut r, 0, Who::Boss, false, 1000);
+    assert_eq!(damages(&ev), vec![1000]);
+    assert_eq!(stacks_of(&mut r, Who::Boss), vec![4]);
+}

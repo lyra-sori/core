@@ -141,7 +141,8 @@ pub(super) fn vs_held(stage: &World, s: &mut State, me: PlayerIdx, target: Who) 
 /// row and bursts `stacks * pct_per_stack` percent of the hit's damage on the same target (the
 /// boss and a part take `boss_pct` of that). `vs_held` is whether the foe held the `vs_status` row
 /// before the hit. The detonator's effects follow: `kill_marks` when the burst killed an enemy,
-/// `doom` when the target stands.
+/// `doom` when the target stands. A target that is not alive (a part the smash just broke) is
+/// not detonated: its marks stay, as a smash that kills an enemy detonates nothing.
 pub(super) fn detonate(
     stage: &World,
     s: &mut State,
