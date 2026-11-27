@@ -550,6 +550,15 @@ pub enum StyleKindView {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         full_burst: Option<FullBurstView>,
     },
+    /// The base ride's length and ram raised by the level's bonus (each key only when named).
+    Ride {
+        #[serde(default, skip_serializing_if = "is_zero_u32")]
+        max_ticks_pct: u32,
+        #[serde(default, skip_serializing_if = "is_zero_u32")]
+        ram_pct: u32,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        on_beat: bool,
+    },
     /// Each hit of the step fires a ready on-hit rune only at `proc_pct` percent.
     ProcFactor {
         step: crate::expertise::StepRef,
