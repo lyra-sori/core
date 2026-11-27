@@ -481,6 +481,10 @@ pub(super) fn tree_pick(
                 player.combat.beat_anchor = tick;
                 player.combat.accent_count = 0;
             }
+            // The stored steps were the old style's.
+            if stage.has_stored {
+                super::player::stored_clear(player);
+            }
         }
         if (stage.has_gauge
             || stage.has_spirit

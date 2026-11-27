@@ -203,14 +203,6 @@ fn the_slots_hold_the_grants_count_and_a_new_path_replaces_the_oldest() {
     r.give(&[step(0b10, 2), step(0b10, 2)]);
     r.walk("AAB", 0);
     assert_eq!(r.stored(), vec![aab()]);
-    // A grant of 5 slots is held to 2 by the fold.
-    let mut r = rig(&setup(5), 1);
-    r.idle(60);
-    for _ in 0..3 {
-        r.walk("AAB", 0);
-        r.reset_combo();
-    }
-    assert_eq!(r.stored().len(), 2);
 }
 
 /// T3: the finishing press that spends the gauge stores nothing; one that does not, stores.

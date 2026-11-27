@@ -406,6 +406,10 @@ fn take_step(
     if !spent && stage.has_beat {
         stamp_beat(stage, s, me);
     }
+    // The full-gauge attack is not the stored smash: a spent finishing press stores nothing.
+    if !spent && stage.has_stored {
+        stamp_stored(stage, s, me);
+    }
     if spent {
         if smash {
             tempo_on_smash(stage, s, me, events);
@@ -689,6 +693,37 @@ pub(super) fn stamp_beat(stage: &World, s: &mut State, me: PlayerIdx) {
         c.step_flags |= crate::limits::STEP_FLAG_ACCENT;
         c.accent_count = 0;
     }
+}
+
+/// The step just taken completes the path the style's stored finisher names, outside the dash
+/// branch: its path and depth go to the back of the player's own slots, and with every place
+/// full the oldest goes first. Read at the press, not at the end of the attack. Cold: the caller
+/// has checked `World::has_stored`.
+#[inline(never)]
+fn stamp_stored(stage: &World, s: &mut State, me: PlayerIdx) {
+    let Some(grant) = stage.stored_of(s, me).copied() else {
+        return;
+    };
+    let p = &mut s.players[me];
+    if p.combo.dash || p.combo.path != grant.path || p.combo.depth != grant.depth {
+        return;
+    }
+    // A hand-built or loaded list longer than the grant's places is trimmed to the one free place.
+    while !p.stored.is_empty() && p.stored.len() >= usize::from(grant.slots) {
+        p.stored.remove(0);
+    }
+    p.stored.push(crate::sim::state::StoredStep {
+        path: grant.path,
+        depth: grant.depth,
+        song: 0,
+    });
+}
+
+/// The player's stored steps go: a down and a change of style empty them. Cold: the callers have
+/// checked `World::has_stored`.
+#[inline(never)]
+pub(in crate::sim) fn stored_clear(p: &mut crate::sim::state::PlayerState) {
+    p.stored.clear();
 }
 
 /// The step just taken is one of the style's knockdown steps, or its second-hit steps: stamps
