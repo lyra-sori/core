@@ -1701,7 +1701,7 @@ pub(in crate::sim) fn gauge_fold(folded: &mut Option<Gauge>, g: &Gauge) {
     }
 }
 
-/// A style's segment burst resolved once along its path, read by no rule yet.
+/// A style's segment burst resolved once along its path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SegmentGrant {
     pub segments: u8,

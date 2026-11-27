@@ -278,10 +278,8 @@ pub(crate) struct World {
     #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub has_marks: bool,
     /// The segment burst each of those copies has (the `segment_burst` kinds along the path,
-    /// folded), at the same index; empty when no style names one. Read by no rule yet.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    /// folded), at the same index; empty when no style names one.
     grant_segments: Vec<Option<SegmentGrant>>,
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub has_segments: bool,
     /// The base weapon's ride, folded; none for a base tree that names none. Read by no rule yet.
     #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
@@ -581,7 +579,6 @@ impl World {
 
     /// The segment burst player `me`'s style gives; none after one bool test for a run that names
     /// none.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub(crate) fn segment_of(
         &self,
         s: &super::state::State,

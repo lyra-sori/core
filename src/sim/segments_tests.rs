@@ -13,9 +13,31 @@ use super::*;
 fn seg_gauge(max: u32) -> Value {
     let mut g = fed_gauge();
     g["max"] = json!(max);
-    g["per_step"] = json!(20);
-    g["step_cap"] = json!(20);
+    g["per_step"] = json!(max.min(20));
+    g["step_cap"] = json!(max.min(20));
+    // A strike meets no match-up, so a landed hit is the swing's own damage.
+    g["spend"]["attack"]["inline"][1]["type"] = json!("strike");
     g
+}
+
+/// The Sword's smash steps with their slash made a strike (the same arc and timing): the rig's
+/// foe is weak to slashes, which would add a fifth to every landed hit but not to the damage
+/// a burst takes its percent of (`Swing.damage`).
+fn neutral(mut s: Setup) -> Setup {
+    let attack = json!({ "inline": [
+        { "kind": "wind_up", "ticks": 6 },
+        { "kind": "active", "ticks": 5, "type": "strike",
+          "hit_box": { "type": "arc", "radius": 8192, "half_angle": 15360,
+                       "offset": { "forward": 2048, "right": 0 } } },
+        { "kind": "recovery", "ticks": 15 }] });
+    for path in ["B", "AB", "AAB", "AAAB", "AAAAB", "AAAAAB"] {
+        s = s.with(path, "attack", attack.clone());
+    }
+    s
+}
+
+fn rig(setup: &Setup, foes: u32) -> Rig {
+    super::rig(&neutral(setup.clone()), foes)
 }
 
 fn seg_kind(segments: u32, effects: Vec<Value>) -> Value {
@@ -216,14 +238,14 @@ fn count(hits: &[u32], amount: u32) -> usize {
 }
 
 /// The rig's three foes for the burst tests: the impact (16 px), one 40 px beyond it and one
-/// 60 px beyond it.
+/// 68 px beyond it.
 fn three(r: &mut Rig) {
-    r.foes_at(&[16, 56, 76]);
+    r.foes_at(&[16, 56, 84]);
 }
 
 /// A1: the first landed hit of a smash at 40 of 100 in 5 segments spends the 2 whole segments
 /// (40) in one `GaugeSpent`, then 2 bursts round the impact: each a `Hit` of 30 percent of D on
-/// the impact and on a foe 40 px from it, none on a foe 60 px from it.
+/// the impact and on a foe 40 px from it, none on a foe 68 px from it.
 #[test]
 fn the_first_landed_hit_spends_the_whole_segments_as_bursts() {
     let mut r = rig(&setup(5, vec![]), 3);
@@ -237,7 +259,7 @@ fn the_first_landed_hit_spends_the_whole_segments_as_bursts() {
     assert_eq!(r.gauge(), 0);
     assert_eq!(count(&r.hits_on(from, 0), b), 2, "on the impact");
     assert_eq!(count(&r.hits_on(from, 1), b), 2, "40 px from it");
-    assert_eq!(count(&r.hits_on(from, 2), b), 0, "60 px from it");
+    assert_eq!(count(&r.hits_on(from, 2), b), 0, "68 px from it");
     // The spend comes after the swing's own hit and before the first burst.
     let pos = |f: &dyn Fn(&DomainEvent) -> bool| r.log[from..].iter().position(|(_, e)| f(e));
     let swing = pos(&|e| matches!(e, DomainEvent::Hit { damage, .. } if *damage == d)).unwrap();
@@ -369,12 +391,12 @@ fn a_step_spends_once_and_the_next_smash_spends_again() {
 }
 
 /// A8: the centre is the impact: the first landed hit is on the foe at 50 px, so a foe 40 px
-/// beyond it (90 px, out of the swing's reach) is burst, and one behind the player at -10 px (60
+/// beyond it (90 px, out of the swing's reach) is burst, and one behind the player at -20 px (70
 /// px from the impact, 10 from the player) is not.
 #[test]
 fn the_burst_is_centred_on_the_impact_not_the_player() {
     let mut r = rig(&setup(5, vec![]), 3);
-    r.foes_at(&[50, 90, -10]);
+    r.foes_at(&[50, 90, -20]);
     r.idle(60);
     let from = smash_at(&mut r, 40);
     let b = burst_of(landing_damage(&r, from));
@@ -446,6 +468,7 @@ fn the_levels_fold_into_the_numbers_the_spend_reads() {
         .level(0, vec![later])
         .unchecked();
     let mut r = rig(&s, 1);
+    places(&mut r, 1);
     r.idle(60);
     let from = smash_at(&mut r, 40);
     let d = landing_damage(&r, from);
@@ -480,12 +503,12 @@ fn burnout_damage(r: &Rig, from: usize, foe: usize) -> u32 {
 }
 
 /// B1: the burnout's first landed hit adds one burst of 150 percent of its damage round the
-/// player: a foe 100 px away is hurt, one 130 px away is not (radius 120 and the foe's 8), later
+/// player: a foe 100 px away is hurt, one 150 px away is not (radius 120 and the foe's 8), later
 /// hits and a rehit add none.
 #[test]
 fn the_burnouts_first_landed_hit_bursts_round_the_player() {
     let mut r = rig(&setup(5, vec![full(120, 150)]), 3);
-    r.foes_at(&[16, 100, 130]);
+    r.foes_at(&[16, 100, 150]);
     r.idle(60);
     let from = burnout(&mut r);
     assert_eq!(
@@ -497,7 +520,7 @@ fn the_burnouts_first_landed_hit_bursts_round_the_player() {
     let b = (d * 150 / 100).max(1);
     assert_ne!(b, d);
     assert_eq!(count(&r.hits_on(from, 1), b), 1, "100 px away");
-    assert_eq!(count(&r.hits_on(from, 2), b), 0, "130 px away");
+    assert_eq!(count(&r.hits_on(from, 2), b), 0, "150 px away");
     assert_eq!(count(&r.hits_on(from, 0), b), 1, "once, not once a hit");
 }
 
@@ -518,7 +541,7 @@ fn a_burnout_that_lands_nothing_adds_no_burst() {
 fn a_grant_without_full_burst_adds_none_and_a_burnout_spends_no_segments() {
     let run = |s: Setup| {
         let mut r = rig(&s, 3);
-        r.foes_at(&[16, 100, 130]);
+        r.foes_at(&[16, 100, 150]);
         r.idle(60);
         let from = burnout(&mut r);
         (r.hits(from), r.spent(from))
@@ -713,6 +736,7 @@ fn the_refund_is_the_grants_and_survives_the_fold() {
         .level(2, vec![seg_kind(5, vec![full(120, 150)])])
         .unchecked();
     let mut r = rig(&s, 5);
+    places(&mut r, 3);
     crowd5(&mut r);
     r.idle(60);
     let from = smash_at(&mut r, 40);

@@ -253,6 +253,37 @@ fn spin_hook(
     crate::sim::player::spin_ring(stage, s, me, w.damage, events);
 }
 
+/// A player's own combo swing has just landed a hit (all of it resolved) on a step of a style that
+/// names `segment_burst`, and the step has not decided yet: a smash step spends the whole segments
+/// the gauge holds as bursts round `at`, the target the hit landed on (`player::segments_land`),
+/// which sets the step's bit before anything is dealt, so the step's later hits spend nothing. A
+/// normal step, a rune's, a skill's, a zone's or a companion's swing, a downed or absent owner and
+/// a zero-damage swing start nothing. Cold: the caller has checked `World::has_segments`.
+#[inline(never)]
+fn segment_hook(
+    stage: &World,
+    s: &mut State,
+    w: &Swing,
+    me: PlayerIdx,
+    at: crate::fixed::Point,
+    events: &mut Vec<DomainEvent>,
+) {
+    use crate::limits::STEP_FLAG_SEGMENTS_DONE;
+    if !w.combo
+        || w.damage == 0
+        || !matches!(w.source, Source::Run(_))
+        || s.players.of_id(w.owner) != Some(me)
+        || !s.players[me].is_up()
+        || s.players[me].combat.step_flags & STEP_FLAG_SEGMENTS_DONE != 0
+        || stage.segment_of(s, me).is_none()
+    {
+        return;
+    }
+    if crate::sim::player::last_press_smash(&s.players[me].combo) {
+        crate::sim::player::segments_land(stage, s, me, at, w.damage, events);
+    }
+}
+
 /// The boss, its parts and the enemies, in entity-ID order. An invulnerable boss shields its
 /// parts, as it does from orbs.
 pub(super) fn hit_enemy_side(
@@ -294,6 +325,9 @@ pub(super) fn hit_enemy_side(
                 if stage.has_accent {
                     spin_hook(stage, s, w, me, events);
                 }
+                if stage.has_segments {
+                    segment_hook(stage, s, w, me, at, events);
+                }
             }
             let parts = s.boss.as_ref().map_or(0, |b| b.parts.len());
             for i in 0..parts {
@@ -330,6 +364,10 @@ pub(super) fn hit_enemy_side(
                     }
                     if stage.has_accent {
                         spin_hook(stage, s, w, me, events);
+                    }
+                    if stage.has_segments {
+                        let at = s.at(Who::BossPart(i));
+                        segment_hook(stage, s, w, me, at, events);
                     }
                 }
             }
@@ -458,6 +496,9 @@ pub(super) fn hit_enemy_side(
             }
             if stage.has_accent {
                 spin_hook(stage, s, w, me, events);
+            }
+            if stage.has_segments {
+                segment_hook(stage, s, w, me, at, events);
             }
         }
     }

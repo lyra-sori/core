@@ -985,7 +985,7 @@ fn play_script(levels: [Vec<Value>; 4]) -> Run {
     }
 }
 
-/// A tick after load of a run whose style names the Bike's gauge half at every level allocates and
+/// A tick after load of a run whose style names the Bike's gauge half at two levels allocates and
 /// frees as the same run naming none on every tick, and an idle tick nothing (T1b): no fold is
 /// read per tick. Both runs take all four tree points, reach the same places and play the script
 /// that reaches the dormant paths: AA fills 40, B below full spends nothing, AAAAA fills the bar,
@@ -997,23 +997,22 @@ fn a_run_naming_the_bikes_gauge_half_allocates_as_one_naming_none() {
     // neither measured run pays for it.
     let _ = play_script([vec![part_gauge(None)], vec![], vec![], vec![]]);
     let none = play_script([vec![part_gauge(None)], vec![], vec![], vec![]]);
+    // The segment burst is read now: its allocation is `a_run_playing_the_segment_burst_...`; this
+    // run names the gauge half alone.
     let named = play_script([
-        vec![part_gauge(Some((1, 5))), burst(5, vec![])],
+        vec![part_gauge(Some((1, 5)))],
         vec![with(part_gauge(Some((2, 5))), "per_rune", json!(0))],
-        vec![burst(5, vec![refund(1)])],
-        vec![burst(5, vec![full_burst()])],
+        vec![],
+        vec![],
     ]);
     // Both runs took the style and the three places of its path.
     for run in [&none, &named] {
         assert!(run.style_taken);
         assert_eq!(run.path_len, 3, "the places were taken");
     }
-    // The named run's levels carry the dormant kinds (the grants the world folds from them).
+    // The named run's levels carry the dormant kind (the grant the world folds from it).
     assert_eq!(named.levels[0][0]["fills"][0]["type"], "per_ram_hit");
-    assert_eq!(named.levels[0][1]["type"], "segment_burst");
     assert_eq!(named.levels[1][0]["fills"][0]["amount"], 2);
-    assert_eq!(named.levels[2][0]["sweep_refund"], 1);
-    assert_eq!(named.levels[3][0]["full_burst"]["radius_px"], 120);
     assert_eq!(none.levels[0].as_array().map(Vec::len), Some(1));
     // The script reached the dormant paths: the gauge after each part, the below-full B, the
     // full-gauge attack.
