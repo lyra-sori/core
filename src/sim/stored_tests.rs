@@ -1094,6 +1094,8 @@ fn a_release_at_full_stacks_carries_them_for_the_window() {
     let mut r = rig(&carry_setup(true, true), 1);
     r.idle(60);
     let plain_a = r.a_length();
+    assert_eq!(plain_a, 17, "a plain A at no stacks");
+    assert_eq!(faster(plain_a, 20), 14, "and at 5 stacks of 4 percent");
     r.reset_combo();
     r.idle(200);
     r.give(&[aab()]);
@@ -1106,6 +1108,8 @@ fn a_release_at_full_stacks_carries_them_for_the_window() {
     assert_eq!(r.stacks(), 5, "the stacks stand");
     assert_eq!(r.count(tempo_lost), lost);
     assert_eq!(r.count(combo_reset_event), before + 1);
+    // The reset sets `window_left` to `w` and the same tick's countdown at the root takes one off,
+    // so the first value anyone can read, at the end of the reset tick, is `w - 1`.
     assert_eq!(r.combo().window_left, w - 1);
     assert_eq!(
         r.bits() & STEP_FLAG_STORED_RELEASE,
@@ -1172,9 +1176,16 @@ fn a_release_carries_as_a_typed_smash_finisher_does() {
 /// C3: with no `carry_at_full`, or below full stacks, the release ends the stacks as before.
 #[test]
 fn a_release_without_the_carry_or_below_full_ends_the_stacks() {
-    let r = released(&carry_setup(true, false), 5);
-    assert_eq!(r.count(tempo_lost), 1);
-    let mut r = r;
+    let mut r = rig(&carry_setup(true, false), 1);
+    r.idle(60);
+    r.give(&[aab()]);
+    r.set_stacks(5);
+    let before = r.count(combo_reset_event);
+    let lost = r.count(tempo_lost);
+    r.tick(press(true));
+    r.until_root();
+    assert_eq!(r.count(tempo_lost), lost + 1);
+    assert_eq!(r.count(combo_reset_event), before + 1);
     assert_eq!((r.stacks(), r.combo().window_left), (0, 0));
 
     // Below full a smash ends them at the press, the carry named or not.
