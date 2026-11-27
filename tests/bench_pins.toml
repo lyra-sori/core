@@ -37,10 +37,10 @@ input = "c8f0ff41826bb896"
 
 [time_limit_tick]
 bench = "time_limit_tick"
-before = "9ff8720ec7b33239"
-after = "0dd4e7416a3edc46"
+before = "ae38758afbed6449"
+after = "aee584d2f0687e39"
 stage = "852b4c6805f2b434"
-input = "7b8b9dfd716c8d52"
+input = "c8f0ff41826bb896"
 
 [worst_minute]
 bench = "worst_minute"
@@ -100,15 +100,15 @@ input = "c8f0ff41826bb896"
 
 [rollback]
 bench = "rollback"
-before = "05c54b6ada4b7586"
-after = "93b8686fc735ac8a"
+before = "3a86d5ea0fa8e004"
+after = "18ee2f989b02b094"
 stage = "6c4b8e2d3e5dd265"
-input = "1ff97425e04c3c5a"
+input = "abf688c81b5e7963"
 
 [rollback_equip]
 bench = "rollback_equip"
-before = "cab907778a7a843e"
-after = "7ee9515982367bda"
+before = "532b6a6b6c55a820"
+after = "ddd6a5dde327ca23"
 stage = "6c4b8e2d3e5dd265"
 input = "42725cbb18ad956d"
 
@@ -128,28 +128,28 @@ input = "7ba577b8e8172bfb"
 
 [rollback_session_w4]
 bench = "rollback_session"
-before = "f7bd451d628c9f47"
-after = "1d543c82af6315f4"
+before = "49e63cde568e5ff4"
+after = "4db4450c8b160760"
 stage = "6c4b8e2d3e5dd265"
 input = "a4037a748a2245f2"
 
 [rollback_session_w16]
 bench = "rollback_session"
-before = "17ee96f2216463d6"
-after = "f6ccdde9c534e6cd"
+before = "d0416f3f65d1d155"
+after = "e44d64a35ee46d58"
 stage = "6c4b8e2d3e5dd265"
 input = "1b21bd1854ce783f"
 
 [clone_ring_save]
 bench = "rollback_session"
-before = "cab907778a7a843e"
-after = "cab907778a7a843e"
+before = "532b6a6b6c55a820"
+after = "532b6a6b6c55a820"
 stage = "6c4b8e2d3e5dd265"
 input = "3f5be22dc234d8d3"
 
 [clone_ring_resave]
 bench = "rollback_session"
-before = "cab907778a7a843e"
-after = "cab907778a7a843e"
+before = "532b6a6b6c55a820"
+after = "532b6a6b6c55a820"
 stage = "6c4b8e2d3e5dd265"
 input = "5cd36d0a5b90f1c9"
