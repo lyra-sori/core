@@ -471,8 +471,16 @@ impl State {
             .of_id(source)
             .and_then(|me| stage.status_of(self, me))
             .and_then(|g| g.tunes.iter().find(|t| t.row == row));
+        // The mark row's cap is the applier's `mark_cap` unless a tune names one.
+        let grant_cap = (stage.status_table.mark_row() == Some(row))
+            .then(|| {
+                let me = self.players.of_id(source)?;
+                stage.mark_of(self, me).map(|g| g.cap)
+            })
+            .flatten();
         let cap = tune
             .and_then(|t| t.stack_cap)
+            .or(grant_cap)
             .unwrap_or(def.stack_cap)
             .clamp(1, MAX_ROW_STACK_CAP);
         let ticks = tune

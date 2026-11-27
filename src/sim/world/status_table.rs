@@ -56,6 +56,14 @@ pub(crate) struct OnDeathRow {
     pub spread: Option<DeathSpreadRow>,
 }
 
+/// A row's detonation hook: what a smash hit does to the stacks the row holds. The hook's `radius`
+/// is not read (the pack check refuses a nonzero one).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DetonateRow {
+    pub pct_per_stack: u32,
+    pub boss_pct: u32,
+}
+
 /// One content row, as the engine reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ContentRow {
@@ -67,6 +75,7 @@ pub(crate) struct ContentRow {
     pub pulse: Option<PulseRow>,
     pub on_death: Option<OnDeathRow>,
     pub control: Option<Control>,
+    pub detonate: Option<DetonateRow>,
 }
 
 /// The content rows in table order: the row at table index `MAX_BUILTIN_SLOTS + i` is `rows[i]`.
@@ -75,6 +84,8 @@ pub(crate) struct StatusTable {
     rows: Vec<ContentRow>,
     /// Some row's `control` is `sleep`.
     sleep: bool,
+    /// The table index of the mark row (the first row with a `detonate` hook).
+    mark: Option<u8>,
 }
 
 impl StatusTable {
@@ -95,6 +106,10 @@ impl StatusTable {
                     targets: mask(&p.targets),
                 }),
                 control: r.control,
+                detonate: r.detonate.as_ref().map(|d| DetonateRow {
+                    pct_per_stack: d.pct_per_stack,
+                    boss_pct: d.boss_pct,
+                }),
                 on_death: r.on_death.as_ref().map(|d| OnDeathRow {
                     burst: d.burst.as_ref().map(|b| DeathBurstRow {
                         radius_px: b.radius,
@@ -113,7 +128,11 @@ impl StatusTable {
             })
             .collect();
         let sleep = rows.iter().any(|r| r.control.is_some());
-        StatusTable { rows, sleep }
+        let mark = rows
+            .iter()
+            .position(|r| r.detonate.is_some())
+            .and_then(|at| u8::try_from(MAX_BUILTIN_SLOTS + at).ok());
+        StatusTable { rows, sleep, mark }
     }
 
     /// Whether any content row puts its holder to sleep: one bool test before any sleep rule runs.
@@ -129,6 +148,11 @@ impl StatusTable {
     pub(crate) fn get(&self, row: u8) -> Option<&ContentRow> {
         self.rows
             .get(usize::from(row).checked_sub(MAX_BUILTIN_SLOTS)?)
+    }
+
+    /// The table index of the mark row: the first content row with a `detonate` hook.
+    pub(crate) fn mark_row(&self) -> Option<u8> {
+        self.mark
     }
 
     /// The table index of the content row named `id`; none for a built-in or an unknown one.

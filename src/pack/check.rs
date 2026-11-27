@@ -1060,8 +1060,29 @@ pub(super) fn check_status_rows(
     statuses: &crate::statuses::Statuses,
     earlier: Vec<validate::Issue>,
 ) -> Result<(), PackError> {
-    let mut issues = earlier;
     let rows = statuses.rows();
+    // A detonate hook's `radius` is validated but nothing reads it yet: a nonzero one is refused
+    // at the field, as a statuses file issue (fail closed).
+    let radius: Vec<validate::Issue> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| {
+            r.detonate
+                .as_ref()
+                .is_some_and(|d| d.radius.is_some_and(|px| px > 0))
+        })
+        .map(|(i, _)| validate::Issue {
+            path: format!("$.rows[{i}].detonate.radius"),
+            message: "the field radius is not built yet".into(),
+        })
+        .collect();
+    if !radius.is_empty() {
+        return Err(PackError::File {
+            file: "statuses",
+            error: validate::Error::Invalid(radius),
+        });
+    }
+    let mut issues = earlier;
     let content_row = |id: &str| {
         rows.iter()
             .position(|r| r.id.as_str() == id)
