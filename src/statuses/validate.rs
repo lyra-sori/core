@@ -56,6 +56,18 @@ fn rows(file: &StatusesFile, issues: &mut Vec<Issue>) {
     for (i, _) in auras.by_ref().skip(1) {
         issues.push(issue(format!("$.rows[{i}].aura"), "at most one aura row"));
     }
+    // The mark row is the one with a `detonate` hook: a second is ambiguous.
+    let mut detonators = file
+        .rows
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.detonate.is_some());
+    for (i, _) in detonators.by_ref().skip(1) {
+        issues.push(issue(
+            format!("$.rows[{i}].detonate"),
+            "at most one detonate row",
+        ));
+    }
 }
 
 fn row_id(file: &StatusesFile, i: usize, row: &StatusRow, at: &str, issues: &mut Vec<Issue>) {

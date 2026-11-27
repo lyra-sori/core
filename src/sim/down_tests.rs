@@ -180,6 +180,8 @@ mod recorder_kinds_tests;
 
 #[path = "beat_tests.rs"]
 mod beat_tests;
+#[path = "marks_tests.rs"]
+mod marks_tests;
 #[path = "row_gate_tests.rs"]
 mod row_gate_tests;
 #[path = "segments_tests.rs"]

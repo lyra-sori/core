@@ -695,11 +695,16 @@ fn with_songs(mut pack: Value) -> Value {
 }
 
 #[test]
-fn this_tasks_four_names_are_dormant_and_listed_once() {
-    for tag in ["weapon.songs", "gauge.per_song", "mark_cap", "mark_spread"] {
+fn this_tasks_names_are_listed_once_the_songs_dormant_and_the_marks_shipped() {
+    for (tag, shipped) in [
+        ("weapon.songs", false),
+        ("gauge.per_song", false),
+        ("mark_cap", true),
+        ("mark_spread", true),
+    ] {
         let found: Vec<_> = DormantName::ALL.iter().filter(|n| n.tag() == tag).collect();
         assert_eq!(found.len(), 1, "{tag}");
-        assert!(!found[0].shipped(), "{tag}: flip this when its rule ships");
+        assert_eq!(found[0].shipped(), shipped, "{tag}");
     }
 }
 
@@ -735,23 +740,6 @@ fn a_pack_naming_one_of_them_is_refused_at_its_path() {
         "weapons",
         &format!("$.weapons[{at}].trees[0].weapon.songs"),
         "the field songs is not built yet",
-    );
-    // mark_cap and mark_spread, each at their kind.
-    let pack = hammer_pack(vec![mark_cap()]);
-    let at = hammer_at(&pack);
-    expect_issue(
-        &pack,
-        "expertise",
-        &format!("$.weapons[{at}].styles[0].kinds[0]"),
-        "the kind mark_cap is not built yet",
-    );
-    let pack = hammer_pack(vec![cap_of(3), spread()]);
-    let at = hammer_at(&pack);
-    expect_issue(
-        &pack,
-        "expertise",
-        &format!("$.weapons[{at}].styles[0].kinds[1]"),
-        "the kind mark_spread is not built yet",
     );
 }
 
@@ -1058,4 +1046,83 @@ fn a_gauge_naming_per_song_is_refused_by_the_style_guard_at_the_field() {
 fn a_level_with_no_kinds_prints_as_the_base_does() {
     assert_eq!(view_text(vec![]), "[]");
     assert_eq!(view_of(vec![]), json!([]));
+}
+
+// ---- The shipped marks ----
+
+fn with_rows(mut pack: Value, mark: bool) -> Value {
+    let rows = pack["statuses"]["rows"].as_array_mut().unwrap();
+    let all = json!(["regular", "elite", "boss"]);
+    if mark {
+        rows.push(
+            json!({ "id": "mark", "targets": all, "stack_cap": 3, "ticks": 300,
+            "detonate": { "by": "smash_hit", "pct_per_stack": 20, "boss_pct": 100 },
+            "on_death": { "spread": { "count": 2, "radius": 48, "stacks": "carry" } } }),
+        );
+    }
+    rows.push(
+        json!({ "id": "sleep", "targets": ["regular"], "stack_cap": 1, "ticks": 180,
+        "control": { "type": "sleep", "breaks_on_hit": true } }),
+    );
+    pack
+}
+
+#[test]
+fn a_pack_naming_the_marks_loads_with_or_without_a_detonate_row() {
+    for mark in [true, false] {
+        let pack = with_rows(hammer_pack(vec![mark_cap(), spread()]), mark);
+        Pack::from_bytes(&serde_json::to_vec(&pack).unwrap())
+            .unwrap_or_else(|e| panic!("mark row {mark}: {e:?}"));
+    }
+    // The missing-row check waits for the content that adds the row.
+    let alone = with_rows(hammer_pack(vec![cap_of(5)]), true);
+    Pack::from_bytes(&serde_json::to_vec(&alone).unwrap()).expect("mark_cap alone loads");
+}
+
+#[test]
+fn the_marks_still_refuse_a_vs_status_row_the_table_lacks() {
+    let pack = hammer_pack(vec![mark_cap(), spread()]);
+    let at = hammer_at(&pack);
+    // No `sleep` row in the bundled table: the effect's row is refused at its path.
+    expect_issue(
+        &pack,
+        "expertise",
+        &format!("$.weapons[{at}].styles[0].kinds[0].effects[1].row"),
+        "not a content row of the statuses table",
+    );
+    // A built-in row is no better.
+    let kind = json!({ "type": "mark_cap", "cap": 3, "effects": [
+        { "type": "vs_status", "row": "burn", "pct": 50 } ] });
+    let pack = with_rows(hammer_pack(vec![kind]), true);
+    expect_issue(
+        &pack,
+        "expertise",
+        &format!("$.weapons[{at}].styles[0].kinds[0].effects[0].row"),
+        "not a content row of the statuses table",
+    );
+}
+
+#[test]
+fn the_rules_name_none_of_the_mark_keys() {
+    let pack: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
+    let keys: Vec<&String> = pack["rules"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .filter(|k| k.starts_with("mark_"))
+        .collect();
+    assert!(keys.is_empty(), "{keys:?}");
+    for key in [
+        "mark_max_stacks",
+        "mark_ticks",
+        "mark_burst_pct",
+        "mark_boss_pct",
+    ] {
+        let mut pack = pack.clone();
+        pack["rules"][key] = json!(5);
+        assert!(
+            Pack::from_bytes(&serde_json::to_vec(&pack).unwrap()).is_err(),
+            "{key} is an unknown field"
+        );
+    }
 }
