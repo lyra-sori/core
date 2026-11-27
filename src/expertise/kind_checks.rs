@@ -1872,13 +1872,15 @@ pub enum DormantName {
     BeatSongTicks,
     BeatSongBelow,
     AccentSpin,
+    StoredCounterLull,
+    StoredWithFullGauge,
     GaugePerRamHit,
     SegmentBurst,
 }
 
 impl DormantName {
     /// Every name, in the order of `tag`.
-    pub const ALL: [DormantName; 25] = [
+    pub const ALL: [DormantName; 27] = [
         DormantName::StatusApply,
         DormantName::StatusTune,
         DormantName::Beat,
@@ -1902,6 +1904,8 @@ impl DormantName {
         DormantName::BeatSongTicks,
         DormantName::BeatSongBelow,
         DormantName::AccentSpin,
+        DormantName::StoredCounterLull,
+        DormantName::StoredWithFullGauge,
         DormantName::GaugePerRamHit,
         DormantName::SegmentBurst,
     ];
@@ -1932,6 +1936,8 @@ impl DormantName {
             DormantName::BeatSongTicks => "beat.song_ticks",
             DormantName::BeatSongBelow => "beat.song_below",
             DormantName::AccentSpin => "accent.spin",
+            DormantName::StoredCounterLull => "stored_finisher.counter_lull",
+            DormantName::StoredWithFullGauge => "stored_finisher.with_full_gauge",
             DormantName::GaugePerRamHit => "gauge.per_ram_hit",
             DormantName::SegmentBurst => "segment_burst",
         }
@@ -1941,15 +1947,16 @@ impl DormantName {
     /// status row engine and its death bursts), `SmashHarvest` and `GaugePerSoul` (the harvest soul),
     /// the six names of the reaper form (the trigger's `speed_pct`, `harvest_extend`, `rally` and
     /// `soul_heal_pct`, the counter start and `harvest_on_kill`) and `Beat`, `Accent` and
-    /// `TempoOnBeatOnly` (the shared beat), `false` for the others today, the song effects and the
-    /// accent's spin among them.
+    /// `TempoOnBeatOnly` (the shared beat) and `StoredFinisher` (the kind: its slots and release),
+    /// `false` for the others today, the song effects, the accent's spin and the stored finisher's
+    /// `counter_lull` and `with_full_gauge` among them.
     pub fn shipped(self) -> bool {
         match self {
             DormantName::StatusApply => true,
             DormantName::StatusTune => true,
             DormantName::Beat => true,
             DormantName::Accent => true,
-            DormantName::StoredFinisher => false,
+            DormantName::StoredFinisher => true,
             DormantName::TempoOnBeatOnly => true,
             DormantName::WeaponSongs => false,
             DormantName::GaugePerSong => false,
@@ -1968,6 +1975,8 @@ impl DormantName {
             DormantName::BeatSongTicks => false,
             DormantName::BeatSongBelow => false,
             DormantName::AccentSpin => false,
+            DormantName::StoredCounterLull => false,
+            DormantName::StoredWithFullGauge => false,
             DormantName::GaugePerRamHit => false,
             DormantName::SegmentBurst => false,
         }
@@ -1999,6 +2008,8 @@ impl DormantName {
             DormantName::BeatSongTicks => "the effect song_ticks is not built yet",
             DormantName::BeatSongBelow => "the effect song_below is not built yet",
             DormantName::AccentSpin => "the effect spin is not built yet",
+            DormantName::StoredCounterLull => "the field counter_lull is not built yet",
+            DormantName::StoredWithFullGauge => "the field with_full_gauge is not built yet",
             DormantName::GaugePerRamHit => "the field per_ram_hit is not built yet",
             DormantName::SegmentBurst => "the kind segment_burst is not built yet",
         }
@@ -2053,8 +2064,14 @@ impl DormantName {
                     found.push((DormantName::AccentSpin, format!(".effects[{i}]")));
                 }
             }
-            StyleKind::StoredFinisher(_) => {
+            StyleKind::StoredFinisher(st) => {
                 found.push((DormantName::StoredFinisher, String::new()));
+                if st.counter_lull {
+                    found.push((DormantName::StoredCounterLull, ".counter_lull".into()));
+                }
+                if st.with_full_gauge {
+                    found.push((DormantName::StoredWithFullGauge, ".with_full_gauge".into()));
+                }
             }
             StyleKind::ComboTempoPct(t) => {
                 for (i, effect) in t.effects.iter().enumerate() {

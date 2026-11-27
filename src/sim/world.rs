@@ -262,10 +262,9 @@ pub(crate) struct World {
     pub has_tempo: bool,
     /// The beat, accent and stored finisher each of those copies has (the kinds along the style's
     /// own level and the path levels taken, folded), at the same index; empty when no style names
-    /// one. The stored finisher is read by no rule yet.
+    /// one.
     grant_beats: Vec<Option<BeatGrant>>,
     grant_accents: Vec<Option<AccentGrant>>,
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     grant_storeds: Vec<Option<StoredGrant>>,
     /// The base weapon's songs, folded (none when its base tree names none), and the marks each of
     /// those copies has (the `mark_cap` and `mark_spread` kinds along the path, folded), at the
@@ -285,7 +284,6 @@ pub(crate) struct World {
     /// Some style names a beat, an accent or a stored finisher: one bool test each.
     pub has_beat: bool,
     pub has_accent: bool,
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub has_stored: bool,
     /// The encore each of those copies has (the `encore` kinds along the style's own level and the
     /// path levels taken, folded), at the same index; empty when no style names one.
@@ -546,7 +544,6 @@ impl World {
 
     /// The stored finisher player `me`'s style gives; none after one bool test for a run that
     /// names none.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub(crate) fn stored_of(&self, s: &super::state::State, me: PlayerIdx) -> Option<&StoredGrant> {
         if !self.has_stored {
             return None;

@@ -216,7 +216,7 @@ pub(crate) struct SpinGrant {
 }
 
 /// A style's stored finisher resolved once: the stored step in the bit form of `StoredStep` (the
-/// first press in bit 0, 1 for a smash), so a rule compares without converting. Read by no rule yet.
+/// first press in bit 0, 1 for a smash), so a rule compares without converting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct StoredGrant {
     pub path: u32,

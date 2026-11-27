@@ -180,6 +180,8 @@ mod recorder_kinds_tests;
 mod beat_tests;
 #[path = "status_bursts_tests.rs"]
 mod status_bursts_tests;
+#[path = "stored_tests.rs"]
+mod stored_tests;
 
 // ---- The play: a rig on the Sword ----
 
