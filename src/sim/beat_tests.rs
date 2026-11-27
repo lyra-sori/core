@@ -8,23 +8,23 @@
 use super::*;
 use crate::limits::{STEP_FLAG_ACCENT, STEP_FLAG_ON_BEAT};
 
-const PERIOD: u32 = 30;
+pub(super) const PERIOD: u32 = 30;
 
-fn beat_kind(period: u32, window: u32, snap: u32, pct: u32) -> Value {
+pub(super) fn beat_kind(period: u32, window: u32, snap: u32, pct: u32) -> Value {
     json!({ "type": "beat", "period_ticks": period, "window_ticks": window,
         "snap_ticks": snap, "on_beat_pct": pct, "effects": [] })
 }
 
-fn accent_kind(every: u32, range: u32, stagger: u32, effects: Vec<Value>) -> Value {
+pub(super) fn accent_kind(every: u32, range: u32, stagger: u32, effects: Vec<Value>) -> Value {
     json!({ "type": "accent", "every": every, "counts": "on_beat", "range_pct": range,
         "stagger_pct": stagger, "effects": effects })
 }
 
-fn spin_effect() -> Value {
+pub(super) fn spin_effect() -> Value {
     json!({ "type": "spin", "radius_px": 48, "damage_pct": 50, "damage_type": "strike" })
 }
 
-fn tempo_kind(only: bool) -> Value {
+pub(super) fn tempo_kind(only: bool) -> Value {
     let mut effects = vec![json!({ "type": "speed_pct", "pct": 5 })];
     if only {
         effects.push(json!({ "type": "on_beat_only" }));
@@ -38,39 +38,39 @@ fn beat_setup() -> Setup {
         .unchecked()
 }
 
-fn setup_of(kinds: Vec<Value>) -> Setup {
+pub(super) fn setup_of(kinds: Vec<Value>) -> Setup {
     Setup::new(kinds).smash_effect(Value::Null).unchecked()
 }
 
 impl Rig {
-    fn state_tick(&mut self) -> u32 {
+    pub(super) fn state_tick(&mut self) -> u32 {
         st(&mut self.e).tick
     }
 
     /// The anchor of the lead player so that the next tick's phase is `phase` (a press taken in
     /// the next engine tick reads `tick + 1`).
-    fn align_for(&mut self, period: u32, phase: u32) {
+    pub(super) fn align_for(&mut self, period: u32, phase: u32) {
         let next = self.state_tick() + 1;
         let anchor = (next + period * 4 - phase) % period;
         st(&mut self.e).players[slot(self.lead)].combat.beat_anchor = anchor;
     }
 
-    fn flags_now(&mut self) -> u16 {
+    pub(super) fn flags_now(&mut self) -> u16 {
         st(&mut self.e).players[slot(self.lead)].combat.step_flags
     }
 
-    fn accent_count(&mut self) -> u8 {
+    pub(super) fn accent_count(&mut self) -> u8 {
         st(&mut self.e).players[slot(self.lead)].combat.accent_count
     }
 
-    fn combo_busy(&mut self) -> bool {
+    pub(super) fn combo_busy(&mut self) -> bool {
         let s = st(&mut self.e);
         s.runs.iter().any(|r| crate::sim::attacks::is_combo(s, r))
     }
 
     /// Waits for the step in progress to end, aligns the beat and presses `smash` or A; the log
     /// index the press started at.
-    fn press_at(&mut self, period: u32, phase: u32, smash: bool) -> usize {
+    pub(super) fn press_at(&mut self, period: u32, phase: u32, smash: bool) -> usize {
         let mut n = 0;
         while self.combo_busy() {
             self.tick(Input::default());
@@ -105,7 +105,7 @@ impl Rig {
             .collect()
     }
 
-    fn tempo_raised(&self) -> usize {
+    pub(super) fn tempo_raised(&self) -> usize {
         self.log
             .iter()
             .filter(|(_, e)| matches!(e, DomainEvent::TempoRaised { .. }))
@@ -556,9 +556,11 @@ fn the_accent_widens_the_box_and_enlarges_the_fill() {
     assert_eq!(fill(kinds(50), 3), base * 150 / 100, "one and a half at 50");
 }
 
-/// B13: the spin stays dormant: a world whose accent names it plays as one that does not.
+/// B13: the spin is folded and read: a world whose accent names it plays as one that does not,
+/// plus the ring's own `Hit` events (strike hits, as the rig's swing is a slash) and the state they
+/// leave; the exact numbers are `spin_tests`'.
 #[test]
-fn the_spin_is_folded_and_read_by_no_rule() {
+fn the_spin_is_folded_and_adds_only_the_rings_hits() {
     let play = |effects: Vec<Value>| {
         let kinds = vec![
             beat_kind(PERIOD, 4, 6, 20),
@@ -594,9 +596,22 @@ fn the_spin_is_folded_and_read_by_no_rule() {
     let (plain_log, plain_hash, plain_rng, plain_accents, plain_spin) = play(vec![]);
     assert!(accents > 0 && plain_accents == accents, "accent steps ran");
     assert_eq!((spin, plain_spin), (Some(true), Some(false)));
-    assert_eq!(log, plain_log, "no extra Hit or Died event");
-    assert_eq!(hash, plain_hash);
-    assert_eq!(rng, plain_rng);
+    let ring_hit = |e: &(u32, DomainEvent)| {
+        matches!(
+            &e.1,
+            DomainEvent::Hit {
+                damage_type: Some(crate::attack::DamageType::Strike),
+                ..
+            }
+        )
+    };
+    let rings = log.iter().filter(|e| ring_hit(e)).count();
+    assert!(rings > 0, "the ring ran");
+    assert!(!plain_log.iter().any(ring_hit));
+    let without: Vec<_> = log.iter().filter(|e| !ring_hit(e)).cloned().collect();
+    assert_eq!(without, plain_log, "nothing but the ring's hits differs");
+    assert_ne!(hash, plain_hash);
+    assert_eq!(rng, plain_rng, "no draw");
 }
 
 /// B14: a savepoint on a counted on-beat step restores to a copy that hashes alike.

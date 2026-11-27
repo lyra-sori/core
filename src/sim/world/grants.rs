@@ -197,8 +197,7 @@ pub(crate) struct BeatGrant {
     pub song_below: bool,
 }
 
-/// A style's accent resolved once, every number inside its cap. The rules read all but `spin`,
-/// which no rule reads yet.
+/// A style's accent resolved once, every number inside its cap. The rules read all of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AccentGrant {
     pub every: u8,
