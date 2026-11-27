@@ -793,3 +793,80 @@ fn a_smash_with_no_song_of_its_own_plays_no_song_below() {
     walk_aligned(&mut r, "AAAAB", ON, 200);
     assert_eq!(timers_of(&mut r, 0), (0, 0, 0));
 }
+
+// ---- F. per_song ----
+
+fn song_gauge(per_song: u32, step_cap: u32) -> Value {
+    json!({ "type": "gauge", "max": 100, "per_step": 0, "step_cap": step_cap,
+        "per_song": per_song,
+        "spend": { "type": "full_smash", "attack": { "preset": { "id": "slash", "args": [] } } } })
+}
+
+/// `(amount, value, full)` of every `GaugeFilled` of the log.
+fn fills(r: &Rig) -> Vec<(u32, u32, bool)> {
+    r.log
+        .iter()
+        .filter_map(|(_, e)| match e {
+            DomainEvent::GaugeFilled {
+                amount,
+                value,
+                full,
+                ..
+            } => Some((*amount, *value, *full)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn gauge_of(r: &mut Rig) -> (u32, u32) {
+    let c = &st(&mut r.e).players[ME].combat;
+    (c.weapon_gauge, c.gauge_step_fill)
+}
+
+#[test]
+fn each_song_played_fills_the_singers_gauge_once() {
+    // Two receivers, one fill.
+    let mut r = rig_of(vec![song_gauge(5, 20)], songs_json(), 2);
+    place_at(&mut r, 0, 0);
+    place_at(&mut r, 1, 100);
+    sing(&mut r, 0, "AAB");
+    assert_eq!(fills(&r), vec![(5, 5, false)]);
+    assert_eq!(gauge_of(&mut r), (5, 0), "the step's own fill is untouched");
+    // The song below is one more song: one event each.
+    let kinds = vec![
+        song_gauge(5, 20),
+        beat_with(ON, json!([{ "type": "song_below" }])),
+    ];
+    let mut r = rig_of(kinds, songs_json(), 1);
+    assert_eq!(played(&mut r, "AAAAAB", ON), (0, PLAYED, PLAYED));
+    assert_eq!(fills(&r), vec![(5, 5, false), (5, 10, false)]);
+    assert_eq!(gauge_of(&mut r).0, 10);
+}
+
+#[test]
+fn the_fill_stops_at_the_bar_and_ignores_the_step_cap() {
+    let mut r = rig_of(vec![song_gauge(5, 20)], songs_json(), 1);
+    st(&mut r.e).players[ME].combat.weapon_gauge = 98;
+    sing(&mut r, 0, "AAB");
+    assert_eq!(fills(&r), vec![(2, 100, true)]);
+    let mut r = rig_of(vec![song_gauge(5, 20)], songs_json(), 1);
+    st(&mut r.e).players[ME].combat.weapon_gauge = 100;
+    sing(&mut r, 0, "AAB");
+    assert!(fills(&r).is_empty());
+    assert_eq!(gauge_of(&mut r).0, 100);
+    // A step cap of 1 does not hold it.
+    let mut r = rig_of(vec![song_gauge(5, 1)], songs_json(), 1);
+    sing(&mut r, 0, "AAB");
+    assert_eq!(fills(&r), vec![(5, 5, false)]);
+}
+
+#[test]
+fn no_gauge_and_a_per_song_of_nothing_fill_nothing() {
+    let mut r = rig_of(vec![song_gauge(0, 20)], songs_json(), 1);
+    sing(&mut r, 0, "AAB");
+    assert!(fills(&r).is_empty());
+    assert_eq!(gauge_of(&mut r), (0, 0));
+    let mut r = rig_of(vec![], songs_json(), 1);
+    sing(&mut r, 0, "AAB");
+    assert!(fills(&r).is_empty());
+}
