@@ -208,3 +208,21 @@ base = 6500359
 count = 6707000
 reason = "the fixture refills 500 queued death bursts a tick and 8 now resolve each measured tick"
 pr = 833
+
+[[accepted]]
+bench = "worst_tick_status"
+case = "status_save_full"
+arch = "x86_64"
+base = 462883
+count = 476000
+reason = "Engine::clone copies the last tick's event buffer, which now holds the burst Hit and StatusBurst events the worst_tick_status fixture's warm-up tick resolves: DomainEvent::clone +8.7k, Engine::clone +3.6k (same cause as worst_tick_status)"
+pr = 833
+
+[[accepted]]
+bench = "worst_tick_status"
+case = "status_resave_full"
+arch = "x86_64"
+base = 310182
+count = 325000
+reason = "Engine::clone_from copies the last tick's event buffer, which now holds the burst Hit and StatusBurst events the worst_tick_status fixture's warm-up tick resolves (same cause as worst_tick_status)"
+pr = 833
