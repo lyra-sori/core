@@ -540,6 +540,35 @@ pub(in crate::sim) fn segments_land(
     }
 }
 
+/// The burnout's first landed hit (the full-gauge attack of a style that names `segment_burst`):
+/// sets the step's bit and, when the grant names `full_burst`, adds one burst round the player of
+/// that percent of the landing swing's damage, in the grant's damage type. A burnout never spends
+/// segments (the press zeroed the gauge). Cold: the caller has checked `World::has_segments`.
+pub(in crate::sim) fn full_burst_land(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    hit_damage: u32,
+    events: &mut Vec<DomainEvent>,
+) {
+    let Some(grant) = stage.segment_of(s, me).copied() else {
+        return;
+    };
+    s.players[me].combat.step_flags |= crate::limits::STEP_FLAG_SEGMENTS_DONE;
+    let Some(fb) = grant.full_burst else {
+        return;
+    };
+    let at = s.players[me].at;
+    burst(
+        stage,
+        s,
+        me,
+        (at, fb.radius_px, grant.damage_type),
+        (hit_damage, fb.damage_pct),
+        events,
+    );
+}
+
 /// One burst round `at`: every foe inside `radius_px` takes `hit_damage * pct / 100` (at least 1,
 /// one number for all) in `damage_type`. The boss, then its parts by index, then the enemies in
 /// entity-ID order; an invulnerable boss shields its parts, a shrine and a hidden mimic take

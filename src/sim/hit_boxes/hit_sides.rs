@@ -256,7 +256,8 @@ fn spin_hook(
 /// A player's own combo swing has just landed a hit (all of it resolved) on a step of a style that
 /// names `segment_burst`, and the step has not decided yet: a smash step spends the whole segments
 /// the gauge holds as bursts round `at`, the target the hit landed on (`player::segments_land`),
-/// which sets the step's bit before anything is dealt, so the step's later hits spend nothing. A
+/// which sets the step's bit before anything is dealt, so the step's later hits spend nothing; the
+/// burnout adds its one burst round the player (`player::full_burst_land`), once. A
 /// normal step, a rune's, a skill's, a zone's or a companion's swing, a downed or absent owner and
 /// a zero-damage swing start nothing. Cold: the caller has checked `World::has_segments`.
 #[inline(never)]
@@ -279,7 +280,14 @@ fn segment_hook(
     {
         return;
     }
-    if crate::sim::player::last_press_smash(&s.players[me].combo) {
+    let Source::Run(place) = w.source else {
+        return;
+    };
+    // The burnout is told by its compiled attack: the Bike's gauge names no `per_smash_hit`, so
+    // `Hits.full_attack` cannot tell it.
+    if super::land::is_full_gauge_run(stage, s, me, &s.runs[place]) {
+        crate::sim::player::full_burst_land(stage, s, me, w.damage, events);
+    } else if crate::sim::player::last_press_smash(&s.players[me].combo) {
         crate::sim::player::segments_land(stage, s, me, at, w.damage, events);
     }
 }
