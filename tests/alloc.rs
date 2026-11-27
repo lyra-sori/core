@@ -2829,3 +2829,99 @@ fn the_forced_fire_after_an_opening_allocates_as_its_control_does() {
         "ticks that differ from the control's, (tick, run, control)"
     );
 }
+
+/// D3: T1b for the accent's spin ring: a run whose Sword style names a beat and an accent with a
+/// ring (240 px, so a crowd stands inside it), tapping and smashing over the mode's crowd, calls
+/// the allocator never after warm-up, ticks that land the ring included. A run goes first: the
+/// first one builds shared IDs.
+#[test]
+fn the_spin_ring_adds_no_allocation_after_load() {
+    drop(spin_ring_run());
+    let (ticks, rings, ring_ticks) = spin_ring_run();
+    let grew: Vec<_> = ticks
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| **c != pin(0, 0, 0))
+        .map(|(i, c)| (i + 1, *c))
+        .collect();
+    assert_eq!(
+        grew,
+        vec![],
+        "ticks that called the allocator, (tick, counts)"
+    );
+    assert!(rings >= 10, "only {rings} ring hits landed");
+    assert!(ring_ticks >= 2, "only {ring_ticks} counted ticks rang");
+}
+
+/// 1800 ticks of the run above, the last 1200 counted: each counted tick's allocator counts, the
+/// ring's hits (strike hits: the Sword's swings are slashes) and the counted ticks that had one.
+fn spin_ring_run() -> (Vec<Allocs>, usize, usize) {
+    use serde_json::{Value, json};
+    use stella_rain_core::attack::DamageType;
+    use stella_rain_core::event::DomainEvent;
+    use stella_rain_core::id::PlayerIdx;
+    use stella_rain_core::input::EquipAction;
+    use stella_rain_core::pack::Pack;
+    use stella_rain_core::run_setup::RunSetup;
+
+    let mut v: Value = serde_json::from_slice(crate::before::pack_bytes()).unwrap();
+    v["expertise"]["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+    let w = v["expertise"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["weapon"] == "giant_sword")
+        .expect("the Sword's expertise");
+    w["base"] = json!([]);
+    for s in w["styles"].as_array_mut().unwrap() {
+        s["stats"] = json!([]);
+    }
+    w["styles"][0]["kinds"] = json!([
+        { "type": "beat", "period_ticks": 30, "window_ticks": 12, "snap_ticks": 6,
+          "on_beat_pct": 20, "effects": [] },
+        { "type": "accent", "every": 2, "counts": "on_beat", "range_pct": 60,
+          "stagger_pct": 0, "effects": [
+              { "type": "spin", "radius_px": 240, "damage_pct": 50, "damage_type": "strike" } ] }
+    ]);
+    let pack = Pack::from_bytes(&serde_json::to_vec(&v).unwrap()).expect("the pack loads");
+    let setup = RunSetup {
+        mode: "time_limit".into(),
+        weapon: "giant_sword".into(),
+        seed: 20_261_123,
+        ..RunSetup::default()
+    };
+    let mut e = Engine::start_party_with(&setup, pack.content(), 1).expect("a run");
+    e.script_expertise(PlayerIdx::SOLO, 550).expect("points");
+    e.step(&[Input::default(); 3]);
+    e.act(PlayerIdx::SOLO, EquipAction::TreePick { option: 0 })
+        .expect("the style pick");
+    let (mut rings, mut ring_ticks) = (0, 0);
+    let mut ticks = Vec::new();
+    for tick in 1..=1800u32 {
+        let input = Input {
+            main: tick % 7 == 0 && tick % 50 > 5,
+            smash: tick % 50 == 3,
+            ..Input::default()
+        };
+        let c = counted3(|| e.step(&[input, Default::default(), Default::default()]));
+        let here = e
+            .events()
+            .iter()
+            .filter(|ev| {
+                matches!(
+                    ev,
+                    DomainEvent::Hit {
+                        damage_type: Some(DamageType::Strike),
+                        ..
+                    }
+                )
+            })
+            .count();
+        rings += here;
+        if tick > 600 {
+            ticks.push(c);
+            ring_ticks += usize::from(here > 0);
+        }
+    }
+    (ticks, rings, ring_ticks)
+}
