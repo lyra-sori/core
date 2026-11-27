@@ -2033,11 +2033,12 @@ pub enum DormantName {
     RideKind,
     Drag,
     RepeatMinCarried,
+    WeaponElementCycle,
 }
 
 impl DormantName {
     /// Every name, in the order of `tag`.
-    pub const ALL: [DormantName; 31] = [
+    pub const ALL: [DormantName; 32] = [
         DormantName::StatusApply,
         DormantName::StatusTune,
         DormantName::Beat,
@@ -2069,6 +2070,7 @@ impl DormantName {
         DormantName::RideKind,
         DormantName::Drag,
         DormantName::RepeatMinCarried,
+        DormantName::WeaponElementCycle,
     ];
 
     /// The name as a guard test lists it: the kind, then `.` and the effect or field.
@@ -2105,6 +2107,7 @@ impl DormantName {
             DormantName::RideKind => "ride",
             DormantName::Drag => "drag",
             DormantName::RepeatMinCarried => "repeat.min_carried",
+            DormantName::WeaponElementCycle => "weapon.element_cycle",
         }
     }
 
@@ -2149,6 +2152,7 @@ impl DormantName {
             DormantName::RideKind => false,
             DormantName::Drag => false,
             DormantName::RepeatMinCarried => false,
+            DormantName::WeaponElementCycle => false,
         }
     }
 
@@ -2186,6 +2190,7 @@ impl DormantName {
             DormantName::RideKind => "the kind ride is not built yet",
             DormantName::Drag => "the kind drag is not built yet",
             DormantName::RepeatMinCarried => "the field min_carried is not built yet",
+            DormantName::WeaponElementCycle => "the field element_cycle is not built yet",
         }
     }
 
@@ -2212,6 +2217,9 @@ impl DormantName {
         }
         if w.ride.is_some() {
             found.push((DormantName::WeaponRide, "ride"));
+        }
+        if w.element_cycle.is_some() {
+            found.push((DormantName::WeaponElementCycle, "element_cycle"));
         }
         found
     }

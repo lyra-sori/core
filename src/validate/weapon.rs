@@ -102,6 +102,9 @@ impl<'a> Ctx<'a> {
         if let Some(r) = &w.ride {
             self.key("ride", |c| c.ride(r));
         }
+        if let Some(e) = &w.element_cycle {
+            self.key("element_cycle", |c| c.element_cycle(e));
+        }
         if let Some(f) = &w.press_factor {
             self.key("press_factor", |c| {
                 c.within(
@@ -166,6 +169,30 @@ impl<'a> Ctx<'a> {
                 c.range("pct", pct, 1, most);
             });
             taken.push(step);
+        }
+    }
+
+    /// The element cycle: 1 to `MAX_CYCLE_LEN` entries, each an element, none twice.
+    fn element_cycle(&mut self, e: &crate::weapon::ElementCycle) {
+        use crate::weapon::MAX_CYCLE_ELEMENTS;
+        if e.elements.is_empty() || e.elements.len() > MAX_CYCLE_ELEMENTS {
+            self.key("elements", |c| {
+                c.fail(format!(
+                    "1 to {MAX_CYCLE_ELEMENTS} elements (found {})",
+                    e.elements.len()
+                ))
+            });
+        }
+        for (i, element) in e.elements.iter().enumerate() {
+            if element.is_physical() {
+                self.key("elements", |c| {
+                    c.idx(i, |c| c.fail("an element, not an attack type"))
+                });
+            } else if e.elements[..i].contains(element) {
+                self.key("elements", |c| {
+                    c.idx(i, |c| c.fail("the cycle already names this element"))
+                });
+            }
         }
     }
 
