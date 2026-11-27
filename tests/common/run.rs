@@ -205,9 +205,16 @@ pub fn run_script(tick: u32) -> Input {
     }
 }
 
-/// `run_script` at the Hammer's x1.5 tempo (a stub: the script of the Sword until the next commit).
+/// `run_script` at the Hammer's x1.5 tempo: a 90-tick cycle, `main` on its ticks 0, 12 and 24, the
+/// third press held to tick 60 in every other cycle, `smash` on 66 and 78; the skill as `run_script`.
 pub fn hammer_script(tick: u32) -> Input {
-    run_script(tick)
+    let c = tick % 90;
+    let holding = (tick / 90) % 2 == 1 && (24..60).contains(&c);
+    Input {
+        main: matches!(c, 0 | 12 | 24) || holding,
+        smash: c == 66 || c == 78,
+        ..run_script(tick)
+    }
 }
 
 /// The tick from which `run_input` walks to the falling stars and goes for the weaker elite.

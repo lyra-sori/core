@@ -109,6 +109,17 @@ pub fn avoid_zones(engine: &Engine, mut input: Input) -> Input {
     input
 }
 
+/// `run_input` with the Hammer's `main` and `smash` presses (`common::run::hammer_script`), for the
+/// runs that play the `giant_hammer` at its x1.5 tempo.
+pub fn hammer_run_input(engine: &Engine, tick: u32) -> Input {
+    let script = crate::common::run::hammer_script(tick);
+    Input {
+        main: script.main,
+        smash: script.smash,
+        ..run_input(engine, tick)
+    }
+}
+
 /// How near `stagger_input` stands to the elite it fights: 40 pixels, inside the `giant_hammer`'s
 /// reach (1/256 pixel).
 const STAGGER_NEAR: i64 = 40 * 256;
@@ -119,9 +130,9 @@ const STAGGER_EVERY: u32 = 20;
 /// after that elite's stagger gauge: it walks to the nearest one (the dead zone of
 /// `run_input_for`), stops within `STAGGER_NEAR` and presses only `smash`, on the first two ticks
 /// of every `STAGGER_EVERY`, since a smash step's hit is what fills the gauge. Without such an
-/// elite it is `run_input`. For the run case that plays a style built on staggers.
+/// elite it is `hammer_run_input`. For the run case that plays a style built on staggers.
 pub fn stagger_input(engine: &Engine, tick: u32) -> Input {
-    let mut input = run_input(engine, tick);
+    let mut input = hammer_run_input(engine, tick);
     let s = engine.snapshot();
     let me = s.players[0].at;
     let d2 = |at: stella_rain_core::fixed::Point| {
@@ -198,7 +209,7 @@ mod tests {
         x * x + y * y
     }
 
-    /// A recorder stepped with `run_input` to the first tick an elite that can be staggered is
+    /// A recorder stepped with `hammer_run_input` to the first tick an elite that can be staggered is
     /// in the snapshot.
     fn at_the_elite(bot: &PartyBot) -> RunRecorder {
         let mut rec = RunRecorder::start_with(&setup(), RunContent::bundled()).unwrap();
@@ -207,7 +218,7 @@ mod tests {
                 rec.engine().tick() < 3_700,
                 "no elite that can be staggered by tick 3,700"
             );
-            step(&mut rec, bot, run_input);
+            step(&mut rec, bot, hammer_run_input);
         }
         rec
     }
@@ -227,17 +238,17 @@ mod tests {
     }
 
     #[test]
-    fn without_an_elite_it_is_run_input() {
+    fn without_an_elite_it_is_the_hammers_run_input() {
         let bot = PartyBot::building(1);
         let mut rec = RunRecorder::start_with(&setup(), RunContent::bundled()).unwrap();
         for t in 0..3_600 {
             assert!(elite(rec.engine()).is_none(), "an elite at tick {t}");
             assert_eq!(
                 stagger_input(rec.engine(), t),
-                run_input(rec.engine(), t),
+                hammer_run_input(rec.engine(), t),
                 "tick {t}"
             );
-            step(&mut rec, &bot, run_input);
+            step(&mut rec, &bot, hammer_run_input);
         }
     }
 
