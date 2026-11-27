@@ -244,7 +244,8 @@ pub struct Engine {
 
 impl Clone for Engine {
     /// A clone keeps the room the run reserved at load: a derived clone of a `Vec` has only its
-    /// length, and the clone's first ticks would grow them (DIR1).
+    /// length, and the clone's first ticks would grow them (DIR1). The same goes for the room of the
+    /// events list: it is at least its source's.
     fn clone(&self) -> Engine {
         let Engine {
             content,
@@ -263,9 +264,12 @@ impl Clone for Engine {
         Engine {
             content: content.clone(),
             events: {
-                let mut events = events.clone();
-                events.reserve(run.events_room().saturating_sub(events.len()));
-                events
+                // The source's own high-water capacity (or the room of a fresh run, if that
+                // is larger), in one allocation: a derived clone has only its length. A clone
+                // carries that mark, so the first replayed tick does not grow the list.
+                let mut kept = Vec::with_capacity(events.capacity().max(run.events_room()));
+                kept.extend_from_slice(events);
+                kept
             },
             run,
             load: *load,
