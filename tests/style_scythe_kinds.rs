@@ -604,6 +604,8 @@ fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
                 | "giant_trigger.start_counter"
                 | "counter_bonus.harvest_on_kill"
                 | "stagger_values.sleep"
+                | "mark_cap"
+                | "mark_spread"
         );
         assert_eq!(
             a.shipped(),
@@ -1214,34 +1216,54 @@ fn a_pack_naming_status_tune_loads() {
     );
 }
 
-/// The refusal pattern of a kind whose rule has not shipped stays covered after `status_tune`
-/// left the list: `mark_cap` and `mark_spread`, refused at their own paths.
+/// The refusal pattern of a kind whose rule has not shipped stays covered: `segment_burst`, refused
+/// at its own path, and an effect name inside a shipped kind, refused at the effect.
 #[test]
 fn a_pack_naming_a_dormant_kind_is_refused_at_its_path() {
-    let at = |pack: &Value| {
-        pack["expertise"]["weapons"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .position(|w| w["weapon"] == "giant_hammer")
-            .unwrap()
+    let burst = json!({ "type": "segment_burst", "segments": 5, "radius_px": 48,
+        "damage_pct": 30, "damage_type": "strike", "effects": [] });
+    let pack = hammer_pack(vec![gauge(), burst]);
+    let at = pack["expertise"]["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|w| w["weapon"] == "giant_hammer")
+        .unwrap();
+    let path = format!("$.weapons[{at}].styles[0].kinds[1]");
+    pack_has(&pack, &path, "the kind segment_burst is not built yet");
+}
+
+/// The detonate hook's `radius` is validated by the statuses file (0 to 128) but nothing reads
+/// it: a pack naming a nonzero one is refused at the field, 0 and absent load.
+#[test]
+fn a_pack_whose_statuses_name_a_detonate_radius_is_refused_at_the_field() {
+    let mark = |radius: Option<u32>| {
+        let mut v = with_infection(hammer_pack(vec![apply()]));
+        let mut row = json!({
+            "id": "mark", "targets": ["regular", "elite", "boss"], "stack_cap": 3, "ticks": 300,
+            "detonate": { "by": "smash_hit", "pct_per_stack": 20, "boss_pct": 100 } });
+        if let Some(r) = radius {
+            row["detonate"]["radius"] = json!(r);
+        }
+        v["statuses"]["rows"].as_array_mut().unwrap().push(row);
+        v
     };
-    let mark_cap = json!({ "type": "mark_cap", "cap": 3, "effects": [] });
-    let mark_spread = json!({ "type": "mark_spread", "count": 2, "radius": 48 });
-    for (kinds, index, message) in [
-        (
-            vec![mark_cap.clone()],
-            0,
-            "the kind mark_cap is not built yet",
-        ),
-        (
-            vec![mark_cap, mark_spread],
-            1,
-            "the kind mark_spread is not built yet",
-        ),
-    ] {
-        let pack = hammer_pack(kinds);
-        let path = format!("$.weapons[{}].styles[0].kinds[{index}]", at(&pack));
-        pack_has(&pack, &path, message);
+    let rows = |v: &Value| v["statuses"]["rows"].as_array().unwrap().len() - 1;
+    for radius in [1, 48, 128] {
+        let pack = mark(Some(radius));
+        let at = format!("$.rows[{}].detonate.radius", rows(&pack));
+        let found = issues_in(&pack, "statuses");
+        assert_eq!(
+            found,
+            vec![(at, "the field radius is not built yet".to_string())],
+            "radius {radius}"
+        );
+    }
+    for radius in [None, Some(0)] {
+        assert!(
+            issues_in(&mark(radius), "statuses").is_empty(),
+            "{radius:?} loads"
+        );
+        assert!(Pack::from_bytes(&serde_json::to_vec(&mark(radius)).unwrap()).is_ok());
     }
 }
