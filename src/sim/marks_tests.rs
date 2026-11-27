@@ -1727,3 +1727,187 @@ fn kill_marks_marks_an_elite_in_reach_and_not_a_boss_or_a_foe_past_the_radius() 
     hit(&mut r, 0, Who::Enemy(0), true, 1000);
     assert!(marks_of(&mut r, Who::Boss).is_empty());
 }
+
+// ---- L. Bounds, both sides ----
+
+/// The mark row's own cap set to `cap`, then a put of `stacks` stacks: what the mark holds. The
+/// grant's cap and a tune's go through the same clamp. The pack checks refuse a cap of 0 or past
+/// 10 (and a spread count past 4), so those inputs cannot be fed in: the ends that can are pinned.
+fn held_after_put(cap: u32, stacks: u8) -> Vec<u8> {
+    let mut rows = table();
+    rows[0]["stack_cap"] = json!(cap);
+    let mut r = rig(&Setup::new(vec![]).status_rows(rows).unchecked(), 1);
+    let me = id_of(&mut r, 0);
+    put(&mut r, Who::Enemy(0), MARK, stacks, me, 1);
+    stacks_of(&mut r, Who::Enemy(0))
+}
+
+#[test]
+fn a_put_is_held_to_the_cap_up_to_the_row_ceiling_of_ten() {
+    assert_eq!(crate::statuses::MAX_ROW_STACK_CAP, 10);
+    assert_eq!(held_after_put(10, 12), vec![10], "12 stacks, cap 10");
+    assert_eq!(held_after_put(10, 255), vec![10], "255 stacks, cap 10");
+    assert_eq!(held_after_put(10, 10), vec![10]);
+    assert_eq!(held_after_put(9, 12), vec![9], "cap 9");
+    assert_eq!(held_after_put(1, 12), vec![1], "cap 1");
+}
+
+#[test]
+fn a_put_of_no_stacks_places_one_and_adds_none_to_a_held_row() {
+    let mut r = rig(&setup(marks_style()), 1);
+    let me = id_of(&mut r, 0);
+    let (got, ev) = put(&mut r, Who::Enemy(0), MARK, 0, me, 1);
+    assert_eq!(got, Applied::Put);
+    assert_eq!(applied(&ev, "mark"), vec![(1, 300)]);
+    assert_eq!(stacks_of(&mut r, Who::Enemy(0)), vec![1]);
+    hold(&mut r, Who::Enemy(0), 2);
+    idle(&mut r, 50);
+    put(&mut r, Who::Enemy(0), MARK, 0, me, 1);
+    assert_eq!(stacks_of(&mut r, Who::Enemy(0)), vec![3], "1 and 2 held");
+    assert_eq!(
+        marks_of(&mut r, Who::Enemy(0))[0].ticks_left,
+        300,
+        "restarted"
+    );
+}
+
+/// The entry a marked enemy's death queued, for a style of `mark_spread` with `count`, the enemy
+/// holding `stacks` stacks (set on the slot: a held count above the cap stays).
+fn spread_entry(count: u32, stacks: u8) -> crate::sim::state::StatusBurst {
+    let own = vec![
+        json!({ "type": "mark_cap", "cap": 5, "effects": [] }),
+        json!({ "type": "mark_spread", "count": count, "radius": 48 }),
+    ];
+    let mut r = rig(&setup(own), 1);
+    hold(&mut r, Who::Enemy(0), 1);
+    st(&mut r.e).enemies[0].statuses.content[0].stacks = stacks;
+    set_hp(&mut r, 0, 10);
+    hit(&mut r, 0, Who::Enemy(0), false, 1_000);
+    queued(&mut r)[0]
+}
+
+#[test]
+fn the_carried_stacks_are_held_to_twenty_and_the_style_count_is_what_it_names() {
+    for (count, want) in [(1, 1), (3, 3), (4, 4)] {
+        assert_eq!(spread_entry(count, 3).spread_count, want, "count {count}");
+    }
+    let top = crate::limits::MAX_STATUS_STACKS;
+    assert_eq!(top, 20);
+    for (stacks, want) in [(19, 19), (20, 20), (21, 20), (25, 20)] {
+        assert_eq!(spread_entry(2, stacks).spread_stacks, want, "{stacks} held");
+    }
+}
+
+/// Fills the repeat queue with far-off entries up to `n`.
+fn fill_repeats(r: &mut Rig, n: usize) {
+    let attack = st(&mut r.e).runs[0].attack;
+    while st(&mut r.e).repeats.len() < n {
+        let due = st(&mut r.e).tick + 1_000_000;
+        st(&mut r.e).repeats.push(crate::sim::state::Repeat {
+            owner: 0,
+            due,
+            percent: 1,
+            proc_pct: None,
+            anchor: crate::sim::state::RepeatAnchor::HitList(Default::default()),
+            attack,
+            phase: 0,
+            damage: 1,
+            width_pct: 0,
+            bleed: 0,
+            stack_given: 0,
+            queued: 0,
+            from_burst: 0,
+        });
+    }
+}
+
+#[test]
+fn doom_takes_the_last_slot_of_the_queue_and_not_one_past_it() {
+    let last = crate::limits::MAX_REPEATS_QUEUED;
+    assert_eq!(last, 64);
+    for (fill, want) in [(last - 1, last), (last, last)] {
+        let mut r = rig(&setup(marks_style()), 1);
+        with_run(&mut r);
+        hold(&mut r, Who::Enemy(0), 3);
+        fill_repeats(&mut r, fill);
+        hit(&mut r, 0, Who::Enemy(0), true, 1000);
+        let reps = st(&mut r.e).repeats.to_vec();
+        assert_eq!(reps.len(), want, "filled to {fill}");
+        assert_eq!(
+            reps.iter().filter(|q| q.from_burst == 1).count(),
+            usize::from(fill < last)
+        );
+    }
+}
+
+// ---- M. Shrines and hidden foes ----
+
+fn make_shrine(r: &mut Rig, i: usize) {
+    st(&mut r.e).enemies[i].shrine = Some(Box::new(crate::sim::state::ShrineState {
+        fight: None,
+        guardians: Vec::new(),
+    }));
+}
+
+#[test]
+fn a_shrine_takes_no_mark() {
+    let mut r = rig(&setup(marks_style()), 1);
+    make_shrine(&mut r, 0);
+    let me = id_of(&mut r, 0);
+    let (got, ev) = put(&mut r, Who::Enemy(0), MARK, 1, me, 1);
+    assert_eq!((got, ev.len()), (Applied::NotThere, 0));
+    assert!(marks_of(&mut r, Who::Enemy(0)).is_empty());
+}
+
+#[test]
+fn the_spread_passes_a_hidden_foe_and_a_shrine_to_the_next_in_reach() {
+    let mut r = scene(marks_style(), &[30, 40, 50], 100_000);
+    make_hidden(&mut r, 1);
+    make_shrine(&mut r, 2);
+    kill_marked(&mut r, 3);
+    r.tick(Input::default());
+    assert!(marks_of_foe(&mut r, 1).is_empty(), "a hidden mimic");
+    assert!(marks_of_foe(&mut r, 2).is_empty(), "a shrine");
+    assert_eq!(stacks_of_foe(&mut r, 3), vec![3]);
+    let spread: Vec<u8> = r
+        .log
+        .iter()
+        .filter_map(|(_, e)| match e {
+            DomainEvent::StatusBurst { spread, .. } => Some(*spread),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(spread, vec![1], "one copy of the two");
+}
+
+#[test]
+fn a_chain_of_deaths_takes_one_hop_a_tick_to_the_third_foe() {
+    // A (100), B (130), C (170), D (210) px: each within 56 px of the next, none of the one before.
+    let mut r = scene(marks_style(), &[30, 70, 110], 100_000);
+    kill_marked(&mut r, 3);
+    let mut ticks = 0;
+    let mut kill_next = |r: &mut Rig, k: usize| {
+        r.tick(Input::default());
+        // The rig places the survivors by order: the dead one's spot goes with it.
+        r.at.remove(0);
+        let Who::Enemy(i) = foe(r, k) else {
+            panic!("an enemy")
+        };
+        set_hp(r, i, 1_000);
+        hit(r, 0, Who::Enemy(i), false, 1_000);
+        r.hps[k] = 0;
+        r.place();
+    };
+    kill_next(&mut r, 1);
+    ticks += 1;
+    assert_eq!(stacks_of_foe(&mut r, 1), vec![3], "B holds A's marks");
+    assert!(marks_of_foe(&mut r, 2).is_empty(), "70 px from A");
+    kill_next(&mut r, 2);
+    ticks += 1;
+    assert_eq!(stacks_of_foe(&mut r, 2), vec![3], "C holds B's");
+    assert!(marks_of_foe(&mut r, 3).is_empty(), "D is 80 px from B");
+    r.tick(Input::default());
+    ticks += 1;
+    assert_eq!(stacks_of_foe(&mut r, 3), vec![3], "D, from C's death");
+    assert_eq!(ticks, 3);
+}
