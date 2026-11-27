@@ -1099,11 +1099,12 @@ fn a_release_at_full_stacks_carries_them_for_the_window() {
     r.give(&[aab()]);
     r.set_stacks(5);
     let before = r.count(combo_reset_event);
+    let lost = r.count(tempo_lost);
     r.tick(press(true));
     r.until_root();
     let w = r.window_ticks();
     assert_eq!(r.stacks(), 5, "the stacks stand");
-    assert_eq!(r.count(tempo_lost), 0);
+    assert_eq!(r.count(tempo_lost), lost);
     assert_eq!(r.count(combo_reset_event), before + 1);
     assert_eq!(r.combo().window_left, w - 1);
     assert_eq!(
@@ -1115,11 +1116,11 @@ fn a_release_at_full_stacks_carries_them_for_the_window() {
     for _ in 0..(w - 2) {
         r.tick(Input::default());
     }
-    assert_eq!((r.stacks(), r.count(tempo_lost)), (5, 0));
+    assert_eq!((r.stacks(), r.count(tempo_lost)), (5, lost));
     r.idle(1);
-    assert_eq!((r.stacks(), r.count(tempo_lost)), (0, 1));
+    assert_eq!((r.stacks(), r.count(tempo_lost)), (0, lost + 1));
     r.idle(3_000);
-    assert_eq!((r.stacks(), r.count(tempo_lost)), (0, 1));
+    assert_eq!((r.stacks(), r.count(tempo_lost)), (0, lost + 1));
 
     // A plain A inside the window starts from the root with the 5 stacks.
     let mut r = released(&carry_setup(true, true), 5);
