@@ -867,3 +867,63 @@ fn a_savepoint_holding_a_sleeper_and_a_count_round_trips() {
         "the sleeper wakes on the same tick in both"
     );
 }
+
+// ---- Gap closers: cooldowns, a real bleed ----
+
+#[test]
+fn a_sleepers_rule_cooldowns_still_count_down_to_zero() {
+    let mut r = rig(&setup(vec![]), 1);
+    st(&mut r.e).enemies[0]
+        .rules
+        .push(crate::sim::state::RuleState {
+            cooldown_left: 100,
+            charges_left: u32::MAX,
+            fired: false,
+        });
+    lull(&mut r);
+    r.idle(60);
+    assert_eq!(st(&mut r.e).enemies[0].rules[0].cooldown_left, 40);
+    r.idle(60);
+    assert!(asleep_of(&mut r, 0), "still asleep at tick 120");
+    assert_eq!(st(&mut r.e).enemies[0].rules[0].cooldown_left, 0);
+    assert!(
+        !st(&mut r.e).enemies[0].rules[0].fired,
+        "and it fired nothing"
+    );
+}
+
+#[test]
+fn a_real_bleed_ticks_for_60_ticks_and_never_wakes_or_shortens_the_sleep() {
+    let mut r = rig(&setup(vec![]), 1);
+    let me = id_of(&mut r, 0);
+    lull(&mut r);
+    let before = st(&mut r.e).enemies[0].hp;
+    with(&mut r, |_, s| {
+        s.add_dot(
+            Who::Enemy(0),
+            crate::sim::state::StatusKind::Bleed,
+            me,
+            crate::sim::state::DotState {
+                damage: 4,
+                damage_type: None,
+                atk_up_pct: 0,
+                type_bonus_pct: 0,
+                interval: 10,
+                next_in: 10,
+            },
+            120,
+            1,
+            &mut Vec::new(),
+        );
+    });
+    r.idle(60);
+    let lost = before - st(&mut r.e).enemies[0].hp;
+    assert!(lost > 0, "the path ran: the bleed hurt it ({lost})");
+    assert_eq!(lost % 4, 0, "in whole ticks of 4");
+    assert_eq!(
+        ticks_of(&mut r),
+        vec![120],
+        "the sleep aged 60 ticks and held"
+    );
+    assert!(asleep_of(&mut r, 0));
+}
