@@ -214,7 +214,13 @@ pub(super) fn combo(
     }
     if s.players[me].combo.running && !busy {
         s.players[me].combo.running = false;
-        s.players[me].combo.window_left = main.window_ticks;
+        // A stored release ends the combo: no window, so the next press starts from the root.
+        s.players[me].combo.window_left =
+            if s.players[me].combat.step_flags & crate::limits::STEP_FLAG_STORED_RELEASE != 0 {
+                0
+            } else {
+                main.window_ticks
+            };
     }
     // The window counts the ticks after the step on which a press continues the combo; once
     // they are used up, the combo is back at the root before this tick's press.
@@ -341,23 +347,37 @@ fn take_step(
     s.players[me].combo.buffered = None;
     s.players[me].combo.released = false;
     let onward = step_at(main, &s.players[me].combo).is_some_and(|st| st.next.get(smash).is_some());
+    // A stored release: the oldest slot's step, played at once by a lone B by hand from neutral.
+    let mut release = false;
     if !onward {
+        // Read before the reset, which `!onward` also runs in the middle of a combo.
+        let at_root = s.players[me].combo.depth == 0;
         combo_reset(stage, s, me, Reset::Continue, events);
         let c = &mut s.players[me].combo;
         c.dash = by_hand && c.dash_strike_left > 0 && main.dash.get(smash).is_some();
         if !c.dash && main.combo.get(smash).is_none() {
             return;
         }
+        release = at_root
+            && smash
+            && by_hand
+            && !c.dash
+            && stage.has_stored
+            && release_slot(stage, s, me, main);
     }
-    // The encore: the first combo started while it is ready begins `skip_presses` deep, and the
-    // press may differ (auto mode's, along its recorded path).
-    let smash = if !onward && stage.has_encore && s.players[me].combat.encore_ready == 1 {
+    // The release comes before the encore, which stays ready; otherwise the encore: the first
+    // combo started while it is ready begins `skip_presses` deep, and the press may differ (auto
+    // mode's, along its recorded path).
+    let smash = if release {
+        release_start(s, me)
+    } else if !onward && stage.has_encore && s.players[me].combat.encore_ready == 1 {
         encore_start(stage, s, me, main, smash, by_hand).unwrap_or(smash)
     } else {
         smash
     };
     let c = &mut s.players[me].combo;
-    c.hand |= by_hand;
+    // A released step is no press by hand: the auto combo never takes the stored path.
+    c.hand |= by_hand && !release;
     c.path |= u32::from(smash) << c.depth;
     // A step auto mode plays carries the level the auto combo records for it; a
     // press by hand starts at 0 and records its release.
@@ -406,8 +426,11 @@ fn take_step(
     if !spent && stage.has_beat {
         stamp_beat(stage, s, me);
     }
-    // The full-gauge attack is not the stored smash: a spent finishing press stores nothing.
-    if !spent && stage.has_stored {
+    // The full-gauge attack is not the stored smash: a spent finishing press stores nothing, and
+    // a release stores nothing: it empties its slot.
+    if release {
+        stamp_release(s, me);
+    } else if !spent && stage.has_stored {
         stamp_stored(stage, s, me);
     }
     if spent {
@@ -416,7 +439,8 @@ fn take_step(
         }
         return;
     }
-    let held = by_hand && if smash { input.smash } else { input.main };
+    // A released step plays its attack as a plain press: no charge, no hold.
+    let held = by_hand && !release && if smash { input.smash } else { input.main };
     // Auto mode charges a step to the level recorded for it, with no button.
     let auto_level = step.charge.as_ref().filter(|_| !by_hand).map_or(0, |_| {
         level_of(s.players[me].combo.levels, s.players[me].combo.depth - 1)
@@ -717,6 +741,48 @@ fn stamp_stored(stage: &World, s: &mut State, me: PlayerIdx) {
         depth: grant.depth,
         song: 0,
     });
+}
+
+/// Whether the front slot can be released now: there is one, the weapon's tree has its step, and
+/// the gauge does not spend (a lone B at a full gauge plays the full-gauge attack and keeps the
+/// slot). Cold: the caller has checked `World::has_stored` and the press.
+#[inline(never)]
+fn release_slot(stage: &World, s: &State, me: PlayerIdx, main: &Weapon) -> bool {
+    if stage.has_gauge && super::gauge::gauge_full(stage, s, me) {
+        return false;
+    }
+    let Some(front) = s.players[me].stored.first() else {
+        return false;
+    };
+    let probe = ComboState {
+        path: front.path,
+        depth: front.depth,
+        ..ComboState::default()
+    };
+    step_at(main, &probe).is_some()
+}
+
+/// Puts the combo one press short of the front slot's step, as `encore_start` puts it, and
+/// returns the press the step is (its last bit): the take goes on from there.
+#[inline(never)]
+fn release_start(s: &mut State, me: PlayerIdx) -> bool {
+    let front = s.players[me].stored[0];
+    let c = &mut s.players[me].combo;
+    let below = front.depth - 1;
+    c.depth = below;
+    c.path = front.path & ((1u32 << below) - 1);
+    c.levels = 0;
+    front.path >> below & 1 == 1
+}
+
+/// The step just taken is the stored release: stamps `STEP_FLAG_STORED_RELEASE`, empties the slot
+/// it played and lets no hold begin. The next step's `restart_step()` clears the bit.
+#[inline(never)]
+fn stamp_release(s: &mut State, me: PlayerIdx) {
+    let p = &mut s.players[me];
+    p.combat.step_flags |= crate::limits::STEP_FLAG_STORED_RELEASE;
+    p.combo.released = true;
+    p.stored.remove(0);
 }
 
 /// The player's stored steps go: a down and a change of style empty them. Cold: the callers have

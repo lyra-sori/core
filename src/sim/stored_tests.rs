@@ -257,8 +257,21 @@ fn a_lone_b_releases_the_stored_smash() {
     let mut typed = rig(&setup, 1);
     typed.idle(60);
     typed.walk("AA", 0);
-    let from = typed.log.len();
     typed.walk("B", 60);
+    // The hits from the B's own step on (the A before it may land late).
+    let from = typed
+        .log
+        .iter()
+        .position(|(_, e)| {
+            matches!(
+                e,
+                DomainEvent::ComboStep {
+                    press: Press::Smash,
+                    depth: 3
+                }
+            )
+        })
+        .expect("the typed B's step");
     let typed_hits = typed.hits_from(from);
     assert!(!typed_hits.is_empty(), "the typed B hits");
 
