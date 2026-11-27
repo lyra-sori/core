@@ -190,3 +190,55 @@ fn the_world_differs_from_the_ring_on() {
     assert_ne!(hash, plain_hash);
     assert_eq!(rng, plain_rng, "no draw on any stream");
 }
+
+/// R12 and F1: a savepoint taken the tick after the ring (bits 6, 7 and 9 set) restores to a
+/// copy that hashes alike every tick of 40 more, at the format `interim` holds.
+#[test]
+fn a_savepoint_on_the_rings_step_restores_the_same_run() {
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
+    let setup = setup_of(kinds_with(vec![spin_effect()]));
+    let mut r = accent_rig(kinds_with(vec![spin_effect()]), &[10, -30]);
+    r.press_at(PERIOD, 0, false);
+    r.idle(3);
+    let flags = r.flags_now();
+    assert_eq!(flags & (ACCENT_BITS | RING_DONE), ACCENT_BITS | RING_DONE);
+    let mut b = restored_rig(&r, &setup);
+    assert_eq!(b.flags_now(), flags);
+    assert_eq!(r.e.state_hash(), b.e.state_hash());
+    for tick in 0..40 {
+        r.tick(Input::default());
+        b.tick(Input::default());
+        assert_eq!(r.e.state_hash(), b.e.state_hash(), "tick {tick}");
+    }
+}
+
+/// F2: the mask refuses what lies above it and takes every bit below.
+#[test]
+fn a_step_flags_value_above_the_mask_is_refused() {
+    assert_eq!(crate::limits::MAX_STEP_FLAGS, 1023);
+    let r = accent_rig(kinds_with(vec![spin_effect()]), &[10]);
+    let setup = setup_of(kinds_with(vec![spin_effect()]));
+    let decode = |flags: u16| {
+        let mut r = accent_rig(kinds_with(vec![spin_effect()]), &[10]);
+        st(&mut r.e).players[ME].combat.step_flags = flags;
+        let bytes = crate::savepoint::encode_state(&r.e);
+        let fresh = {
+            let content = setup.content();
+            let run = RunSetup {
+                mode: "time_limit".into(),
+                weapon: "giant_sword".into(),
+                seed: 20_261_123,
+                ..RunSetup::default()
+            };
+            Engine::start_party_with(&run, &content, 1).expect("a run")
+        };
+        crate::savepoint::decode_state(&bytes, &fresh).map(|_| ())
+    };
+    drop(r);
+    assert!(decode(1023).is_ok());
+    let err = decode(1024).expect_err("bit 10 is past the mask");
+    assert!(
+        format!("{err:?}").contains("step_flags past its mask"),
+        "{err:?}"
+    );
+}
