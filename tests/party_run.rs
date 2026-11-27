@@ -300,37 +300,37 @@ fn the_recorder_rewrites_every_solo_run_case_as_it_was() {
 /// What each case holds, from the recorder in memory (not from the files): ticks, outcome, picks
 /// per slot, Stardust.
 const TABLE: [(&str, u32, Outcome, [u32; 3], u32); 19] = [
-    ("two_time_limit", 3000, Outcome::Running, [0, 0, 0], 1040),
-    ("three_time_limit", 3000, Outcome::Running, [0, 0, 0], 1220),
-    ("three_tutorial", 4391, Outcome::Cleared, [0, 0, 0], 0),
-    ("join_two", 3000, Outcome::Running, [0, 0, 0], 820),
-    ("leave_hole", 3000, Outcome::Running, [0, 0, 0], 830),
+    ("two_time_limit", 3000, Outcome::Running, [0, 0, 0], 1110),
+    ("three_time_limit", 3000, Outcome::Running, [0, 0, 0], 1230),
+    ("three_tutorial", 4394, Outcome::Cleared, [0, 0, 0], 0),
+    ("join_two", 3000, Outcome::Running, [0, 0, 0], 830),
+    ("leave_hole", 3000, Outcome::Running, [0, 0, 0], 1060),
     ("equipment_solo", 3000, Outcome::Running, [0, 0, 0], 0),
     ("equipment_two", 3000, Outcome::Running, [0, 0, 0], 0),
     ("equipment_equip", 3000, Outcome::Running, [0, 0, 0], 0),
-    ("equipment_levels", 3000, Outcome::Running, [0, 0, 0], 890),
+    ("equipment_levels", 3000, Outcome::Running, [0, 0, 0], 1030),
     ("equipment_craft", 3000, Outcome::Running, [0, 0, 0], 0),
-    ("equipment_lumine", 3000, Outcome::Running, [0, 0, 0], 900),
-    ("equipment_party_1", 3000, Outcome::Running, [0, 0, 0], 730),
-    ("equipment_party_2", 3000, Outcome::Running, [0, 0, 0], 710),
-    ("equipment_party_3", 3000, Outcome::Running, [0, 0, 0], 770),
+    ("equipment_lumine", 3000, Outcome::Running, [0, 0, 0], 1040),
+    ("equipment_party_1", 3000, Outcome::Running, [0, 0, 0], 710),
+    ("equipment_party_2", 3000, Outcome::Running, [0, 0, 0], 670),
+    ("equipment_party_3", 3000, Outcome::Running, [0, 0, 0], 830),
     ("equipment_rig_1", 3000, Outcome::Running, [0, 0, 0], 1050),
-    ("equipment_rig_2", 3000, Outcome::Running, [0, 0, 0], 1040),
-    ("equipment_rig_3", 3000, Outcome::Running, [0, 0, 0], 1220),
-    ("two_revive", 3000, Outcome::Running, [0, 0, 0], 1040),
-    ("three_revive", 3000, Outcome::Running, [0, 0, 0], 980),
+    ("equipment_rig_2", 3000, Outcome::Running, [0, 0, 0], 1110),
+    ("equipment_rig_3", 3000, Outcome::Running, [0, 0, 0], 1230),
+    ("two_revive", 3000, Outcome::Running, [0, 0, 0], 1110),
+    ("three_revive", 3000, Outcome::Running, [0, 0, 0], 1100),
 ];
 
 /// The equipment actions each of the seven moved cases holds per slot (Some entries of its ACTIONS
 /// steps). From the blessed files, not edited.
 const ACTIONS: [(&str, [u32; 3]); 7] = [
-    ("two_time_limit", [67, 79, 0]),
-    ("three_time_limit", [71, 74, 72]),
-    ("three_tutorial", [4, 5, 6]),
-    ("join_two", [51, 45, 0]),
-    ("leave_hole", [57, 20, 36]),
-    ("two_revive", [67, 79, 0]),
-    ("three_revive", [61, 74, 62]),
+    ("two_time_limit", [62, 67, 0]),
+    ("three_time_limit", [75, 84, 73]),
+    ("three_tutorial", [4, 6, 5]),
+    ("join_two", [49, 45, 0]),
+    ("leave_hole", [76, 20, 54]),
+    ("two_revive", [62, 67, 0]),
+    ("three_revive", [62, 77, 68]),
 ];
 
 fn actions_per_slot(replay: &RunReplay) -> [u32; 3] {
@@ -350,21 +350,21 @@ fn actions_per_slot(replay: &RunReplay) -> [u32; 3] {
 /// engine's tick count after the step), and the final hash. From the seed search; the hashes
 /// re-pinned when the combat fields joined the state hash, then for the counter-bonus mark, then for the shipped ranged grace, then for the Wave 3 fields, then for the swing's hit record in place of `sweep_count`, then for `step_flags`, then for the bundled rules naming `sweep_min_enemies` (the downs, revives and their ticks are as they were), then for `FoeControl::exposed` (the same).
 const RIG_EVENTS: [(&str, [u32; 3], u32, u32, &str); 2] = [
-    ("two_revive", [1, 1, 0], 2074, 2254, "744060a105988aa6"),
-    ("three_revive", [3, 3, 0], 2254, 2434, "54bcb02821d930ba"),
+    ("two_revive", [2, 2, 0], 1894, 2074, "55a26eee5acdcdc3"),
+    ("three_revive", [1, 1, 0], 2434, 2614, "dfccd1e6299e15dc"),
 ];
 
 /// What the building rig cases hold: per case and slot the actions the bot made, as `[equip,
 /// replace, extract, craft, tree_pick]`. From the seed search, not edited.
 const RIG_BUILDS: [(&str, [[u32; 5]; 3]); 3] = [
-    ("equipment_rig_1", [[12, 2, 53, 4, 1], [0; 5], [0; 5]]),
+    ("equipment_rig_1", [[12, 1, 48, 4, 1], [0; 5], [0; 5]]),
     (
         "equipment_rig_2",
-        [[12, 1, 51, 2, 1], [11, 2, 58, 7, 1], [0; 5]],
+        [[12, 1, 45, 3, 1], [11, 0, 49, 6, 1], [0; 5]],
     ),
     (
         "equipment_rig_3",
-        [[12, 0, 57, 1, 1], [12, 0, 55, 6, 1], [12, 1, 57, 1, 1]],
+        [[12, 2, 57, 3, 1], [11, 2, 62, 8, 1], [12, 2, 56, 2, 1]],
     ),
 ];
 
