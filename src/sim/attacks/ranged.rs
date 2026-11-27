@@ -115,12 +115,13 @@ pub(in crate::sim) fn grant_ranged(world: &World, s: &mut State, up: &super::sel
     let grace_on = world.tuning.ranged_grace_ticks > 0;
     for (i, e) in s.enemies.iter().enumerate() {
         let def = world.defs.get(e.def);
-        // A stunned, flinching or downed enemy fires nothing (`act_one`), so it could not use a grant.
+        // A stunned, flinching, sleeping or downed enemy fires nothing (`act_one`), so it could not use a grant.
         if def.ranged_pools.is_empty()
             || e.hp == 0
             || !in_view(e.at, area)
             || super::stun::stunned(&e.statuses)
             || e.control.flinch > 0
+            || super::stun::asleep(world, e)
             || (down_on && e.control.knocked_down > 0)
         {
             continue;

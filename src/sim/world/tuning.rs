@@ -85,8 +85,7 @@ pub(crate) struct Tuning {
     pub counter_stun_ticks: u32,
     pub stagger_counter: u32,
     /// What a sleep a regular enemy would take adds to the gauge of an elite or the boss; 0 when
-    /// the rules do not name it. Read by no rule yet.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    /// the rules do not name it. Read by `State::apply_content_row` for a lull on an elite or the boss.
     pub stagger_sleep: u32,
     /// The ticks a hit on a player keeps a regular enemy's ranged start off it (the grace); 0
     /// when the rules do not name it.

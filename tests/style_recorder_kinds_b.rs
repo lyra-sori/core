@@ -695,18 +695,29 @@ fn with_songs(mut pack: Value) -> Value {
 }
 
 #[test]
-fn this_tasks_five_names_are_dormant_and_listed_once() {
-    for tag in [
-        "weapon.songs",
-        "gauge.per_song",
-        "mark_cap",
-        "mark_spread",
-        "stagger_values.sleep",
-    ] {
+fn this_tasks_four_names_are_dormant_and_listed_once() {
+    for tag in ["weapon.songs", "gauge.per_song", "mark_cap", "mark_spread"] {
         let found: Vec<_> = DormantName::ALL.iter().filter(|n| n.tag() == tag).collect();
         assert_eq!(found.len(), 1, "{tag}");
         assert!(!found[0].shipped(), "{tag}: flip this when its rule ships");
     }
+}
+
+#[test]
+fn the_sleep_value_has_shipped_and_is_listed_once() {
+    let found: Vec<_> = DormantName::ALL
+        .iter()
+        .filter(|n| n.tag() == "stagger_values.sleep")
+        .collect();
+    assert_eq!(found.len(), 1);
+    assert!(found[0].shipped());
+}
+
+#[test]
+fn a_pack_naming_the_sleep_value_loads() {
+    let mut pack: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
+    pack["rules"]["stagger_values"]["sleep"] = json!(30);
+    Pack::from_bytes(&serde_json::to_vec(&pack).unwrap()).expect("the pack loads");
 }
 
 #[test]
@@ -741,15 +752,6 @@ fn a_pack_naming_one_of_them_is_refused_at_its_path() {
         "expertise",
         &format!("$.weapons[{at}].styles[0].kinds[1]"),
         "the kind mark_spread is not built yet",
-    );
-    // sleep: the rules file.
-    let mut pack: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
-    pack["rules"]["stagger_values"]["sleep"] = json!(30);
-    expect_issue(
-        &pack,
-        "rules",
-        "$.stagger_values.sleep",
-        "the key sleep is not built yet",
     );
 }
 
