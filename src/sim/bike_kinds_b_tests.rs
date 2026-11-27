@@ -237,6 +237,11 @@ struct Played {
     trouble: (u32, u32, bool),
     /// The grants the world held while it played: `(ride, bonus at player 0)`.
     grants: (bool, bool),
+    /// The most ticks any foe was knocked down for, read after every part and the trouble.
+    foe_down: u16,
+    /// The `min_carried` stamped on each repeat of player 0's weapon copy while the run played,
+    /// by the presses of its step.
+    stamps: Vec<(String, u8)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -272,13 +277,29 @@ fn play(setup: &Setup, case: Case, probe: Probe) -> Played {
     let mut parts = Vec::new();
     let mut trouble = (0, 0, false);
     let mut grants = (true, true);
+    let weapon_stamps = |r: &mut Rig| {
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        let mut out = Vec::new();
+        if let Some(w) = world.weapon_of(state, ME) {
+            stamps(&w.combo, &mut Vec::new(), &mut out);
+        }
+        out.sort();
+        out
+    };
+    let mut stamped = Vec::new();
     let held = |r: &mut Rig| {
         let Run::V2 { world, state } = r.e.run_mut() else {
             panic!("the live rules");
         };
         probe(world, state)
     };
+    let foe_down = std::cell::Cell::new(0u16);
     let empty = |r: &mut Rig| {
+        for e in st(&mut r.e).enemies.iter() {
+            foe_down.set(foe_down.get().max(e.control.knocked_down));
+        }
         for i in 0..2 {
             let p = &st(&mut r.e).players[slot(i)];
             assert_eq!(p.combat.ride_left, 0, "ride_left");
@@ -322,6 +343,7 @@ fn play(setup: &Setup, case: Case, probe: Probe) -> Played {
             let p = &st(&mut r.e).players[ME];
             trouble = (p.hp, p.down_ticks, p.out);
             grants = held(&mut r);
+            stamped = weapon_stamps(&mut r);
             empty(&mut r);
         }
     }
@@ -337,11 +359,18 @@ fn play(setup: &Setup, case: Case, probe: Probe) -> Played {
     let grants = {
         let now = held(&mut r);
         assert_eq!(now, grants, "the grants stand to the end of the script");
+        assert_eq!(
+            weapon_stamps(&mut r),
+            stamped,
+            "the stamps stand to the end of the script"
+        );
         now
     };
     Played {
         trouble,
         grants,
+        foe_down: foe_down.get(),
+        stamps: stamped,
         hash: r.e.state_hash(),
         hashes,
         parts,
@@ -741,6 +770,21 @@ fn a_run_naming_the_drag_plays_as_one_naming_none() {
         assert_eq!(dormant.grants, (true, true), "{case:?}");
         assert_eq!(base.grants, (false, false), "{case:?}");
         assert_eq!(dormant.trouble, base.trouble, "{case:?}");
+        // The condition is inside the run: the dormant weapon copy holds the stamp on the
+        // capstone's first repeat and none on the other, the baseline's repeats hold zero; and no
+        // foe was put down by anything (the drag's effect has no rule yet).
+        assert_eq!(
+            dormant.stamps,
+            vec![("[Main, Main]".to_owned(), 0), ("[Main]".to_owned(), 5)],
+            "{case:?}"
+        );
+        assert_eq!(
+            base.stamps,
+            vec![("[Main, Main]".to_owned(), 0), ("[Main]".to_owned(), 0)],
+            "{case:?}"
+        );
+        assert_eq!(dormant.foe_down, 0, "{case:?}: no foe knocked down");
+        assert_eq!(base.foe_down, 0, "{case:?}");
         let (hp, down_ticks, out) = dormant.trouble;
         match case {
             Case::Plain => assert!(hp > 0 && down_ticks == 0 && !out),
