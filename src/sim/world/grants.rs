@@ -1770,6 +1770,59 @@ pub(super) fn grant_segments(
     grant_along(main, base, content, segment_fold)
 }
 
+/// The base weapon's ride, folded and clamped (ADR-SVC-1), read by no rule yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RideGrant {
+    pub ticks: u16,
+    pub speed_pct: u16,
+    pub ram: RideRamGrant,
+    pub stun_ends: bool,
+    pub hit_ends: bool,
+}
+
+/// The ram of a ride grant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RideRamGrant {
+    pub radius_px: u16,
+    pub rate_ticks: u16,
+    pub damage_pct: u32,
+}
+
+/// The weapon's ride as a grant. Skeleton: nothing is read yet, so every number is zero.
+pub(in crate::sim) fn ride_fold(_ride: &crate::weapon::Ride) -> RideGrant {
+    RideGrant {
+        ticks: 0,
+        speed_pct: 0,
+        ram: RideRamGrant {
+            radius_px: 0,
+            rate_ticks: 0,
+            damage_pct: 0,
+        },
+        stun_ends: false,
+        hit_ends: false,
+    }
+}
+
+/// A style's ride bonus resolved once along its path, read by no rule yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RideBonusGrant {
+    pub max_ticks_pct: u32,
+    pub ram_pct: u32,
+    pub on_beat: bool,
+}
+
+/// `kind` laid over the ride bonus `g`. Skeleton: changes nothing.
+pub(in crate::sim) fn ride_bonus_fold(_g: &mut Option<RideBonusGrant>, _kind: &StyleKind) {}
+
+/// The ride bonus of each style and place of its path (see `grant_along`).
+pub(super) fn grant_ride_bonuses(
+    main: &WeaponRef<Weapon>,
+    base: Option<&Weapon>,
+    content: &RunContent,
+) -> Vec<Option<RideBonusGrant>> {
+    grant_along(main, base, content, ride_bonus_fold)
+}
+
 /// `g` with every number inside its cap.
 pub(in crate::sim) fn clamped(g: &Gauge) -> Gauge {
     let max = g.max.clamp(1, MAX_WEAPON_GAUGE);

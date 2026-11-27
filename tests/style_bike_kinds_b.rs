@@ -11,8 +11,6 @@ use stella_rain_core::version::Versions;
 use stella_rain_core::weapons::Weapons;
 
 const K0: &str = "$.weapons[0].styles[0].kinds";
-const U1: &str = "$.weapons[0].styles[0].upgrade_1[0].kinds";
-const U2: &str = "$.weapons[0].styles[0].upgrade_2[0].kinds";
 
 // ---- Data builders ----
 

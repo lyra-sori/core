@@ -5,7 +5,7 @@
 //! ships and the views. Test code only: the numbers are test values.
 
 use serde_json::{Value, json};
-use stella_rain_core::expertise::{DormantName, Expertise, StyleKind, StyleKindName};
+use stella_rain_core::expertise::{DormantName, Expertise, StyleKind};
 use stella_rain_core::pack::{Pack, PackError};
 use stella_rain_core::validate::Error;
 use stella_rain_core::version::Versions;
@@ -197,7 +197,6 @@ fn the_schema_names_the_bounds() {
     );
 }
 
-#[test]
 // ---- The gauge's ram fill ----
 #[test]
 fn the_ram_fill_is_held_to_the_bar_and_the_cap_to_a_pulse() {
