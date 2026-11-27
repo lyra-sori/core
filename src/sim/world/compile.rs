@@ -183,6 +183,21 @@ impl World {
         let grant_culls = grant_culls(main, weapon.as_ref(), content);
         let grant_statuses = grant_statuses(main, weapon.as_ref(), content);
         let status_table = super::StatusTable::of(content.statuses().rows());
+        // Whether this run can put a content row on a foe: a style folds a status or a mark kind,
+        // the base weapon's smash or a style's granted weapon copy applies a row. A new path that
+        // puts a row on a foe extends this expression and the table test in `row_gate_tests`. The
+        // callers of `apply_content_row` today: `apply_rows` in `collide.rs` (a style's
+        // `status_apply`, the weapon's `apply_row` smash) and the death spread in
+        // `status_bursts.rs`, which only copies a row a foe already holds.
+        let can_apply_row = grant_statuses.iter().any(Option::is_some)
+            || weapon
+                .as_ref()
+                .is_some_and(|w| matches!(w.smash, Some(SmashEffect::ApplyRow { .. })))
+            || grant_weapons
+                .iter()
+                .flatten()
+                .any(|w| matches!(w.smash, Some(SmashEffect::ApplyRow { .. })))
+            || grant_marks.iter().any(Option::is_some);
         let grant_areas = grant_areas(main, weapon.as_ref(), content);
         let grant_triggers = grant_triggers(main, weapon.as_ref(), content);
         let grant_breakers = grant_breakers(main, weapon.as_ref(), content);
@@ -284,7 +299,7 @@ impl World {
             grant_culls,
             has_status_row: grant_statuses.iter().any(Option::is_some),
             grant_statuses,
-            has_status_table: !status_table.is_empty(),
+            has_status_table: can_apply_row && !status_table.is_empty(),
             status_table,
             has_area: grant_areas.iter().any(Option::is_some),
             grant_areas,
