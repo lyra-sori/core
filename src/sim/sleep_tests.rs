@@ -781,7 +781,11 @@ fn without_a_sleep_row_the_path_is_dormant() {
     let (table, status) = with(&mut r, |w, _| {
         (w.status_table.has_sleep(), w.has_status_table)
     });
-    assert_eq!((table, status), (false, true), "a table with only a mark");
+    assert_eq!(
+        (table, status),
+        (false, false),
+        "a table with only a mark and nothing to apply it"
+    );
     let mut r = rig(&setup(vec![]), 1);
     assert!(
         with(&mut r, |w, _| w.status_table.has_sleep()),

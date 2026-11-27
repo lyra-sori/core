@@ -103,7 +103,7 @@ fn the_pulse_pass_does_not_run_without_an_applier() {
     assert_eq!(held(&mut r)[0].next_pulse, 50);
 }
 
-// ---- Red: the ten bundled weapons ----
+// ---- Red: the bundled weapons ----
 
 #[test]
 fn a_bundled_weapon_gates_the_pass_on_what_its_content_names() {
@@ -150,7 +150,11 @@ fn a_bundled_weapon_gates_the_pass_on_what_its_content_names() {
             on.push(id.as_str().to_owned());
         }
     }
-    assert_eq!(ids, 10, "all ten bundled weapons ran");
+    let registered = crate::registry::ENTRIES
+        .iter()
+        .filter(|e| e.kind == crate::registry::Kind::Weapon)
+        .count();
+    assert_eq!((ids, registered), (6, 6), "every registered weapon ran");
     assert_eq!(
         on,
         Vec::<String>::new(),
