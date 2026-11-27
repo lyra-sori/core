@@ -1,0 +1,520 @@
+//! The Staff's cycle, dormant (ADR-SIM-9 points 3 to 7, ADR-SVC-1): the folds of the weapon field
+//! `element_cycle` and of the style kind `element_of` into their grants, every value clamped again
+//! at the fold, and the proof that naming them moves nothing. A child of `down_tests`, using its
+//! rig; the child lays the cycle over the Sword's weapon itself, so the rig gains no hook. Every
+//! number is a test value, not content.
+
+use super::*;
+use crate::attack::DamageType;
+use crate::expertise::{ElementSource, StepGroup, StepRef, StyleKind};
+use crate::sim::world::{ElementCycleGrant, ElementOfGrant, element_cycle_fold, element_of_fold};
+use crate::weapon::ElementCycle;
+
+fn cycle_of(elements: &[&str]) -> ElementCycle {
+    serde_json::from_value(json!({ "elements": elements })).expect("a cycle")
+}
+
+fn grant_of(elements: &[DamageType]) -> Option<ElementCycleGrant> {
+    Some(ElementCycleGrant {
+        elements: elements.to_vec(),
+    })
+}
+
+#[test]
+fn the_weapon_field_folds_to_its_grant() {
+    use DamageType::*;
+    assert_eq!(
+        element_cycle_fold(&cycle_of(&["pyro", "hydro", "electro", "cryo"])),
+        grant_of(&[Pyro, Hydro, Electro, Cryo])
+    );
+    assert_eq!(element_cycle_fold(&cycle_of(&["geo"])), grant_of(&[Geo]));
+}
+
+#[test]
+fn a_hand_built_cycle_is_held_to_its_rules_again() {
+    use DamageType::*;
+    // A physical entry and a repeat are dropped (the first of a repeat kept).
+    assert_eq!(
+        element_cycle_fold(&cycle_of(&["pyro", "slash", "pyro", "hydro"])),
+        grant_of(&[Pyro, Hydro])
+    );
+    // Nothing left of an all-physical cycle, or an empty one.
+    assert_eq!(element_cycle_fold(&cycle_of(&["slash"])), None);
+    assert_eq!(element_cycle_fold(&cycle_of(&[])), None);
+    // Six distinct elements keep the first MAX_CYCLE_LEN (4).
+    assert_eq!(
+        element_cycle_fold(&cycle_of(&[
+            "pyro", "hydro", "electro", "cryo", "anemo", "geo"
+        ])),
+        grant_of(&[Pyro, Hydro, Electro, Cryo])
+    );
+}
+
+fn kind(v: Value) -> StyleKind {
+    serde_json::from_value(v).expect("a kind")
+}
+
+fn of_steps(source: Value, steps: Value) -> StyleKind {
+    kind(json!({ "type": "element_of", "source": source, "steps": steps }))
+}
+
+fn of_gauge(source: Value) -> StyleKind {
+    kind(json!({ "type": "element_of", "source": source, "full_gauge": true }))
+}
+
+fn fold_all(kinds: &[StyleKind]) -> Option<ElementOfGrant> {
+    let mut g = None;
+    for k in kinds {
+        element_of_fold(&mut g, k);
+    }
+    g
+}
+
+fn normals_grant(source: ElementSource) -> ElementOfGrant {
+    ElementOfGrant {
+        source,
+        steps: Some(StepRef::Group(StepGroup::Normals)),
+        full_gauge: false,
+    }
+}
+
+fn gauge_grant(source: ElementSource) -> ElementOfGrant {
+    ElementOfGrant {
+        source,
+        steps: None,
+        full_gauge: true,
+    }
+}
+
+#[test]
+fn a_later_naming_replaces_the_earlier_one_wholesale() {
+    let infusion = of_steps(json!("last_smash"), json!("normals"));
+    let spellcard = of_gauge(json!("cycle"));
+    assert_eq!(
+        fold_all(&[infusion.clone()]),
+        Some(normals_grant(ElementSource::LastSmash))
+    );
+    // Nothing of the earlier naming stays: `steps` is none after.
+    assert_eq!(
+        fold_all(&[infusion, spellcard]),
+        Some(gauge_grant(ElementSource::Cycle))
+    );
+    assert_eq!(
+        fold_all(&[of_steps(
+            json!({ "fixed": "geo" }),
+            json!(["main", "smash"])
+        )]),
+        Some(ElementOfGrant {
+            source: ElementSource::Fixed(DamageType::Geo),
+            steps: Some(StepRef::Path(vec![Press::Main, Press::Smash])),
+            full_gauge: false,
+        })
+    );
+}
+
+#[test]
+fn a_naming_the_validator_would_refuse_changes_nothing() {
+    let infusion = of_steps(json!("last_smash"), json!("normals"));
+    // A fixed attack type: none at first, and an earlier grant stays.
+    let strike = of_steps(json!({ "fixed": "strike" }), json!("normals"));
+    assert_eq!(fold_all(&[strike.clone()]), None);
+    assert_eq!(
+        fold_all(&[infusion.clone(), strike]),
+        Some(normals_grant(ElementSource::LastSmash))
+    );
+    // Neither selector, and both.
+    let neither = kind(json!({ "type": "element_of", "source": "cycle" }));
+    let both = kind(
+        json!({ "type": "element_of", "source": "cycle", "steps": "normals",
+        "full_gauge": true }),
+    );
+    for bad in [neither, both] {
+        assert_eq!(fold_all(&[bad.clone()]), None);
+        assert_eq!(
+            fold_all(&[infusion.clone(), bad]),
+            Some(normals_grant(ElementSource::LastSmash))
+        );
+    }
+}
+
+#[test]
+fn any_other_kind_changes_nothing() {
+    let other = kind(json!({ "type": "down_bonus_pct", "pct": 1 }));
+    assert_eq!(fold_all(&[other.clone()]), None);
+    let infusion = of_steps(json!("last_smash"), json!("normals"));
+    assert_eq!(
+        fold_all(&[infusion, other]),
+        Some(normals_grant(ElementSource::LastSmash))
+    );
+}
+
+// ---- The world ----
+
+const CYCLE: [&str; 4] = ["pyro", "hydro", "electro", "cryo"];
+
+fn gauge() -> Value {
+    json!({ "type": "gauge", "max": 100, "per_step": 3, "step_cap": 5,
+        "spend": { "type": "full_smash",
+                   "attack": { "preset": { "id": "slash", "args": [] } } } })
+}
+
+fn element_kind(source: Value, selector: (&str, Value)) -> Value {
+    json!({ "type": "element_of", "source": source, selector.0: selector.1 })
+}
+
+fn neutral() -> Value {
+    json!({ "type": "down_bonus_pct", "pct": 1 })
+}
+
+fn area() -> Value {
+    json!({ "type": "area_bonus", "ticks_pct": 10 })
+}
+
+/// Elemental Infusion at the style level (the bonks take the last smash's element) and Spellcard
+/// Levels at upgrade 2 (the beam takes the cycle's next); a neutral level at upgrade 1.
+fn named_setup() -> Setup {
+    Setup::new(vec![
+        gauge(),
+        neutral_second(),
+        element_kind(json!("last_smash"), ("steps", json!("normals"))),
+    ])
+    .level(0, vec![neutral()])
+    .level(
+        1,
+        vec![element_kind(json!("cycle"), ("full_gauge", json!(true)))],
+    )
+    .unchecked()
+}
+
+/// The same path naming none of the dormant kinds: the same gauge and the same levels.
+fn baseline_setup() -> Setup {
+    Setup::new(vec![gauge(), neutral_second()])
+        .level(0, vec![neutral()])
+        .level(1, vec![area()])
+        .unchecked()
+}
+
+fn neutral_second() -> Value {
+    json!({ "type": "smash_damage_pct", "pct": 1 })
+}
+
+/// The Sword's base tree names the cycle: the content of `setup` with its weapons laid over.
+fn content_with_cycle(setup: &Setup, elements: &[&str]) -> crate::run_content::RunContent {
+    let mut weapons = setup.value()["weapons"].clone();
+    let w = weapons["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["id"] == "giant_sword")
+        .expect("the Sword");
+    w["trees"][0]["weapon"]["element_cycle"] = json!({ "elements": elements });
+    let bytes = serde_json::to_vec(&weapons).unwrap();
+    setup.content().with_weapons(
+        crate::weapons::Weapons::parse(&bytes, crate::version::Versions::CURRENT)
+            .expect("the cycle's weapons"),
+    )
+}
+
+fn rig_with(content: &crate::run_content::RunContent, foes: u32, players: u8) -> Rig {
+    let run = RunSetup {
+        mode: "time_limit".into(),
+        weapon: "giant_sword".into(),
+        seed: 20_261_123,
+        ..RunSetup::default()
+    };
+    let mut e = Engine::start_party_with(&run, content, players).expect("a run");
+    while !st(&mut e).enemies.iter().any(|x| x.hp > 0 && !x.hidden()) {
+        e.step(&[Input::default(); 3]);
+    }
+    let s = st(&mut e);
+    let model = s
+        .enemies
+        .iter()
+        .find(|x| x.hp > 0 && !x.hidden())
+        .expect("one")
+        .clone();
+    s.enemies.clear();
+    let mut ids = Vec::new();
+    for i in 0..foes {
+        let mut f = model.clone();
+        f.id = EntityId(s.next_id + i);
+        f.hp = BIG;
+        f.max_hp = BIG;
+        f.defence = 0;
+        ids.push(f.id);
+        s.enemies.push(f);
+    }
+    s.next_id += foes;
+    for i in 0..players {
+        let me = slot(i);
+        let p = &mut s.players[me];
+        p.hp = 1_000_000;
+        p.max_hp = 1_000_000;
+        p.invulnerable = 0;
+        if let Some(g) = s.players.career_mut(me).expertise.as_mut() {
+            g.style = Some(0);
+            g.level = 10;
+        }
+    }
+    Rig {
+        e,
+        at: vec![REACH; foes as usize],
+        lead: 0,
+        foes: ids,
+        boss: None,
+        flags: Vec::new(),
+        hurt: 0,
+        steps: Vec::new(),
+        dealt: 0,
+        log: Vec::new(),
+        ticks: 0,
+        hp_cap: None,
+        hps: Vec::new(),
+    }
+}
+
+#[test]
+fn the_world_folds_the_cycle_and_the_element_along_the_path() {
+    let content = content_with_cycle(&named_setup(), &CYCLE);
+    let mut r = rig_with(&content, 1, 1);
+    for (taken, want) in [
+        (0, Some(normals_grant(ElementSource::LastSmash))),
+        (1, Some(normals_grant(ElementSource::LastSmash))),
+        (2, Some(gauge_grant(ElementSource::Cycle))),
+        (3, Some(gauge_grant(ElementSource::Cycle))),
+    ] {
+        places(&mut r, taken);
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        assert!(world.has_element_of);
+        assert_eq!(
+            world.element_cycle().cloned(),
+            grant_of(&[
+                DamageType::Pyro,
+                DamageType::Hydro,
+                DamageType::Electro,
+                DamageType::Cryo
+            ])
+        );
+        assert_eq!(world.element_of(state, ME).cloned(), want, "{taken}");
+    }
+}
+
+#[test]
+fn a_run_naming_neither_has_none() {
+    let mut r = rig(&baseline_setup(), 1);
+    places(&mut r, 3);
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    assert!(!world.has_element_of);
+    assert_eq!(world.element_cycle(), None);
+    assert_eq!(world.element_of(state, ME), None);
+}
+
+// ---- Nothing moves ----
+
+struct Played {
+    log: Vec<(u32, DomainEvent)>,
+    hashes: Vec<u64>,
+    hash: u64,
+    rng: String,
+    parts: Vec<Vec<DomainEvent>>,
+    /// Player 0's `(hp, down_ticks, out)` after the case's trouble.
+    trouble: (u32, u32, bool),
+    /// What the world held while it played: `(a cycle, an element grant at player 0)`.
+    grants: (bool, bool),
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Case {
+    Plain,
+    Downed,
+    Revived,
+    Out,
+}
+
+/// AA, a B, AAAAA, a hit taken, a dash and an idle stretch, with the case's player trouble in the
+/// middle; `combat.element_cycle` and the view's stay 0 on every tick (no rule writes the row).
+fn play(content: &crate::run_content::RunContent, case: Case) -> Played {
+    let mut r = rig_with(content, 1, 2);
+    places(&mut r, 3);
+    for i in 0..st(&mut r.e).players.len() {
+        let me = slot(u8::try_from(i).unwrap());
+        if let Some(g) = st(&mut r.e).players.career_mut(me).expertise.as_mut() {
+            g.path = vec![0; 3].into_iter().collect();
+        }
+    }
+    let mut hashes = Vec::new();
+    let mut parts = Vec::new();
+    let mut trouble = (0, 0, false);
+    let mut grants = (true, true);
+    let held = |r: &mut Rig| {
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        (
+            world.element_cycle().is_some(),
+            world.element_of(state, ME).is_some(),
+        )
+    };
+    let empty = |r: &mut Rig| {
+        for i in 0..2 {
+            let p = &st(&mut r.e).players[slot(i)];
+            assert_eq!(p.combat.element_cycle, 0, "element_cycle");
+        }
+        for p in &r.e.snapshot().players {
+            assert_eq!(p.element_cycle, 0, "the view's element_cycle");
+        }
+    };
+    for (i, (path, tail)) in [("AA", 30), ("B", 30), ("AAAAA", 60)]
+        .into_iter()
+        .enumerate()
+    {
+        let from = r.log.len();
+        r.walk(path, tail);
+        r.reset_combo();
+        empty(&mut r);
+        hashes.push(r.e.state_hash());
+        parts.push(r.log[from..].iter().map(|(_, e)| e.clone()).collect());
+        if i == 2 {
+            match case {
+                Case::Plain => {}
+                Case::Downed | Case::Revived => {
+                    st(&mut r.e).players[ME].hp = 0;
+                    r.tick(Input::default());
+                    if matches!(case, Case::Revived) {
+                        let hold = Input {
+                            interact: true,
+                            ..Input::default()
+                        };
+                        for _ in 0..=crate::sim::state::REVIVE_HOLD_TICKS {
+                            r.tick_who(&[1], hold);
+                        }
+                        r.idle(5);
+                    }
+                }
+                Case::Out => {
+                    st(&mut r.e).players[ME].hp = 0;
+                    st(&mut r.e).players[ME].out = true;
+                    r.tick(Input::default());
+                }
+            }
+            let p = &st(&mut r.e).players[ME];
+            trouble = (p.hp, p.down_ticks, p.out);
+            grants = held(&mut r);
+            empty(&mut r);
+        }
+    }
+    let from = r.log.len();
+    r.tick(Input {
+        evade: true,
+        ..Input::default()
+    });
+    r.idle(90);
+    empty(&mut r);
+    hashes.push(r.e.state_hash());
+    parts.push(r.log[from..].iter().map(|(_, e)| e.clone()).collect());
+    assert_eq!(held(&mut r), grants, "the grants stand to the end");
+    Played {
+        trouble,
+        grants,
+        hash: r.e.state_hash(),
+        hashes,
+        parts,
+        rng: format!("{:?}", st(&mut r.e).rng),
+        log: r.log,
+    }
+}
+
+/// A base tree naming the cycle with a style naming `element_of` at its levels plays as the same
+/// style naming neither: the same events, hashes after each part and at the end, and streams, in a
+/// plain run, with the player downed, revived and out. The named world holds the grants and the
+/// script reaches hits and a dash. Passes at once: nothing reads a grant.
+#[test]
+fn a_run_naming_the_cycle_plays_as_one_naming_none() {
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
+    let named = content_with_cycle(&named_setup(), &CYCLE);
+    let bare = baseline_setup().content();
+    for case in [Case::Plain, Case::Downed, Case::Revived, Case::Out] {
+        let base = play(&bare, case);
+        let dormant = play(&named, case);
+        let hits = |p: &Played| {
+            p.log
+                .iter()
+                .filter(|(_, e)| matches!(e, DomainEvent::Hit { .. }))
+                .count()
+        };
+        assert!(hits(&base) > 0, "{case:?}: the script lands hits");
+        assert_eq!(hits(&dormant), hits(&base), "{case:?}");
+        assert_eq!(dormant.log, base.log, "{case:?}: the same events");
+        assert_eq!(
+            dormant.parts, base.parts,
+            "{case:?}: the same events per part"
+        );
+        assert_eq!(
+            dormant.hashes, base.hashes,
+            "{case:?}: the same hash per part"
+        );
+        assert_eq!(dormant.hash, base.hash, "{case:?}: the same final hash");
+        assert_eq!(dormant.rng, base.rng, "{case:?}: the same streams");
+        // The dormant paths ran, at the downed player's slot too, and the trouble happened.
+        assert_eq!(dormant.grants, (true, true), "{case:?}");
+        assert_eq!(base.grants, (false, false), "{case:?}");
+        assert_eq!(dormant.trouble, base.trouble, "{case:?}");
+        let (hp, down_ticks, out) = dormant.trouble;
+        match case {
+            Case::Plain => assert!(hp > 0 && down_ticks == 0 && !out),
+            Case::Downed => assert_eq!((hp, out, down_ticks), (0, false, 1), "downed"),
+            Case::Revived => assert!(hp > 0 && down_ticks == 0 && !out, "revived"),
+            Case::Out => assert_eq!((hp, out), (0, true), "out"),
+        }
+    }
+}
+
+/// A savepoint restores the named run: the same hash and the same next 120 ticks.
+#[test]
+fn a_savepoint_of_a_run_naming_the_cycle_restores_it() {
+    let content = content_with_cycle(&named_setup(), &CYCLE);
+    let mut a = rig_with(&content, 1, 1);
+    places(&mut a, 3);
+    for i in 0..st(&mut a.e).players.len() {
+        let me = slot(u8::try_from(i).unwrap());
+        if let Some(g) = st(&mut a.e).players.career_mut(me).expertise.as_mut() {
+            g.path = vec![0; 3].into_iter().collect();
+        }
+    }
+    a.walk("AAB", 0);
+    let run = RunSetup {
+        mode: "time_limit".into(),
+        weapon: "giant_sword".into(),
+        seed: 20_261_123,
+        ..RunSetup::default()
+    };
+    let fresh = Engine::start_party_with(&run, &content, 1).expect("a run");
+    let bytes = crate::savepoint::encode_state(&a.e);
+    let (state, ledger, counted, stats) =
+        crate::savepoint::decode_state(&bytes, &fresh).expect("the state decodes");
+    let mut b = Rig {
+        e: fresh.with_saved(state, ledger, counted, stats),
+        at: a.at.clone(),
+        lead: 0,
+        foes: a.foes.clone(),
+        boss: a.boss,
+        flags: Vec::new(),
+        hurt: 0,
+        steps: Vec::new(),
+        dealt: 0,
+        log: Vec::new(),
+        ticks: 0,
+        hp_cap: None,
+        hps: Vec::new(),
+    };
+    assert_eq!(a.e.state_hash(), b.e.state_hash(), "restored");
+    for tick in 0..120 {
+        a.tick(Input::default());
+        b.tick(Input::default());
+        assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
+    }
+}
