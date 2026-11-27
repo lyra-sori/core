@@ -472,13 +472,11 @@ fn a_stage_weapon_naming_ride_needs_version_two_and_meets_the_guard() {
 
 #[test]
 fn a_ride_bonus_is_bounded_and_names_something() {
-    for kind in [bonus(0, 0, false)] {
-        refused_at(
-            &alone(vec![kind]),
-            &format!("{K0}[0]"),
-            "names at least one of max_ticks_pct and ram_pct",
-        );
-    }
+    refused_at(
+        &alone(vec![bonus(0, 0, false)]),
+        &format!("{K0}[0]"),
+        "names at least one of max_ticks_pct and ram_pct",
+    );
     for (k, path) in [
         (bonus(1001, 0, false), ".max_ticks_pct"),
         (bonus(0, 1001, false), ".ram_pct"),
@@ -538,15 +536,13 @@ fn a_level_names_one_ride_bonus_and_a_later_naming_replaces() {
 
 #[test]
 fn the_kinds_at_version_one_are_refused_at_the_kinds_list() {
-    for kinds in [vec![bonus(50, 0, false)]] {
-        let issues = issues_of(&alone(kinds), 1);
-        assert!(
-            issues
-                .iter()
-                .any(|(p, m)| p == K0 && m.contains("need sim_version 2")),
-            "{issues:?}"
-        );
-    }
+    let issues = issues_of(&alone(vec![bonus(50, 0, false)]), 1);
+    assert!(
+        issues
+            .iter()
+            .any(|(p, m)| p == K0 && m.contains("need sim_version 2")),
+        "{issues:?}"
+    );
 }
 
 fn hammer_pack(levels: [Vec<Value>; 4]) -> Value {

@@ -578,10 +578,23 @@ fn this_tasks_two_names_are_dormant_and_listed_once() {
 fn a_pack_naming_one_of_them_is_refused_at_its_path() {
     let pack = hammer_pack(vec![gauge(1, 5)]);
     let at = hammer_at(&pack);
+    // A ram fill needs a base tree that names a ride, and that check comes before the guard's
+    // own refusal, which is read off the closed list the pack's guard walks.
     expect_issue(
         &pack,
         &format!("$.weapons[{at}].styles[0].kinds[0].per_ram_hit"),
-        "the field per_ram_hit is not built yet",
+        "the weapon's base tree names no ride",
+    );
+    let g: StyleKind = serde_json::from_value(gauge(1, 5)).expect("a gauge");
+    assert_eq!(
+        DormantName::located(&g)
+            .into_iter()
+            .map(|(n, at)| (n.message(), at))
+            .collect::<Vec<_>>(),
+        vec![(
+            "the field per_ram_hit is not built yet",
+            ".per_ram_hit".to_owned()
+        )]
     );
     // The kind's own prerequisite refusal would hide the guard at kinds[0]: name a gauge first.
     let pack = hammer_pack(vec![gauge(0, 0), burst(5, vec![refund(1), full_burst()])]);
