@@ -741,3 +741,273 @@ fn the_ring_goes_body_then_parts_by_index_each_once() {
 fn the_reach_of_48_px_is_pinned() {
     assert_eq!(ring_reach(&ring_of_radius(48)), 62);
 }
+
+/// R9: the Bike's ring, 80 px at 60%: it reaches 32 px farther than the 48 px one (94 px), deals
+/// 60% of 1,392, and misses a foe at 100 px (a foe at 70 px is rung).
+#[test]
+fn an_80_px_ring_at_60_percent_reaches_94_and_deals_835() {
+    let kinds = kinds_with(vec![
+        json!({ "type": "spin", "radius_px": 80, "damage_pct": 60,
+        "damage_type": "strike" }),
+    ]);
+    assert_eq!(ring_reach(&kinds), 94);
+    let probe = |at: i32| {
+        let mut r = accent_rig(kinds.clone(), &[10, at]);
+        let far = r.foes[1];
+        let from = play_step(&mut r);
+        hits(&mut r, from)
+            .into_iter()
+            .find(|h| h.0 == far)
+            .map(|h| h.1)
+    };
+    assert_eq!(probe(-70), Some(835));
+    assert_eq!(probe(-100), None);
+}
+
+/// R9: `radius_px` 1,000 and `damage_pct` 5,000 fold to 240 and 1,000 (the validator refuses
+/// them first, so the fold is run by hand), and 240 reaches 254 px: a foe at 254 is rung and one
+/// at 255 is not.
+#[test]
+fn a_ring_folded_from_1000_px_is_the_240_px_ring() {
+    let accent: crate::expertise::Accent = serde_json::from_value(json!({
+        "every": 2, "counts": "on_beat", "range_pct": 60, "stagger_pct": 0,
+        "effects": [{ "type": "spin", "radius_px": 1000, "damage_pct": 5000,
+                      "damage_type": "strike" }] }))
+    .expect("an accent");
+    let mut g = None;
+    crate::sim::world::accent_fold(&mut g, &accent);
+    let ring = g.expect("a grant").spin.expect("a ring");
+    assert_eq!((ring.radius_px, ring.damage_pct), (240, 1_000));
+    assert_eq!(ring_reach(&ring_of_radius(240)), 254);
+}
+
+/// R9: the ring's damage type reaches the `Hit` and its match-up applies: pyro goes through the match-up
+/// as `damage` says.
+#[test]
+fn the_rings_damage_type_reaches_the_hit_with_its_match_up() {
+    let play = |ty: &str| {
+        let kinds = kinds_with(vec![json!({ "type": "spin", "radius_px": 48,
+            "damage_pct": 50, "damage_type": ty })]);
+        let mut r = accent_rig(kinds, &[10, -30]);
+        let behind = r.foes[1];
+        let from = play_step(&mut r);
+        r.log[from..]
+            .iter()
+            .find_map(|(_, e)| match e {
+                DomainEvent::Hit {
+                    target,
+                    damage,
+                    damage_type,
+                    match_up,
+                    repeat: false,
+                    ..
+                } if *target == behind => Some((*damage, *damage_type, *match_up)),
+                _ => None,
+            })
+            .expect("the ring's hit")
+    };
+    let fire = play("pyro");
+    assert_eq!(fire.1, Some(crate::attack::DamageType::Pyro));
+    let strike = play("strike");
+    assert_eq!(
+        strike,
+        (
+            RING,
+            Some(crate::attack::DamageType::Strike),
+            crate::attack::MatchUp::None
+        )
+    );
+    assert_eq!(
+        fire,
+        (
+            RING,
+            Some(crate::attack::DamageType::Pyro),
+            crate::attack::MatchUp::None
+        )
+    );
+    // The foe is Weak to a slash: the match-up lifts 696 to 835 and the hit says so.
+    assert_eq!(
+        play("slash"),
+        (
+            835,
+            Some(crate::attack::DamageType::Slash),
+            crate::attack::MatchUp::Weak
+        )
+    );
+}
+
+fn xp_now(r: &mut Rig) -> (u32, u32) {
+    let p = st(&mut r.e)
+        .players
+        .career(ME)
+        .progress
+        .as_ref()
+        .expect("progress");
+    (p.level, p.xp)
+}
+
+/// R10: a ring kill is the player's: every ring `Hit` names the player, and the kill's experience
+/// is given exactly once (the same as the same foe killed by the swing, no more).
+#[test]
+fn a_ring_kill_gives_its_experience_once_and_every_ring_hit_names_the_player() {
+    let gained = |at: Vec<i32>, hps: Vec<u32>, kinds: Vec<Value>| {
+        let mut r = accent_rig(kinds, &at);
+        r.hps = hps;
+        let player = r.player_id();
+        let before = xp_now(&mut r);
+        let from = play_step(&mut r);
+        let after = xp_now(&mut r);
+        assert_eq!(before.0, after.0, "no level moved the count");
+        let named = r.log[from..].iter().all(|(_, e)| match e {
+            DomainEvent::Hit { player: p, .. } => *p == Some(player),
+            _ => true,
+        });
+        assert!(named, "every Hit names the player");
+        (after.1 - before.1, r.log[from..].len())
+    };
+    // The swing kills the foe in front (no ring in this world): the reward of one such kill.
+    let (swing, _) = gained(vec![10, FAR], vec![100, BIG], kinds_with(vec![]));
+    assert!(swing > 0, "a kill gives experience");
+    // The ring kills the foe behind, the swing only hurts the front one: the same reward, once.
+    let (ring, _) = gained(
+        vec![10, -30],
+        vec![BIG, 100],
+        kinds_with(vec![spin_effect()]),
+    );
+    assert_eq!(ring, swing);
+}
+
+/// R10: the ring fills no stagger gauge: a smash accent step on the boss leaves the same gauge
+/// with the spin as without it, while the ring's hit lands on the boss.
+#[test]
+fn the_ring_fills_no_stagger_gauge() {
+    let play = |effects: Vec<Value>| {
+        let mut r = boss_rig(&setup_of(kinds_with(effects)), 24, 0, 0, 0);
+        {
+            let Run::V2 { world, .. } = r.e.run_mut() else {
+                panic!("the live rules");
+            };
+            std::sync::Arc::make_mut(world).tuning.stagger_smash = 20;
+        }
+        r.idle(200);
+        r.reset_combo();
+        st(&mut r.e).players[ME].combat.accent_count = 1;
+        let from = r.press_at(PERIOD, 0, true);
+        r.idle(40);
+        let rings = r.log[from..]
+            .iter()
+            .filter(|(_, e)| {
+                matches!(
+                    e,
+                    DomainEvent::Hit {
+                        damage_type: Some(crate::attack::DamageType::Strike),
+                        ..
+                    }
+                )
+            })
+            .count();
+        (boss_gauge(&mut r), rings)
+    };
+    let (plain, none) = play(vec![]);
+    let (spin, rings) = play(vec![spin_effect()]);
+    assert_eq!(none, 0);
+    assert_eq!(rings, 1, "the ring hit the boss once");
+    assert!(plain > 0, "the smash fills the gauge");
+    assert_eq!(spin, plain, "the ring added no fill");
+}
+
+/// R11: the two worlds are equal in every event and every hash up to the tick of the first landed
+/// hit, and differ from it on; the equal stretch is not empty (the press and the wind-up).
+#[test]
+fn the_worlds_agree_until_the_first_landed_hit_and_differ_from_it() {
+    let run = |effects: Vec<Value>| {
+        let mut r = accent_rig(kinds_with(effects), &[10, -30]);
+        r.press_at(PERIOD, 0, false);
+        let pressed = r.ticks;
+        let mut per_tick = Vec::new();
+        let from = r.log.len();
+        for _ in 0..30 {
+            r.tick(Input::default());
+            per_tick.push(r.e.state_hash());
+        }
+        (per_tick, pressed, r.log[from..].to_vec())
+    };
+    let (ha, pressed, la) = run(vec![spin_effect()]);
+    let (hb, _, lb) = run(vec![]);
+    let first = ha
+        .iter()
+        .zip(&hb)
+        .position(|(a, b)| a != b)
+        .expect("they differ");
+    assert!(first >= 1, "the worlds agree for {first} ticks first");
+    let first_hit = la
+        .iter()
+        .find(|(_, e)| matches!(e, DomainEvent::Hit { .. }))
+        .map(|(t, _)| *t)
+        .expect("a hit");
+    assert_eq!(la.first(), lb.first());
+    let upto = |l: &[(u32, DomainEvent)]| {
+        l.iter()
+            .filter(|(t, _)| *t < first_hit)
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(upto(&la), upto(&lb), "events agree before the first hit");
+    assert_eq!(
+        pressed as usize + 1 + first,
+        first_hit as usize,
+        "the hashes part at the first hit's own tick"
+    );
+}
+
+/// F1: a savepoint file of the run on the ring's step (`step_flags` 704): its format word is the
+/// current `SAVEPOINT_FORMAT` (bytes 4..8), the file parses, the state in it restores to a copy
+/// whose hashes agree for 40 ticks, and saving the copy again gives the same payload bytes.
+#[test]
+fn the_savepoint_file_of_the_rings_step_keeps_the_format_and_round_trips() {
+    use crate::savepoint::{SAVEPOINT_FORMAT, Savepoint, decode_state, encode_state};
+    let setup = setup_of(kinds_with(vec![spin_effect()]));
+    let mut r = accent_rig(kinds_with(vec![spin_effect()]), &[10, -30]);
+    let from = play_step(&mut r);
+    let t = first_hit_tick(&mut r, from);
+    assert_eq!(r.flags[t], 704);
+    assert_eq!(st(&mut r.e).players[ME].combat.step_flags, 704);
+    let replay = {
+        let run = RunSetup {
+            mode: "time_limit".into(),
+            weapon: "giant_sword".into(),
+            seed: 20_261_123,
+            ..RunSetup::default()
+        };
+        crate::run_replay::RunRecorder::start_with(&run, &setup.content())
+            .expect("a recorder")
+            .replay()
+    };
+    let bytes = crate::savepoint::save(&r.e, &replay);
+    assert_eq!(&bytes[4..8], &SAVEPOINT_FORMAT.to_le_bytes());
+    let file = Savepoint::from_bytes(&bytes).expect("the file parses");
+    assert_eq!(file.header().format, SAVEPOINT_FORMAT);
+    let mut b = restored_rig(&r, &setup);
+    assert_eq!(b.flags_now(), 704);
+    assert_eq!(
+        encode_state(&b.e),
+        encode_state(&r.e),
+        "saving the copy again"
+    );
+    let fresh = {
+        let content = setup.content();
+        let run = RunSetup {
+            mode: "time_limit".into(),
+            weapon: "giant_sword".into(),
+            seed: 20_261_123,
+            ..RunSetup::default()
+        };
+        Engine::start_party_with(&run, &content, 1).expect("a run")
+    };
+    assert!(decode_state(&encode_state(&r.e), &fresh).is_ok());
+    for tick in 0..40 {
+        r.tick(Input::default());
+        b.tick(Input::default());
+        assert_eq!(r.e.state_hash(), b.e.state_hash(), "tick {tick}");
+    }
+}
