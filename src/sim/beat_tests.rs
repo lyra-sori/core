@@ -556,9 +556,11 @@ fn the_accent_widens_the_box_and_enlarges_the_fill() {
     assert_eq!(fill(kinds(50), 3), base * 150 / 100, "one and a half at 50");
 }
 
-/// B13: the spin stays dormant: a world whose accent names it plays as one that does not.
+/// B13: the spin is folded and read: a world whose accent names it plays as one that does not,
+/// plus the ring's own `Hit` events (strike hits, as the rig's swing is a slash) and the state they
+/// leave; the exact numbers are `spin_tests`'.
 #[test]
-fn the_spin_is_folded_and_read_by_no_rule() {
+fn the_spin_is_folded_and_adds_only_the_rings_hits() {
     let play = |effects: Vec<Value>| {
         let kinds = vec![
             beat_kind(PERIOD, 4, 6, 20),
@@ -594,9 +596,22 @@ fn the_spin_is_folded_and_read_by_no_rule() {
     let (plain_log, plain_hash, plain_rng, plain_accents, plain_spin) = play(vec![]);
     assert!(accents > 0 && plain_accents == accents, "accent steps ran");
     assert_eq!((spin, plain_spin), (Some(true), Some(false)));
-    assert_eq!(log, plain_log, "no extra Hit or Died event");
-    assert_eq!(hash, plain_hash);
-    assert_eq!(rng, plain_rng);
+    let ring_hit = |e: &(u32, DomainEvent)| {
+        matches!(
+            &e.1,
+            DomainEvent::Hit {
+                damage_type: Some(crate::attack::DamageType::Strike),
+                ..
+            }
+        )
+    };
+    let rings = log.iter().filter(|e| ring_hit(e)).count();
+    assert!(rings > 0, "the ring ran");
+    assert!(!plain_log.iter().any(ring_hit));
+    let without: Vec<_> = log.iter().filter(|e| !ring_hit(e)).cloned().collect();
+    assert_eq!(without, plain_log, "nothing but the ring's hits differs");
+    assert_ne!(hash, plain_hash);
+    assert_eq!(rng, plain_rng, "no draw");
 }
 
 /// B14: a savepoint on a counted on-beat step restores to a copy that hashes alike.
