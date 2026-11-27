@@ -1947,9 +1947,9 @@ impl DormantName {
     /// status row engine and its death bursts), `SmashHarvest` and `GaugePerSoul` (the harvest soul),
     /// the six names of the reaper form (the trigger's `speed_pct`, `harvest_extend`, `rally` and
     /// `soul_heal_pct`, the counter start and `harvest_on_kill`) and `Beat`, `Accent` and
-    /// `TempoOnBeatOnly` (the shared beat) and `StoredFinisher` (the kind: its slots and release),
-    /// `false` for the others today, the song effects, the accent's spin and the stored finisher's
-    /// `counter_lull` and `with_full_gauge` among them.
+    /// `TempoOnBeatOnly` (the shared beat), `StoredFinisher` (the kind: its slots and release) and
+    /// `StaggerSleep` (the lull), `false` for the others today, the song effects, the accent's spin
+    /// and the stored finisher's `counter_lull` and `with_full_gauge` among them.
     pub fn shipped(self) -> bool {
         match self {
             DormantName::StatusApply => true,
@@ -1962,7 +1962,7 @@ impl DormantName {
             DormantName::GaugePerSong => false,
             DormantName::MarkCap => false,
             DormantName::MarkSpread => false,
-            DormantName::StaggerSleep => false,
+            DormantName::StaggerSleep => true,
             DormantName::SmashHarvest => true,
             DormantName::SmashApplyRow => true,
             DormantName::GaugePerSoul => true,

@@ -345,6 +345,7 @@ fn the_factor_truncates_once_and_a_hit_applies_at_least_one() {
     let (w, mut s) = scaled(3, 1000);
     let mut ev = Vec::new();
     let how = super::damage::Landing {
+        dot: false,
         id: s.enemies[0].id,
         source: slot(0).id(),
         damage_type: None,
@@ -402,6 +403,7 @@ fn an_ally_is_never_scaled() {
     s.companions[0].hp = 5000;
     let mut ev = Vec::new();
     let how = super::damage::Landing {
+        dot: false,
         id: s.companions[0].id,
         source: s.enemies[0].id,
         damage_type: None,

@@ -288,6 +288,19 @@ fn the_tuning_holds_the_sleep_value() {
     assert_eq!(world.tuning.stagger_sleep, 30);
 }
 
+#[test]
+fn a_checked_rig_with_the_sleep_value_builds_and_holds_it() {
+    let bundled: serde_json::Value = serde_json::from_slice(crate::pack::Pack::BUNDLED).unwrap();
+    let mut values = bundled["rules"]["stagger_values"].clone();
+    values["sleep"] = serde_json::json!(30);
+    let setup = Setup::new(vec![]).rule("stagger_values", values);
+    let named = rig(&setup, 1);
+    let Run::V2 { world, .. } = named.e.run() else {
+        panic!("the live rules");
+    };
+    assert_eq!(world.tuning.stagger_sleep, 30);
+}
+
 // ---- No outcome moves ----
 
 /// A gauge that fills at once, with a `per_song` fill and a full-gauge attack that hits.

@@ -6,7 +6,7 @@
 use crate::attack::DamageType;
 use crate::id::ContentId;
 use crate::limits::MAX_BUILTIN_SLOTS;
-use crate::statuses::{SpreadStacks, StatusRow, StatusTarget};
+use crate::statuses::{Control, SpreadStacks, StatusRow, StatusTarget};
 
 /// Bit of a target kind in `ContentRow::targets` and `PulseRow::targets`.
 pub(crate) const REGULAR: u8 = 1;
@@ -66,18 +66,21 @@ pub(crate) struct ContentRow {
     pub vulnerable_pct: Option<u32>,
     pub pulse: Option<PulseRow>,
     pub on_death: Option<OnDeathRow>,
+    pub control: Option<Control>,
 }
 
 /// The content rows in table order: the row at table index `MAX_BUILTIN_SLOTS + i` is `rows[i]`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct StatusTable {
     rows: Vec<ContentRow>,
+    /// Some row's `control` is `sleep`.
+    sleep: bool,
 }
 
 impl StatusTable {
     /// The content rows of `table` (every row after the built-ins).
     pub(crate) fn of(table: &[StatusRow]) -> StatusTable {
-        let rows = table
+        let rows: Vec<ContentRow> = table
             .iter()
             .skip(MAX_BUILTIN_SLOTS)
             .map(|r| ContentRow {
@@ -91,6 +94,7 @@ impl StatusTable {
                     damage_pct: p.damage_pct,
                     targets: mask(&p.targets),
                 }),
+                control: r.control,
                 on_death: r.on_death.as_ref().map(|d| OnDeathRow {
                     burst: d.burst.as_ref().map(|b| DeathBurstRow {
                         radius_px: b.radius,
@@ -108,7 +112,13 @@ impl StatusTable {
                 }),
             })
             .collect();
-        StatusTable { rows }
+        let sleep = rows.iter().any(|r| r.control.is_some());
+        StatusTable { rows, sleep }
+    }
+
+    /// Whether any content row puts its holder to sleep: one bool test before any sleep rule runs.
+    pub(crate) fn has_sleep(&self) -> bool {
+        self.sleep
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -125,5 +135,41 @@ impl StatusTable {
     pub(crate) fn row_of(&self, id: &ContentId) -> Option<u8> {
         let at = self.rows.iter().position(|r| &r.id == id)?;
         u8::try_from(MAX_BUILTIN_SLOTS + at).ok()
+    }
+}
+
+/// A table of the eight built-in places and one `lull` row (a sleep that a hit wakes), at table
+/// index 8, for tests that build a `World` by hand.
+#[cfg(test)]
+pub(crate) fn lull_table_for_tests() -> StatusTable {
+    let row = |id: String, control: bool| {
+        let mut v = serde_json::json!({
+            "id": id, "targets": ["regular"], "stack_cap": 1, "ticks": 180
+        });
+        if control {
+            v["control"] = serde_json::json!({ "type": "sleep", "breaks_on_hit": true });
+        }
+        serde_json::from_value::<StatusRow>(v).expect("a status row")
+    };
+    let mut rows: Vec<StatusRow> = (0..MAX_BUILTIN_SLOTS)
+        .map(|i| row(format!("built_in_{i}"), false))
+        .collect();
+    rows.push(row("lull".into(), true));
+    StatusTable::of(&rows)
+}
+
+/// The content slot of a fresh `lull` (table index 8).
+#[cfg(test)]
+pub(crate) fn lull_slot_for_tests(source: crate::id::EntityId) -> crate::sim::state::ContentStatus {
+    crate::sim::state::ContentStatus {
+        row: 8,
+        stacks: 1,
+        variant: 0,
+        source,
+        ticks_left: 180,
+        total: 180,
+        value_pct: 0,
+        next_pulse: 0,
+        power: 1,
     }
 }

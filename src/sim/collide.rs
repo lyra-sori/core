@@ -254,6 +254,7 @@ pub(super) fn damage(
             None
         };
     let how = damage::Landing {
+        dot: b.dot,
         id,
         source: b.owner,
         damage_type: b.damage_type,
