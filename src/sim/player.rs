@@ -129,6 +129,7 @@ mod evade;
 pub(super) use evade::{add_evade_charges, near_miss, perfect_slow, slowed};
 use evade::{dash, start_evade};
 mod songs;
+pub(in crate::sim) use songs::song_check;
 mod tempo;
 use tempo::{accent_range_pct, beat_bonus_pct, beat_holds, beat_on, tempo_carries, tempo_on_smash};
 pub(super) use tempo::{
