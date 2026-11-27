@@ -205,6 +205,11 @@ pub fn run_script(tick: u32) -> Input {
     }
 }
 
+/// `run_script` at the Hammer's x1.5 tempo (a stub: the script of the Sword until the next commit).
+pub fn hammer_script(tick: u32) -> Input {
+    run_script(tick)
+}
+
 /// The tick from which `run_input` walks to the falling stars and goes for the weaker elite.
 pub const STEER_FROM: u32 = 800;
 

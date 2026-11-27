@@ -213,6 +213,20 @@ mod tests {
     }
 
     #[test]
+    fn the_hammer_script_is_the_run_script_at_one_and_a_half_times() {
+        use crate::common::run::{hammer_script, run_script};
+        let main: Vec<u32> = (0..180).filter(|&t| hammer_script(t).main).collect();
+        let expected: Vec<u32> = [0, 12, 24, 90, 102].into_iter().chain(114..150).collect();
+        assert_eq!(main, expected);
+        let smash: Vec<u32> = (0..180).filter(|&t| hammer_script(t).smash).collect();
+        assert_eq!(smash, [66, 78, 156, 168]);
+        for t in 0..180 {
+            let (h, r) = (hammer_script(t), run_script(t));
+            assert_eq!((h.skill, h.move_x, h.move_y), (r.skill, r.move_x, r.move_y));
+        }
+    }
+
+    #[test]
     fn without_an_elite_it_is_run_input() {
         let bot = PartyBot::building(1);
         let mut rec = RunRecorder::start_with(&setup(), RunContent::bundled()).unwrap();
