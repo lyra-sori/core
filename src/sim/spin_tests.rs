@@ -1011,3 +1011,79 @@ fn the_savepoint_file_of_the_rings_step_keeps_the_format_and_round_trips() {
         assert_eq!(r.e.state_hash(), b.e.state_hash(), "tick {tick}");
     }
 }
+
+/// R3: a held accent step loops its swing over 120 ticks and rings exactly once: with four foes
+/// inside the ring (three in front, one behind) the ring hits number four, not four per loop;
+/// bit 9 stays set from the first ring through the later loops and the release; a fresh step
+/// clears it.
+#[test]
+fn a_held_accent_step_rings_once_not_once_per_loop() {
+    let setup = setup_of(kinds_with(vec![spin_effect()])).with("A", "hold", hold_of());
+    let mut r = rig(&setup, 4);
+    r.at = vec![10, 12, 14, -30];
+    r.idle(200);
+    r.reset_combo();
+    st(&mut r.e).players[ME].combat.accent_count = 1;
+    r.align_for(PERIOD, 0);
+    let from = r.log.len();
+    for _ in 0..20 {
+        r.tick(press(false));
+    }
+    r.idle(100);
+    let player = r.player_id();
+    let rings = r.log[from..]
+        .iter()
+        .filter(|(_, e)| {
+            matches!(
+                e,
+                DomainEvent::Hit {
+                    source,
+                    damage_type: Some(crate::attack::DamageType::Strike),
+                    ..
+                } if *source == player
+            )
+        })
+        .count();
+    assert_eq!(rings, 4, "one ring over four foes in 120 ticks of a hold");
+    let swings = r.log[from..]
+        .iter()
+        .filter(|(_, e)| {
+            matches!(
+                e,
+                DomainEvent::Hit {
+                    source,
+                    target,
+                    damage_type,
+                    ..
+                } if *source == player
+                    && *target == r.foes[0]
+                    && *damage_type != Some(crate::attack::DamageType::Strike)
+            )
+        })
+        .count();
+    assert!(
+        swings >= 2,
+        "the hold looped: {swings} swing hits on one foe"
+    );
+    let ring_tick = r.log[from..]
+        .iter()
+        .find_map(|(t, e)| match e {
+            DomainEvent::Hit {
+                damage_type: Some(crate::attack::DamageType::Strike),
+                ..
+            } => Some(*t as usize),
+            _ => None,
+        })
+        .expect("a ring hit");
+    let step_end = r.flags.len().min(ring_tick + 100);
+    assert!(
+        r.flags[ring_tick - 1..step_end]
+            .iter()
+            .all(|f| f & RING_DONE != 0),
+        "bit 9 stays set through the loops and the release"
+    );
+    // A fresh step: the count is back at 0, the next on-beat step is no accent and starts clear.
+    r.reset_combo();
+    r.press_at(PERIOD, 0, false);
+    assert_eq!(r.flags_now() & RING_DONE, 0, "a fresh step clears bit 9");
+}
