@@ -178,6 +178,8 @@ mod recorder_kinds_tests;
 
 #[path = "beat_tests.rs"]
 mod beat_tests;
+#[path = "spin_tests.rs"]
+mod spin_tests;
 #[path = "status_bursts_tests.rs"]
 mod status_bursts_tests;
 #[path = "stored_tests.rs"]

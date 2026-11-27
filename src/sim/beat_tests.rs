@@ -8,19 +8,19 @@
 use super::*;
 use crate::limits::{STEP_FLAG_ACCENT, STEP_FLAG_ON_BEAT};
 
-const PERIOD: u32 = 30;
+pub(super) const PERIOD: u32 = 30;
 
-fn beat_kind(period: u32, window: u32, snap: u32, pct: u32) -> Value {
+pub(super) fn beat_kind(period: u32, window: u32, snap: u32, pct: u32) -> Value {
     json!({ "type": "beat", "period_ticks": period, "window_ticks": window,
         "snap_ticks": snap, "on_beat_pct": pct, "effects": [] })
 }
 
-fn accent_kind(every: u32, range: u32, stagger: u32, effects: Vec<Value>) -> Value {
+pub(super) fn accent_kind(every: u32, range: u32, stagger: u32, effects: Vec<Value>) -> Value {
     json!({ "type": "accent", "every": every, "counts": "on_beat", "range_pct": range,
         "stagger_pct": stagger, "effects": effects })
 }
 
-fn spin_effect() -> Value {
+pub(super) fn spin_effect() -> Value {
     json!({ "type": "spin", "radius_px": 48, "damage_pct": 50, "damage_type": "strike" })
 }
 
@@ -38,39 +38,39 @@ fn beat_setup() -> Setup {
         .unchecked()
 }
 
-fn setup_of(kinds: Vec<Value>) -> Setup {
+pub(super) fn setup_of(kinds: Vec<Value>) -> Setup {
     Setup::new(kinds).smash_effect(Value::Null).unchecked()
 }
 
 impl Rig {
-    fn state_tick(&mut self) -> u32 {
+    pub(super) fn state_tick(&mut self) -> u32 {
         st(&mut self.e).tick
     }
 
     /// The anchor of the lead player so that the next tick's phase is `phase` (a press taken in
     /// the next engine tick reads `tick + 1`).
-    fn align_for(&mut self, period: u32, phase: u32) {
+    pub(super) fn align_for(&mut self, period: u32, phase: u32) {
         let next = self.state_tick() + 1;
         let anchor = (next + period * 4 - phase) % period;
         st(&mut self.e).players[slot(self.lead)].combat.beat_anchor = anchor;
     }
 
-    fn flags_now(&mut self) -> u16 {
+    pub(super) fn flags_now(&mut self) -> u16 {
         st(&mut self.e).players[slot(self.lead)].combat.step_flags
     }
 
-    fn accent_count(&mut self) -> u8 {
+    pub(super) fn accent_count(&mut self) -> u8 {
         st(&mut self.e).players[slot(self.lead)].combat.accent_count
     }
 
-    fn combo_busy(&mut self) -> bool {
+    pub(super) fn combo_busy(&mut self) -> bool {
         let s = st(&mut self.e);
         s.runs.iter().any(|r| crate::sim::attacks::is_combo(s, r))
     }
 
     /// Waits for the step in progress to end, aligns the beat and presses `smash` or A; the log
     /// index the press started at.
-    fn press_at(&mut self, period: u32, phase: u32, smash: bool) -> usize {
+    pub(super) fn press_at(&mut self, period: u32, phase: u32, smash: bool) -> usize {
         let mut n = 0;
         while self.combo_busy() {
             self.tick(Input::default());
