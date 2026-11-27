@@ -992,3 +992,365 @@ fn a_run_naming_element_of_allocates_as_one_naming_none() {
         idle.iter().find(|c| *c != zero)
     );
 }
+
+// ---- The repeat's element and the cross-checks ----
+
+fn repeat_spirit(entry: Value) -> Value {
+    json!({ "type": "spirit", "decay_ticks": 1200, "levels": [
+        [], [{ "type": "smash_repeat", "repeats": [entry] }], []] })
+}
+
+fn next_entry() -> Value {
+    json!({ "after_ticks": 20, "repeat_pct": 20, "element": "next" })
+}
+
+fn plain_entry() -> Value {
+    json!({ "after_ticks": 20, "repeat_pct": 20 })
+}
+
+const SPIRIT_TAIL: &str = "levels[1][0].repeats[0].element";
+
+#[test]
+fn the_repeat_element_round_trips_and_absent_stays_absent() {
+    for entry in [next_entry(), plain_entry()] {
+        let kind: StyleKind = serde_json::from_value(repeat_spirit(entry.clone())).unwrap();
+        let out = serde_json::to_value(&kind).unwrap();
+        assert_eq!(out["levels"][1][0]["repeats"][0], entry, "{out}");
+    }
+    let e = expertise_schema();
+    let repeat = &e["$defs"]["SmashRepeat"]["properties"]["element"];
+    assert!(repeat.to_string().contains("RepeatElement"), "{repeat}");
+    assert!(
+        e["$defs"]["RepeatElement"].to_string().contains("next"),
+        "{}",
+        e["$defs"]["RepeatElement"]
+    );
+}
+
+#[test]
+fn the_repeat_element_is_the_closed_value_next() {
+    valid(&alone(vec![gauge(), repeat_spirit(next_entry())]));
+    let bad = repeat_spirit(json!({ "after_ticks": 20, "repeat_pct": 20, "element": "prev" }));
+    assert!(parse_at(&alone(vec![gauge(), bad]), 2).is_err());
+    // An element is `next` alone: a source is not a repeat's value.
+    let bad = repeat_spirit(json!({ "after_ticks": 20, "repeat_pct": 20, "element": "cycle" }));
+    assert!(parse_at(&alone(vec![gauge(), bad]), 2).is_err());
+}
+
+#[test]
+fn a_restated_spirit_replaces_or_keeps_the_repeat_element() {
+    // Upgrade 1 lists smash_repeat at index 1 without `element`: the place has none.
+    let again = json!({ "type": "spirit", "decay_ticks": 1200, "levels": [
+        [], [{ "type": "smash_repeat", "repeats": [plain_entry()] }]] });
+    valid(&path_with([
+        Some(vec![gauge(), repeat_spirit(next_entry())]),
+        Some(vec![again]),
+        None,
+        None,
+    ]));
+    // Upgrade 1 lists only damage_pct at index 1: the earlier smash_repeat stays.
+    let other = json!({ "type": "spirit", "decay_ticks": 1200, "levels": [
+        [], [{ "type": "damage_pct", "pct": 10 }]] });
+    valid(&path_with([
+        Some(vec![gauge(), repeat_spirit(next_entry())]),
+        Some(vec![other]),
+        None,
+        None,
+    ]));
+}
+
+#[test]
+fn the_repeat_element_at_version_one_is_refused_with_the_kind() {
+    let issues = issues_of(&alone(vec![gauge(), repeat_spirit(next_entry())]), 1);
+    assert!(
+        issues
+            .iter()
+            .any(|(p, m)| p.starts_with(K0) && m.contains("need sim_version 2")),
+        "{issues:?}"
+    );
+}
+
+#[test]
+fn the_repeat_element_is_dormant_and_located_at_its_entry() {
+    let found: Vec<_> = DormantName::ALL
+        .iter()
+        .filter(|n| n.tag() == "smash_repeat.element")
+        .collect();
+    assert_eq!(found.len(), 1);
+    assert!(!found[0].shipped(), "flip this when its rule ships");
+    assert_eq!(DormantName::ALL.len(), 34);
+    assert_eq!(
+        DormantName::ALL.last().unwrap().tag(),
+        "smash_repeat.element"
+    );
+    let kind: StyleKind = serde_json::from_value(repeat_spirit(next_entry())).unwrap();
+    assert_eq!(
+        DormantName::located(&kind)
+            .into_iter()
+            .map(|(n, at)| (n.tag(), n.message(), at))
+            .collect::<Vec<_>>(),
+        vec![(
+            "smash_repeat.element",
+            "the field element is not built yet",
+            format!(".{SPIRIT_TAIL}")
+        )]
+    );
+    // A spirit naming no element raises none; a second entry names its own place.
+    let kind: StyleKind = serde_json::from_value(repeat_spirit(plain_entry())).unwrap();
+    assert!(DormantName::located(&kind).is_empty());
+    let two = json!({ "type": "spirit", "decay_ticks": 1200, "levels": [
+        [{ "type": "smash_repeat", "repeats": [plain_entry(), next_entry()] }]] });
+    let kind: StyleKind = serde_json::from_value(two).unwrap();
+    assert_eq!(
+        DormantName::located(&kind)
+            .into_iter()
+            .map(|(_, at)| at)
+            .collect::<Vec<_>>(),
+        vec![".levels[0][0].repeats[1].element".to_owned()]
+    );
+}
+
+#[test]
+fn a_pack_naming_the_repeat_element_meets_the_guard_with_a_cycle() {
+    let mut pack = hammer_pack([
+        vec![gauge(), repeat_spirit(next_entry())],
+        vec![],
+        vec![],
+        vec![],
+    ]);
+    let (w, _) = hammer_weapons(Some(values_cycle()));
+    pack["weapons"] = w;
+    let at = hammer_at(&pack);
+    // The weapon's guard speaks first at the base tree; the kind's own guard is read by
+    // the grant check.
+    let issues = check_issues(&pack);
+    assert_eq!(issues, vec![], "{issues:?}");
+    let _ = at;
+}
+
+#[test]
+fn the_pack_check_still_queues_the_repeats_of_a_spirit_naming_an_element() {
+    // The element changes no step and adds no entry: only the guard speaks.
+    let pack = hammer_pack([
+        vec![gauge(), repeat_spirit(next_entry())],
+        vec![],
+        vec![],
+        vec![],
+    ]);
+    let base = format!("$.weapons[{}].styles[0].kinds[1]", hammer_at(&pack));
+    let here: Vec<_> = pack_issues(&pack)
+        .into_iter()
+        .filter(|(p, _)| p.starts_with(&base))
+        .collect();
+    assert!(
+        here.iter()
+            .all(|(_, m)| m.contains("not built yet") || m.contains("names no element_cycle")),
+        "{here:?}"
+    );
+}
+
+const NO_CYCLE: &str = "the weapon's base tree names no element_cycle";
+
+fn style_at(pack: &Value) -> String {
+    format!("$.weapons[{}].styles[0]", hammer_at(pack))
+}
+
+#[test]
+fn a_cycle_or_last_smash_source_needs_a_base_tree_that_names_the_cycle() {
+    for source in [json!("cycle"), json!("last_smash")] {
+        // The style level.
+        let levels = || {
+            [
+                vec![gauge(), of_gauge(source.clone())],
+                vec![],
+                vec![],
+                vec![],
+            ]
+        };
+        let pack = pack_with_cycle(None, levels());
+        assert!(
+            check_issues(&pack).contains(&(
+                format!("{}.kinds[1].source", style_at(&pack)),
+                NO_CYCLE.to_owned()
+            )),
+            "{source}: {:?}",
+            check_issues(&pack)
+        );
+        let pack = pack_with_cycle(Some(values_cycle()), levels());
+        assert_eq!(check_issues(&pack), vec![], "{source}");
+        // A later level (upgrade 2, after the style level's gauge).
+        let late = || {
+            [
+                vec![gauge()],
+                vec![],
+                vec![of_steps(source.clone(), json!("normals"))],
+                vec![],
+            ]
+        };
+        let pack = pack_with_cycle(None, late());
+        assert!(
+            check_issues(&pack).contains(&(
+                format!("{}.upgrade_2[0].kinds[0].source", style_at(&pack)),
+                NO_CYCLE.to_owned()
+            )),
+            "{source}: {:?}",
+            check_issues(&pack)
+        );
+        let pack = pack_with_cycle(Some(values_cycle()), late());
+        assert_eq!(check_issues(&pack), vec![], "{source}");
+    }
+}
+
+#[test]
+fn a_fixed_source_needs_no_cycle() {
+    let pack = pack_with_cycle(
+        None,
+        [
+            vec![of_steps(json!({ "fixed": "geo" }), json!("normals"))],
+            vec![],
+            vec![],
+            vec![],
+        ],
+    );
+    assert!(
+        !check_issues(&pack).iter().any(|(_, m)| m == NO_CYCLE),
+        "{:?}",
+        check_issues(&pack)
+    );
+}
+
+#[test]
+fn a_repeat_element_needs_a_base_tree_that_names_the_cycle() {
+    // The style level.
+    let pack = pack_with_cycle(
+        None,
+        [
+            vec![gauge(), repeat_spirit(next_entry())],
+            vec![],
+            vec![],
+            vec![],
+        ],
+    );
+    assert!(
+        check_issues(&pack).contains(&(
+            format!("{}.kinds[1].{SPIRIT_TAIL}", style_at(&pack)),
+            NO_CYCLE.to_owned()
+        )),
+        "{:?}",
+        check_issues(&pack)
+    );
+    // Restated at upgrade 1.
+    let pack = pack_with_cycle(
+        None,
+        [
+            vec![gauge()],
+            vec![repeat_spirit(next_entry())],
+            vec![],
+            vec![],
+        ],
+    );
+    assert!(
+        check_issues(&pack).contains(&(
+            format!("{}.upgrade_1[0].kinds[0].{SPIRIT_TAIL}", style_at(&pack)),
+            NO_CYCLE.to_owned()
+        )),
+        "{:?}",
+        check_issues(&pack)
+    );
+    // An entry naming no element needs none, and a base tree with the cycle accepts each.
+    let pack = pack_with_cycle(
+        None,
+        [
+            vec![gauge(), repeat_spirit(plain_entry())],
+            vec![],
+            vec![],
+            vec![],
+        ],
+    );
+    assert!(!check_issues(&pack).iter().any(|(_, m)| m == NO_CYCLE));
+    for levels in [
+        [
+            vec![gauge(), repeat_spirit(next_entry())],
+            vec![],
+            vec![],
+            vec![],
+        ],
+        [
+            vec![gauge()],
+            vec![repeat_spirit(next_entry())],
+            vec![],
+            vec![],
+        ],
+    ] {
+        let pack = pack_with_cycle(Some(values_cycle()), levels);
+        assert_eq!(check_issues(&pack), vec![]);
+    }
+}
+
+#[test]
+fn the_cross_check_names_each_unsatisfied_repeat_entry() {
+    let spirit = json!({ "type": "spirit", "decay_ticks": 1200, "levels": [
+        [{ "type": "smash_repeat", "repeats": [plain_entry(), next_entry(), next_entry()] }]] });
+    let pack = pack_with_cycle(None, [vec![gauge(), spirit], vec![], vec![], vec![]]);
+    let base = style_at(&pack);
+    let found: Vec<_> = check_issues(&pack)
+        .into_iter()
+        .filter(|(_, m)| m == NO_CYCLE)
+        .map(|(p, _)| p)
+        .collect();
+    assert_eq!(
+        found,
+        vec![
+            format!("{base}.kinds[1].levels[0][0].repeats[1].element"),
+            format!("{base}.kinds[1].levels[0][0].repeats[2].element"),
+        ]
+    );
+}
+
+#[test]
+fn the_repeat_element_views_show_each_levels_own_entry() {
+    let spirit = repeat_spirit(next_entry());
+    let v = view_of(vec![gauge(), spirit]);
+    let repeat = &v["levels"][1][0]["repeats"][0];
+    assert_eq!(repeat["element"], "next", "{v}");
+    assert_eq!(repeat["after_ticks"], 20);
+    // A plain entry prints no key: the Base's bytes.
+    let v = view_of(vec![gauge(), repeat_spirit(plain_entry())]);
+    let repeat = &v["levels"][1][0]["repeats"][0];
+    assert!(repeat.get("element").is_none(), "{v}");
+    // The restated place shows its own entry.
+    let again = json!({ "type": "spirit", "decay_ticks": 1200, "levels": [
+        [], [{ "type": "smash_repeat", "repeats": [plain_entry()] }]] });
+    let along = views_along([
+        vec![gauge(), repeat_spirit(next_entry())],
+        vec![again],
+        vec![],
+        vec![],
+    ]);
+    let first = &along[0][1]["levels"][1][0]["repeats"][0];
+    assert_eq!(first["element"], "next", "{first}");
+    let second = &along[1][0]["levels"][1][0]["repeats"][0];
+    assert!(second.get("element").is_none(), "{second}");
+}
+
+#[test]
+fn a_repeat_prints_the_text_it_printed_before_the_element_existed() {
+    let kind: StyleKind = serde_json::from_value(repeat_spirit(plain_entry())).unwrap();
+    let _ = kind;
+    let snap = crate::style_grants::build(hammer_expertise([
+        vec![gauge(), repeat_spirit(plain_entry())],
+        vec![],
+        vec![],
+        vec![],
+    ]))
+    .snapshot();
+    let ready = snap.players[0].tree_ready.as_ref().unwrap();
+    let text = format!("{:?}", ready.kinds[0]);
+    assert!(
+        text.contains(
+            "SmashRepeatView { after_ticks: 20, repeat_pct: 20, min_charge_level: None }"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("element"), "{text}");
+}
