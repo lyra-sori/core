@@ -488,3 +488,117 @@ fn a_standing_player_keeps_its_timers_and_a_songless_world_never_clears() {
     bare_tick(&mut none, Input::default());
     assert_eq!(timers_of(&mut none, 0), (50, 60, 70));
 }
+
+// ---- D. The support credit ----
+
+/// The `buffed_by` of every landed hit of player `i`'s first main press.
+fn buffers(r: &mut Rig, i: u8) -> Vec<Option<EntityId>> {
+    r.lead = i;
+    r.at = vec![REACH];
+    r.walk_for(&[i], "A", 40);
+    r.log
+        .iter()
+        .filter_map(|(_, e)| match e {
+            DomainEvent::Hit {
+                buffed_by,
+                repeat: false,
+                ..
+            } => Some(*buffed_by),
+            _ => None,
+        })
+        .collect()
+}
+
+fn id_of(r: &mut Rig, i: u8) -> EntityId {
+    st(&mut r.e).players.id(slot(i))
+}
+
+fn atk_up(r: &mut Rig, on: u8, from: u8) {
+    let s = st(&mut r.e);
+    let source = s.players.id(slot(from));
+    s.add_status(
+        crate::sim::entity::Who::Player(slot(on)),
+        StatusKind::AtkUp,
+        source,
+        20,
+        1_000,
+        &mut Vec::new(),
+    );
+}
+
+#[test]
+fn a_hit_under_an_allys_attack_song_credits_the_singer() {
+    let mut r = songs_rig(2);
+    set_timers(&mut r, 1, (600, 0, 0), 0);
+    let p0 = id_of(&mut r, 0);
+    let hits = buffers(&mut r, 1);
+    assert!(!hits.is_empty());
+    assert!(hits.iter().all(|b| *b == Some(p0)), "{hits:?}");
+    // The singer's own hit under the same song names no one; nor does a hit after the timer.
+    let mut r = songs_rig(2);
+    set_timers(&mut r, 0, (600, 0, 0), 0);
+    assert!(buffers(&mut r, 0).iter().all(Option::is_none));
+    let mut r = songs_rig(2);
+    set_timers(&mut r, 1, (0, 0, 0), 0);
+    assert!(buffers(&mut r, 1).iter().all(Option::is_none));
+}
+
+#[test]
+fn an_atk_up_status_is_credited_before_the_song() {
+    let mut r = songs_rig(3);
+    set_timers(&mut r, 1, (600, 0, 0), 0);
+    atk_up(&mut r, 1, 2);
+    let p2 = id_of(&mut r, 2);
+    assert!(buffers(&mut r, 1).iter().all(|b| *b == Some(p2)));
+    // An atk-up the receiver gave itself is no buffer: the song's singer is.
+    let mut r = songs_rig(2);
+    set_timers(&mut r, 1, (600, 0, 0), 0);
+    atk_up(&mut r, 1, 1);
+    let p0 = id_of(&mut r, 0);
+    assert!(buffers(&mut r, 1).iter().all(|b| *b == Some(p0)));
+    // A song the receiver sang for itself credits no one.
+    let mut r = songs_rig(2);
+    set_timers(&mut r, 1, (600, 0, 0), 1);
+    assert!(buffers(&mut r, 1).iter().all(Option::is_none));
+}
+
+#[test]
+fn a_solo_run_and_the_other_songs_credit_no_one() {
+    let mut r = songs_rig(1);
+    set_timers(&mut r, 0, (600, 0, 0), 0);
+    assert!(buffers(&mut r, 0).iter().all(Option::is_none));
+    let mut r = songs_rig(2);
+    set_timers(&mut r, 1, (0, 600, 600), 0);
+    assert!(buffers(&mut r, 1).iter().all(Option::is_none));
+}
+
+#[test]
+fn the_ledger_credits_the_singer_with_the_damage_and_the_heal() {
+    let mut r = songs_rig(2);
+    set_timers(&mut r, 1, (600, 0, 0), 0);
+    buffers(&mut r, 1);
+    let mut stats = crate::ledger::PlayerStats::default();
+    let events: Vec<DomainEvent> = r.log.iter().map(|(_, e)| e.clone()).collect();
+    stats.fold(&events);
+    let dealt = stats.slot(slot(1)).damage_dealt;
+    assert!(dealt > 0);
+    assert_eq!(stats.slot(slot(0)).support, dealt);
+    assert_eq!(stats.slot(slot(1)).support, 0);
+    // An ally's regen pulse is support by the amount; a self-sung one is none.
+    let mut r = songs_rig(2);
+    hurt(&mut r, 1, 100, 200);
+    set_timers(&mut r, 1, (0, 0, 120), 0);
+    hp_over(&mut r, 1, 130);
+    let mut stats = crate::ledger::PlayerStats::default();
+    let events: Vec<DomainEvent> = r.log.iter().map(|(_, e)| e.clone()).collect();
+    stats.fold(&events);
+    assert_eq!(stats.slot(slot(0)).support, 4);
+    let mut r = songs_rig(2);
+    hurt(&mut r, 1, 100, 200);
+    set_timers(&mut r, 1, (0, 0, 120), 1);
+    hp_over(&mut r, 1, 130);
+    let mut stats = crate::ledger::PlayerStats::default();
+    let events: Vec<DomainEvent> = r.log.iter().map(|(_, e)| e.clone()).collect();
+    stats.fold(&events);
+    assert_eq!(stats.slot(slot(1)).support, 0);
+}
