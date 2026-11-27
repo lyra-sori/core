@@ -395,7 +395,9 @@ fn c6_only_the_counters_step() {
     // The step after the counter's: its kill harvests nothing.
     let mut r = arena(&s, 1, &[MAX], 5);
     take(&mut r, false);
-    for _ in 0..60 {
+    // The counter's dash step runs 32 ticks (it ran 21) and its 36-tick window follows: 71 idle
+    // ticks put the A press past the window as 60 did, leaving the same 5 ticks of margin.
+    for _ in 0..71 {
         r.tick_keep(&[0], Input::default());
     }
     r.hps = vec![1];
