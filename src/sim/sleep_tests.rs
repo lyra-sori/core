@@ -1069,3 +1069,37 @@ fn a_stun_on_a_sleeper_still_fills_the_resisted_share_before_it_is_refused() {
     assert!(e.statuses.iter().next().is_none(), "but no stun landed");
     assert_eq!(e.control.hard_controls, 0, "and nothing counted");
 }
+
+#[test]
+fn the_breaker_burst_of_an_elites_lull_takes_the_lulls_power() {
+    let breaker = json!({ "type": "breaker", "effects": [
+        { "type": "on_stagger_burst", "radius_px": 128, "effects": [
+            { "type": "damage_pct", "pct": 50 } ] } ] });
+    for (power, lost) in [(1000, 500), (400, 200)] {
+        let mut r = elite_rig(&sleepy(vec![breaker.clone()]), 2, 100);
+        st(&mut r.e).enemies[1].elite = None;
+        r.at = vec![100, 130];
+        r.place();
+        places(&mut r, 1);
+        st(&mut r.e).enemies[0]
+            .elite
+            .as_mut()
+            .expect("an elite")
+            .stagger
+            .gauge = 90;
+        let before = st(&mut r.e).enemies[1].hp;
+        let me = id_of(&mut r, 0);
+        let (got, _) = put(&mut r, Who::Enemy(0), LULL, me, power);
+        assert_eq!(got, Applied::Resisted);
+        assert_eq!(
+            make_elite_foe_gauge(&mut r),
+            (0, 120),
+            "the lull filled the bar: staggered"
+        );
+        assert_eq!(
+            before - st(&mut r.e).enemies[1].hp,
+            lost,
+            "the burst took 50% of the lull's power {power}"
+        );
+    }
+}
