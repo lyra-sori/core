@@ -73,7 +73,7 @@ fn schema_2_cases_are_their_schema_1_forms() {
     }
     assert_eq!(checked + skipped, runs.len());
     // Every case but `tutorial_opening` is an equipment run that holds at least a tree pick;
-    // `tutorial_opening` stops at tick 240, before the bot's first pick (tick 292), so it is the
+    // `tutorial_opening` stops at tick 200, before the bot's first pick (the first tree point is ready at tick 239), so it is the
     // one case with no action.
     assert_eq!(checked, 1, "the cases without actions");
     assert_eq!(skipped, runs.len() - 1, "the cases with actions");

@@ -41,7 +41,7 @@ const KEEPS: &[Keep] = &[
     ("runs/tuna_encore", 14400, "Running", "|", 27460),
     ("runs/tuna_spring_tide", 14400, "Running", "|", 27270),
     ("runs/tutorial", 4192, "Cleared", "|", 0),
-    ("runs/tutorial_opening", 240, "Running", "|", 0),
+    ("runs/tutorial_opening", 200, "Running", "|", 0),
     ("runs/umbrella_parry_plunge", 14400, "Running", "|", 17360),
     ("runs/umbrella_rain_dance", 14400, "Running", "|", 27380),
     ("runs/umbrella_rune_bloom", 14400, "Running", "|", 27420),

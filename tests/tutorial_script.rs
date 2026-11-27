@@ -18,7 +18,7 @@ const LENGTH: u32 = 10_800;
 const ARRIVAL: u32 = 4_000;
 /// The length of the `tutorial_opening` corpus case (`TUTORIAL_OPENING_TICKS` of
 /// `tests/corpus.rs`): it holds no tree pick, so the first point comes after it.
-const TUTORIAL_OPENING_TICKS: u32 = 240;
+const TUTORIAL_OPENING_TICKS: u32 = 200;
 /// The weapons the tutorial runs are played with.
 const WEAPONS: [&str; 2] = ["giant_hammer", "giant_sword"];
 
