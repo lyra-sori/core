@@ -84,6 +84,8 @@ pub(crate) struct StatusTable {
     rows: Vec<ContentRow>,
     /// Some row's `control` is `sleep`.
     sleep: bool,
+    /// The table index of the mark row (the first row with a `detonate` hook).
+    mark: Option<u8>,
 }
 
 impl StatusTable {
@@ -126,7 +128,11 @@ impl StatusTable {
             })
             .collect();
         let sleep = rows.iter().any(|r| r.control.is_some());
-        StatusTable { rows, sleep }
+        let mark = rows
+            .iter()
+            .position(|r| r.detonate.is_some())
+            .and_then(|at| u8::try_from(MAX_BUILTIN_SLOTS + at).ok());
+        StatusTable { rows, sleep, mark }
     }
 
     /// Whether any content row puts its holder to sleep: one bool test before any sleep rule runs.
@@ -146,7 +152,7 @@ impl StatusTable {
 
     /// The table index of the mark row: the first content row with a `detonate` hook.
     pub(crate) fn mark_row(&self) -> Option<u8> {
-        None
+        self.mark
     }
 
     /// The table index of the content row named `id`; none for a built-in or an unknown one.

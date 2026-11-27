@@ -70,14 +70,25 @@ pub(super) fn queue_death_bursts(stage: &World, s: &mut State, i: usize) {
 /// Marks the enemy a normal friendly combo hit of player `me` left standing: one stack of the mark
 /// row, to the applier's cap, `power` the damage the hit dealt.
 pub(super) fn mark_hit(
-    _stage: &World,
-    _s: &mut State,
-    _me: PlayerIdx,
-    _owner: EntityId,
-    _target: Who,
-    _power: u32,
-    _events: &mut Vec<DomainEvent>,
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    owner: EntityId,
+    target: Who,
+    power: u32,
+    events: &mut Vec<DomainEvent>,
 ) {
+    let Some(row) = stage.status_table.mark_row() else {
+        return;
+    };
+    if !s.players[me].is_up() || stage.mark_of(s, me).is_none() {
+        return;
+    }
+    let by = Applier {
+        source: owner,
+        power,
+    };
+    s.apply_content_row(stage, target, row, 1, by, events);
 }
 
 /// A smash hit of player `me` on `target`, which it left standing: consumes every stack of the mark

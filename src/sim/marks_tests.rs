@@ -1246,14 +1246,8 @@ fn a_dead_enemy_takes_no_mark_and_an_expired_one_spreads_nothing() {
 fn a_seventh_row_is_dropped_and_counted_for_a_mark_add_too() {
     let mut r = rig(&setup(marks_style()), 1);
     let me = id_of(&mut r, 0);
-    for row in [
-        LULL,
-        INFECTION,
-        INFECTION + 1,
-        INFECTION + 2,
-        INFECTION + 3,
-        INFECTION + 4,
-    ] {
+    // Six rows besides the mark (no lull: a hit wakes it and frees its slot).
+    for row in INFECTION..=INFECTION + 5 {
         put(&mut r, Who::Enemy(0), row, 1, me, 1);
     }
     assert_eq!(marks_of(&mut r, Who::Enemy(0)).len(), 6);

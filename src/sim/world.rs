@@ -268,14 +268,12 @@ pub(crate) struct World {
     grant_beats: Vec<Option<BeatGrant>>,
     grant_accents: Vec<Option<AccentGrant>>,
     grant_storeds: Vec<Option<StoredGrant>>,
-    /// The base weapon's songs, folded (none when its base tree names none), and the marks each of
-    /// those copies has (the `mark_cap` and `mark_spread` kinds along the path, folded), at the
-    /// same index; empty when no style names one. Read by no rule yet.
+    /// The base weapon's songs, folded (none when its base tree names none). Read by no rule yet.
     #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     songs: Option<SongsGrant>,
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    /// The marks each copy has (the `mark_cap` and `mark_spread` kinds along the path, folded), at
+    /// the same index as the grants; empty when no style names one.
     grant_marks: Vec<Option<MarkGrant>>,
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub has_marks: bool,
     /// The segment burst each of those copies has (the `segment_burst` kinds along the path,
     /// folded), at the same index; empty when no style names one. Read by no rule yet.
@@ -571,7 +569,6 @@ impl World {
     }
 
     /// The marks player `me`'s style gives; none after one bool test for a run that names none.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub(crate) fn mark_of(&self, s: &super::state::State, me: PlayerIdx) -> Option<&MarkGrant> {
         if !self.has_marks {
             return None;
