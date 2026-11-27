@@ -602,3 +602,192 @@ fn the_ledger_credits_the_singer_with_the_damage_and_the_heal() {
     stats.fold(&events);
     assert_eq!(stats.slot(slot(1)).support, 0);
 }
+
+// ---- E. Lengths ----
+
+/// A beat that holds the ticks of a script on it (ON) or off it (OFF): `tick_aligned` sets the
+/// anchor before each tick.
+const ON: bool = true;
+const OFF: bool = false;
+
+fn beat_with(on: bool, effects: Value) -> Value {
+    let (period, window) = if on { (120, 59) } else { (120, 1) };
+    json!({ "type": "beat", "period_ticks": period, "window_ticks": window, "snap_ticks": 0,
+        "on_beat_pct": 20, "effects": effects })
+}
+
+fn stored_with(step: Value, song_pct: u32) -> Value {
+    json!({ "type": "stored_finisher", "step": step, "slots": 1, "song_pct": song_pct })
+}
+
+fn long_songs() -> Value {
+    let mut s = songs_json();
+    s["regen"]["ticks"] = json!(3_000);
+    s
+}
+
+fn rig_of(kinds: Vec<Value>, songs: Value, players: u8) -> Rig {
+    let setup = Setup::new(kinds)
+        .smash_effect(Value::Null)
+        .songs(songs)
+        .unchecked();
+    let mut r = rig_party(&setup, 1, players);
+    r.at = vec![FAR];
+    st(&mut r.e).companions.clear();
+    r
+}
+
+/// The beat's anchor so that the next tick is on the beat (`on`) or off it.
+fn align(r: &mut Rig, on: bool) {
+    r.align_for(120, if on { 0 } else { 60 });
+}
+
+/// `Rig::walk_for` for player 0 with the beat aligned before every tick.
+fn walk_aligned(r: &mut Rig, presses: &str, on: bool, tail: u32) {
+    let base = r.depth();
+    for (i, p) in presses.chars().enumerate() {
+        let mut waited = 0;
+        align(r, on);
+        r.tick(Input::default());
+        align(r, on);
+        r.tick(press(p == 'B'));
+        while usize::from(r.depth()) < usize::from(base) + i + 1 {
+            align(r, on);
+            r.tick(Input::default());
+            waited += 1;
+            assert!(waited < 300, "the press {p} at {i} is never taken");
+        }
+    }
+    for _ in 0..tail {
+        align(r, on);
+        r.tick(Input::default());
+    }
+}
+
+/// Ticks until some player hears a song and returns player `i`'s timers then.
+fn heard(r: &mut Rig, i: u8) -> (u16, u16, u16) {
+    for _ in 0..300 {
+        if (0..3)
+            .any(|j| slot(j).get() < st(&mut r.e).players.len() && timers_of(r, j) != (0, 0, 0))
+        {
+            return timers_of(r, i);
+        }
+        r.tick(Input::default());
+    }
+    panic!("no song is played");
+}
+
+/// Plays `presses` from neutral and returns the timers of the tick the song is heard.
+fn played(r: &mut Rig, presses: &str, on: bool) -> (u16, u16, u16) {
+    walk_aligned(r, presses, on, 0);
+    heard(r, 0)
+}
+
+const LONG: u16 = PLAYED + 60;
+
+#[test]
+fn an_on_beat_smash_plays_its_song_longer_by_song_ticks() {
+    let beat = |on| beat_with(on, json!([{ "type": "song_ticks", "ticks": 60 }]));
+    let mut r = rig_of(vec![beat(ON)], songs_json(), 1);
+    assert_eq!(played(&mut r, "AAB", ON), (LONG, 0, 0));
+    let mut r = rig_of(vec![beat(OFF)], songs_json(), 1);
+    assert_eq!(played(&mut r, "AAB", OFF), (PLAYED, 0, 0));
+    let mut r = rig_of(vec![beat(ON)], songs_json(), 1);
+    assert_eq!(played(&mut r, "AAAB", ON), (0, LONG, 0));
+    // An on-beat AB plays none.
+    let mut r = rig_of(vec![beat(ON)], songs_json(), 1);
+    walk_aligned(&mut r, "AB", ON, 200);
+    assert_eq!(timers_of(&mut r, 0), (0, 0, 0));
+}
+
+#[test]
+fn a_style_naming_no_song_ticks_leaves_the_length() {
+    let mut r = rig_of(vec![beat_with(ON, json!([]))], songs_json(), 1);
+    assert_eq!(played(&mut r, "AAB", ON), (PLAYED, 0, 0));
+}
+
+/// Plays AAAAAB to store it, ends the combo, clears the timers, and releases it with a lone B;
+/// the regen timer of the tick the song is heard.
+fn released_regen(r: &mut Rig, on: bool) -> u16 {
+    walk_aligned(r, "AAAAAB", on, 0);
+    r.reset_combo();
+    set_timers(r, 0, (0, 0, 0), 0);
+    walk_aligned(r, "B", on, 0);
+    heard(r, 0).2
+}
+
+#[test]
+fn a_released_smash_plays_its_song_longer_by_song_pct() {
+    let stored = || stored_with(json!(["main", "main", "main", "main", "main", "smash"]), 50);
+    let mut r = rig_of(vec![stored()], songs_json(), 1);
+    assert_eq!(released_regen(&mut r, OFF), 899);
+    // Played by the combo it is the plain song.
+    let mut r = rig_of(vec![stored()], songs_json(), 1);
+    assert_eq!(played(&mut r, "AAAAAB", OFF), (0, 0, PLAYED));
+    // On the beat as well: (600 + 60) * 150 / 100.
+    let kinds = |on| {
+        vec![
+            beat_with(on, json!([{ "type": "song_ticks", "ticks": 60 }])),
+            stored(),
+        ]
+    };
+    let mut r = rig_of(kinds(ON), songs_json(), 1);
+    assert_eq!(released_regen(&mut r, ON), 989);
+    // A base song of 3,000 holds at 3,600.
+    let mut r = rig_of(kinds(ON), long_songs(), 1);
+    assert_eq!(released_regen(&mut r, ON), 3_599);
+}
+
+#[test]
+fn a_stored_ab_plays_no_song() {
+    let mut r = rig_of(
+        vec![stored_with(json!(["main", "smash"]), 50)],
+        songs_json(),
+        1,
+    );
+    walk_aligned(&mut r, "AB", OFF, 0);
+    r.reset_combo();
+    walk_aligned(&mut r, "B", OFF, 300);
+    assert_eq!(timers_of(&mut r, 0), (0, 0, 0));
+}
+
+#[test]
+fn song_below_also_plays_the_next_shorter_song() {
+    let beat = |on| {
+        beat_with(
+            on,
+            json!([{ "type": "song_ticks", "ticks": 60 }, { "type": "song_below" }]),
+        )
+    };
+    let mut r = rig_of(vec![beat(ON)], songs_json(), 1);
+    assert_eq!(played(&mut r, "AAAAAB", ON), (0, LONG, LONG));
+    let mut r = rig_of(vec![beat(ON)], songs_json(), 1);
+    assert_eq!(played(&mut r, "AAAB", ON), (LONG, LONG, 0));
+    let mut r = rig_of(vec![beat(ON)], songs_json(), 1);
+    assert_eq!(played(&mut r, "AAB", ON), (LONG, 0, 0));
+    // Off the beat each plays its own alone.
+    let mut r = rig_of(vec![beat(OFF)], songs_json(), 1);
+    assert_eq!(played(&mut r, "AAAAAB", OFF), (0, 0, PLAYED));
+    let mut r = rig_of(vec![beat(OFF)], songs_json(), 1);
+    assert_eq!(played(&mut r, "AAAB", OFF), (0, PLAYED, 0));
+}
+
+#[test]
+fn the_shorter_song_reaches_the_allies_in_range_and_no_other() {
+    let beat = || beat_with(ON, json!([{ "type": "song_below" }]));
+    let mut r = rig_of(vec![beat()], songs_json(), 3);
+    place_at(&mut r, 0, 0);
+    place_at(&mut r, 1, 100);
+    place_at(&mut r, 2, 500);
+    let _ = played(&mut r, "AAAB", ON);
+    assert_eq!(timers_of(&mut r, 1), (PLAYED, PLAYED, 0));
+    assert_eq!(timers_of(&mut r, 2), (0, 0, 0));
+}
+
+#[test]
+fn a_smash_with_no_song_of_its_own_plays_no_song_below() {
+    let beat = || beat_with(ON, json!([{ "type": "song_below" }]));
+    let mut r = rig_of(vec![beat()], songs_json(), 1);
+    walk_aligned(&mut r, "AAAAB", ON, 200);
+    assert_eq!(timers_of(&mut r, 0), (0, 0, 0));
+}
