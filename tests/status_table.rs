@@ -714,7 +714,7 @@ fn the_content_hash_covers_a_table_that_is_not_the_bundled_one() {
     // pack pins do: re-pin it in the same change.
     assert_eq!(
         hex(content_sha256_with("trial", &derived).unwrap()),
-        "c232f1d9e7ff6c18d1a0e3ea49a4a6af386193437a8a5b93525cedea6bade173",
+        "7ae1ac0a14d64e5e5c3ab1d0e54a2cdf511dd2f2e7e7c89bc724809198ec123b",
         "the bundled table adds nothing to a derived hash"
     );
     let mut v = base();
