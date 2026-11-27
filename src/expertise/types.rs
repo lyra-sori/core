@@ -232,7 +232,8 @@ pub enum StyleKind {
         proc_pct: Option<u32>,
         /// The repeat fires only when the swing that queued it ends carrying at least this many
         /// (absent: always): 1 to `MAX_DRAGGED`, and at most the style's drag `cap`; the style must
-        /// name a `drag` at or before the level. Dormant until its rule ships.
+        /// name a `drag` at or before the level (earlier in the path, or earlier in the same level's
+        /// kinds). Dormant until its rule ships.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[schemars(range(min = 1, max = u32::from(crate::limits::MAX_DRAGGED)))]
         min_carried: Option<u32>,

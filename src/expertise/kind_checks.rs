@@ -1338,6 +1338,8 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
     let mut beat_set = false;
     // The most `cap` a drag at or before the level named, and the forms of the path's first one.
     let mut drag_cap: Option<u32> = None;
+    // Whether a drag at or before the point was named at all (its cap may be out of range).
+    let mut drag_named = false;
     let mut first_forms: Option<[bool; DRAG_FORM_KINDS]> = None;
     // The most `cap` an earlier level's mark cap named, once one did.
     let mut mark_cap: Option<u32> = None;
@@ -1418,6 +1420,7 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                         && (1..=u32::from(crate::limits::MAX_DRAGGED)).contains(&n)
                     {
                         match drag_cap {
+                            None if drag_named => {}
                             None => issue(
                                 format!("{path}[{k}].min_carried"),
                                 "the field reads what a drag carries: the style names a drag at \
@@ -1839,6 +1842,7 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                         );
                     }
                     drag_here = true;
+                    drag_named = true;
                     if let Some(earlier) = drag_cap
                         && d.cap < earlier
                     {
@@ -1850,7 +1854,10 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                             ),
                         );
                     }
-                    drag_cap = Some(drag_cap.map_or(d.cap, |e| e.max(d.cap)));
+                    // A cap out of range read its own issue: it is no cap `min_carried` is held to.
+                    if (1..=u32::from(crate::limits::MAX_DRAGGED)).contains(&d.cap) {
+                        drag_cap = Some(drag_cap.map_or(d.cap, |e| e.max(d.cap)));
+                    }
                     let set = drag_form_set(d);
                     match first_forms {
                         Some(first) if first != set => issue(

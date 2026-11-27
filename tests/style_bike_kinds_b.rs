@@ -984,7 +984,7 @@ fn view_of(kinds: Vec<Value>) -> Value {
 #[test]
 fn the_views_show_each_levels_own_naming() {
     let v = view_of(vec![beat(), bonus(50, 0, true)]);
-    assert_eq!(v["max_ticks_pct"], 50);
+    assert_eq!(v["max_ticks_pct"], 50, "{v}");
     assert_eq!(v["on_beat"], true);
     assert!(v.get("ram_pct").is_none(), "{v}");
     let v = view_of(vec![bonus(0, 30, false)]);
@@ -1406,4 +1406,20 @@ fn a_run_naming_the_ride_allocates_as_one_naming_none() {
         "an idle tick allocates nothing: {:?}",
         idle.iter().find(|c| *c != zero)
     );
+}
+
+/// A drag cap out of range reads its own issue only: `min_carried` is not also held to it.
+#[test]
+fn an_out_of_range_drag_cap_raises_no_second_issue_at_min_carried() {
+    for cap in [0, 13] {
+        let issues = issues_of(
+            &alone(vec![drag(cap, &ALL_FORMS, false), repeat(Some(1))]),
+            2,
+        );
+        assert_eq!(
+            issues,
+            vec![(format!("{K0}[0].cap"), format!("1 to 12 (found {cap})"))],
+            "cap {cap}"
+        );
+    }
 }
