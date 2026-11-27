@@ -9,7 +9,7 @@ use super::beat_tests::{PERIOD, accent_kind, beat_kind, setup_of, spin_effect};
 use super::*;
 
 /// Bit 9 of `step_flags`, the step's "ring done" (replaced by the limits constant once it exists).
-const RING_DONE: u16 = 1 << 9;
+const RING_DONE: u16 = crate::limits::STEP_FLAG_RING_DONE;
 const ACCENT_BITS: u16 = (1 << 6) | (1 << 7);
 
 fn kinds_with(effects: Vec<Value>) -> Vec<Value> {
