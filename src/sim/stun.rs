@@ -156,7 +156,8 @@ fn apply_hit(
     let Who::Enemy(i) = target else {
         return;
     };
-    if s.enemies[i].stun_immune > 0 {
+    // A sleeper takes no stun and counts none: the first control wins.
+    if s.enemies[i].stun_immune > 0 || asleep(stage, &s.enemies[i]) {
         return;
     }
     let ticks = ticks.min(s.status_rows[StatusKind::Stun as usize].ticks);
@@ -328,6 +329,7 @@ pub(super) fn flinch(
         || e.control.flinch_immune > 0
         || e.control.knocked_down > 0
         || stunned(&e.statuses)
+        || asleep(stage, e)
         || (stage.has_stagger && e.elite.as_ref().is_some_and(|el| el.stagger.staggered > 0))
     {
         return;
@@ -621,7 +623,7 @@ pub(super) fn land_knock_down(
     let t = &stage.tuning;
     let source = s.players.id(me);
     let e = &mut s.enemies[i];
-    if e.hp == 0 || e.elite.is_some() {
+    if e.hp == 0 || e.elite.is_some() || asleep(stage, e) {
         return;
     }
     let id = e.id;

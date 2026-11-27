@@ -288,7 +288,7 @@ fn act_one<const ONE: bool>(
     }
     // A stunned, flinching, staggered or downed enemy does nothing while it lasts: no movement and
     // no rule. Its cooldowns counted above, so they run on through it.
-    if super::stun::stunned(&a.statuses) || a.control.flinch > 0 {
+    if super::stun::stunned(&a.statuses) || a.control.flinch > 0 || super::stun::asleep(stage, a) {
         return;
     }
     if pause_on
@@ -660,7 +660,10 @@ mod tests {
             reveal(s, up, me, def, events);
             return;
         }
-        if super::super::stun::stunned(&agent(s, me).statuses) || agent(s, me).control.flinch > 0 {
+        if super::super::stun::stunned(&agent(s, me).statuses)
+            || agent(s, me).control.flinch > 0
+            || super::super::stun::asleep(stage, agent(s, me))
+        {
             return;
         }
         {
