@@ -29,7 +29,7 @@
 
 use super::World;
 use crate::expertise::{
-    AccentEffect, BeatEffect, BreakerEffect, BurstEffect, CounterEffect, Expertise,
+    AccentEffect, BeatEffect, BreakerEffect, BurstEffect, CounterEffect, DragEffect, Expertise,
     ExpertiseEffect, ExpertiseOption, GaugeSpend, SetStat, StepGrant, Style, StyleKind,
     TABLE_LEVELS, TempoEffect, TriggerEffect, WeaponExpertise,
 };
@@ -714,12 +714,14 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                 repeat_pct,
                 anchor,
                 proc_pct,
+                min_carried,
             } => StyleKindView::Repeat {
                 step: step.clone(),
                 after_ticks: *after_ticks,
                 repeat_pct: *repeat_pct,
                 anchor: *anchor,
                 proc_pct: *proc_pct,
+                min_carried: *min_carried,
             },
             StyleKind::RepeatBreaksOrbs {
                 chance_pct,
@@ -893,6 +895,14 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                 max_ticks_pct: r.max_ticks_pct,
                 ram_pct: r.ram_pct,
                 on_beat: r.on_beat,
+            },
+            StyleKind::Drag(d) => StyleKindView::Drag {
+                cap: d.cap,
+                forms: d.forms.clone(),
+                drop_down: d
+                    .effects
+                    .iter()
+                    .any(|e| matches!(e, DragEffect::DropDown {})),
             },
             StyleKind::DownBonusPct { pct } => StyleKindView::DownBonusPct { pct: *pct },
             StyleKind::SmashDamagePct { pct } => StyleKindView::SmashDamagePct { pct: *pct },

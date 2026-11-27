@@ -983,7 +983,7 @@ fn view_of(kinds: Vec<Value>) -> Value {
 
 #[test]
 fn the_views_show_each_levels_own_naming() {
-    let v = view_of(vec![bonus(50, 0, true)]);
+    let v = view_of(vec![beat(), bonus(50, 0, true)]);
     assert_eq!(v["max_ticks_pct"], 50);
     assert_eq!(v["on_beat"], true);
     assert!(v.get("ram_pct").is_none(), "{v}");

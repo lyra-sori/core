@@ -37,6 +37,17 @@ fn tags_of<T: schemars::JsonSchema>() -> Vec<String> {
         .collect()
 }
 
+/// The values of a plain string enum (no tag): the `const` of each `oneOf` entry.
+fn values_of<T: schemars::JsonSchema>() -> Vec<String> {
+    let schema = serde_json::to_value(schemars::schema_for!(T)).unwrap();
+    schema["oneOf"]
+        .as_array()
+        .expect("a string enum is a oneOf")
+        .iter()
+        .map(|k| k["const"].as_str().unwrap().to_string())
+        .collect()
+}
+
 /// The once-per-level array of `check_spirit` has a slot for every effect variant.
 #[test]
 fn the_spirit_slots_cover_every_effect() {
@@ -108,7 +119,7 @@ fn the_segment_slots_cover_every_effect() {
 #[test]
 fn the_drag_slots_cover_every_form_and_effect() {
     assert_eq!(
-        tags_of::<super::DragForm>().len(),
+        values_of::<super::DragForm>().len(),
         super::kind_checks::DRAG_FORM_KINDS
     );
     assert_eq!(

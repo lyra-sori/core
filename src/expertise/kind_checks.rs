@@ -2,16 +2,17 @@
 
 use super::{
     Accent, AccentEffect, AreaBonus, Beat, BeatEffect, Breaker, BreakerEffect, BurstEffect,
-    ComboTempo, CounterBonus, CounterEffect, Cull, CullEffect, CullThreshold, Encore, Gauge,
+    ComboTempo, CounterBonus, CounterEffect, Cull, CullEffect, CullThreshold, Drag, Encore, Gauge,
     GaugeSpend, GiantTrigger, KnockdownSteps, MAX_ACCENT_EFFECTS, MAX_BEAT_EFFECTS,
     MAX_BEAT_PERIOD, MAX_COUNTED_PRESSES, MAX_COUNTER_EFFECTS, MAX_CULL_EFFECTS, MAX_CULL_PCT,
-    MAX_CULL_VULNERABLE_TICKS, MAX_GAUGE_SEGMENTS, MAX_HOLD_MOVE_PCT, MAX_KNOCKDOWN_STEPS,
-    MAX_LEVEL_KINDS, MAX_MARK_EFFECTS, MAX_PROC_PCT, MAX_RAM_CAP, MAX_REPEAT_AFTER_TICKS,
-    MAX_RUNE_SURGE_STEPS, MAX_SEGMENT_EFFECTS, MAX_SMASH_REPEATS, MAX_SPIRIT_BLEED_STACKS,
-    MAX_TEMPO_EFFECTS, MAX_TRIGGER_EFFECTS, MAX_VULNERABLE_AFTER_TICKS, MarkCap, MarkEffect,
-    MarkSpread, RideBonus, SegmentBurst, SegmentEffect, SmashRepeat, Spirit, SpiritEffect,
-    StatusApply, StatusApplyOn, StatusTune, StepGroup, StepRef, StoredFinisher, Style, StyleKind,
-    TempoEffect, TriggerEffect, TriggerStart, style_levels,
+    MAX_CULL_VULNERABLE_TICKS, MAX_DRAG_EFFECTS, MAX_DRAG_FORMS, MAX_GAUGE_SEGMENTS,
+    MAX_HOLD_MOVE_PCT, MAX_KNOCKDOWN_STEPS, MAX_LEVEL_KINDS, MAX_MARK_EFFECTS, MAX_PROC_PCT,
+    MAX_RAM_CAP, MAX_REPEAT_AFTER_TICKS, MAX_RUNE_SURGE_STEPS, MAX_SEGMENT_EFFECTS,
+    MAX_SMASH_REPEATS, MAX_SPIRIT_BLEED_STACKS, MAX_TEMPO_EFFECTS, MAX_TRIGGER_EFFECTS,
+    MAX_VULNERABLE_AFTER_TICKS, MarkCap, MarkEffect, MarkSpread, RideBonus, SegmentBurst,
+    SegmentEffect, SmashRepeat, Spirit, SpiritEffect, StatusApply, StatusApplyOn, StatusTune,
+    StepGroup, StepRef, StoredFinisher, Style, StyleKind, TempoEffect, TriggerEffect, TriggerStart,
+    style_levels,
 };
 use crate::event::Press;
 use crate::fixed::Fx;
@@ -159,6 +160,12 @@ pub(super) const BEAT_EFFECT_KINDS: usize = 2;
 /// One slot per `SegmentEffect` variant (a test keeps it equal to the schema's).
 pub(super) const SEGMENT_EFFECT_KINDS: usize = 2;
 
+/// One slot per `DragForm` variant (a test keeps it equal to the schema's).
+pub(super) const DRAG_FORM_KINDS: usize = 3;
+
+/// One slot per `DragEffect` variant (a test keeps it equal to the schema's).
+pub(super) const DRAG_EFFECT_KINDS: usize = 1;
+
 /// One slot per `AccentEffect` variant (a test keeps it equal to the schema's).
 pub(super) const ACCENT_EFFECT_KINDS: usize = 1;
 
@@ -305,6 +312,60 @@ pub(super) fn check_ride_bonus(issue: &mut impl FnMut(String, String), at: &str,
     if r.on_beat && r.max_ticks_pct == 0 {
         issue(format!("{at}.on_beat"), "needs max_ticks_pct".into());
     }
+}
+
+/// The drag's numbers: `cap` 1 to `MAX_DRAGGED`, 1 to `MAX_DRAG_FORMS` forms and 0 to
+/// `MAX_DRAG_EFFECTS` effects, each named once.
+pub(super) fn check_drag(issue: &mut impl FnMut(String, String), at: &str, d: &Drag) {
+    check_range(
+        issue,
+        at,
+        "cap",
+        d.cap,
+        (1, u32::from(crate::limits::MAX_DRAGGED)),
+    );
+    if !(1..=MAX_DRAG_FORMS).contains(&d.forms.len()) {
+        issue(
+            format!("{at}.forms"),
+            format!("1 to {MAX_DRAG_FORMS} forms (found {})", d.forms.len()),
+        );
+    }
+    let mut seen = [false; DRAG_FORM_KINDS];
+    for (f, form) in d.forms.iter().enumerate().take(MAX_DRAG_FORMS) {
+        if std::mem::replace(&mut seen[form.name()], true) {
+            issue(
+                format!("{at}.forms[{f}]"),
+                "the kind already names this form".into(),
+            );
+        }
+    }
+    if d.effects.len() > MAX_DRAG_EFFECTS {
+        issue(
+            format!("{at}.effects"),
+            format!(
+                "0 to {MAX_DRAG_EFFECTS} effects (found {})",
+                d.effects.len()
+            ),
+        );
+    }
+    let mut seen = [false; DRAG_EFFECT_KINDS];
+    for (e, effect) in d.effects.iter().enumerate().take(MAX_DRAG_EFFECTS + 1) {
+        if std::mem::replace(&mut seen[effect.name()], true) {
+            issue(
+                format!("{at}.effects[{e}]"),
+                "the kind already names this effect".into(),
+            );
+        }
+    }
+}
+
+/// The set a drag's forms name, one slot per `DragForm` variant.
+fn drag_form_set(d: &Drag) -> [bool; DRAG_FORM_KINDS] {
+    let mut set = [false; DRAG_FORM_KINDS];
+    for form in d.forms.iter().take(MAX_DRAG_FORMS) {
+        set[form.name()] = true;
+    }
+    set
 }
 
 /// The mark spread's numbers, each in its own range. Its mark cap prerequisite is
@@ -1275,6 +1336,9 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
     // The `segments` of the path's first segment burst: every later naming repeats it.
     let mut first_segments: Option<u32> = None;
     let mut beat_set = false;
+    // The most `cap` a drag at or before the level named, and the forms of the path's first one.
+    let mut drag_cap: Option<u32> = None;
+    let mut first_forms: Option<[bool; DRAG_FORM_KINDS]> = None;
     // The most `cap` an earlier level's mark cap named, once one did.
     let mut mark_cap: Option<u32> = None;
     // The stored finisher's first step and the most slots an earlier level named.
@@ -1312,6 +1376,7 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
         let mut gauge_here = false;
         let mut segment_here = false;
         let mut ride_here = false;
+        let mut drag_here = false;
         let mut beat_here = false;
         let mut accent_here = false;
         let mut stored_here = false;
@@ -1347,7 +1412,26 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                     }
                     smash_set = true;
                 }
-                StyleKind::Repeat { .. } => {}
+                StyleKind::Repeat { min_carried, .. } => {
+                    // A number out of range reads its own issue only (`check.rs`).
+                    if let Some(n) = *min_carried
+                        && (1..=u32::from(crate::limits::MAX_DRAGGED)).contains(&n)
+                    {
+                        match drag_cap {
+                            None => issue(
+                                format!("{path}[{k}].min_carried"),
+                                "the field reads what a drag carries: the style names a drag at \
+                                 or before the level"
+                                    .into(),
+                            ),
+                            Some(cap) if n > cap => issue(
+                                format!("{path}[{k}].min_carried"),
+                                format!("1 to the drag's cap {cap} (found {n})"),
+                            ),
+                            Some(_) => {}
+                        }
+                    }
+                }
                 StyleKind::RepeatBreaksOrbs { .. } => {
                     if orbs_set {
                         issue(
@@ -1747,6 +1831,36 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                         );
                     }
                 }
+                StyleKind::Drag(d) => {
+                    if drag_here {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the level already names a drag".into(),
+                        );
+                    }
+                    drag_here = true;
+                    if let Some(earlier) = drag_cap
+                        && d.cap < earlier
+                    {
+                        issue(
+                            format!("{path}[{k}].cap"),
+                            format!(
+                                "never lower than the earlier level's {earlier} (found {})",
+                                d.cap
+                            ),
+                        );
+                    }
+                    drag_cap = Some(drag_cap.map_or(d.cap, |e| e.max(d.cap)));
+                    let set = drag_form_set(d);
+                    match first_forms {
+                        Some(first) if first != set => issue(
+                            format!("{path}[{k}].forms"),
+                            "the path's forms are the first naming's".into(),
+                        ),
+                        Some(_) => {}
+                        None => first_forms = Some(set),
+                    }
+                }
                 StyleKind::Cull(c) => {
                     if cull_here {
                         issue(
@@ -1910,11 +2024,13 @@ pub enum DormantName {
     SegmentBurst,
     WeaponRide,
     RideKind,
+    Drag,
+    RepeatMinCarried,
 }
 
 impl DormantName {
     /// Every name, in the order of `tag`.
-    pub const ALL: [DormantName; 29] = [
+    pub const ALL: [DormantName; 31] = [
         DormantName::StatusApply,
         DormantName::StatusTune,
         DormantName::Beat,
@@ -1944,6 +2060,8 @@ impl DormantName {
         DormantName::SegmentBurst,
         DormantName::WeaponRide,
         DormantName::RideKind,
+        DormantName::Drag,
+        DormantName::RepeatMinCarried,
     ];
 
     /// The name as a guard test lists it: the kind, then `.` and the effect or field.
@@ -1978,6 +2096,8 @@ impl DormantName {
             DormantName::SegmentBurst => "segment_burst",
             DormantName::WeaponRide => "weapon.ride",
             DormantName::RideKind => "ride",
+            DormantName::Drag => "drag",
+            DormantName::RepeatMinCarried => "repeat.min_carried",
         }
     }
 
@@ -2019,6 +2139,8 @@ impl DormantName {
             DormantName::SegmentBurst => false,
             DormantName::WeaponRide => false,
             DormantName::RideKind => false,
+            DormantName::Drag => false,
+            DormantName::RepeatMinCarried => false,
         }
     }
 
@@ -2054,6 +2176,8 @@ impl DormantName {
             DormantName::SegmentBurst => "the kind segment_burst is not built yet",
             DormantName::WeaponRide => "the field ride is not built yet",
             DormantName::RideKind => "the kind ride is not built yet",
+            DormantName::Drag => "the kind drag is not built yet",
+            DormantName::RepeatMinCarried => "the field min_carried is not built yet",
         }
     }
 
@@ -2150,6 +2274,13 @@ impl DormantName {
             // The effects `sweep_refund` and `full_burst` ship with the kind: one name.
             StyleKind::SegmentBurst(_) => found.push((DormantName::SegmentBurst, String::new())),
             StyleKind::Ride(_) => found.push((DormantName::RideKind, String::new())),
+            // The effect `drop_down` ships with the kind: one name.
+            StyleKind::Drag(_) => found.push((DormantName::Drag, String::new())),
+            StyleKind::Repeat { min_carried, .. } => {
+                if min_carried.is_some() {
+                    found.push((DormantName::RepeatMinCarried, ".min_carried".into()));
+                }
+            }
             StyleKind::GiantTrigger(t) => {
                 for (i, effect) in t.effects.iter().enumerate() {
                     let name = match effect {
@@ -2182,7 +2313,6 @@ impl DormantName {
                 }
             }
             StyleKind::ReplaceStep { .. }
-            | StyleKind::Repeat { .. }
             | StyleKind::RepeatBreaksOrbs { .. }
             | StyleKind::RepeatBleed { .. }
             | StyleKind::ProcFactor { .. }
