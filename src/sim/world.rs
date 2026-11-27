@@ -335,7 +335,8 @@ pub(crate) struct World {
     pub status_table: StatusTable,
     /// The table holds a content row and this run can put one on a foe (a style's status or mark
     /// kind, an `apply_row` smash on the weapon or a granted copy): the pulse pass and a hit's row
-    /// lookups run only then. A new path that applies a row extends the rule in `World::compile`.
+    /// lookups run only then. A new path that applies a row extends the rule in `World::compile`. The
+    /// death queue and the spread read the table unflagged: they act on a slot a foe already holds.
     pub has_status_table: bool,
     /// The area bonus each of those copies has (the `area_bonus` kinds along the style's own level
     /// and the path levels taken, folded), at the same index; empty when no style names one.

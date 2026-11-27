@@ -127,7 +127,6 @@ fn a_bundled_weapon_gates_the_pass_on_what_its_content_names() {
             .any(|t| json.contains(&format!("\"type\":\"{t}\"")))
     };
     let mut ids = 0;
-    let mut on = Vec::new();
     for entry in content.weapons().list() {
         let id = &entry.id;
         let oracle = named(serde_json::to_string(&entry.trees[0]).unwrap())
@@ -146,20 +145,17 @@ fn a_bundled_weapon_gates_the_pass_on_what_its_content_names() {
         };
         assert_eq!(world.has_status_table, oracle, "{id}");
         ids += 1;
-        if oracle {
-            on.push(id.as_str().to_owned());
-        }
     }
     let registered = crate::registry::ENTRIES
         .iter()
         .filter(|e| e.kind == crate::registry::Kind::Weapon)
         .count();
-    assert_eq!((ids, registered), (6, 6), "every registered weapon ran");
-    assert_eq!(
-        on,
-        Vec::<String>::new(),
-        "no bundled weapon applies a row yet"
-    );
+    assert_eq!(ids, registered, "every registered weapon ran");
+    assert!(ids > 0, "the loop ran");
+    // The oracle reads compact serde JSON: pin that it sees a tag, so it cannot go vacuous.
+    assert!(named(
+        serde_json::to_string(&json!({ "type": "mark_cap" })).unwrap()
+    ));
 }
 
 // ---- Guard: every applier turns the gate on ----
