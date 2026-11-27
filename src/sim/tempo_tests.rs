@@ -362,7 +362,13 @@ fn a_smash_ends_the_stacks_unless_they_are_full_and_kept() {
     r.run_step(false);
     r.set_tempo(0, 3);
     let (len, ev) = r.run_step(true);
-    assert_eq!(len, faster(smash_plain, 12), "the stacks held at the press");
+    // `smash_plain` counts the press tick, the engine rounds the step's own ticks (`faster_ticks`,
+    // 60 ticks at +12% is 54), then the press tick is added: 54 + 1, where `faster(61, 12)` is 54.
+    assert_eq!(
+        len,
+        faster(smash_plain - 1, 12) + 1,
+        "the stacks held at the press"
+    );
     assert_eq!(r.tempo(0), 0);
     assert_eq!(count(&ev, "TempoLost"), 1);
     assert_eq!(count(&ev, "TempoRaised"), 0, "a smash's hits add none");

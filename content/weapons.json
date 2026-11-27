@@ -13,7 +13,7 @@
                   "inline": [
                     {
                       "kind": "wind_up",
-                      "ticks": 6
+                      "ticks": 9
                     },
                     {
                       "hit_box": {
@@ -25,12 +25,12 @@
                         "type": "circle"
                       },
                       "kind": "active",
-                      "ticks": 4,
+                      "ticks": 6,
                       "type": "strike"
                     },
                     {
                       "kind": "recovery",
-                      "ticks": 14
+                      "ticks": 21
                     }
                   ]
                 },
@@ -40,7 +40,7 @@
                       "inline": [
                         {
                           "kind": "wind_up",
-                          "ticks": 6
+                          "ticks": 9
                         },
                         {
                           "hit_box": {
@@ -52,12 +52,12 @@
                             "type": "circle"
                           },
                           "kind": "active",
-                          "ticks": 5,
+                          "ticks": 8,
                           "type": "strike"
                         },
                         {
                           "kind": "recovery",
-                          "ticks": 14
+                          "ticks": 21
                         }
                       ]
                     },
@@ -67,7 +67,7 @@
                           "inline": [
                             {
                               "kind": "wind_up",
-                              "ticks": 8
+                              "ticks": 12
                             },
                             {
                               "hit_box": {
@@ -79,12 +79,12 @@
                                 "type": "circle"
                               },
                               "kind": "active",
-                              "ticks": 6,
+                              "ticks": 9,
                               "type": "strike"
                             },
                             {
                               "kind": "recovery",
-                              "ticks": 20
+                              "ticks": 30
                             }
                           ]
                         },
@@ -94,7 +94,7 @@
                               "inline": [
                                 {
                                   "kind": "wind_up",
-                                  "ticks": 8
+                                  "ticks": 12
                                 },
                                 {
                                   "hit_box": {
@@ -106,12 +106,12 @@
                                     "type": "circle"
                                   },
                                   "kind": "active",
-                                  "ticks": 6,
+                                  "ticks": 9,
                                   "type": "strike"
                                 },
                                 {
                                   "kind": "recovery",
-                                  "ticks": 20
+                                  "ticks": 30
                                 }
                               ]
                             },
@@ -121,7 +121,7 @@
                                   "inline": [
                                     {
                                       "kind": "wind_up",
-                                      "ticks": 10
+                                      "ticks": 15
                                     },
                                     {
                                       "hit_box": {
@@ -133,12 +133,12 @@
                                         "type": "circle"
                                       },
                                       "kind": "active",
-                                      "ticks": 6,
+                                      "ticks": 9,
                                       "type": "strike"
                                     },
                                     {
                                       "kind": "recovery",
-                                      "ticks": 24
+                                      "ticks": 36
                                     }
                                   ]
                                 },
@@ -149,7 +149,7 @@
                                         {
                                           "kind": "wind_up",
                                           "move_pct": 50,
-                                          "ticks": 22
+                                          "ticks": 33
                                         },
                                         {
                                           "damage": 16000,
@@ -163,13 +163,13 @@
                                           },
                                           "kind": "active",
                                           "move_pct": 50,
-                                          "ticks": 6,
+                                          "ticks": 9,
                                           "type": "strike"
                                         },
                                         {
                                           "kind": "recovery",
                                           "move_pct": 50,
-                                          "ticks": 30
+                                          "ticks": 45
                                         }
                                       ]
                                     }
@@ -182,7 +182,7 @@
                                     {
                                       "kind": "wind_up",
                                       "move_pct": 50,
-                                      "ticks": 18
+                                      "ticks": 27
                                     },
                                     {
                                       "damage": 12000,
@@ -196,13 +196,13 @@
                                       },
                                       "kind": "active",
                                       "move_pct": 50,
-                                      "ticks": 5,
+                                      "ticks": 8,
                                       "type": "strike"
                                     },
                                     {
                                       "kind": "recovery",
                                       "move_pct": 50,
-                                      "ticks": 28
+                                      "ticks": 42
                                     }
                                   ]
                                 }
@@ -215,7 +215,7 @@
                                 {
                                   "kind": "wind_up",
                                   "move_pct": 50,
-                                  "ticks": 16
+                                  "ticks": 24
                                 },
                                 {
                                   "damage": 10000,
@@ -229,13 +229,13 @@
                                   },
                                   "kind": "active",
                                   "move_pct": 50,
-                                  "ticks": 5,
+                                  "ticks": 8,
                                   "type": "strike"
                                 },
                                 {
                                   "kind": "recovery",
                                   "move_pct": 50,
-                                  "ticks": 26
+                                  "ticks": 39
                                 }
                               ]
                             }
@@ -248,7 +248,7 @@
                             {
                               "kind": "wind_up",
                               "move_pct": 50,
-                              "ticks": 12
+                              "ticks": 18
                             },
                             {
                               "damage": 10000,
@@ -263,13 +263,13 @@
                               },
                               "kind": "active",
                               "move_pct": 50,
-                              "ticks": 4,
+                              "ticks": 6,
                               "type": "strike"
                             },
                             {
                               "kind": "recovery",
                               "move_pct": 50,
-                              "ticks": 22
+                              "ticks": 33
                             }
                           ]
                         }
@@ -282,7 +282,7 @@
                         {
                           "kind": "wind_up",
                           "move_pct": 50,
-                          "ticks": 14
+                          "ticks": 21
                         },
                         {
                           "hit_box": {
@@ -296,13 +296,13 @@
                           },
                           "kind": "active",
                           "move_pct": 50,
-                          "ticks": 4,
+                          "ticks": 6,
                           "type": "strike"
                         },
                         {
                           "kind": "recovery",
                           "move_pct": 50,
-                          "ticks": 22
+                          "ticks": 33
                         }
                       ]
                     }
@@ -311,10 +311,32 @@
               },
               "smash": {
                 "attack": {
-                  "preset": {
-                    "args": [],
-                    "id": "slam"
-                  }
+                  "inline": [
+                    {
+                      "kind": "wind_up",
+                      "move_pct": 50,
+                      "ticks": 18
+                    },
+                    {
+                      "hit_box": {
+                        "offset": {
+                          "forward": 0,
+                          "right": 0
+                        },
+                        "radius": 10240,
+                        "type": "circle"
+                      },
+                      "kind": "active",
+                      "move_pct": 50,
+                      "ticks": 6,
+                      "type": "strike"
+                    },
+                    {
+                      "kind": "recovery",
+                      "move_pct": 50,
+                      "ticks": 30
+                    }
+                  ]
                 }
               }
             },
@@ -324,7 +346,7 @@
                   "inline": [
                     {
                       "kind": "wind_up",
-                      "ticks": 2
+                      "ticks": 3
                     },
                     {
                       "hit_box": {
@@ -336,22 +358,44 @@
                         "type": "circle"
                       },
                       "kind": "active",
-                      "ticks": 3,
+                      "ticks": 5,
                       "type": "strike"
                     },
                     {
                       "kind": "recovery",
-                      "ticks": 8
+                      "ticks": 12
                     }
                   ]
                 }
               },
               "smash": {
                 "attack": {
-                  "preset": {
-                    "args": [],
-                    "id": "slam"
-                  }
+                  "inline": [
+                    {
+                      "kind": "wind_up",
+                      "move_pct": 50,
+                      "ticks": 18
+                    },
+                    {
+                      "hit_box": {
+                        "offset": {
+                          "forward": 0,
+                          "right": 0
+                        },
+                        "radius": 10240,
+                        "type": "circle"
+                      },
+                      "kind": "active",
+                      "move_pct": 50,
+                      "ticks": 6,
+                      "type": "strike"
+                    },
+                    {
+                      "kind": "recovery",
+                      "move_pct": 50,
+                      "ticks": 30
+                    }
+                  ]
                 }
               }
             },

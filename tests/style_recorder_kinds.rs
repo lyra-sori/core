@@ -956,7 +956,7 @@ fn the_release_of_a_stored_aaaaab_allocates_nothing() {
                 ..Input::default()
             },
         );
-        for _ in 0..20 {
+        for _ in 0..30 {
             step(&mut e, Input::default());
         }
     }

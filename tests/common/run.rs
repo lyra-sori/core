@@ -78,7 +78,7 @@ pub const HAMMER_MOMENTUM_BOT_SEED: u64 = 1;
 /// (world 1..=20, bot 1..=20) that `search_corpus_run_seeds` finds to keep the promise of the case.
 pub const HAMMER_BREAKER_SEED: u64 = 1;
 /// The building bot's seed of the `hammer_breaker` run case.
-pub const HAMMER_BREAKER_BOT_SEED: u64 = 6;
+pub const HAMMER_BREAKER_BOT_SEED: u64 = 3;
 
 /// How long the three Yo-Yo run cases run: 4 minutes, as the Hammer's.
 pub const YOYO_TICKS: u32 = 14_400;
@@ -202,6 +202,18 @@ pub fn run_script(tick: u32) -> Input {
         smash: c == 44 || c == 52,
         skill: c == 30,
         ..Input::default()
+    }
+}
+
+/// `run_script` at the Hammer's x1.5 tempo: a 90-tick cycle, `main` on its ticks 0, 12 and 24, the
+/// third press held to tick 60 in every other cycle, `smash` on 66 and 78; the skill as `run_script`.
+pub fn hammer_script(tick: u32) -> Input {
+    let c = tick % 90;
+    let holding = (tick / 90) % 2 == 1 && (24..60).contains(&c);
+    Input {
+        main: matches!(c, 0 | 12 | 24) || holding,
+        smash: c == 66 || c == 78,
+        ..run_script(tick)
     }
 }
 

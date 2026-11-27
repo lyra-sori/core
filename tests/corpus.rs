@@ -1608,7 +1608,13 @@ pub(crate) fn equipment_run_definition(name: &str, seed: u64, bot_seed: u64) -> 
                 unlocked_styles: Some(vec![style.into()]),
                 ..limited
             });
-            let commands = play_equipment_run_from(&setup, HAMMER_TICKS, &bot);
+            let commands = play_equipment_run_with(
+                &setup,
+                bundled,
+                HAMMER_TICKS,
+                crate::zone_bot::hammer_run_input,
+                &bot,
+            );
             (case, setup, None, commands)
         }
         "hammer_breaker" => {
