@@ -461,3 +461,283 @@ fn a_ring_kill_is_credited_and_gives_no_tempo() {
     play_step(&mut p);
     assert_eq!(spin_stacks, p.tempo_raised(), "the ring adds no stack");
 }
+
+// ---- Tests that close the review's gaps ----
+
+/// The log tick of the first player `Hit` from `from` on.
+fn first_hit_tick(r: &mut Rig, from: usize) -> usize {
+    let player = r.player_id();
+    r.log[from..]
+        .iter()
+        .find_map(|(t, e)| match e {
+            DomainEvent::Hit {
+                source,
+                repeat: false,
+                ..
+            } if *source == player => Some(*t as usize),
+            _ => None,
+        })
+        .expect("a landed hit")
+}
+
+/// R1 and R12: `step_flags` is exactly bits 6, 7 and 9 on the tick of the first landed hit and the
+/// tick after (the ring and its bit land in the hit's own tick).
+#[test]
+fn the_flags_are_exactly_704_from_the_first_hit() {
+    let mut r = accent_rig(kinds_with(vec![spin_effect()]), &[10, -30]);
+    let from = play_step(&mut r);
+    let t = first_hit_tick(&mut r, from);
+    assert_eq!(r.flags[t - 2] & RING_DONE, 0, "clear the tick before");
+    assert_eq!(r.flags[t - 1], 704, "on the tick of the hit");
+    assert_eq!(r.flags[t], 704, "and the tick after");
+}
+
+/// R8: the real ring at hit damage 1, 99, 100 and 101 and 50% deals 1, 49, 50, 50 to each foe in
+/// range, in order.
+#[test]
+fn the_ring_function_deals_the_truncated_percent_with_a_floor_of_one() {
+    for (d, want) in [(1, 1), (99, 49), (100, 50), (101, 50)] {
+        let mut r = accent_rig(kinds_with(vec![spin_effect()]), &[10, -30]);
+        let (a, b) = (r.foes[0], r.foes[1]);
+        let mut events = Vec::new();
+        {
+            let Run::V2 { world, state } = r.e.run_mut() else {
+                panic!("the live rules");
+            };
+            crate::sim::player::spin_ring(world, state, ME, d, &mut events);
+        }
+        let dealt: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                DomainEvent::Hit { target, damage, .. } => Some((*target, *damage)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(dealt, vec![(a, want), (b, want)], "hit damage {d}");
+    }
+}
+
+/// R8: a swing of zero damage rings nothing and leaves bit 9 clear.
+#[test]
+fn a_swing_of_no_damage_rings_nothing() {
+    let mut r = accent_rig(kinds_with(vec![spin_effect()]), &[10, -30]);
+    {
+        let Run::V2 { world, .. } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        std::sync::Arc::make_mut(world).stage.player.atk = 0;
+    }
+    let from = play_step(&mut r);
+    let h = hits(&mut r, from);
+    assert!(h.iter().all(|x| x.1 == 0), "the swing deals nothing: {h:?}");
+    assert!(r.flags.iter().all(|f| f & RING_DONE == 0));
+}
+
+/// R7: the only target at 0 hit points is no landed hit: no ring, bit 9 clear.
+#[test]
+fn the_only_target_at_zero_hit_points_starts_no_ring() {
+    let mut r = accent_rig(kinds_with(vec![spin_effect()]), &[10]);
+    r.hps = vec![0];
+    let from = play_step(&mut r);
+    assert!(hits(&mut r, from).is_empty());
+    assert!(r.flags.iter().all(|f| f & RING_DONE == 0));
+}
+
+/// R2: a swing that finds nobody rings nothing, and a foe that steps into reach while the step's
+/// box is still active gets the swing and then the ring: the step rings on a later landing.
+#[test]
+fn a_foe_arriving_after_a_miss_gets_the_ring_on_the_later_landing() {
+    let mut late = None;
+    for wait in 1..30u32 {
+        let mut r = accent_rig(kinds_with(vec![spin_effect()]), &[FAR]);
+        let from = r.press_at(PERIOD, 0, false);
+        for _ in 0..wait {
+            r.tick(Input::default());
+        }
+        assert!(
+            r.flags.iter().all(|f| f & RING_DONE == 0),
+            "no ring while nothing is hit (waited {wait})"
+        );
+        r.at = vec![10];
+        r.idle(40);
+        let h = hits(&mut r, from);
+        if !h.is_empty() {
+            late = Some((wait, h, r.foes[0]));
+            break;
+        }
+    }
+    let (wait, h, foe) = late.expect("some wait finds the foe while the box is active");
+    assert_eq!(h, vec![(foe, LANDED), (foe, RING)], "after waiting {wait}");
+}
+
+/// R7: when the owner is absent from the run a swing's landing rings nothing. Player 1 presses the
+/// accent step; the control run keeps it and rings, the other has it leave at once.
+#[test]
+fn a_player_who_has_left_rings_nothing() {
+    let play = |leaves: bool| {
+        let setup = setup_of(kinds_with(vec![spin_effect()]));
+        let mut r = rig_party(&setup, 2, 2);
+        r.lead = 1;
+        r.at = vec![10, -30];
+        r.idle(200);
+        st(&mut r.e).players[slot(1)].combat.accent_count = 1;
+        r.align_for(PERIOD, 0);
+        let from = r.log.len();
+        r.tick_who(&[1], press(false));
+        if leaves {
+            r.e.leave(slot(1)).expect("player 1 leaves");
+            r.lead = 0;
+        }
+        for _ in 0..40 {
+            r.tick(Input::default());
+        }
+        r.log[from..]
+            .iter()
+            .filter(|(_, e)| {
+                matches!(
+                    e,
+                    DomainEvent::Hit {
+                        damage_type: Some(crate::attack::DamageType::Strike),
+                        ..
+                    }
+                )
+            })
+            .count()
+    };
+    assert_eq!(play(false), 2, "the control rings both foes");
+    assert_eq!(play(true), 0, "no ring after the owner left");
+}
+
+/// A boss rig with one regular foe 30 px behind the player, the way `boss_rig` keeps the boss.
+fn boss_and_foe(shield: u32, parts: usize, stagger: u16) -> (Rig, EntityId) {
+    let kinds = kinds_with(vec![spin_effect()]);
+    let model = st(&mut rig(&setup_of(kinds.clone()), 1).e).enemies[0].clone();
+    let mut r = boss_rig(&setup_of(kinds), 24, parts, stagger, shield);
+    r.idle(200);
+    r.reset_combo();
+    let s = st(&mut r.e);
+    s.players[ME].combat.accent_count = 1;
+    let mut foe = model;
+    foe.id = EntityId(s.next_id);
+    s.next_id += 1;
+    foe.hp = BIG;
+    foe.max_hp = BIG;
+    foe.defence = 0;
+    let id = foe.id;
+    s.enemies.push(foe);
+    r.foes.push(id);
+    r.at.push(-30);
+    (r, id)
+}
+
+fn boss_id(r: &mut Rig) -> EntityId {
+    st(&mut r.e).boss.as_ref().expect("a boss").id
+}
+
+/// R4: a foe 30 px behind takes the ring alongside the boss: the swing on the boss, then the ring
+/// over the boss and the foe.
+#[test]
+fn a_foe_behind_takes_the_ring_with_the_boss() {
+    let (mut r, foe) = boss_and_foe(0, 0, 0);
+    let boss = boss_id(&mut r);
+    let from = play_step(&mut r);
+    let h = hits(&mut r, from);
+    assert_eq!(h.len(), 3, "{h:?}");
+    assert_eq!((h[0].0, h[1].0, h[2].0), (boss, boss, foe));
+    // The swing's own damage is 1,392; the boss takes 1,113 of it and 556 of the ring (its own
+    // match-up and defence through `damage`), the foe the plain 696.
+    assert_eq!((h[0].1, h[1].1, h[2].1), (1_113, 556, RING));
+}
+
+/// R4: a staggered boss takes the swing and the ring like any other (the ring skips only an
+/// invulnerable or dead boss).
+#[test]
+fn a_staggered_boss_takes_the_ring() {
+    let (mut r, _) = boss_and_foe(0, 0, 100);
+    let boss = boss_id(&mut r);
+    let from = play_step(&mut r);
+    let h = hits(&mut r, from);
+    assert_eq!(h.iter().filter(|x| x.0 == boss).count(), 2, "{h:?}");
+}
+
+/// R4: an invulnerable boss and its parts take neither the swing nor the ring; the foe behind is
+/// not a landed hit, so nothing rings.
+#[test]
+fn an_invulnerable_boss_shields_its_parts_and_rings_nothing() {
+    let (mut r, _) = boss_and_foe(1_000, 2, 0);
+    let from = play_step(&mut r);
+    assert!(hits(&mut r, from).is_empty());
+    assert!(r.flags.iter().all(|f| f & RING_DONE == 0));
+}
+
+/// R4: an invulnerable boss does not take a ring another foe's hit starts, and nor do its parts.
+#[test]
+fn a_ring_started_elsewhere_skips_an_invulnerable_boss_and_its_parts() {
+    let (mut r, foe) = boss_and_foe(1_000, 2, 0);
+    // Only the foe is in reach of the swing: stand it ahead and the boss behind.
+    r.boss = None;
+    {
+        let s = st(&mut r.e);
+        let b = s.boss.as_mut().expect("a boss");
+        b.invulnerable = 1_000;
+        b.hp = BIG;
+    }
+    r.at = vec![10];
+    r.foes = vec![foe];
+    let from = play_step(&mut r);
+    let h = hits(&mut r, from);
+    assert_eq!(h, vec![(foe, LANDED), (foe, RING)]);
+}
+
+/// R4: a boss at 0 hit points is skipped.
+#[test]
+fn a_dead_boss_takes_nothing() {
+    let (mut r, foe) = boss_and_foe(0, 0, 0);
+    r.boss = None;
+    let boss = boss_id(&mut r);
+    st(&mut r.e).boss.as_mut().expect("a boss").hp = 0;
+    r.at = vec![10];
+    r.foes = vec![foe];
+    let from = play_step(&mut r);
+    let h = hits(&mut r, from);
+    assert!(h.iter().all(|x| x.0 != boss), "{h:?}");
+    assert_eq!(h, vec![(foe, LANDED), (foe, RING)]);
+}
+
+/// R5: the boss body and two parts inside the ring: the ring goes body, then parts by index, each
+/// once, before the swing's own hits on the parts.
+#[test]
+fn the_ring_goes_body_then_parts_by_index_each_once() {
+    let mut r = boss_rig(&setup_of(kinds_with(vec![spin_effect()])), 24, 2, 0, 0);
+    r.idle(200);
+    r.reset_combo();
+    st(&mut r.e).players[ME].combat.accent_count = 1;
+    let boss = boss_id(&mut r);
+    let parts: Vec<EntityId> = st(&mut r.e)
+        .boss
+        .as_ref()
+        .expect("a boss")
+        .parts
+        .iter()
+        .map(|p| p.id)
+        .collect();
+    let from = play_step(&mut r);
+    let h = hits(&mut r, from);
+    let order: Vec<EntityId> = h.iter().map(|x| x.0).collect();
+    assert_eq!(
+        order,
+        vec![boss, boss, parts[0], parts[1], parts[0], parts[1]],
+        "swing on the body, the ring over body and parts, then the swing's hits on the parts"
+    );
+    assert_eq!(
+        (h[1].1, h[2].1, h[3].1),
+        (556, RING, RING),
+        "body, then the parts"
+    );
+}
+
+/// R6: the grant's 48 px reaches this far behind (the foe's own radius adds), pinned.
+#[test]
+fn the_reach_of_48_px_is_pinned() {
+    assert_eq!(ring_reach(&ring_of_radius(48)), 62);
+}
