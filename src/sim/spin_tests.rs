@@ -228,7 +228,7 @@ fn a_savepoint_on_the_rings_step_restores_the_same_run() {
 /// F2: the mask refuses what lies above it and takes every bit below.
 #[test]
 fn a_step_flags_value_above_the_mask_is_refused() {
-    assert_eq!(crate::limits::MAX_STEP_FLAGS, 1023);
+    assert_eq!(crate::limits::MAX_STEP_FLAGS, 2047);
     let r = accent_rig(kinds_with(vec![spin_effect()]), &[10]);
     let setup = setup_of(kinds_with(vec![spin_effect()]));
     let decode = |flags: u16| {
@@ -248,8 +248,8 @@ fn a_step_flags_value_above_the_mask_is_refused() {
         crate::savepoint::decode_state(&bytes, &fresh).map(|_| ())
     };
     drop(r);
-    assert!(decode(1023).is_ok());
-    let err = decode(1024).expect_err("bit 10 is past the mask");
+    assert!(decode(2047).is_ok());
+    let err = decode(2048).expect_err("bit 11 is past the mask");
     assert!(
         format!("{err:?}").contains("step_flags past its mask"),
         "{err:?}"

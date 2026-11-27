@@ -959,11 +959,11 @@ fn the_player_combat_fields_are_bounded_at_decode() {
     refused(&|c| c.encore_ready += 1);
     refused(&|c| c.encore_ready = 255);
     // A mask, not a cap: any bit outside `MAX_STEP_FLAGS` is refused, a valid bit beside it too.
-    assert_eq!(MAX_STEP_FLAGS, 1023);
-    for bad in [1024u16, 1 << 10, 1025, 0x8000, 0xFFFF] {
+    assert_eq!(MAX_STEP_FLAGS, 2047);
+    for bad in [2048u16, 1 << 11, 2049, 0x8000, 0xFFFF] {
         refused(&|c| c.step_flags = bad);
     }
-    for ok in 0..=1023u16 {
+    for ok in 0..=2047u16 {
         let mut c = at_cap;
         c.step_flags = ok;
         round_trip(&c);
