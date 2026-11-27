@@ -686,3 +686,105 @@ fn a_level_with_no_kinds_prints_as_the_base_does() {
     assert_eq!(view_text(vec![]), "[]");
     assert_eq!(view_of(vec![]), json!([]));
 }
+
+// ---- Allocations ----
+
+/// The Hammer run of `style_grants::build` with the expertise given.
+fn engine_with(expertise: Expertise) -> stella_rain_core::engine::Engine {
+    use crate::common::equip::{Parts, equipped_in};
+    use crate::common::*;
+    let far = START_Y - 90_000;
+    let mut w = wave(
+        1,
+        1,
+        0,
+        enemy(1_000_000, hold(START_X, far), json!([])),
+        START_X,
+        far,
+    );
+    w["expertise"] = json!({ "hit": 0, "kill": 10 });
+    let mut stage = armed(
+        stage_full(18_000, Some(far_boss()), vec![w], vec![]),
+        json!({ "preset": { "id": "giant_hammer" } }),
+    );
+    stage.sim_version = 2;
+    let parts = Parts {
+        expertise: Some(expertise),
+        expertise_points: 550,
+        ..Parts::default()
+    };
+    let file = json!({ "rarities": crate::common::rarities(), "rewards": [
+        { "id": "reach", "rarity": "common", "effect": "range_pct", "amount": 30, "limit": 2 }
+    ] });
+    let mut e = equipped_in(&stage, file, parts, &[], 1);
+    e.step(&[idle(), Default::default(), Default::default()]);
+    e
+}
+
+/// A tick after load of a run whose style names the Bike's gauge half at every level allocates and
+/// frees as the same run naming none on every tick, and an idle tick nothing (T1b): no fold is
+/// read per tick.
+#[test]
+fn a_run_naming_the_bikes_gauge_half_allocates_as_one_naming_none() {
+    use stella_rain_core::id::PlayerIdx;
+    use stella_rain_core::input::{EquipAction, Input};
+    let run = |levels: [Vec<Value>; 4]| {
+        let mut e = engine_with(hammer_expertise(levels));
+        e.act(PlayerIdx::SOLO, EquipAction::TreePick { option: 0 })
+            .expect("a pick");
+        let mut seen = Vec::new();
+        let mut hashes = Vec::new();
+        let mut tick = |e: &mut stella_rain_core::engine::Engine, input: Input| {
+            let counts = crate::alloc::counted3(|| {
+                e.step(&[input, Input::default(), Input::default()]);
+            });
+            seen.push(format!("{counts:?}"));
+            hashes.push(e.state_hash());
+        };
+        for _ in 0..80 {
+            tick(&mut e, Input::default());
+        }
+        for _ in 0..4 {
+            tick(
+                &mut e,
+                Input {
+                    main: true,
+                    ..Input::default()
+                },
+            );
+            for _ in 0..20 {
+                tick(&mut e, Input::default());
+            }
+            tick(
+                &mut e,
+                Input {
+                    smash: true,
+                    ..Input::default()
+                },
+            );
+            for _ in 0..30 {
+                tick(&mut e, Input::default());
+            }
+        }
+        for _ in 0..120 {
+            tick(&mut e, Input::default());
+        }
+        (seen, hashes)
+    };
+    let none = run([vec![gauge(0, 0)], vec![], vec![], vec![]]);
+    let zero = "Allocs { allocs: 0, reallocs: 0, frees: 0 }";
+    let named = run([
+        vec![gauge(1, 5), burst(5, vec![])],
+        vec![gauge(2, 5)],
+        vec![burst(5, vec![refund(1)])],
+        vec![burst(5, vec![full_burst()])],
+    ]);
+    assert_eq!(named.1, none.1, "the same hash every tick");
+    assert_eq!(named.0, none.0, "the same allocations every tick");
+    let idle = &named.0[named.0.len() - 120..];
+    assert!(
+        idle.iter().all(|c| c == zero),
+        "an idle tick allocates nothing: {:?}",
+        idle.iter().find(|c| *c != zero)
+    );
+}

@@ -258,3 +258,169 @@ fn a_run_naming_no_burst_has_no_segments_and_a_gauge_without_a_ram_fill() {
     let g = world.gauge_of(state, ME).expect("a gauge");
     assert_eq!((g.per_ram_hit, g.ram_cap), (0, 0));
 }
+
+// ---- No outcome moves ----
+
+/// A gauge that part-fills (20 a step, cap 20) with the ram fill given, and a full-gauge attack
+/// that hits.
+fn part_gauge(ram: Option<(u32, u32)>) -> Value {
+    let mut g = json!({ "type": "gauge", "max": 100, "per_step": 20, "step_cap": 100,
+        "spend": { "type": "full_smash", "attack": { "inline": [
+            { "kind": "wind_up", "ticks": 1 },
+            { "kind": "active", "ticks": 2, "type": "slash", "damage": 9000,
+              "hit_box": { "type": "circle", "radius": 12000,
+                           "offset": { "forward": 0, "right": 0 } } },
+            { "kind": "recovery", "ticks": 6 }] } } });
+    if let Some((hit, cap)) = ram {
+        g["per_ram_hit"] = json!(hit);
+        g["ram_cap"] = json!(cap);
+    }
+    g
+}
+
+struct Played {
+    log: Vec<(u32, DomainEvent)>,
+    hashes: Vec<u64>,
+    hash: u64,
+    rng: String,
+    /// The gauge after each script part.
+    gauges: Vec<u32>,
+    gauge_spent: usize,
+    hits: usize,
+    taken: usize,
+}
+
+/// `taken` places of the style's path are taken. AA (the gauge holds 40), B below full, AAA (the gauge is full), a hit taken, then B: the
+/// full-gauge attack plays.
+fn play(setup: &Setup, taken: usize) -> Played {
+    let mut r = rig(setup, 2);
+    places(&mut r, taken);
+    // The saved path names a choice each level lists: the one the setup gives, the first.
+    for i in 0..st(&mut r.e).players.len() {
+        let me = slot(u8::try_from(i).unwrap());
+        if let Some(g) = st(&mut r.e).players.career_mut(me).expertise.as_mut() {
+            g.path = vec![0; taken].into_iter().collect();
+        }
+    }
+    let mut hashes = Vec::new();
+    let mut gauges = Vec::new();
+    for (i, (path, tail)) in [("AA", 60), ("B", 60), ("AAA", 60), ("B", 90)]
+        .into_iter()
+        .enumerate()
+    {
+        if i == 3 {
+            take_a_hit(&mut r);
+        }
+        r.walk(path, tail);
+        r.reset_combo();
+        hashes.push(r.e.state_hash());
+        gauges.push(st(&mut r.e).players[ME].combat.weapon_gauge);
+    }
+    let mut b = restored_rig(&r, setup);
+    assert_eq!(r.e.state_hash(), b.e.state_hash(), "restored");
+    for tick in 0..120 {
+        r.tick(Input::default());
+        b.tick(Input::default());
+        assert_eq!(r.e.state_hash(), b.e.state_hash(), "restored, tick {tick}");
+    }
+    let count = |f: fn(&DomainEvent) -> bool| r.log.iter().filter(|(_, e)| f(e)).count();
+    Played {
+        hits: count(|e| matches!(e, DomainEvent::Hit { repeat: false, .. })),
+        taken: count(|e| matches!(e, DomainEvent::PlayerHit { .. })),
+        gauge_spent: count(|e| matches!(e, DomainEvent::GaugeSpent { .. })),
+        hash: r.e.state_hash(),
+        hashes,
+        gauges,
+        rng: format!("{:?}", st(&mut r.e).rng),
+        log: r.log,
+    }
+}
+
+fn take_a_hit(r: &mut Rig) {
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let shot = crate::sim::Shot {
+        at: state.players[ME].at,
+        owner: EntityId(99),
+        friendly: false,
+        damage: 100,
+        damage_type: None,
+        breaks_charge: false,
+        smash: None,
+        combo: false,
+        rune: None,
+        chain: false,
+        dot: false,
+    };
+    let by = crate::sim::Blame {
+        kind: crate::event::HitKind::Attack,
+        by: crate::sim::Culprit::Run(crate::sim::world::AttackIndex(0)),
+    };
+    let mut events = Vec::new();
+    crate::sim::hurt_player(world, state, ME, shot, by, &mut events);
+    let ticks = r.ticks;
+    r.log.extend(events.into_iter().map(|e| (ticks, e)));
+}
+
+/// A kind that changes nothing the script reaches (the down bonus only matters against a foe that is down, the area bonus
+/// against an area, and the script has neither), so the baseline's path is as long as the named run's: the path is hashed.
+fn neutral() -> Value {
+    json!({ "type": "down_bonus_pct", "pct": 1 })
+}
+
+fn area() -> Value {
+    json!({ "type": "area_bonus", "ticks_pct": 10 })
+}
+
+/// A style naming the Bike's gauge half at all four levels plays as the same gauge naming no ram
+/// fill and no burst: the same events, the same state hash after each part and at the end, the
+/// same streams, and the same gauge after the below-full B (a rule-shaped read of the burst would
+/// spend two segments there). The named world does hold the grants and the script does reach
+/// the dormant paths: a B below full at 40, a full gauge spent, a hit taken.
+#[test]
+fn a_run_naming_the_bikes_gauge_half_plays_as_one_naming_none() {
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
+    let none = Setup::new(vec![part_gauge(None)])
+        .smash_effect(Value::Null)
+        .level(0, vec![neutral()])
+        .level(1, vec![area()])
+        .level(2, vec![area()])
+        .unchecked();
+    let named = Setup::new(vec![part_gauge(Some((1, 5))), burst_json(5, vec![])])
+        .smash_effect(Value::Null)
+        .level(0, vec![part_gauge(Some((2, 5)))])
+        .level(1, vec![burst_json(5, vec![refund(1)])])
+        .level(2, vec![burst_json(5, vec![full(120, 150)])])
+        .unchecked();
+    let base = play(&none, 3);
+    assert_eq!(
+        base.gauges[1], 40,
+        "a B below full spends and fills nothing"
+    );
+    assert_eq!(base.gauges[2], 100, "AAA fills the bar");
+    assert!(base.hits > 0, "the swings land");
+    assert!(base.taken > 0, "a hit is taken");
+    assert_eq!(base.gauge_spent, 1, "the full-gauge attack plays once");
+    let dormant = play(&named, 3);
+    assert_eq!(
+        dormant.gauges, base.gauges,
+        "the same gauge after each part"
+    );
+    assert_eq!(dormant.log, base.log, "the same events");
+    assert_eq!(dormant.hashes, base.hashes, "the same hash after each part");
+    assert_eq!(dormant.hash, base.hash, "the same final hash");
+    assert_eq!(dormant.rng, base.rng, "the same streams");
+    // The named world holds every grant.
+    let mut r = rig(&named, 1);
+    places(&mut r, 3);
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let g = world.gauge_of(state, ME).expect("the gauge");
+    assert_eq!((g.per_ram_hit, g.ram_cap), (2, 5));
+    assert!(world.has_segments);
+    let s = world.segment_of(state, ME).expect("the burst");
+    assert_eq!(s.sweep_refund, Some(1));
+    assert_eq!(s.full_burst, Some(fb(120, 150)));
+}
