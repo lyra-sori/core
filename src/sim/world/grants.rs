@@ -1860,8 +1860,37 @@ pub(crate) struct DragGrant {
     pub drop_down: bool,
 }
 
-/// `kind` laid over the drag `g`. Placeholder: changes nothing yet.
-pub(in crate::sim) fn drag_fold(_g: &mut Option<DragGrant>, _kind: &StyleKind) {}
+/// `kind` laid over the drag `g`: the cap held to `MAX_DRAGGED` again and never lowered by a later
+/// naming, the forms the first naming's, `drop_down` on once named. Any kind but a drag changes
+/// nothing.
+pub(in crate::sim) fn drag_fold(g: &mut Option<DragGrant>, kind: &StyleKind) {
+    use crate::expertise::{DragEffect, DragForm, MAX_DRAG_FORMS};
+    use crate::limits::MAX_DRAGGED;
+    let StyleKind::Drag(d) = kind else {
+        return;
+    };
+    let cap = u8::try_from(d.cap.clamp(1, u32::from(MAX_DRAGGED))).unwrap_or(MAX_DRAGGED);
+    let drop_down = d
+        .effects
+        .iter()
+        .any(|e| matches!(e, DragEffect::DropDown {}));
+    match g {
+        None => {
+            let has = |form: DragForm| d.forms.iter().take(MAX_DRAG_FORMS).any(|f| *f == form);
+            *g = Some(DragGrant {
+                cap,
+                ride: has(DragForm::Ride),
+                evade_attack: has(DragForm::EvadeAttack),
+                smash: has(DragForm::Smash),
+                drop_down,
+            });
+        }
+        Some(grant) => {
+            grant.cap = grant.cap.max(cap);
+            grant.drop_down |= drop_down;
+        }
+    }
+}
 
 /// The drag of each style and place of its path (see `grant_along`).
 pub(super) fn grant_drags(
