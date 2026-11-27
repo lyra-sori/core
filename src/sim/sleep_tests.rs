@@ -726,3 +726,112 @@ fn a_sleeper_does_not_move_and_moves_again_when_the_sleep_ends() {
     assert!(!asleep_of(&mut r, 0), "the slot aged out at tick 180");
     assert!(moved_in_a_tick(&mut r) > 0, "it moves again");
 }
+
+// ---- E. Dormancy and the savepoint ----
+
+#[test]
+fn without_a_sleep_row_the_path_is_dormant() {
+    let mut r = rig(&Setup::new(vec![]), 1);
+    let (table, status, tuned) = with(&mut r, |w, _| {
+        (
+            w.status_table.has_sleep(),
+            w.has_status_table,
+            w.tuning.stagger_sleep,
+        )
+    });
+    assert_eq!(
+        (table, status, tuned),
+        (false, false, 0),
+        "the bundled world"
+    );
+    let marks = Setup::new(vec![]).status_rows(vec![row("mark", 3, 300, &["regular"])]);
+    let mut r = rig(&marks, 1);
+    let (table, status) = with(&mut r, |w, _| {
+        (w.status_table.has_sleep(), w.has_status_table)
+    });
+    assert_eq!((table, status), (false, true), "a table with only a mark");
+    let mut r = rig(&setup(vec![]), 1);
+    assert!(
+        with(&mut r, |w, _| w.status_table.has_sleep()),
+        "a lull row"
+    );
+}
+
+/// The table of `table()` with `lull` stripped of its `control`: the same slot, no sleep.
+fn control_setup() -> Setup {
+    let mut rows = table();
+    rows[1] = row("lull", 1, 180, &["regular"]);
+    Setup::new(vec![])
+        .status_rows(rows)
+        .smash_effect(base_smash("lull"))
+        .unchecked()
+}
+
+#[test]
+fn a_scripted_fight_differs_only_by_the_sleep_path() {
+    let mut control = rig(&control_setup(), 1);
+    let mut sleeping = rig(&smash_lull(), 1);
+    for tick in 0..60 {
+        let input = if tick == 1 {
+            press(true)
+        } else {
+            Input::default()
+        };
+        control.tick(input);
+        sleeping.tick(input);
+        if tick == 10 {
+            assert_eq!(
+                slots_of(&mut sleeping, Who::Enemy(0)).len(),
+                1,
+                "the sleep rig sleeps"
+            );
+            assert_eq!(
+                counts_of(&mut sleeping, 0).0,
+                1,
+                "and counts one hard control"
+            );
+            assert_eq!(
+                slots_of(&mut control, Who::Enemy(0)).len(),
+                1,
+                "the control rig holds the slot"
+            );
+            assert!(!asleep_of(&mut control, 0), "but no sleeper");
+            assert_eq!(counts_of(&mut control, 0).0, 0, "and counts none");
+        }
+    }
+    // The path ran: the control enemy is free to chase the player, the sleeper stands still.
+    assert!(moved_in_a_tick(&mut control) > 0, "the control enemy moves");
+    assert_eq!(moved_in_a_tick(&mut sleeping), 0, "the sleeper does not");
+    assert_ne!(control.e.state_hash(), sleeping.e.state_hash());
+}
+
+#[test]
+fn a_savepoint_holding_a_sleeper_and_a_count_round_trips() {
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
+    let setup = setup(vec![]);
+    let mut a = rig(&setup, 2);
+    let me = id_of(&mut a, 0);
+    let (got, _) = put(&mut a, Who::Enemy(0), LULL, me, 1000);
+    assert!(matches!(got, Applied::Put));
+    st(&mut a.e).enemies[1].control.hard_controls = 2;
+    st(&mut a.e).enemies[1].control.hard_control_reset = 100;
+    let mut b = restored_rig(&a, &setup);
+    assert!(asleep_of(&mut b, 0), "the sleeper is restored");
+    assert_eq!(counts_of(&mut b, 1).0, 2, "and the count");
+    assert_eq!(a.e.state_hash(), b.e.state_hash());
+    let mut woke = None;
+    for tick in 0..240 {
+        a.tick(Input::default());
+        b.tick(Input::default());
+        assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
+        assert_eq!(asleep_of(&mut a, 0), asleep_of(&mut b, 0), "tick {tick}");
+        if woke.is_none() && !asleep_of(&mut a, 0) {
+            woke = Some(tick);
+        }
+    }
+    assert_eq!(
+        woke,
+        Some(179),
+        "the sleeper wakes on the same tick in both"
+    );
+}
