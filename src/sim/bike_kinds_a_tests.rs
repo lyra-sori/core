@@ -250,6 +250,91 @@ fn the_world_folds_the_burst_along_the_path() {
 }
 
 #[test]
+fn the_restated_gauge_keeps_the_spend_at_each_place_it_takes() {
+    let mut r = rig(&path_setup(), 1);
+    let first = gauge(1, 5).spend;
+    for taken in 0..=3 {
+        places(&mut r, taken);
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        let g = world.gauge_of(state, ME).expect("a gauge");
+        assert_eq!(g.spend, first, "{taken} places");
+    }
+}
+
+#[test]
+fn a_restated_ram_cap_is_read_through_the_world_at_the_place() {
+    let setup = Setup::new(vec![gauge_kind(1, 5)])
+        .level(0, vec![gauge_kind(2, 8)])
+        .unchecked();
+    let mut r = rig(&setup, 1);
+    for (taken, per_ram_hit, ram_cap) in [(0, 1, 5), (1, 2, 8), (2, 2, 8), (3, 2, 8)] {
+        places(&mut r, taken);
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        let g = world.gauge_of(state, ME).expect("a gauge");
+        assert_eq!(
+            (g.per_ram_hit, g.ram_cap),
+            (per_ram_hit, ram_cap),
+            "{taken} places"
+        );
+    }
+}
+
+#[test]
+fn a_gauge_naming_no_ram_fill_has_none_at_every_place() {
+    let setup = Setup::new(vec![gauge_kind(0, 0)])
+        .level(0, vec![neutral()])
+        .level(1, vec![area()])
+        .level(2, vec![area()])
+        .unchecked();
+    let mut r = rig(&setup, 1);
+    for taken in 0..=3 {
+        places(&mut r, taken);
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        let g = world.gauge_of(state, ME).expect("a gauge");
+        assert_eq!((g.per_ram_hit, g.ram_cap), (0, 0), "{taken} places");
+        assert_eq!((g.max, g.per_step), (100, 3), "{taken} places");
+    }
+}
+
+#[test]
+fn a_later_naming_replaces_the_damage_type() {
+    let later: StyleKind = serde_json::from_value(json!({ "type": "segment_burst",
+        "segments": 5, "radius_px": 48, "damage_pct": 30, "damage_type": "pyro",
+        "effects": [] }))
+    .expect("a segment burst");
+    let g = fold_all(&[burst(5, 48, 30, vec![]), later]).expect("a grant");
+    assert_eq!(g.damage_type, DamageType::Pyro);
+}
+
+/// The style's own weapon, built over the base tree with the whole path taken, is the base tree
+/// when the style names only the gauge and the burst: neither changes a step (`weapon_with_style`).
+#[test]
+fn a_style_naming_the_gauge_and_the_burst_changes_no_step_of_the_weapon() {
+    let setup = path_setup();
+    let content = setup.content();
+    let style = &content
+        .expertise()
+        .weapon(&"giant_sword".into())
+        .expect("the Sword's expertise")
+        .styles[0];
+    let base = content
+        .weapons()
+        .tree("giant_sword", None)
+        .expect("the tree")
+        .clone();
+    for taken in 0..=3 {
+        let built = crate::expertise::weapon_with_style(&base, style, taken);
+        assert_eq!(built, base, "{taken} places");
+    }
+}
+
+#[test]
 fn a_run_naming_no_burst_has_no_segments_and_a_gauge_without_a_ram_fill() {
     let none = Setup::new(vec![gauge_kind(0, 0)]).unchecked();
     let mut r = rig(&none, 1);
@@ -267,7 +352,7 @@ fn a_run_naming_no_burst_has_no_segments_and_a_gauge_without_a_ram_fill() {
 /// A gauge that part-fills (20 a step, cap 20) with the ram fill given, and a full-gauge attack
 /// that hits.
 fn part_gauge(ram: Option<(u32, u32)>) -> Value {
-    let mut g = json!({ "type": "gauge", "max": 100, "per_step": 20, "step_cap": 100,
+    let mut g = json!({ "type": "gauge", "max": 100, "per_step": 20, "step_cap": 20,
         "spend": { "type": "full_smash", "attack": { "inline": [
             { "kind": "wind_up", "ticks": 1 },
             { "kind": "active", "ticks": 2, "type": "slash", "damage": 9000,
@@ -286,15 +371,14 @@ struct Played {
     hashes: Vec<u64>,
     hash: u64,
     rng: String,
-    /// The gauge after each script part.
+    /// The gauge after each script part, and the events of each part.
     gauges: Vec<u32>,
-    gauge_spent: usize,
-    hits: usize,
+    parts: Vec<Vec<DomainEvent>>,
     taken: usize,
 }
 
-/// `taken` places of the style's path are taken. AA (the gauge holds 40), B below full, AAA (the gauge is full), a hit taken, then B: the
-/// full-gauge attack plays.
+/// `taken` places of the style's path are taken. AA (the gauge holds 40), B below full, AAAAA (the
+/// gauge is full from the third step), a hit taken, then B: the full-gauge attack plays.
 fn play(setup: &Setup, taken: usize) -> Played {
     let mut r = rig(setup, 2);
     places(&mut r, taken);
@@ -307,10 +391,12 @@ fn play(setup: &Setup, taken: usize) -> Played {
     }
     let mut hashes = Vec::new();
     let mut gauges = Vec::new();
-    for (i, (path, tail)) in [("AA", 60), ("B", 60), ("AAA", 60), ("B", 90)]
+    let mut parts = Vec::new();
+    for (i, (path, tail)) in [("AA", 60), ("B", 60), ("AAAAA", 90), ("B", 90)]
         .into_iter()
         .enumerate()
     {
+        let from = r.log.len();
         if i == 3 {
             take_a_hit(&mut r);
         }
@@ -318,6 +404,7 @@ fn play(setup: &Setup, taken: usize) -> Played {
         r.reset_combo();
         hashes.push(r.e.state_hash());
         gauges.push(st(&mut r.e).players[ME].combat.weapon_gauge);
+        parts.push(r.log[from..].iter().map(|(_, e)| e.clone()).collect());
     }
     let mut b = restored_rig(&r, setup);
     assert_eq!(r.e.state_hash(), b.e.state_hash(), "restored");
@@ -328,12 +415,11 @@ fn play(setup: &Setup, taken: usize) -> Played {
     }
     let count = |f: fn(&DomainEvent) -> bool| r.log.iter().filter(|(_, e)| f(e)).count();
     Played {
-        hits: count(|e| matches!(e, DomainEvent::Hit { repeat: false, .. })),
         taken: count(|e| matches!(e, DomainEvent::PlayerHit { .. })),
-        gauge_spent: count(|e| matches!(e, DomainEvent::GaugeSpent { .. })),
         hash: r.e.state_hash(),
         hashes,
         gauges,
+        parts,
         rng: format!("{:?}", st(&mut r.e).rng),
         log: r.log,
     }
@@ -398,19 +484,68 @@ fn a_run_naming_the_bikes_gauge_half_plays_as_one_naming_none() {
         .unchecked();
     let base = play(&none, 3);
     assert_eq!(
-        base.gauges[1], 40,
-        "a B below full spends and fills nothing"
+        base.gauges,
+        [40, 40, 100, 0],
+        "AA fills 40, a B below full spends and fills nothing, AAAAA fills the bar, the last B spends it"
     );
-    assert_eq!(base.gauges[2], 100, "AAA fills the bar");
-    assert!(base.hits > 0, "the swings land");
-    assert!(base.taken > 0, "a hit is taken");
-    assert_eq!(base.gauge_spent, 1, "the full-gauge attack plays once");
+    // The gauge fills a step at a time: 20, 40, then 60, 80 and 100 (full) on the first three
+    // steps of AAAAA; the fourth and fifth step of a full bar fill nothing.
+    let filled: Vec<(u32, u32, bool)> = base
+        .parts
+        .iter()
+        .flatten()
+        .filter_map(|e| match e {
+            DomainEvent::GaugeFilled {
+                amount,
+                value,
+                full,
+                ..
+            } => Some((*amount, *value, *full)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        filled,
+        [
+            (20, 20, false),
+            (20, 40, false),
+            (20, 60, false),
+            (20, 80, false),
+            (20, 100, true)
+        ]
+    );
+    // A normal hit lands on each step of AAAAA.
+    let mut hits = [0usize; 5];
+    let mut at = 0usize;
+    for e in &base.parts[2] {
+        match e {
+            DomainEvent::ComboStep { depth, .. } => at = usize::from(*depth),
+            DomainEvent::Hit { repeat: false, .. } if (1..=5).contains(&at) => hits[at - 1] += 1,
+            _ => {}
+        }
+    }
+    assert!(hits.iter().all(|&n| n > 0), "a hit on each step: {hits:?}");
+    // The full-gauge attack is spent by the last B alone (a spend needs a full bar and the B,
+    // so it never lands on a step of AAAAA); the B below full spent nothing.
+    let spent = |part: usize| -> Vec<u32> {
+        base.parts[part]
+            .iter()
+            .filter_map(|e| match e {
+                DomainEvent::GaugeSpent { amount, .. } => Some(*amount),
+                _ => None,
+            })
+            .collect()
+    };
+    assert!(spent(0).is_empty() && spent(1).is_empty() && spent(2).is_empty());
+    assert_eq!(spent(3), [100]);
+    assert_eq!(base.taken, 1, "a hit is taken");
     let dormant = play(&named, 3);
     assert_eq!(
         dormant.gauges, base.gauges,
         "the same gauge after each part"
     );
     assert_eq!(dormant.log, base.log, "the same events");
+    assert_eq!(dormant.parts, base.parts, "the same events in each part");
     assert_eq!(dormant.hashes, base.hashes, "the same hash after each part");
     assert_eq!(dormant.hash, base.hash, "the same final hash");
     assert_eq!(dormant.rng, base.rng, "the same streams");
