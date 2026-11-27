@@ -1140,3 +1140,194 @@ fn the_dash_branchs_smash_plays_none_where_the_combos_plays() {
     r.idle(300);
     assert_eq!(timers_of(&mut r, 0), (0, 0, 0));
 }
+
+// ---- C1: whose runs carry the attack song, and the timer's edge ----
+
+/// The `atk_up_pct` of the run `owner` starts (a rune's attack for the player) with the attack
+/// timer of player 0 at `timer`, in a world with its companions.
+fn started_atk_up(timer: u16, owner: crate::sim::entity::Who) -> u32 {
+    use crate::sim::entity::Who;
+    let setup = Setup::new(Vec::new()).songs(songs_json()).unchecked();
+    let mut r = rig_party(&setup, 1, 1);
+    set_timers(&mut r, 0, (timer, 0, 0), 0);
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules")
+    };
+    let mut ev = Vec::new();
+    let before = state.runs.len();
+    let started = if owner == Who::Player(ME) {
+        let attack = world.rune_attacks[usize::from(crate::rune::Rune::Explosion.index())]
+            .expect("an attack");
+        let (at, facing) = (state.players[ME].at, state.players[ME].facing);
+        crate::sim::attacks::start_rune(world, state, ME, 3, at, facing, attack, 1_000, &mut ev)
+    } else {
+        // The Sword's first step's attack is compiled with the world.
+        let attack = world
+            .weapon_of(state, ME)
+            .and_then(|w| w.combo.get(false))
+            .map(|step| step.attack.clone())
+            .expect("a step");
+        crate::sim::attacks::start(
+            world,
+            state,
+            owner,
+            5,
+            Who::Player(ME),
+            &attack,
+            1_000,
+            &mut ev,
+        )
+    };
+    assert!(started, "the run starts");
+    assert_eq!(state.runs.len(), before + 1);
+    state.runs[before].atk_up_pct
+}
+
+#[test]
+fn a_rune_run_of_the_receiver_carries_the_attack_song_and_no_other_owners_do() {
+    use crate::sim::entity::Who;
+    assert_eq!(
+        started_atk_up(600, Who::Player(ME)),
+        20,
+        "the rune's attack"
+    );
+    assert_eq!(started_atk_up(0, Who::Player(ME)), 0, "no timer");
+    assert_eq!(started_atk_up(600, Who::Enemy(0)), 0, "an enemy's run");
+    assert_eq!(
+        started_atk_up(600, Who::Companion(0)),
+        0,
+        "a companion's run"
+    );
+}
+
+/// The timers count down before the press is read: a timer of 2 at the start of the tick is 1
+/// when the run starts and carries the song; a timer of 1 is 0 and starts a plain run.
+#[test]
+fn the_attack_song_ends_at_its_timer_not_a_tick_later() {
+    let hit = |timer: u16| {
+        let mut r = songs_rig(1);
+        r.at = vec![REACH];
+        r.tick(Input::default());
+        set_timers(&mut r, 0, (timer, 0, 0), 0);
+        r.tick(press(false));
+        r.idle(60);
+        r.dealt
+    };
+    let plain = hit(0);
+    assert_eq!(hit(1), plain);
+    assert_eq!(hit(2), plain + plain * 20 / 100);
+}
+
+// ---- Review additions ----
+
+#[test]
+fn a_tempo_stack_and_the_speed_song_add_under_the_one_cap() {
+    let setup = Setup::new(vec![super::beat_tests::tempo_kind(false)])
+        .songs(songs_json())
+        .unchecked();
+    let speed = |timer: u16| {
+        let mut r = rig_party(&setup, 1, 1);
+        r.at = vec![FAR];
+        st(&mut r.e).companions.clear();
+        set_timers(&mut r, 0, (0, timer, 0), 0);
+        st(&mut r.e).players[ME].combat.combo_tempo = 1;
+        r.tick(Input::default());
+        r.tick(press(false));
+        for _ in 0..10 {
+            if let Some(x) = st(&mut r.e)
+                .runs
+                .iter()
+                .find(|x| x.slot == crate::sim::player::COMBO_SLOT)
+            {
+                return x.speed_pct;
+            }
+            r.tick(Input::default());
+        }
+        panic!("no combo run");
+    };
+    let plain = speed(0);
+    assert_eq!(speed(600), plain + 15, "the song adds to the tempo's 5");
+    // The tempo's 5 is in `plain` (the stack survives the press): compare with the no-tempo rig.
+    assert_eq!(plain, first_run_speed(0, None) + 5);
+    assert_eq!(speed(600), first_run_speed(600, None) + 5);
+}
+
+/// A style naming songs' effects with no song in the base tree plays as a plain world: the same
+/// hash every tick over the three song paths, and with a player downed.
+#[test]
+fn a_songless_world_with_song_styles_hashes_as_a_plain_one_every_tick() {
+    let styled = Setup::new(vec![
+        song_gauge(5, 20),
+        beat_with(ON, json!([{ "type": "song_below" }])),
+    ])
+    .smash_effect(Value::Null)
+    .unchecked();
+    let plain = Setup::new(vec![song_gauge(0, 20), beat_with(ON, json!([]))])
+        .smash_effect(Value::Null)
+        .unchecked();
+    let (mut a, mut b) = (rig(&styled, 1), rig(&plain, 1));
+    let mut script = Vec::new();
+    for presses in ["AAB", "AAAB", "AAAAAB"] {
+        for p in presses.chars() {
+            script.push(press(p == 'B'));
+            script.extend([Input::default(); 25]);
+        }
+        script.extend([Input::default(); 150]);
+    }
+    same_play(&mut a, &mut b, &script);
+    assert_eq!(timers_of(&mut a, 0), (0, 0, 0));
+    // A downed player: the same hash, tick after tick.
+    for r in [&mut a, &mut b] {
+        st(&mut r.e).players[ME].hp = 0;
+    }
+    same_play(&mut a, &mut b, &[Input::default(); 120]);
+}
+
+#[test]
+fn a_stored_song_pct_changes_nothing_for_a_smash_the_combo_plays() {
+    let stored = stored_with(json!(["main", "main", "main", "main", "main", "smash"]), 50);
+    let mut r = rig_of(vec![stored], songs_json(), 1);
+    assert_eq!(played(&mut r, "AAB", OFF), (PLAYED, 0, 0));
+}
+
+/// A song finishing at a full bar finds it full: no event and no change.
+#[test]
+fn a_song_played_at_a_full_bar_adds_nothing() {
+    let mut r = rig_of(vec![song_gauge(5, 20)], songs_json(), 1);
+    r.walk("AAB", 0);
+    st(&mut r.e).players[ME].combat.weapon_gauge = 100;
+    assert_eq!(heard(&mut r, 0), (PLAYED, 0, 0));
+    assert!(fills(&r).is_empty());
+    assert_eq!(gauge_of(&mut r), (100, 0));
+}
+
+/// The parser refuses a regen of 0 at its path, so the heal's `max(1, ...)` is never asked to
+/// heal nothing.
+#[test]
+fn a_regen_song_of_zero_is_refused_at_its_path() {
+    let mut weapons = Setup::new(Vec::new()).value()["weapons"].clone();
+    let w = weapons["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["id"] == "giant_sword")
+        .unwrap();
+    let mut s = songs_json();
+    s["regen"]["pct"] = json!(0);
+    w["trees"][0]["weapon"]["songs"] = s;
+    let bytes = serde_json::to_vec(&weapons).unwrap();
+    let crate::validate::Error::Invalid(issues) =
+        crate::weapons::Weapons::parse(&bytes, crate::version::Versions::CURRENT)
+            .err()
+            .expect("refused")
+    else {
+        panic!("an invalid pack")
+    };
+    assert!(
+        issues
+            .iter()
+            .any(|i| i.path.ends_with("trees[0].weapon.songs.regen.pct")
+                && i.message.contains("1 to 10 (found 0)")),
+        "{issues:?}"
+    );
+}
