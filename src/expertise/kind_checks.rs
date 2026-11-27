@@ -5,12 +5,13 @@ use super::{
     ComboTempo, CounterBonus, CounterEffect, Cull, CullEffect, CullThreshold, Encore, Gauge,
     GaugeSpend, GiantTrigger, KnockdownSteps, MAX_ACCENT_EFFECTS, MAX_BEAT_EFFECTS,
     MAX_BEAT_PERIOD, MAX_COUNTED_PRESSES, MAX_COUNTER_EFFECTS, MAX_CULL_EFFECTS, MAX_CULL_PCT,
-    MAX_CULL_VULNERABLE_TICKS, MAX_HOLD_MOVE_PCT, MAX_KNOCKDOWN_STEPS, MAX_LEVEL_KINDS,
-    MAX_MARK_EFFECTS, MAX_PROC_PCT, MAX_RAM_CAP, MAX_REPEAT_AFTER_TICKS, MAX_RUNE_SURGE_STEPS,
-    MAX_SMASH_REPEATS, MAX_SPIRIT_BLEED_STACKS, MAX_TEMPO_EFFECTS, MAX_TRIGGER_EFFECTS,
-    MAX_VULNERABLE_AFTER_TICKS, MarkCap, MarkEffect, MarkSpread, SmashRepeat, Spirit, SpiritEffect,
-    StatusApply, StatusApplyOn, StatusTune, StepGroup, StepRef, StoredFinisher, Style, StyleKind,
-    TempoEffect, TriggerEffect, TriggerStart, style_levels,
+    MAX_CULL_VULNERABLE_TICKS, MAX_GAUGE_SEGMENTS, MAX_HOLD_MOVE_PCT, MAX_KNOCKDOWN_STEPS,
+    MAX_LEVEL_KINDS, MAX_MARK_EFFECTS, MAX_PROC_PCT, MAX_RAM_CAP, MAX_REPEAT_AFTER_TICKS,
+    MAX_RUNE_SURGE_STEPS, MAX_SEGMENT_EFFECTS, MAX_SMASH_REPEATS, MAX_SPIRIT_BLEED_STACKS,
+    MAX_TEMPO_EFFECTS, MAX_TRIGGER_EFFECTS, MAX_VULNERABLE_AFTER_TICKS, MarkCap, MarkEffect,
+    MarkSpread, SegmentBurst, SegmentEffect, SmashRepeat, Spirit, SpiritEffect, StatusApply,
+    StatusApplyOn, StatusTune, StepGroup, StepRef, StoredFinisher, Style, StyleKind, TempoEffect,
+    TriggerEffect, TriggerStart, style_levels,
 };
 use crate::event::Press;
 use crate::fixed::Fx;
@@ -155,6 +156,9 @@ pub(super) const TEMPO_EFFECT_KINDS: usize = 6;
 /// One slot per `BeatEffect` variant (a test keeps it equal to the schema's).
 pub(super) const BEAT_EFFECT_KINDS: usize = 2;
 
+/// One slot per `SegmentEffect` variant (a test keeps it equal to the schema's).
+pub(super) const SEGMENT_EFFECT_KINDS: usize = 2;
+
 /// One slot per `AccentEffect` variant (a test keeps it equal to the schema's).
 pub(super) const ACCENT_EFFECT_KINDS: usize = 1;
 
@@ -212,6 +216,73 @@ pub(super) fn check_mark_cap(issue: &mut impl FnMut(String, String), at: &str, m
                     *stacks,
                     (1, u32::from(crate::statuses::MAX_ROW_STACK_CAP)),
                 );
+            }
+        }
+        if std::mem::replace(&mut seen[effect.name()], true) {
+            issue(at, "the kind already names this effect".into());
+        }
+    }
+}
+
+/// The segment burst's numbers, each in its own range; an effect is named once and a refund is
+/// held to the kind's own segments. Its gauge prerequisite and the first naming's `segments` are
+/// `check_step_once`'s.
+pub(super) fn check_segment_burst(
+    issue: &mut impl FnMut(String, String),
+    at: &str,
+    b: &SegmentBurst,
+) {
+    let most = u32::from(MAX_GAUGE_SEGMENTS);
+    check_range(issue, at, "segments", b.segments, (2, most));
+    check_range(
+        issue,
+        at,
+        "radius_px",
+        b.radius_px,
+        (1, MAX_BURST_RADIUS_PX),
+    );
+    check_range(issue, at, "damage_pct", b.damage_pct, (1, MAX_PCT));
+    if b.effects.len() > MAX_SEGMENT_EFFECTS {
+        issue(
+            format!("{at}.effects"),
+            format!(
+                "0 to {MAX_SEGMENT_EFFECTS} effects (found {})",
+                b.effects.len()
+            ),
+        );
+    }
+    let mut seen = [false; SEGMENT_EFFECT_KINDS];
+    for (e, effect) in b.effects.iter().enumerate().take(MAX_SEGMENT_EFFECTS) {
+        let at = format!("{at}.effects[{e}]");
+        match effect {
+            SegmentEffect::SweepRefund { segments } => {
+                // A refund larger than the bar is dead data; a `segments` out of range reads its
+                // own issue only.
+                let kind_most = b.segments.clamp(2, most);
+                if !(1..=most).contains(segments) {
+                    issue(
+                        format!("{at}.segments"),
+                        format!("1 to {most} (found {segments})"),
+                    );
+                } else if *segments > kind_most {
+                    issue(
+                        format!("{at}.segments"),
+                        format!("1 to the kind's segments {kind_most} (found {segments})"),
+                    );
+                }
+            }
+            SegmentEffect::FullBurst {
+                radius_px,
+                damage_pct,
+            } => {
+                check_range(
+                    issue,
+                    &at,
+                    "radius_px",
+                    *radius_px,
+                    (1, MAX_BURST_RADIUS_PX),
+                );
+                check_range(issue, &at, "damage_pct", *damage_pct, (1, MAX_PCT));
             }
         }
         if std::mem::replace(&mut seen[effect.name()], true) {
@@ -1185,6 +1256,8 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
     let mut gauge_set = false;
     // The path's first gauge naming: a later level names it again to restate the ram fill.
     let mut first_gauge: Option<&Gauge> = None;
+    // The `segments` of the path's first segment burst: every later naming repeats it.
+    let mut first_segments: Option<u32> = None;
     let mut beat_set = false;
     // The most `cap` an earlier level's mark cap named, once one did.
     let mut mark_cap: Option<u32> = None;
@@ -1221,6 +1294,7 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
         let mut area_here = false;
         let mut cull_here = false;
         let mut gauge_here = false;
+        let mut segment_here = false;
         let mut beat_here = false;
         let mut accent_here = false;
         let mut stored_here = false;
@@ -1616,6 +1690,31 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                         );
                     }
                 }
+                StyleKind::SegmentBurst(b) => {
+                    if segment_here {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the level already names a segment burst".into(),
+                        );
+                    }
+                    segment_here = true;
+                    if !gauge_set {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the kind reads the weapon gauge: the style names a gauge at or \
+                             before the level"
+                                .into(),
+                        );
+                    }
+                    match first_segments {
+                        Some(first) if b.segments != first => issue(
+                            format!("{path}[{k}].segments"),
+                            format!("the path's segments is the first naming's {first}"),
+                        ),
+                        Some(_) => {}
+                        None => first_segments = Some(b.segments),
+                    }
+                }
                 StyleKind::Cull(c) => {
                     if cull_here {
                         issue(
@@ -1757,11 +1856,12 @@ pub enum DormantName {
     BeatSongBelow,
     AccentSpin,
     GaugePerRamHit,
+    SegmentBurst,
 }
 
 impl DormantName {
     /// Every name, in the order of `tag`.
-    pub const ALL: [DormantName; 24] = [
+    pub const ALL: [DormantName; 25] = [
         DormantName::StatusApply,
         DormantName::StatusTune,
         DormantName::Beat,
@@ -1786,6 +1886,7 @@ impl DormantName {
         DormantName::BeatSongBelow,
         DormantName::AccentSpin,
         DormantName::GaugePerRamHit,
+        DormantName::SegmentBurst,
     ];
 
     /// The name as a guard test lists it: the kind, then `.` and the effect or field.
@@ -1815,6 +1916,7 @@ impl DormantName {
             DormantName::BeatSongBelow => "beat.song_below",
             DormantName::AccentSpin => "accent.spin",
             DormantName::GaugePerRamHit => "gauge.per_ram_hit",
+            DormantName::SegmentBurst => "segment_burst",
         }
     }
 
@@ -1850,6 +1952,7 @@ impl DormantName {
             DormantName::BeatSongBelow => false,
             DormantName::AccentSpin => false,
             DormantName::GaugePerRamHit => false,
+            DormantName::SegmentBurst => false,
         }
     }
 
@@ -1880,6 +1983,7 @@ impl DormantName {
             DormantName::BeatSongBelow => "the effect song_below is not built yet",
             DormantName::AccentSpin => "the effect spin is not built yet",
             DormantName::GaugePerRamHit => "the field per_ram_hit is not built yet",
+            DormantName::SegmentBurst => "the kind segment_burst is not built yet",
         }
     }
 
@@ -1960,6 +2064,8 @@ impl DormantName {
             }
             StyleKind::MarkCap(_) => found.push((DormantName::MarkCap, String::new())),
             StyleKind::MarkSpread(_) => found.push((DormantName::MarkSpread, String::new())),
+            // The effects `sweep_refund` and `full_burst` ship with the kind: one name.
+            StyleKind::SegmentBurst(_) => found.push((DormantName::SegmentBurst, String::new())),
             StyleKind::GiantTrigger(t) => {
                 for (i, effect) in t.effects.iter().enumerate() {
                     let name = match effect {

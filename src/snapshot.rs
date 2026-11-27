@@ -372,6 +372,14 @@ pub struct KillMarksView {
     pub stacks: u32,
 }
 
+/// A segment burst's extra burst at the full-gauge attack, in the compact form a snapshot carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FullBurstView {
+    pub radius_px: u32,
+    pub damage_pct: u32,
+}
+
 fn is_zero_u32(v: &u32) -> bool {
     *v == 0
 }
@@ -530,6 +538,18 @@ pub enum StyleKindView {
     },
     /// A dying marked enemy passes its marks to `count` enemies within `radius`.
     MarkSpread { count: u32, radius: u32 },
+    /// The gauge's `segments` bars, each a burst of `damage_pct` percent within `radius_px`, with
+    /// the effects the level names.
+    SegmentBurst {
+        segments: u32,
+        radius_px: u32,
+        damage_pct: u32,
+        damage_type: crate::attack::DamageType,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sweep_refund: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        full_burst: Option<FullBurstView>,
+    },
     /// Each hit of the step fires a ready on-hit rune only at `proc_pct` percent.
     ProcFactor {
         step: crate::expertise::StepRef,

@@ -715,6 +715,8 @@ pub(super) fn check_style_grants(
                         StyleKind::Beat(_) | StyleKind::Accent(_) => continue,
                         // Nor do the marks.
                         StyleKind::MarkCap(_) | StyleKind::MarkSpread(_) => continue,
+                        // Nor does the segment burst.
+                        StyleKind::SegmentBurst(_) => continue,
                         // The stored step must reach a step of the tree.
                         StyleKind::StoredFinisher(s) => {
                             if s.step.members_in(&tree.combo).is_empty() {
