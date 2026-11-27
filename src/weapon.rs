@@ -139,7 +139,7 @@ impl Ride {
     }
 
     /// The length `pct` percent longer, held to `MAX_RIDE_TICKS`. The pack check reads
-    /// `ticks_after` and the run reads this, so a refusal and the run cannot disagree.
+    /// `ticks_after` and the run will read this, so a refusal and the run cannot disagree.
     pub fn ticks_with(&self, pct: u32) -> u16 {
         let most = crate::limits::MAX_RIDE_TICKS;
         u16::try_from(self.ticks_after(pct).min(u64::from(most))).unwrap_or(most)
@@ -153,7 +153,8 @@ impl RideRam {
         u64::from(self.damage_pct) + more
     }
 
-    /// The pulse's damage `pct` percent higher, held to `MAX_PCT`.
+    /// The pulse's damage `pct` percent higher, held to `MAX_PCT` (the run will read this, the pack
+    /// check `damage_after`).
     pub fn damage_with(&self, pct: u32) -> u32 {
         u32::try_from(self.damage_after(pct).min(u64::from(MAX_PCT))).unwrap_or(MAX_PCT)
     }
