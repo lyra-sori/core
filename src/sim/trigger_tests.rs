@@ -1184,12 +1184,12 @@ fn titan_rig(places: &[usize]) -> Rig {
     r
 }
 
-/// The AAA press script of `tests/hold.rs`: A on tick 1, then Main held from tick 3 on except tick 12
-/// (so A is pressed again on 3 and 13, buffered, and stays held into the AAA's recovery), the stick
+/// The AAA press script of `tests/hold.rs`: A on tick 1, then Main held from tick 3 on except tick 17
+/// (so A is pressed again on 3 and 18, buffered, and stays held into the AAA's recovery), the stick
 /// right. `t` counts from 1.
 fn aaa_input(t: u32) -> Input {
     Input {
-        main: t == 1 || (t >= 3 && t != 12),
+        main: t == 1 || (t >= 3 && t != 17),
         move_x: 127,
         ..Input::default()
     }
