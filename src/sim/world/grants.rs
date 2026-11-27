@@ -1850,6 +1850,28 @@ pub(super) fn grant_ride_bonuses(
     grant_along(main, base, content, ride_bonus_fold)
 }
 
+/// A style's drag resolved once along its path, read by no rule yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DragGrant {
+    pub cap: u8,
+    pub ride: bool,
+    pub evade_attack: bool,
+    pub smash: bool,
+    pub drop_down: bool,
+}
+
+/// `kind` laid over the drag `g`. Placeholder: changes nothing yet.
+pub(in crate::sim) fn drag_fold(_g: &mut Option<DragGrant>, _kind: &StyleKind) {}
+
+/// The drag of each style and place of its path (see `grant_along`).
+pub(super) fn grant_drags(
+    main: &WeaponRef<Weapon>,
+    base: Option<&Weapon>,
+    content: &RunContent,
+) -> Vec<Option<DragGrant>> {
+    grant_along(main, base, content, drag_fold)
+}
+
 /// `g` with every number inside its cap.
 pub(in crate::sim) fn clamped(g: &Gauge) -> Gauge {
     let max = g.max.clamp(1, MAX_WEAPON_GAUGE);

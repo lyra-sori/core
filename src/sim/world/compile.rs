@@ -2,10 +2,10 @@
 
 use super::grants::{
     any_step, collect_bleeds, grant_accents, grant_areas, grant_beats, grant_breakers,
-    grant_counters, grant_culls, grant_downs, grant_encores, grant_gauges, grant_marks,
-    grant_repeat_breaks, grant_repeat_poises, grant_repeat_size_stacks, grant_ride_bonuses,
-    grant_segments, grant_spirits, grant_statuses, grant_storeds, grant_tempos, grant_triggers,
-    grant_weapons, ride_fold, songs_fold,
+    grant_counters, grant_culls, grant_downs, grant_drags, grant_encores, grant_gauges,
+    grant_marks, grant_repeat_breaks, grant_repeat_poises, grant_repeat_size_stacks,
+    grant_ride_bonuses, grant_segments, grant_spirits, grant_statuses, grant_storeds, grant_tempos,
+    grant_triggers, grant_weapons, ride_fold, songs_fold,
 };
 use super::{
     AgentDefs, BossDef, BossIndex, HordeDefs, HordeSpec, ProgramIndex, RangedPool, Tuning, World,
@@ -175,6 +175,7 @@ impl World {
             .map(songs_fold);
         let weapon_ride = weapon.as_ref().and_then(|w| w.ride.as_ref()).map(ride_fold);
         let grant_ride_bonuses = grant_ride_bonuses(main, weapon.as_ref(), content);
+        let grant_drags = grant_drags(main, weapon.as_ref(), content);
         let grant_marks = grant_marks(main, weapon.as_ref(), content);
         let grant_segments = grant_segments(main, weapon.as_ref(), content);
         let grant_encores = grant_encores(main, weapon.as_ref(), content);
@@ -265,6 +266,8 @@ impl World {
             ride: weapon_ride,
             has_ride_bonus: grant_ride_bonuses.iter().any(Option::is_some),
             grant_ride_bonuses,
+            has_drags: grant_drags.iter().any(Option::is_some),
+            grant_drags,
             has_marks: grant_marks.iter().any(Option::is_some),
             grant_marks,
             has_segments: grant_segments.iter().any(Option::is_some),
