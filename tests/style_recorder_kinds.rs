@@ -918,7 +918,7 @@ fn the_release_of_a_stored_aaaaab_allocates_nothing() {
     e.act(PlayerIdx::SOLO, EquipAction::TreePick { option: 0 })
         .expect("a pick");
     let held = |e: &stella_rain_core::engine::Engine| e.snapshot().players[0].stored;
-    let mut step = |e: &mut stella_rain_core::engine::Engine, input: Input| {
+    let step = |e: &mut stella_rain_core::engine::Engine, input: Input| {
         crate::alloc::counted3(|| {
             e.step(&[input, Input::default(), Input::default()]);
         })
