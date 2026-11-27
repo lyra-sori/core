@@ -165,7 +165,7 @@ pub const MAX_ENCORE_TICKS: u16 = 1_800;
 pub const MAX_ENCORE_READY: u8 = 1;
 /// Whether a throw's repeats already gave their stack (a flag).
 pub const MAX_STACK_GIVEN: u8 = 1;
-/// The per-step flag bits (a bitset in `PlayerCombat::step_flags`, bits 0 to 8): bit 0 is set
+/// The per-step flag bits (a bitset in `PlayerCombat::step_flags`, bits 0 to 9): bit 0 is set
 /// when the outer-half gauge bonus is paid this step.
 pub const STEP_FLAG_OUTER_PAID: u16 = 1 << 0;
 /// Bit 1: the step already gave its one size stack (at its first landed hit).
@@ -187,6 +187,8 @@ pub const STEP_FLAG_ON_BEAT: u16 = 1 << 6;
 pub const STEP_FLAG_ACCENT: u16 = 1 << 7;
 /// Bit 8: the step released a stored step.
 pub const STEP_FLAG_STORED_RELEASE: u16 = 1 << 8;
+/// Bit 9: the accent step's spin ring has landed at its first landed hit, so the step rings once.
+pub const STEP_FLAG_RING_DONE: u16 = 1 << 9;
 /// The step flags a decode accepts, a mask: every bit a rule may set (a later bit is added to this
 /// OR). Tuning value: bounds a decode and fixes no behaviour (ADR-SIM-5 point 9).
 pub const MAX_STEP_FLAGS: u16 = STEP_FLAG_OUTER_PAID
@@ -197,8 +199,9 @@ pub const MAX_STEP_FLAGS: u16 = STEP_FLAG_OUTER_PAID
     | STEP_FLAG_SECOND_HIT
     | STEP_FLAG_ON_BEAT
     | STEP_FLAG_ACCENT
-    | STEP_FLAG_STORED_RELEASE;
-const _: () = assert!(MAX_STEP_FLAGS == 511);
+    | STEP_FLAG_STORED_RELEASE
+    | STEP_FLAG_RING_DONE;
+const _: () = assert!(MAX_STEP_FLAGS == 1023);
 /// Ticks a ride has left, and its total (placeholder, ADR-SIM-5 point 9).
 pub const MAX_RIDE_TICKS: u16 = 360;
 /// The accent counter: hits between accents (placeholder).
@@ -384,7 +387,7 @@ pub const LIMITS: &[LimitEntry] = &[
     LimitEntry::new("MAX_ENCORE_TICKS", "1800", "ticks", "ADR-SIM-5"),
     LimitEntry::new("MAX_ENCORE_READY", "1", "flag", "ADR-SIM-5"),
     LimitEntry::new("MAX_STACK_GIVEN", "1", "flag", "ADR-SIM-5"),
-    LimitEntry::new("MAX_STEP_FLAGS", "511", "mask", "ADR-SIM-5"),
+    LimitEntry::new("MAX_STEP_FLAGS", "1023", "mask", "ADR-SIM-5"),
     LimitEntry::new("STEP_FLAG_OUTER_PAID", "1", "bit", "ADR-SIM-5"),
     LimitEntry::new("STEP_FLAG_STACK_GIVEN", "2", "bit", "ADR-SIM-5"),
     LimitEntry::new("STEP_FLAG_NORMAL_PULL", "4", "bit", "ADR-SIM-5"),
@@ -394,6 +397,7 @@ pub const LIMITS: &[LimitEntry] = &[
     LimitEntry::new("STEP_FLAG_ON_BEAT", "64", "bit", "ADR-SIM-5"),
     LimitEntry::new("STEP_FLAG_ACCENT", "128", "bit", "ADR-SIM-5"),
     LimitEntry::new("STEP_FLAG_STORED_RELEASE", "256", "bit", "ADR-SIM-5"),
+    LimitEntry::new("STEP_FLAG_RING_DONE", "512", "bit", "ADR-SIM-5"),
     LimitEntry::new("MAX_RIDE_TICKS", "360", "ticks", "ADR-SIM-5"),
     LimitEntry::new("MAX_ACCENT_EVERY", "8", "hits", "ADR-SIM-5"),
     LimitEntry::new("MAX_SONG_TICKS", "3600", "ticks", "ADR-SIM-5"),
@@ -627,7 +631,7 @@ mod tests {
             ("MAX_ENCORE_TICKS", "1800", "ticks"),
             ("MAX_ENCORE_READY", "1", "flag"),
             ("MAX_STACK_GIVEN", "1", "flag"),
-            ("MAX_STEP_FLAGS", "511", "mask"),
+            ("MAX_STEP_FLAGS", "1023", "mask"),
             ("STEP_FLAG_OUTER_PAID", "1", "bit"),
             ("STEP_FLAG_STACK_GIVEN", "2", "bit"),
             ("STEP_FLAG_NORMAL_PULL", "4", "bit"),
@@ -637,6 +641,7 @@ mod tests {
             ("STEP_FLAG_ON_BEAT", "64", "bit"),
             ("STEP_FLAG_ACCENT", "128", "bit"),
             ("STEP_FLAG_STORED_RELEASE", "256", "bit"),
+            ("STEP_FLAG_RING_DONE", "512", "bit"),
             ("MAX_RIDE_TICKS", "360", "ticks"),
             ("MAX_ACCENT_EVERY", "8", "hits"),
             ("MAX_SONG_TICKS", "3600", "ticks"),

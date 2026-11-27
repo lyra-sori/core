@@ -184,6 +184,8 @@ mod beat_tests;
 mod row_gate_tests;
 #[path = "sleep_tests.rs"]
 mod sleep_tests;
+#[path = "spin_tests.rs"]
+mod spin_tests;
 #[path = "status_bursts_tests.rs"]
 mod status_bursts_tests;
 #[path = "stored_tests.rs"]

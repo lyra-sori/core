@@ -92,7 +92,7 @@
 | `MAX_ENCORE_TICKS` | 1800 | ticks | ADR-SIM-5 |
 | `MAX_ENCORE_READY` | 1 | flag | ADR-SIM-5 |
 | `MAX_STACK_GIVEN` | 1 | flag | ADR-SIM-5 |
-| `MAX_STEP_FLAGS` | 511 | mask | ADR-SIM-5 |
+| `MAX_STEP_FLAGS` | 1023 | mask | ADR-SIM-5 |
 | `STEP_FLAG_OUTER_PAID` | 1 | bit | ADR-SIM-5 |
 | `STEP_FLAG_STACK_GIVEN` | 2 | bit | ADR-SIM-5 |
 | `STEP_FLAG_NORMAL_PULL` | 4 | bit | ADR-SIM-5 |
@@ -102,6 +102,7 @@
 | `STEP_FLAG_ON_BEAT` | 64 | bit | ADR-SIM-5 |
 | `STEP_FLAG_ACCENT` | 128 | bit | ADR-SIM-5 |
 | `STEP_FLAG_STORED_RELEASE` | 256 | bit | ADR-SIM-5 |
+| `STEP_FLAG_RING_DONE` | 512 | bit | ADR-SIM-5 |
 | `MAX_RIDE_TICKS` | 360 | ticks | ADR-SIM-5 |
 | `MAX_ACCENT_EVERY` | 8 | hits | ADR-SIM-5 |
 | `MAX_SONG_TICKS` | 3600 | ticks | ADR-SIM-5 |

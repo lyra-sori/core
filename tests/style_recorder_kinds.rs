@@ -540,7 +540,7 @@ fn hammer_at(pack: &Value) -> usize {
 }
 
 #[test]
-fn the_beat_names_ship_and_the_song_and_spin_names_do_not() {
+fn the_beat_names_and_the_spin_ship_and_the_song_names_do_not() {
     for (tag, ships) in [
         ("beat", true),
         ("accent", true),
@@ -550,7 +550,7 @@ fn the_beat_names_ship_and_the_song_and_spin_names_do_not() {
         ("stored_finisher.with_full_gauge", false),
         ("beat.song_ticks", false),
         ("beat.song_below", false),
-        ("accent.spin", false),
+        ("accent.spin", true),
     ] {
         let found: Vec<_> = DormantName::ALL.iter().filter(|n| n.tag() == tag).collect();
         assert_eq!(found.len(), 1, "{tag}");
@@ -564,17 +564,11 @@ fn the_beat_names_ship_and_the_song_and_spin_names_do_not() {
 
 #[test]
 fn a_pack_naming_an_unbuilt_effect_or_kind_is_refused_at_its_path() {
-    let plain_beat = beat_plain();
     let cases = [
         // A song effect is refused at its own path: first by the songs cross-check (the base
         // tree names no songs), and the guard's own names are asserted below.
         (vec![beat()], "[0].effects[0]", "names no songs"),
         (vec![beat()], "[0].effects[1]", "names no songs"),
-        (
-            vec![plain_beat.clone(), accent()],
-            "[1].effects[0]",
-            "the effect spin is not built yet",
-        ),
         (
             vec![gauge(), with(stored_plain(), "counter_lull", json!(true))],
             "[1].counter_lull",
@@ -603,9 +597,9 @@ fn a_pack_naming_an_unbuilt_effect_or_kind_is_refused_at_its_path() {
     }
 }
 
-/// The guard's own names for the song effects and the spin, whatever else the pack check says.
+/// The guard's own names for the song effects, whatever else the pack check says; the spin ships.
 #[test]
-fn the_guard_names_the_song_effects_and_the_spin_at_their_effects() {
+fn the_guard_names_the_song_effects_at_their_effects() {
     let kind = |v: Value| -> stella_rain_core::expertise::StyleKind {
         serde_json::from_value(v).expect("a style kind")
     };
@@ -617,10 +611,7 @@ fn the_guard_names_the_song_effects_and_the_spin_at_their_effects() {
             (DormantName::BeatSongBelow, ".effects[1]".to_owned()),
         ]
     );
-    assert_eq!(
-        located(accent()),
-        [(DormantName::AccentSpin, ".effects[0]".to_owned())]
-    );
+    assert!(located(accent()).is_empty(), "the spin ships");
     let named = |tag: &str| *DormantName::ALL.iter().find(|n| n.tag() == tag).unwrap();
     assert_eq!(
         located(stored()),
@@ -641,6 +632,36 @@ fn the_guard_names_the_song_effects_and_the_spin_at_their_effects() {
     assert!(
         located(tempo(vec![json!({ "type": "on_beat_only" })])).is_empty(),
         "on_beat_only ships"
+    );
+}
+
+/// G2: a pack whose accent names the spin loads at `sim_version` 2 in a style level and is
+/// refused at `sim_version` 1; the ranges and a second spin are refused.
+#[test]
+fn a_pack_naming_the_spin_loads_at_sim_version_2() {
+    let issues = pack_issues(&hammer_pack(vec![beat_plain(), accent()]));
+    assert!(issues.is_empty(), "{issues:?}");
+    let issues = issues_of(&file_with(vec![beat_plain(), accent()], None), 1);
+    assert!(
+        issues
+            .iter()
+            .any(|(_, m)| m.contains("kinds need sim_version 2")),
+        "{issues:?}"
+    );
+    let twice = with(
+        accent(),
+        "effects",
+        json!([
+            { "type": "spin", "radius_px": 48, "damage_pct": 50, "damage_type": "strike" },
+            { "type": "spin", "radius_px": 40, "damage_pct": 40, "damage_type": "strike" }
+        ]),
+    );
+    let issues = pack_issues(&hammer_pack(vec![beat_plain(), twice]));
+    assert!(
+        issues
+            .iter()
+            .any(|(p, m)| p.ends_with(".effects") && m.contains("0 to 1 effects (found 2)")),
+        "{issues:?}"
     );
 }
 
