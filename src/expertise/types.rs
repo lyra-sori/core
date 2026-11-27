@@ -463,7 +463,7 @@ pub enum StyleKind {
     /// element the last smash took, or a fixed element; the hits are the `steps` (a path of presses
     /// or a group) or the full-gauge attack, exactly one of the two. May be named at every level
     /// of a path (a level only once); a later naming replaces the earlier wholesale. A `cycle` or
-    /// `last_smash` source needs a base tree that names an `element_cycle` (the pack check).
+    /// `last_smash` source reads the base tree's `element_cycle`.
     /// Dormant until its rule ships. `sim_version` 2 only.
     ElementOf(ElementOf),
 }

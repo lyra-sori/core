@@ -306,6 +306,7 @@ pub(crate) struct World {
     /// folded), at the same index; empty when no style names one. Read by no rule yet.
     #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     grant_element_ofs: Vec<Option<ElementOfGrant>>,
+    /// Some style folds to an element grant: one bool test before the lookup.
     #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub has_element_of: bool,
     /// Some style names a beat, an accent or a stored finisher: one bool test each.
