@@ -1465,6 +1465,14 @@ fn a_shrine_clearing_queues_nothing() {
         )),
         "the shrine was cleared (a Died with no killer)"
     );
+    // The dots pass runs while the shrine holds a row, so an entry queued this tick would
+    // resolve this tick: no event is the proof as much as the empty queue.
+    assert!(
+        !r.log
+            .iter()
+            .any(|(_, e)| matches!(e, DomainEvent::StatusBurst { .. })),
+        "no burst went off"
+    );
     assert_eq!(queued(&mut r), vec![]);
     assert_eq!(st(&mut r.e).status_drops, 0);
 }
@@ -1515,6 +1523,14 @@ fn a_shrine_that_leaves_unkilled_queues_nothing() {
             .iter()
             .any(|(_, e)| matches!(e, DomainEvent::EliteLeft { elite } if *elite == id)),
         "the shrine left, alive"
+    );
+    // The dots pass runs while the shrine holds a row, so an entry queued this tick would
+    // resolve this tick: no event is the proof as much as the empty queue.
+    assert!(
+        !r.log
+            .iter()
+            .any(|(_, e)| matches!(e, DomainEvent::StatusBurst { .. })),
+        "no burst went off"
     );
     assert_eq!(queued(&mut r), vec![]);
     assert_eq!(st(&mut r.e).status_drops, 0);
