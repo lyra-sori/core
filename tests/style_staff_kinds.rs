@@ -1,5 +1,5 @@
 //! The Staff's cycle, dormant (ADR-SIM-9 points 3 to 7, ADR-SVC-1, ADR-CONT-1): the weapon field
-//! `element_cycle`, the style kind `element_of` and the spirit repeat's `element`. These tests
+//! `element_cycle` and the style kind `element_of`. These tests
 //! pin their bounds (read from the schema, never by text), the once-per and restate rules, the
 //! pack cross-checks against the base tree, the guard that refuses them until their rule ships
 //! and the views. Test code only: the numbers are test values.
@@ -13,8 +13,6 @@ use stella_rain_core::version::Versions;
 use stella_rain_core::weapons::Weapons;
 
 const K0: &str = "$.weapons[0].styles[0].kinds";
-const U1: &str = "$.weapons[0].styles[0].upgrade_1[0].kinds";
-const U2: &str = "$.weapons[0].styles[0].upgrade_2[0].kinds";
 
 const SEVEN: [&str; 7] = ["pyro", "hydro", "electro", "cryo", "anemo", "geo", "dendro"];
 
@@ -40,18 +38,6 @@ fn of_steps(source: Value, steps: Value) -> Value {
 
 fn of_gauge(source: Value) -> Value {
     json!({ "type": "element_of", "source": source, "full_gauge": true })
-}
-
-fn spirit_with(entry: Value) -> Value {
-    json!({ "type": "spirit", "decay_ticks": 1200, "levels": [[], [entry], []] })
-}
-
-fn smash_repeat(element: Option<&str>) -> Value {
-    let mut r = json!({ "after_ticks": 20, "repeat_pct": 20 });
-    if let Some(e) = element {
-        r["element"] = json!(e);
-    }
-    json!({ "type": "smash_repeat", "repeats": [r] })
 }
 
 fn parse_at(v: &Value, sim_version: u32) -> Result<Expertise, Error> {
@@ -164,8 +150,6 @@ fn the_kinds_round_trip_and_absent_fills_stay_absent() {
         of_steps(json!("last_smash"), json!("normals")),
         of_gauge(json!("cycle")),
         of_steps(json!({ "fixed": "geo" }), json!(["main", "smash"])),
-        spirit_with(smash_repeat(Some("next")).clone()),
-        spirit_with(smash_repeat(None)),
     ] {
         let kind: StyleKind = serde_json::from_value(k.clone()).unwrap();
         assert_eq!(serde_json::to_value(&kind).unwrap(), k);
@@ -180,11 +164,6 @@ fn the_kinds_round_trip_and_absent_fills_stay_absent() {
     )
     .unwrap();
     assert!(gauge.get("steps").is_none(), "{gauge}");
-    let plain = serde_json::to_value(
-        serde_json::from_value::<StyleKind>(spirit_with(smash_repeat(None))).unwrap(),
-    )
-    .unwrap();
-    assert!(!plain.to_string().contains("element"), "{plain}");
     // A weapon naming no cycle serialises without the key.
     let (w, at) = hammer_weapons(None);
     let file: stella_rain_core::weapons::WeaponsFile = serde_json::from_value(w).unwrap();
@@ -235,8 +214,6 @@ fn the_schema_names_the_bounds() {
         })
         .collect();
     assert_eq!(tags, ["cycle", "last_smash", "fixed"]);
-    let repeat = def_list(&e, "RepeatElement");
-    assert_eq!(repeat, vec![json!("next")]);
 }
 
 #[test]
@@ -506,28 +483,8 @@ fn a_level_names_one_element_of_and_every_level_may() {
 }
 
 #[test]
-fn smash_repeat_element_is_a_closed_value_and_restates_by_index() {
-    valid(&alone(vec![spirit_with(smash_repeat(Some("next")))]));
-    let mut bad = smash_repeat(Some("next"));
-    bad["repeats"][0]["element"] = json!("prev");
-    assert!(parse_at(&alone(vec![spirit_with(bad)]), 2).is_err());
-    // Restated at upgrade 1 listing smash_repeat at index 1 without `element`, then at upgrade 2
-    // listing other effects only: both accepted.
-    valid(&path_with([
-        Some(vec![spirit_with(smash_repeat(Some("next")))]),
-        Some(vec![spirit_with(smash_repeat(None))]),
-        Some(vec![json!({ "type": "spirit", "decay_ticks": 1200,
-            "levels": [[], [{ "type": "damage_pct", "pct": 10 }], []] })]),
-        None,
-    ]));
-}
-
-#[test]
 fn the_kinds_at_version_one_are_refused_at_the_kinds_list() {
-    for kinds in [
-        vec![of_steps(json!({ "fixed": "geo" }), json!("normals"))],
-        vec![spirit_with(smash_repeat(Some("next")))],
-    ] {
+    for kinds in [vec![of_steps(json!({ "fixed": "geo" }), json!("normals"))]] {
         let issues = issues_of(&alone(kinds), 1);
         assert!(
             issues
@@ -593,8 +550,8 @@ fn expect_issue(pack: &Value, path: &str, message: &str) {
 }
 
 #[test]
-fn this_tasks_three_names_are_dormant_and_listed_once() {
-    for tag in ["weapon.element_cycle", "element_of", "smash_repeat.element"] {
+fn this_tasks_two_names_are_dormant_and_listed_once() {
+    for tag in ["weapon.element_cycle", "element_of"] {
         let found: Vec<_> = DormantName::ALL.iter().filter(|n| n.tag() == tag).collect();
         assert_eq!(found.len(), 1, "{tag}");
         assert!(!found[0].shipped(), "{tag}: flip this when its rule ships");
@@ -639,20 +596,6 @@ fn a_pack_naming_each_is_refused_at_its_path() {
             String::new()
         )]
     );
-    let kind: StyleKind = serde_json::from_value(spirit_with(smash_repeat(Some("next")))).unwrap();
-    assert_eq!(
-        DormantName::located(&kind)
-            .into_iter()
-            .map(|(n, at)| (n.tag(), n.message(), at))
-            .collect::<Vec<_>>(),
-        vec![(
-            "smash_repeat.element",
-            "the field element is not built yet",
-            ".levels[1][0].repeats[0].element".to_owned()
-        )]
-    );
-    let kind: StyleKind = serde_json::from_value(spirit_with(smash_repeat(None))).unwrap();
-    assert!(DormantName::located(&kind).is_empty());
 }
 
 #[test]
@@ -712,84 +655,6 @@ fn check_issues(pack: &Value) -> Vec<(String, String)> {
         Err(e) => panic!("expected a file refusal, got {e:?}"),
         Ok(_) => panic!("the dormant names cannot load"),
     }
-}
-
-const NO_CYCLE: &str = "the weapon's base tree names no element_cycle";
-
-#[test]
-fn a_cycle_or_last_smash_source_needs_a_base_tree_with_a_cycle() {
-    let kinds = |s: Value| [vec![gauge(), of_gauge(s)], vec![], vec![], vec![]];
-    for source in [json!("cycle"), json!("last_smash")] {
-        let pack = pack_with_cycle(None, kinds(source.clone()));
-        let base = format!("$.weapons[{}].styles[0]", hammer_at(&pack));
-        let got = check_issues(&pack);
-        assert!(
-            got.contains(&(format!("{base}.kinds[1].source"), NO_CYCLE.to_owned())),
-            "{source}: {got:?}"
-        );
-        let pack = pack_with_cycle(Some(values_cycle()), kinds(source));
-        assert_eq!(check_issues(&pack), vec![]);
-    }
-    // A fixed source needs none.
-    let pack = pack_with_cycle(None, kinds(json!({ "fixed": "geo" })));
-    assert_eq!(check_issues(&pack), vec![]);
-}
-
-#[test]
-fn the_cross_check_reads_a_later_level_too() {
-    let pack = pack_with_cycle(
-        None,
-        [
-            vec![gauge()],
-            vec![],
-            vec![of_gauge(json!("cycle"))],
-            vec![],
-        ],
-    );
-    let base = format!("$.weapons[{}].styles[0]", hammer_at(&pack));
-    assert!(check_issues(&pack).contains(&(
-        format!("{base}.upgrade_2[0].kinds[0].source"),
-        NO_CYCLE.to_owned()
-    )));
-    let pack = pack_with_cycle(
-        Some(values_cycle()),
-        [
-            vec![gauge()],
-            vec![],
-            vec![of_gauge(json!("cycle"))],
-            vec![],
-        ],
-    );
-    assert_eq!(check_issues(&pack), vec![]);
-}
-
-#[test]
-fn a_spirit_repeat_element_needs_a_base_tree_with_a_cycle() {
-    let spirit = spirit_with(smash_repeat(Some("next")));
-    let pack = pack_with_cycle(None, [vec![spirit.clone()], vec![], vec![], vec![]]);
-    let base = format!("$.weapons[{}].styles[0]", hammer_at(&pack));
-    assert!(check_issues(&pack).contains(&(
-        format!("{base}.kinds[0].levels[1][0].repeats[0].element"),
-        NO_CYCLE.to_owned()
-    )));
-    let pack = pack_with_cycle(None, [vec![], vec![spirit.clone()], vec![], vec![]]);
-    assert!(check_issues(&pack).contains(&(
-        format!("{base}.upgrade_1[0].kinds[0].levels[1][0].repeats[0].element"),
-        NO_CYCLE.to_owned()
-    )));
-    let pack = pack_with_cycle(Some(values_cycle()), [vec![spirit], vec![], vec![], vec![]]);
-    assert_eq!(check_issues(&pack), vec![]);
-    // A repeat naming no element needs no cycle.
-    let pack = pack_with_cycle(
-        None,
-        [
-            vec![spirit_with(smash_repeat(None))],
-            vec![],
-            vec![],
-            vec![],
-        ],
-    );
-    assert_eq!(check_issues(&pack), vec![]);
 }
 
 #[test]
@@ -872,41 +737,179 @@ fn the_views_show_each_levels_own_naming() {
     assert_eq!(v["source"], json!({ "fixed": "geo" }), "{v}");
 }
 
-fn repeats_of(v: &Value) -> Vec<Value> {
-    fn walk(v: &Value, out: &mut Vec<Value>) {
-        match v {
-            Value::Object(m) => {
-                if let Some(Value::Array(r)) = m.get("repeats")
-                    && m.get("type").is_none_or(|t| t == "smash_repeat")
-                {
-                    out.extend(r.iter().filter(|e| e.get("after_ticks").is_some()).cloned());
-                }
-                m.values().for_each(|c| walk(c, out));
-            }
-            Value::Array(a) => a.iter().for_each(|c| walk(c, out)),
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    walk(v, &mut out);
-    out
+// ---- Allocations ----
+
+/// The Hammer run of `style_grants::build` with the expertise given and one foe within reach of
+/// the first swing (so a swing lands and fills the gauge).
+fn engine_with(expertise: Expertise) -> stella_rain_core::engine::Engine {
+    engine_for("giant_hammer", expertise)
 }
 
+/// The same run for the weapon preset `weapon`.
+fn engine_for(weapon: &str, expertise: Expertise) -> stella_rain_core::engine::Engine {
+    use crate::common::equip::{Parts, equipped_in};
+    use crate::common::*;
+    let near = START_Y - 4_000;
+    let mut w = wave(
+        1,
+        1,
+        0,
+        enemy(1_000_000, hold(START_X, near), json!([])),
+        START_X,
+        near,
+    );
+    w["expertise"] = json!({ "hit": 0, "kill": 10 });
+    let mut stage = armed(
+        stage_full(18_000, Some(far_boss()), vec![w], vec![]),
+        json!({ "preset": { "id": weapon } }),
+    );
+    stage.sim_version = 2;
+    let parts = Parts {
+        expertise: Some(expertise),
+        expertise_points: 550,
+        ..Parts::default()
+    };
+    let file = json!({ "rarities": crate::common::rarities(), "rewards": [
+        { "id": "reach", "rarity": "common", "effect": "range_pct", "amount": 30, "limit": 2 }
+    ] });
+    let mut e = equipped_in(&stage, file, parts, &[], 1);
+    e.step(&[
+        crate::common::idle(),
+        Default::default(),
+        Default::default(),
+    ]);
+    e
+}
+
+/// A gauge that part-fills (20 a step, cap 20) so the script has a bar to fill.
+fn part_gauge() -> Value {
+    json!({ "type": "gauge", "max": 100, "per_step": 20, "step_cap": 20,
+        "spend": { "type": "full_smash",
+                   "attack": { "preset": { "id": "slash", "args": [] } } } })
+}
+
+struct Played {
+    /// The allocation counts and the state hash of every tick.
+    seen: Vec<String>,
+    hashes: Vec<u64>,
+    events: Vec<stella_rain_core::event::DomainEvent>,
+    levels: Vec<Value>,
+    path_len: usize,
+}
+
+/// Takes the four tree points, then plays AA, B, AAAAA and B, each press 40 ticks apart, and
+/// idles 120 ticks.
+fn play_script(levels: [Vec<Value>; 4]) -> Played {
+    use stella_rain_core::id::PlayerIdx;
+    use stella_rain_core::input::{EquipAction, Input};
+    let mut e = engine_with(hammer_expertise(levels));
+    let mut seen = Vec::new();
+    let mut hashes = Vec::new();
+    let mut views = Vec::new();
+    for _ in 0..4 {
+        let snap = e.snapshot();
+        let ready = serde_json::to_value(snap.players[0].tree_ready.as_ref().unwrap()).unwrap();
+        views.push(ready["kinds"][0].clone());
+        e.act(PlayerIdx::SOLO, EquipAction::TreePick { option: 0 })
+            .expect("a pick");
+    }
+    let events = std::cell::RefCell::new(Vec::new());
+    let mut tick = |e: &mut stella_rain_core::engine::Engine, input: Input| {
+        let counts = crate::alloc::counted3(|| {
+            e.step(&[input, Input::default(), Input::default()]);
+        });
+        seen.push(format!("{counts:?}"));
+        hashes.push(e.state_hash());
+        events.borrow_mut().extend(e.events().iter().cloned());
+    };
+    for _ in 0..80 {
+        tick(&mut e, Input::default());
+    }
+    events.borrow_mut().clear();
+    for presses in ["AA", "B", "AAAAA", "B"] {
+        for p in presses.chars() {
+            tick(
+                &mut e,
+                Input {
+                    main: p == 'A',
+                    smash: p == 'B',
+                    ..Input::default()
+                },
+            );
+            for _ in 0..40 {
+                tick(&mut e, Input::default());
+            }
+        }
+        for _ in 0..120 {
+            tick(&mut e, Input::default());
+        }
+    }
+    let snap = e.snapshot();
+    let view = snap.expertise.clone().expect("an expertise");
+    Played {
+        seen,
+        hashes,
+        events: events.into_inner(),
+        levels: views,
+        path_len: view.path.len(),
+    }
+}
+
+/// A tick after load of a run whose style names `element_of` at every level allocates and frees
+/// as the same run naming none on every tick, and an idle tick nothing (T1b): no fold is read per
+/// tick. Both runs take all four tree points and play the same script, which lands hits and fills
+/// the gauge. (A base tree naming the cycle cannot load through the pack, so the field is the
+/// weapon's own dormancy run in the library's tests.) Passes at once: nothing reads a grant.
 #[test]
-fn a_spirit_view_shows_the_repeats_element_only_when_named() {
-    let v = view_of(vec![spirit_with(smash_repeat(Some("next")))]);
-    let r = repeats_of(&v);
-    assert_eq!(r.len(), 1, "{v}");
-    assert_eq!(r[0]["element"], "next", "{v}");
-    let v = view_of(vec![spirit_with(smash_repeat(None))]);
-    let r = repeats_of(&v);
-    assert_eq!(r.len(), 1, "{v}");
-    assert!(r[0].get("element").is_none(), "{v}");
-    // The Base's Debug text for a repeat with no element is what the digests read.
-    let view: stella_rain_core::snapshot::SmashRepeatView =
-        serde_json::from_value(r[0].clone()).unwrap();
+fn a_run_naming_element_of_allocates_as_one_naming_none() {
+    use stella_rain_core::event::DomainEvent;
+    let _ = play_script([vec![part_gauge()], vec![], vec![], vec![]]);
+    let none = play_script([vec![part_gauge()], vec![], vec![], vec![]]);
+    let named = play_script([
+        vec![
+            part_gauge(),
+            of_steps(json!("last_smash"), json!("normals")),
+        ],
+        vec![of_gauge(json!("cycle"))],
+        vec![of_steps(
+            json!({ "fixed": "geo" }),
+            json!(["main", "smash"]),
+        )],
+        vec![of_steps(json!("cycle"), json!("smashes"))],
+    ]);
+    for run in [&none, &named] {
+        assert_eq!(run.path_len, 3, "the places were taken");
+        let hits = run
+            .events
+            .iter()
+            .filter(|e| matches!(e, DomainEvent::Hit { .. }))
+            .count();
+        assert!(hits > 0, "the script lands hits");
+        let filled = run
+            .events
+            .iter()
+            .filter(|e| matches!(e, DomainEvent::GaugeFilled { .. }))
+            .count();
+        assert_eq!(filled, 5, "the gauge fills a step at a time");
+    }
+    assert_eq!(named.levels[0][1]["source"], "last_smash");
+    assert_eq!(named.levels[1][0]["source"], "cycle");
+    assert_eq!(named.levels[2][0]["source"], json!({ "fixed": "geo" }));
+    assert_eq!(none.levels[0].as_array().map(Vec::len), Some(1));
+    assert_eq!(named.events, none.events, "the same events");
+    assert_eq!(named.hashes, none.hashes, "the same hash every tick");
+    let first = named.seen.iter().zip(&none.seen).position(|(a, b)| a != b);
     assert_eq!(
-        format!("{view:?}"),
-        "SmashRepeatView { after_ticks: 20, repeat_pct: 20, min_charge_level: None }"
+        first.map(|i| (i, &named.seen[i], &none.seen[i])),
+        None,
+        "the same allocations every tick"
+    );
+    assert_eq!(named.seen.len(), none.seen.len());
+    let zero = "Allocs { allocs: 0, reallocs: 0, frees: 0 }";
+    let idle = &named.seen[named.seen.len() - 120..];
+    assert!(
+        idle.iter().all(|c| c == zero),
+        "an idle tick allocates nothing: {:?}",
+        idle.iter().find(|c| *c != zero)
     );
 }
