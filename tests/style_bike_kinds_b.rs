@@ -311,7 +311,8 @@ fn the_schema_names_the_bounds() {
 #[test]
 fn there_are_thirty_three_kinds_and_the_newest_are_ride_and_drag() {
     let tags: Vec<&str> = StyleKindName::ALL.iter().map(|n| n.tag()).collect();
-    assert_eq!(tags.len(), 33);
+    // An intended pin of the closed list: the Staff's `element_of` is the 34th kind.
+    assert_eq!(tags.len(), 34);
     assert_eq!(tags[30], "segment_burst");
     assert_eq!(tags[31], "ride");
     assert_eq!(tags[32], "drag");
