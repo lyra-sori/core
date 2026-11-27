@@ -513,8 +513,29 @@ fn the_bundled_swords_first_a_runs_6_5_and_15_ticks() {
 }
 
 #[test]
+fn the_bundled_hammers_first_a_runs_9_6_and_21_ticks() {
+    let mut e = engine(&armed(far(), preset("giant_hammer")));
+    let mut seen: Vec<(u8, u32)> = Vec::new();
+    for t in 0..60 {
+        let main = if t == 0 {
+            pressing_main()
+        } else {
+            Default::default()
+        };
+        e.step(&[main, Default::default(), Default::default()]);
+        if let Some(a) = e.snapshot().players[0].attacks.first() {
+            if seen.last() != Some(&(a.phase, a.ticks)) {
+                seen.push((a.phase, a.ticks));
+            }
+        }
+    }
+    assert_eq!(seen, [(0, 9), (1, 6), (2, 21)]);
+}
+
+#[test]
 fn the_bundled_hammers_smash_is_an_inline_step() {
     let mut e = engine(&armed(far(), preset("giant_hammer")));
+    let mut seen: Vec<(u8, u32)> = Vec::new();
     let mut named = None;
     for t in 0..80 {
         let smash = Input {
@@ -524,9 +545,13 @@ fn the_bundled_hammers_smash_is_an_inline_step() {
         e.step(&[smash, Default::default(), Default::default()]);
         if let Some(a) = e.snapshot().players[0].attacks.first() {
             named = Some(a.preset.clone());
+            if seen.last() != Some(&(a.phase, a.ticks)) {
+                seen.push((a.phase, a.ticks));
+            }
         }
     }
     assert_eq!(named, Some(None), "the smash names no preset");
+    assert_eq!(seen, [(0, 18), (1, 6), (2, 30)]);
 }
 
 #[test]

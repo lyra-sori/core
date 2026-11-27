@@ -548,6 +548,18 @@ fn the_hammer_steps_are_inline_copies_of_the_slam_they_used() {
     assert_eq!(tree["smash"], json!({"type": "stun", "ticks": 30}));
 }
 
+#[test]
+fn the_hammer_steps_are_the_tempo_table() {
+    for (name, path, before, after) in HAMMER_STEPS {
+        assert_eq!(phase_ticks(&hammer_step(path)), after, "{name}");
+        assert_eq!(
+            after,
+            before.map(|t| (3 * t).div_ceil(2)), // (3t + 1) / 2, rounding half up
+            "{name} is 1.5 times its old ticks"
+        );
+    }
+}
+
 /// The phase ticks of an inline attack, in order (a wind-up, actives, a recovery).
 fn all_ticks(attack: &Value) -> Vec<u64> {
     attack["inline"]
