@@ -174,7 +174,7 @@ mod tests {
     /// The Breaker case's setup on a world where an elite comes at tick 3,600.
     fn setup() -> RunSetup {
         RunSetup {
-            seed: 3,
+            seed: 1,
             difficulty: "easy".into(),
             weapon: "giant_hammer".into(),
             unlocked_styles: Some(vec!["breaker".into()]),
