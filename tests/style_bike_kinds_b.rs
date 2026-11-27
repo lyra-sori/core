@@ -401,7 +401,10 @@ fn the_weapon_fields_numbers_are_bounded() {
             ride_refused(ride_with(path, json!(v)), tail, word);
         }
         for v in good {
-            ride_valid(ride_with(path, json!(v)));
+            let mut r = ride_with(path, json!(v));
+            // A short ride needs a ram that pulses within it.
+            r["ram"]["rate_ticks"] = json!(1);
+            ride_valid(r);
         }
     }
     ride_refused(

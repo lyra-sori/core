@@ -99,6 +99,9 @@ impl<'a> Ctx<'a> {
         if let Some(songs) = &w.songs {
             self.key("songs", |c| c.songs(songs, &w.combo));
         }
+        if let Some(r) = &w.ride {
+            self.key("ride", |c| c.ride(r));
+        }
         if let Some(f) = &w.press_factor {
             self.key("press_factor", |c| {
                 c.within(
@@ -163,6 +166,52 @@ impl<'a> Ctx<'a> {
                 c.range("pct", pct, 1, most);
             });
             taken.push(step);
+        }
+    }
+
+    /// The ride: the length and speed, the ram (its rate within the ride's own length) and the
+    /// ends, each once.
+    fn ride(&mut self, r: &crate::weapon::Ride) {
+        use crate::weapon::{MAX_RIDE_SPEED_PCT, RIDE_END_KINDS, RideEnd};
+        let most = u32::from(crate::limits::MAX_RIDE_TICKS);
+        self.range("ticks", r.ticks, 1, most);
+        self.range("speed_pct", r.speed_pct, 1, MAX_RIDE_SPEED_PCT);
+        self.key("ram", |c| {
+            c.range(
+                "radius_px",
+                r.ram.radius_px,
+                1,
+                crate::rewards::MAX_BURST_RADIUS_PX,
+            );
+            // At least one pulse: the rate is held to the ride's own length when that is in range.
+            let rate_most = if (1..=most).contains(&r.ticks) {
+                r.ticks
+            } else {
+                most
+            };
+            if r.ram.rate_ticks < 1 || r.ram.rate_ticks > rate_most {
+                let how = if (1..=most).contains(&r.ticks) {
+                    format!("1 to the ride's ticks {rate_most}")
+                } else {
+                    format!("1 to {rate_most}")
+                };
+                c.key("rate_ticks", |c| {
+                    c.fail(format!("{how} (found {})", r.ram.rate_ticks))
+                });
+            }
+            c.range("damage_pct", r.ram.damage_pct, 1, crate::limits::MAX_PCT);
+        });
+        let mut seen = [false; RIDE_END_KINDS];
+        for (i, end) in r.ends_on.iter().enumerate() {
+            let slot = match end {
+                RideEnd::Stun => 0,
+                RideEnd::Hit => 1,
+            };
+            if std::mem::replace(&mut seen[slot], true) {
+                self.key("ends_on", |c| {
+                    c.idx(i, |c| c.fail("the list already names this end"))
+                });
+            }
         }
     }
 

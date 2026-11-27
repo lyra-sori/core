@@ -76,6 +76,87 @@ pub struct Weapon {
     /// rule ships. `sim_version` 2 only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub songs: Option<Songs>,
+    /// The base tree's ride: the evade held for a long, slow dash that rams what it passes. Dormant
+    /// until its rule ships. `sim_version` 2 only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ride: Option<Ride>,
+}
+
+/// The fastest a ride goes, a percent of the dash's step a tick (a placeholder).
+pub const MAX_RIDE_SPEED_PCT: u32 = 200;
+/// One slot per `RideEnd` variant (a test keeps it equal to the schema's).
+pub const RIDE_END_KINDS: usize = 2;
+
+/// The held-evade ride: `ticks` long, at `speed_pct` percent of the dash's step a tick, ramming
+/// what it passes (ADR-SIM-9 points 3 and 4, ADR-SVC-1).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Ride {
+    /// The base length: 1 to `MAX_RIDE_TICKS`.
+    #[schemars(range(min = 1, max = u32::from(crate::limits::MAX_RIDE_TICKS)))]
+    pub ticks: u32,
+    /// The speed, a percent of the dash's step a tick: 1 to `MAX_RIDE_SPEED_PCT`.
+    #[schemars(range(min = 1, max = MAX_RIDE_SPEED_PCT))]
+    pub speed_pct: u32,
+    /// The ram round the player.
+    pub ram: RideRam,
+    /// What ends the ride early besides its length, each once; empty: only the length.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ends_on: Vec<RideEnd>,
+}
+
+/// The ram round the player while a ride runs: a pulse every `rate_ticks`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RideRam {
+    /// The reach: 1 to `MAX_BURST_RADIUS_PX`.
+    #[schemars(range(min = 1, max = crate::rewards::MAX_BURST_RADIUS_PX))]
+    pub radius_px: u32,
+    /// Ticks between two pulses: 1 to the ride's own `ticks` (the validator).
+    #[schemars(range(min = 1, max = u32::from(crate::limits::MAX_RIDE_TICKS)))]
+    pub rate_ticks: u32,
+    /// The damage of one pulse, a percent of the hit's: 1 to `MAX_PCT`.
+    #[schemars(range(min = 1, max = MAX_PCT))]
+    pub damage_pct: u32,
+}
+
+/// What ends a ride: a closed list built into `core`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RideEnd {
+    /// The rider is stunned.
+    Stun,
+    /// The rider is hit.
+    Hit,
+}
+
+impl Ride {
+    /// The length `pct` percent longer, before the cap: `ticks + ceil(ticks * pct / 100)`, so a
+    /// bonus never rounds away on a short ride.
+    pub fn ticks_after(&self, pct: u32) -> u64 {
+        let more = (u64::from(self.ticks) * u64::from(pct)).div_ceil(100);
+        u64::from(self.ticks) + more
+    }
+
+    /// The length `pct` percent longer, held to `MAX_RIDE_TICKS`. The pack check reads
+    /// `ticks_after` and the run reads this, so a refusal and the run cannot disagree.
+    pub fn ticks_with(&self, pct: u32) -> u16 {
+        let most = crate::limits::MAX_RIDE_TICKS;
+        u16::try_from(self.ticks_after(pct).min(u64::from(most))).unwrap_or(most)
+    }
+}
+
+impl RideRam {
+    /// The pulse's damage `pct` percent higher, before the cap.
+    pub fn damage_after(&self, pct: u32) -> u64 {
+        let more = (u64::from(self.damage_pct) * u64::from(pct)).div_ceil(100);
+        u64::from(self.damage_pct) + more
+    }
+
+    /// The pulse's damage `pct` percent higher, held to `MAX_PCT`.
+    pub fn damage_with(&self, pct: u32) -> u32 {
+        u32::try_from(self.damage_after(pct).min(u64::from(MAX_PCT))).unwrap_or(MAX_PCT)
+    }
 }
 
 /// The farthest a song reaches allies, in pixels (a placeholder; combat.md 6.4).
@@ -187,6 +268,7 @@ impl Weapon {
             size_stacks,
             press_factor,
             songs,
+            ride,
         } = self;
         let mut out = Vec::new();
         if size_stacks.is_some() {
@@ -197,6 +279,9 @@ impl Weapon {
         }
         if songs.is_some() {
             out.push("songs");
+        }
+        if ride.is_some() {
+            out.push("ride");
         }
         // A phase's lingering node is no field of the weapon, but the rider it may name is a
         // decided optional field of its attacks: the one list a stage's inline weapon and a

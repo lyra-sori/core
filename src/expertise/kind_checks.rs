@@ -1876,11 +1876,12 @@ pub enum DormantName {
     StoredWithFullGauge,
     GaugePerRamHit,
     SegmentBurst,
+    WeaponRide,
 }
 
 impl DormantName {
     /// Every name, in the order of `tag`.
-    pub const ALL: [DormantName; 27] = [
+    pub const ALL: [DormantName; 28] = [
         DormantName::StatusApply,
         DormantName::StatusTune,
         DormantName::Beat,
@@ -1908,6 +1909,7 @@ impl DormantName {
         DormantName::StoredWithFullGauge,
         DormantName::GaugePerRamHit,
         DormantName::SegmentBurst,
+        DormantName::WeaponRide,
     ];
 
     /// The name as a guard test lists it: the kind, then `.` and the effect or field.
@@ -1940,6 +1942,7 @@ impl DormantName {
             DormantName::StoredWithFullGauge => "stored_finisher.with_full_gauge",
             DormantName::GaugePerRamHit => "gauge.per_ram_hit",
             DormantName::SegmentBurst => "segment_burst",
+            DormantName::WeaponRide => "weapon.ride",
         }
     }
 
@@ -1979,6 +1982,7 @@ impl DormantName {
             DormantName::StoredWithFullGauge => false,
             DormantName::GaugePerRamHit => false,
             DormantName::SegmentBurst => false,
+            DormantName::WeaponRide => false,
         }
     }
 
@@ -2012,6 +2016,7 @@ impl DormantName {
             DormantName::StoredWithFullGauge => "the field with_full_gauge is not built yet",
             DormantName::GaugePerRamHit => "the field per_ram_hit is not built yet",
             DormantName::SegmentBurst => "the kind segment_burst is not built yet",
+            DormantName::WeaponRide => "the field ride is not built yet",
         }
     }
 
@@ -2035,6 +2040,9 @@ impl DormantName {
         let mut found = Vec::new();
         if w.songs.is_some() {
             found.push((DormantName::WeaponSongs, "songs"));
+        }
+        if w.ride.is_some() {
+            found.push((DormantName::WeaponRide, "ride"));
         }
         found
     }
