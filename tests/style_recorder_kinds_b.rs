@@ -16,7 +16,7 @@ use stella_rain_core::weapons::Weapons;
 const K0: &str = "$.weapons[0].styles[0].kinds";
 const U1: &str = "$.weapons[0].styles[0].upgrade_1[0].kinds";
 
-fn songs() -> Value {
+pub(crate) fn songs() -> Value {
     json!({ "reach_px": 160,
         "attack": { "step": ["main","main","smash"], "ticks": 600, "pct": 20 },
         "speed": { "step": ["main","main","main","smash"], "ticks": 600, "pct": 15 },
@@ -39,7 +39,7 @@ fn spread() -> Value {
     json!({ "type": "mark_spread", "count": 2, "radius": 48 })
 }
 
-fn gauge_with(per_song: Option<u32>) -> Value {
+pub(crate) fn gauge_with(per_song: Option<u32>) -> Value {
     let mut g = json!({ "type": "gauge", "max": 100, "step_cap": 20,
         "spend": { "type": "full_smash",
                    "attack": { "preset": { "id": "slash", "args": [] } } } });
@@ -223,7 +223,7 @@ fn the_schema_names_the_bounds() {
 
 // ---- songs (a weapons file on the bundled Hammer's tree) ----
 
-fn weapons_with(songs: Option<Value>) -> Value {
+pub(crate) fn weapons_with(songs: Option<Value>) -> Value {
     let pack: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
     let mut w = pack["weapons"].clone();
     let at = w["weapons"]
@@ -817,7 +817,7 @@ fn a_pack_naming_songs_a_beat_effect_and_a_song_pct_loads() {
 
 // ---- Views ----
 
-fn hammer_expertise(kinds: Vec<Value>) -> Expertise {
+pub(crate) fn hammer_expertise(kinds: Vec<Value>) -> Expertise {
     let mut file: Value = serde_json::from_slice(crate::common::bundled_file("expertise")).unwrap();
     file["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
     let w = file["weapons"]
@@ -909,7 +909,7 @@ fn a_level_naming_none_of_them_prints_as_the_base_does() {
 // ---- Allocations ----
 
 /// The Hammer run of `style_grants::build` with the weapons and rules files of the run given.
-fn engine_with(
+pub(crate) fn engine_with(
     expertise: Expertise,
     weapons: Weapons,
     rules: Rules,

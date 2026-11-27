@@ -875,3 +875,107 @@ fn no_gauge_and_a_per_song_of_nothing_fill_nothing() {
     sing(&mut r, 0, "AAB");
     assert!(fills(&r).is_empty());
 }
+
+// ---- I. Proofs ----
+
+/// The script of the dormancy proof: a main press then a smash (AB), a long gap, again.
+fn ab_script() -> Vec<Input> {
+    let mut script = Vec::new();
+    for _ in 0..6 {
+        script.push(Input::default());
+        script.push(press(false));
+        script.extend([Input::default(); 22]);
+        script.push(press(true));
+        script.extend([Input::default(); 126]);
+    }
+    script
+}
+
+/// Plays `script` on both rigs in step: every tick's hash, and in the end the events and streams.
+fn same_play(a: &mut Rig, b: &mut Rig, script: &[Input]) {
+    for (t, input) in script.iter().enumerate() {
+        a.tick(*input);
+        b.tick(*input);
+        assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {t}");
+    }
+    assert_eq!(a.log, b.log, "the same events");
+    assert_eq!(
+        format!("{:?}", st(&mut a.e).rng),
+        format!("{:?}", st(&mut b.e).rng),
+        "the same streams"
+    );
+}
+
+#[test]
+fn songs_on_paths_the_script_never_completes_play_as_a_songless_world() {
+    let named = Setup::new(vec![song_gauge(5, 20)])
+        .smash_effect(Value::Null)
+        .songs(songs_json())
+        .unchecked();
+    let none = Setup::new(vec![song_gauge(5, 20)])
+        .smash_effect(Value::Null)
+        .unchecked();
+    let (mut a, mut b) = (rig(&named, 1), rig(&none, 1));
+    for r in [&mut a, &mut b] {
+        r.at = vec![REACH];
+    }
+    same_play(&mut a, &mut b, &ab_script());
+    assert!(!a.log.is_empty(), "the script lands hits");
+    assert!(
+        a.steps.iter().any(|s| *s == (Press::Smash, 2)),
+        "AB is played"
+    );
+    assert_eq!(timers_of(&mut a, 0), (0, 0, 0));
+}
+
+#[test]
+fn the_paths_the_songs_name_move_the_hash_raise_each_timer_and_fill_the_gauge() {
+    let named = Setup::new(vec![song_gauge(5, 20)])
+        .smash_effect(Value::Null)
+        .songs(songs_json())
+        .unchecked();
+    let none = Setup::new(vec![song_gauge(5, 20)])
+        .smash_effect(Value::Null)
+        .unchecked();
+    let (mut a, mut b) = (rig(&named, 1), rig(&none, 1));
+    let mut seen = (0, 0, 0);
+    for presses in ["AAB", "AAAB", "AAAAAB"] {
+        for r in [&mut a, &mut b] {
+            r.at = vec![FAR];
+            r.reset_combo();
+            r.walk(presses, 0);
+        }
+        let t = heard(&mut a, 0);
+        seen = (seen.0.max(t.0), seen.1.max(t.1), seen.2.max(t.2));
+        a.reset_combo();
+        b.reset_combo();
+        set_timers(&mut a, 0, (0, 0, 0), 0);
+    }
+    assert_eq!(seen, (PLAYED, PLAYED, PLAYED));
+    assert_eq!(gauge_of(&mut a).0, 15);
+    assert_eq!(gauge_of(&mut b).0, 0);
+    assert_ne!(a.e.state_hash(), b.e.state_hash());
+}
+
+#[test]
+fn a_savepoint_keeps_running_songs() {
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
+    let setup = Setup::new(Vec::new()).songs(songs_json()).unchecked();
+    let mut r = rig(&setup, 1);
+    r.at = vec![FAR];
+    st(&mut r.e).companions.clear();
+    hurt(&mut r, 0, 100, 200);
+    set_timers(&mut r, 0, (300, 200, 100), 0);
+    bare_tick(&mut r, Input::default());
+    let mut b = restored_rig(&r, &setup);
+    assert_eq!(r.e.state_hash(), b.e.state_hash(), "restored");
+    for tick in 0..120 {
+        bare_tick(&mut r, Input::default());
+        bare_tick(&mut b, Input::default());
+        assert_eq!(r.e.state_hash(), b.e.state_hash(), "tick {tick}");
+    }
+    assert_eq!(timers_of(&mut r, 0), (179, 79, 0));
+    assert_eq!(timers_of(&mut b, 0), (179, 79, 0));
+    assert!(!healed(&r).is_empty(), "the regen pulses");
+    assert_eq!(healed(&r), healed(&b), "the regen pulses agree");
+}

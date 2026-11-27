@@ -430,10 +430,9 @@ fn play(setup: &Setup) -> Played {
     }
 }
 
-/// A base tree naming songs, rules naming `sleep` and a style naming `per_song`, `mark_cap` and
-/// `mark_spread` play as the rig naming none: the same events, the same state hash after each
-/// script part and at the end, the same streams. The named world does hold every grant, the
-/// script does reach every dormant path, and no song timer rises: nothing reads the songs.
+/// Rules naming `sleep` and a style naming `mark_cap` and `mark_spread` play as the rig naming
+/// none: the same events, the same state hash after each script part and at the end, the same
+/// streams. The named world does hold every grant and the script does reach every path.
 #[test]
 fn a_run_naming_the_second_recorder_set_plays_as_one_naming_none() {
     assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
@@ -442,13 +441,12 @@ fn a_run_naming_the_second_recorder_set_plays_as_one_naming_none() {
         .smash_effect(Value::Null)
         .status_rows(table.clone());
     let named = Setup::new(vec![
-        fed_gauge(Some(5)),
+        fed_gauge(None),
         json!({ "type": "mark_cap", "cap": 5, "effects": all_effects() }),
         json!({ "type": "mark_spread", "count": 2, "radius": 48 }),
     ])
     .smash_effect(Value::Null)
     .status_rows(table)
-    .songs(songs())
     .sleep(30)
     .unchecked();
     let base = play(&none);
@@ -483,13 +481,9 @@ fn a_run_naming_the_second_recorder_set_plays_as_one_naming_none() {
     let Run::V2 { world, state } = r.e.run_mut() else {
         panic!("the live rules");
     };
-    let songs = world.songs().expect("the songs");
-    assert!(songs.attack.is_some() && songs.speed.is_some() && songs.regen.is_some());
     assert!(world.has_marks);
     let m = world.mark_of(state, ME).expect("the marks");
     assert!(m.spread.is_some() && m.doom.is_some());
     assert!(m.vs_status.is_some() && m.kill_marks.is_some());
-    let g = world.gauge_of(state, ME).expect("the gauge");
-    assert!(g.per_song > 0);
     assert_eq!(world.tuning.stagger_sleep, 30);
 }
