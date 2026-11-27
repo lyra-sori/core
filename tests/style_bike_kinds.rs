@@ -1091,3 +1091,61 @@ fn a_run_naming_the_bikes_gauge_half_allocates_as_one_naming_none() {
         idle.iter().find(|c| *c != zero)
     );
 }
+
+/// A run whose style names the segment burst with both effects allocates and frees as the same run
+/// naming none on every tick before the first landed B (no fold is read per tick), an idle tick
+/// nothing (T1b), and the script reaches the rule: the B below full spends its segments.
+#[test]
+fn a_run_playing_the_segment_burst_allocates_nothing_when_idle() {
+    use stella_rain_core::event::DomainEvent;
+    let _ = play_script([vec![part_gauge(None)], vec![], vec![], vec![]]);
+    let none = play_script([vec![part_gauge(None)], vec![], vec![], vec![]]);
+    let live = play_script([
+        vec![part_gauge(None), burst(5, vec![refund(1), full_burst()])],
+        vec![],
+        vec![],
+        vec![],
+    ]);
+    assert_eq!(live.seen.len(), none.seen.len());
+    let spent = |run: &Run, part: usize| -> Vec<u32> {
+        run.parts[part]
+            .iter()
+            .filter_map(|e| match e {
+                DomainEvent::GaugeSpent { amount, .. } => Some(*amount),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(spent(&none, 1), Vec::<u32>::new());
+    assert_eq!(
+        spent(&live, 1),
+        [40],
+        "the B below full spends its two segments"
+    );
+    // 80 idle ticks, then AA and its tail: 2 * 41 + 120 ticks, before the first B is pressed.
+    let before = 80 + 2 * 41 + 120;
+    assert_eq!(
+        (0..before).find(|&i| live.seen[i] != none.seen[i]),
+        None,
+        "the same allocations on every tick before the first B"
+    );
+    assert_eq!(live.hashes[..before], none.hashes[..before]);
+    let zero = "Allocs { allocs: 0, reallocs: 0, frees: 0 }";
+    let idle = &live.seen[live.seen.len() - 120..];
+    assert!(
+        idle.iter().all(|c| c == zero),
+        "an idle tick allocates nothing: {:?}",
+        idle.iter().find(|c| *c != zero)
+    );
+    let busy: Vec<(usize, &String)> = live
+        .seen
+        .iter()
+        .enumerate()
+        .skip(before)
+        .filter(|(_, c)| *c != zero)
+        .collect();
+    assert!(
+        busy.is_empty(),
+        "no tick allocates, the spend's and the bursts' included: {busy:?}"
+    );
+}

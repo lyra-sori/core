@@ -872,3 +872,170 @@ fn the_bursts_add_no_tempo_stack() {
     assert_eq!(without.1, Vec::<u32>::new());
     assert_eq!(with.0, without.0);
 }
+
+/// One played script: the events and state hash of each part, the hash after every tick of the
+/// parts that reach no rule, and the rng streams at the end.
+struct Played {
+    parts: Vec<Vec<DomainEvent>>,
+    boundary: Vec<u64>,
+    ticks: Vec<Vec<u64>>,
+    rng: String,
+    gauges: Vec<u32>,
+}
+
+/// The script that never reaches a rule of the burst: A steps over five foes (a sweep by a normal
+/// step), a B under one segment that lands (the bit is set, nothing is spent), a B that whiffs.
+fn play_dormant(s: &Setup) -> Played {
+    let mut r = rig(s, 5);
+    crowd5(&mut r);
+    r.idle(60);
+    let (mut parts, mut boundary, mut ticks, mut gauges) = (vec![], vec![], vec![], vec![]);
+    for (i, (path, g)) in [("AA", 0), ("B", 10), ("B", 40)].into_iter().enumerate() {
+        r.reset_combo();
+        r.idle(1);
+        if i == 1 {
+            // Under the sweep key: a smash that sweeps would refund.
+            r.foes_at(&[16, 20, 24, FAR, FAR]);
+        }
+        if i == 2 {
+            r.foes_at(&[FAR; 5]);
+        }
+        if i > 0 {
+            r.set_gauge(g);
+        }
+        let (from, hashes) = (r.log.len(), r.flags.len());
+        let mut hs = Vec::new();
+        for presses in path.chars() {
+            r.walk(&presses.to_string(), 0);
+            hs.push(r.e.state_hash());
+        }
+        for _ in 0..60 {
+            r.tick(Input::default());
+            hs.push(r.e.state_hash());
+        }
+        let _ = hashes;
+        parts.push(r.log[from..].iter().map(|(_, e)| e.clone()).collect());
+        ticks.push(hs);
+        gauges.push(r.gauge());
+        r.reset_combo();
+        boundary.push(r.e.state_hash());
+    }
+    Played {
+        parts,
+        boundary,
+        ticks,
+        rng: format!("{:?}", st(&mut r.e).rng),
+        gauges,
+    }
+}
+
+/// E2 and E4: a style naming the kind with every effect plays as the same style naming none on a
+/// script that reaches no rule: the same events, gauge and rng streams in every part, and the
+/// same state hash after every tick of the parts that never decide a step (the normal steps, the
+/// whiffed B). The landed B under one segment sets bit 10, which the hash holds, so its ticks
+/// differ in that bit alone and the hash is equal again once the next step restarts the flags.
+#[test]
+fn a_style_naming_the_kind_plays_as_one_naming_none_where_no_rule_is_reached() {
+    let none = Setup::new(vec![seg_gauge(100)])
+        .smash_effect(Value::Null)
+        .unchecked();
+    let named = setup(5, vec![refund(1), full(120, 150)]);
+    let base = play_dormant(&none);
+    let with = play_dormant(&named);
+    assert_eq!(
+        base.gauges,
+        [40, 10, 40],
+        "the script moves the gauge only by steps"
+    );
+    for (i, (a, b)) in with.parts.iter().zip(&base.parts).enumerate() {
+        let first = a.iter().zip(b).position(|(x, y)| x != y);
+        assert_eq!(
+            first.map(|k| (i, k, format!("{:?}", a[k]), format!("{:?}", b[k]))),
+            None,
+            "the same events in part {i}"
+        );
+        assert_eq!(a.len(), b.len(), "the same count in part {i}");
+    }
+    assert_eq!(with.gauges, base.gauges);
+    assert_eq!(with.rng, base.rng, "the same streams");
+    assert_eq!(
+        with.ticks[0], base.ticks[0],
+        "normal steps: the same hash every tick"
+    );
+    assert_eq!(
+        with.ticks[2], base.ticks[2],
+        "the whiffed B: the same hash every tick"
+    );
+    assert_ne!(
+        with.ticks[1], base.ticks[1],
+        "the landed B sets the bit, which is hashed"
+    );
+    // The bit stays until the next step restarts the flags: it is in the hash at the end of the
+    // landed B's part, and gone from the next part's.
+    assert_eq!(with.boundary[0], base.boundary[0]);
+    assert_ne!(with.boundary[1], base.boundary[1]);
+    assert_eq!(with.boundary[2], base.boundary[2]);
+    // The named world holds every grant.
+    let mut r = rig(&named, 1);
+    places(&mut r, 3);
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let g = world.segment_of(state, ME).expect("the grant");
+    assert_eq!((g.segments, g.sweep_refund), (5, Some(1)));
+    assert!(g.full_burst.is_some());
+}
+
+/// E3: the savepoint format is unchanged; a savepoint taken after a spend inside the swing (bit
+/// 10 set, gauge 0) restores to a copy that plays 120 ticks with equal hashes, the bit survives
+/// the round trip, and a decode accepts bit 10 and refuses bit 11.
+#[test]
+fn a_savepoint_taken_after_a_spend_inside_the_swing_restores() {
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
+    let s = setup(5, vec![refund(1)]);
+    let mut r = rig(&s, 3);
+    three(&mut r);
+    r.idle(60);
+    r.reset_combo();
+    r.idle(1);
+    r.set_gauge(40);
+    r.tick(press(true));
+    let mut n = 0;
+    while r.step_bits() & STEP_FLAG_SEGMENTS_DONE == 0 {
+        r.tick(Input::default());
+        n += 1;
+        assert!(n < 60, "the step never lands");
+    }
+    assert_eq!(r.gauge(), 0, "spent");
+    let mut b = restored_rig(&r, &neutral(s.clone()));
+    assert_eq!(
+        b.step_bits() & STEP_FLAG_SEGMENTS_DONE,
+        STEP_FLAG_SEGMENTS_DONE
+    );
+    assert_eq!(r.e.state_hash(), b.e.state_hash());
+    for tick in 0..120 {
+        r.tick(Input::default());
+        b.tick(Input::default());
+        assert_eq!(r.e.state_hash(), b.e.state_hash(), "tick {tick}");
+    }
+    let content = neutral(s).content();
+    let fresh = || {
+        let run = RunSetup {
+            mode: "time_limit".into(),
+            weapon: "giant_sword".into(),
+            seed: 20_261_123,
+            ..RunSetup::default()
+        };
+        Engine::start_party_with(&run, &content, 1).expect("a run")
+    };
+    for (bits, ok) in [(STEP_FLAG_SEGMENTS_DONE, true), (1 << 11, false)] {
+        let mut e = rig(&setup(5, vec![]), 1);
+        st(&mut e.e).players[ME].combat.step_flags = bits;
+        let bytes = crate::savepoint::encode_state(&e.e);
+        assert_eq!(
+            crate::savepoint::decode_state(&bytes, &fresh()).is_ok(),
+            ok,
+            "{bits}"
+        );
+    }
+}
