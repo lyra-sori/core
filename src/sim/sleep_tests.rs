@@ -927,3 +927,53 @@ fn a_real_bleed_ticks_for_60_ticks_and_never_wakes_or_shortens_the_sleep() {
     );
     assert!(asleep_of(&mut r, 0));
 }
+
+#[test]
+fn with_no_hard_control_list_a_lull_keeps_its_length_counts_nothing_and_starts_no_immunity() {
+    let mut r = rig(&setup(vec![]), 1);
+    let Run::V2 { world, .. } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    std::sync::Arc::make_mut(world).tuning.control_repeat_len = 0;
+    for round in 0..5 {
+        let (got, ev) = lull(&mut r);
+        assert_eq!(got, Applied::Put, "lull {round}");
+        assert_eq!(ev.len(), 1, "one event, lull {round}");
+        assert_eq!(ticks_of(&mut r), vec![180], "whole again, lull {round}");
+        assert_eq!(
+            counts_of(&mut r, 0),
+            (0, 0, 0),
+            "nothing counted, lull {round}"
+        );
+        wake(&mut r, 0);
+    }
+    // Aged out on its own: no immunity starts at its end either.
+    lull(&mut r);
+    r.idle(181);
+    assert!(!asleep_of(&mut r, 0));
+    assert_eq!(counts_of(&mut r, 0), (0, 0, 0), "no immunity at the end");
+}
+
+#[test]
+fn an_echo_wakes_a_sleeper_through_deal_echoes() {
+    let mut r = rig(&setup(vec![]), 1);
+    let me = id_of(&mut r, 0);
+    lull(&mut r);
+    let before = st(&mut r.e).enemies[0].hp;
+    with(&mut r, |w, s| {
+        s.echoes.push(crate::sim::state::Echo {
+            source: me,
+            target: s.enemies[0].id,
+            damage: 1000,
+            damage_type: None,
+        });
+        crate::sim::combat::deal_echoes(w, s, &mut Vec::new());
+    });
+    assert_eq!(
+        before - st(&mut r.e).enemies[0].hp,
+        1000,
+        "the echo hit for 1000"
+    );
+    assert!(slots_of(&mut r, Who::Enemy(0)).is_empty(), "and woke it");
+    assert_eq!(counts_of(&mut r, 0).0, 1, "the count stays");
+}
