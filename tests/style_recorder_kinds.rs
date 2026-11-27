@@ -564,7 +564,6 @@ fn the_beat_names_and_the_spin_ship_and_the_song_names_do_not() {
 
 #[test]
 fn a_pack_naming_an_unbuilt_effect_or_kind_is_refused_at_its_path() {
-    let plain_beat = beat_plain();
     let cases = [
         // A song effect is refused at its own path: first by the songs cross-check (the base
         // tree names no songs), and the guard's own names are asserted below.
@@ -598,9 +597,9 @@ fn a_pack_naming_an_unbuilt_effect_or_kind_is_refused_at_its_path() {
     }
 }
 
-/// The guard's own names for the song effects and the spin, whatever else the pack check says.
+/// The guard's own names for the song effects, whatever else the pack check says; the spin ships.
 #[test]
-fn the_guard_names_the_song_effects_and_the_spin_at_their_effects() {
+fn the_guard_names_the_song_effects_at_their_effects() {
     let kind = |v: Value| -> stella_rain_core::expertise::StyleKind {
         serde_json::from_value(v).expect("a style kind")
     };
@@ -612,10 +611,7 @@ fn the_guard_names_the_song_effects_and_the_spin_at_their_effects() {
             (DormantName::BeatSongBelow, ".effects[1]".to_owned()),
         ]
     );
-    assert_eq!(
-        located(accent()),
-        [(DormantName::AccentSpin, ".effects[0]".to_owned())]
-    );
+    assert!(located(accent()).is_empty(), "the spin ships");
     let named = |tag: &str| *DormantName::ALL.iter().find(|n| n.tag() == tag).unwrap();
     assert_eq!(
         located(stored()),
@@ -640,7 +636,7 @@ fn the_guard_names_the_song_effects_and_the_spin_at_their_effects() {
 }
 
 /// G2: a pack whose accent names the spin loads at `sim_version` 2 in a style level and is
-/// refused at `sim_version` 1; the ranges and a second spin are refused at their paths.
+/// refused at `sim_version` 1; the ranges and a second spin are refused.
 #[test]
 fn a_pack_naming_the_spin_loads_at_sim_version_2() {
     let issues = pack_issues(&hammer_pack(vec![beat_plain(), accent()]));
@@ -664,7 +660,7 @@ fn a_pack_naming_the_spin_loads_at_sim_version_2() {
     assert!(
         issues
             .iter()
-            .any(|(_, m)| m.contains("the kind already names this effect")),
+            .any(|(p, m)| p.ends_with(".effects") && m.contains("0 to 1 effects (found 2)")),
         "{issues:?}"
     );
 }

@@ -594,6 +594,7 @@ fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
                 | "gauge.per_soul"
                 | "beat"
                 | "accent"
+                | "accent.spin"
                 | "stored_finisher"
                 | "combo_tempo_pct.on_beat_only"
                 | "giant_trigger.speed_pct"
