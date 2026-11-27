@@ -183,7 +183,9 @@ pub(crate) fn weapon_with_style(base: &Weapon, style: &Style, taken: usize) -> W
                 | StyleKind::MarkCap(_)
                 | StyleKind::MarkSpread(_)
                 // Nor the segment burst: the grant beside the weapon (`World::segment_of`).
-                | StyleKind::SegmentBurst(_) => {}
+                | StyleKind::SegmentBurst(_)
+                // Nor the ride bonus: the grant beside the weapon (`World::ride_bonus_of`).
+                | StyleKind::Ride(_) => {}
                 // Nor does the orb-breaking kind change a step: `World::repeat_break_of`; nor the
                 // repeats' poise: `World::repeat_poise_of`.
                 StyleKind::RepeatBreaksOrbs { .. } | StyleKind::RepeatPoise { .. } => {}

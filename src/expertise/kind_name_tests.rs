@@ -104,10 +104,10 @@ fn the_segment_slots_cover_every_effect() {
     );
 }
 
-/// 31 kinds, the newest `segment_burst` last (the order is the declaration's).
+/// 32 kinds, the newest `ride` last (the order is the declaration's).
 #[test]
-fn there_are_thirty_one_kinds_and_the_newest_is_segment_burst() {
-    assert_eq!(StyleKindName::ALL.len(), 31);
+fn there_are_thirty_two_kinds_and_the_newest_is_ride() {
+    assert_eq!(StyleKindName::ALL.len(), 32);
     let tail: Vec<&str> = StyleKindName::ALL[25..].iter().map(|n| n.tag()).collect();
     assert_eq!(
         tail,
@@ -117,7 +117,8 @@ fn there_are_thirty_one_kinds_and_the_newest_is_segment_burst() {
             "stored_finisher",
             "mark_cap",
             "mark_spread",
-            "segment_burst"
+            "segment_burst",
+            "ride"
         ]
     );
     assert_eq!(StyleKindName::ALL[24].tag(), "status_tune");

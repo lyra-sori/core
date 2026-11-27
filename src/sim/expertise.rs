@@ -889,6 +889,11 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                     full_burst,
                 }
             }
+            StyleKind::Ride(r) => StyleKindView::Ride {
+                max_ticks_pct: r.max_ticks_pct,
+                ram_pct: r.ram_pct,
+                on_beat: r.on_beat,
+            },
             StyleKind::DownBonusPct { pct } => StyleKindView::DownBonusPct { pct: *pct },
             StyleKind::SmashDamagePct { pct } => StyleKindView::SmashDamagePct { pct: *pct },
             StyleKind::AreaBonus(a) => StyleKindView::AreaBonus {

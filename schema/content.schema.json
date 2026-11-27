@@ -9935,6 +9935,91 @@
       ],
       "type": "object"
     },
+    "Ride": {
+      "additionalProperties": false,
+      "description": "The held-evade ride: `ticks` long, at `speed_pct` percent of the dash's step a tick, ramming\nwhat it passes (ADR-SIM-9 points 3 and 4, ADR-SVC-1).",
+      "properties": {
+        "ends_on": {
+          "description": "What ends the ride early besides its length, each once; empty: only the length.",
+          "items": {
+            "$ref": "#/$defs/RideEnd"
+          },
+          "type": "array"
+        },
+        "ram": {
+          "$ref": "#/$defs/RideRam",
+          "description": "The ram round the player."
+        },
+        "speed_pct": {
+          "description": "The speed, a percent of the dash's step a tick: 1 to `MAX_RIDE_SPEED_PCT`.",
+          "format": "uint32",
+          "maximum": 200,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "ticks": {
+          "description": "The base length: 1 to `MAX_RIDE_TICKS`.",
+          "format": "uint32",
+          "maximum": 360,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ticks",
+        "speed_pct",
+        "ram"
+      ],
+      "type": "object"
+    },
+    "RideEnd": {
+      "description": "What ends a ride: a closed list built into `core`.",
+      "oneOf": [
+        {
+          "const": "stun",
+          "description": "The rider is stunned.",
+          "type": "string"
+        },
+        {
+          "const": "hit",
+          "description": "The rider is hit.",
+          "type": "string"
+        }
+      ]
+    },
+    "RideRam": {
+      "additionalProperties": false,
+      "description": "The ram round the player while a ride runs: a pulse every `rate_ticks`.",
+      "properties": {
+        "damage_pct": {
+          "description": "The damage of one pulse, a percent of the hit's: 1 to `MAX_PCT`.",
+          "format": "uint32",
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "radius_px": {
+          "description": "The reach: 1 to `MAX_BURST_RADIUS_PX`.",
+          "format": "uint32",
+          "maximum": 240,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "rate_ticks": {
+          "description": "Ticks between two pulses: 1 to the ride's own `ticks` (the validator).",
+          "format": "uint32",
+          "maximum": 360,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "radius_px",
+        "rate_ticks",
+        "damage_pct"
+      ],
+      "type": "object"
+    },
     "RideView": {
       "additionalProperties": false,
       "description": "A player's ride: the ticks it has left and its whole length, for a bar. Not state, built each\nframe.",
@@ -15127,6 +15212,38 @@
             "effects"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The base tree's ride made longer and its ram stronger: `max_ticks_pct` percent more length,\n`ram_pct` percent more ram damage, the length bonus only for a ride started on the beat when\n`on_beat` (which needs a `beat` at or before its level). May be named at every level of a\npath (a level only once); a later naming's named percent replaces the earlier one, one it\ndoes not name stays, and `on_beat` stays on once named. Dormant until its rule ships.\n`sim_version` 2 only.",
+          "properties": {
+            "max_ticks_pct": {
+              "description": "The percent more length (0: not named): 0 to `MAX_PCT`.",
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "on_beat": {
+              "description": "The length bonus counts only for a ride started on the beat.",
+              "type": "boolean"
+            },
+            "ram_pct": {
+              "description": "The percent more ram damage (0: not named): 0 to `MAX_PCT`.",
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "ride",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -15914,6 +16031,33 @@
             "radius_px",
             "damage_pct",
             "damage_type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The base ride's length and ram raised by the level's bonus (each key only when named).",
+          "properties": {
+            "max_ticks_pct": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "on_beat": {
+              "type": "boolean"
+            },
+            "ram_pct": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "ride",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
           ],
           "type": "object"
         },
@@ -17316,6 +17460,17 @@
             }
           ],
           "description": "The base tree's per-press factor: a smash step's hits deal `pct_per_press` percent more\ndamage for each A press before it in the combo path, up to `MAX_COUNTED_PRESSES`, the sum\nheld to `MAX_PCT`. It reaches every strike the step makes (a tap, a charge release, a\nhold's loop and release, the full-gauge attack), added with the smash's other bonuses; a\nnormal step never takes it. The count is derived from the combo path, so a reset or a dash\nbranch restarts it."
+        },
+        "ride": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Ride"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The base tree's ride: the evade held for a long, slow dash that rams what it passes. Dormant\nuntil its rule ships. `sim_version` 2 only."
         },
         "size_stacks": {
           "anyOf": [

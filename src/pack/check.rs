@@ -492,6 +492,50 @@ pub(super) fn check_style_grants(
                             _ => {}
                         }
                     }
+                    // The ride numbers need a base tree that names a ride, and a bonus may not
+                    // take the ride or its ram past their caps (the same helpers the run reads,
+                    // so a refusal and the run cannot disagree).
+                    match (&base.ride, kind) {
+                        (None, StyleKind::Ride(_)) => issues.push(validate::Issue {
+                            path: at.clone(),
+                            message: "the weapon's base tree names no ride".into(),
+                        }),
+                        (None, StyleKind::Gauge(g)) if g.per_ram_hit != 0 => {
+                            issues.push(validate::Issue {
+                                path: format!("{at}.per_ram_hit"),
+                                message: "the weapon's base tree names no ride".into(),
+                            });
+                        }
+                        (Some(ride), StyleKind::Ride(r)) => {
+                            // A naming's named percent replaces the earlier one, so each is held
+                            // alone against the base.
+                            if r.max_ticks_pct != 0 {
+                                let found = ride.ticks_after(r.max_ticks_pct);
+                                if found > u64::from(crate::limits::MAX_RIDE_TICKS) {
+                                    issues.push(validate::Issue {
+                                        path: format!("{at}.max_ticks_pct"),
+                                        message: format!(
+                                            "takes the ride past MAX_RIDE_TICKS {} (found {found})",
+                                            crate::limits::MAX_RIDE_TICKS
+                                        ),
+                                    });
+                                }
+                            }
+                            if r.ram_pct != 0 {
+                                let found = ride.ram.damage_after(r.ram_pct);
+                                if found > u64::from(crate::limits::MAX_PCT) {
+                                    issues.push(validate::Issue {
+                                        path: format!("{at}.ram_pct"),
+                                        message: format!(
+                                            "takes the ram past MAX_PCT {} (found {found})",
+                                            crate::limits::MAX_PCT
+                                        ),
+                                    });
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
                     let field = match kind {
                         StyleKind::ReplaceStep { step, grant } => {
                             if !grant_step(&mut tree, step, grant) {
@@ -717,6 +761,8 @@ pub(super) fn check_style_grants(
                         StyleKind::MarkCap(_) | StyleKind::MarkSpread(_) => continue,
                         // Nor does the segment burst.
                         StyleKind::SegmentBurst(_) => continue,
+                        // Nor does the ride bonus.
+                        StyleKind::Ride(_) => continue,
                         // The stored step must reach a step of the tree.
                         StyleKind::StoredFinisher(s) => {
                             if s.step.members_in(&tree.combo).is_empty() {
@@ -932,16 +978,18 @@ pub(super) fn dormant_expertise_issues(expertise: &Expertise) -> Vec<validate::I
     issues
 }
 
-/// A weapon base tree's `smash` effect or own field (`songs`) whose rule has not shipped.
+/// A weapon base tree's `smash` effect or own fields (`songs`) whose rule has not shipped.
 pub(super) fn check_dormant_weapon(weapons: &Weapons) -> Result<(), PackError> {
     let mut issues = Vec::new();
     for (w, entry) in weapons.list().iter().enumerate() {
         for (t, tree) in entry.trees.iter().enumerate() {
-            if let Some(name) = DormantName::of_weapon(&tree.weapon).filter(|n| !n.shipped()) {
-                issues.push(validate::Issue {
-                    path: format!("$.weapons[{w}].trees[{t}].weapon.songs"),
-                    message: name.message().into(),
-                });
+            for (name, key) in DormantName::of_weapon(&tree.weapon) {
+                if !name.shipped() {
+                    issues.push(validate::Issue {
+                        path: format!("$.weapons[{w}].trees[{t}].weapon.{key}"),
+                        message: name.message().into(),
+                    });
+                }
             }
             if let Some(name) = tree.weapon.smash.as_ref().and_then(DormantName::of_smash) {
                 if !name.shipped() {

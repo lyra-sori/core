@@ -194,6 +194,7 @@ mod step_three;
 mod stun;
 mod style_base_fields;
 mod style_bike_kinds;
+mod style_bike_kinds_b;
 mod style_counter_effects;
 mod style_cull;
 mod style_encore_down_area;
