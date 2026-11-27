@@ -80,7 +80,24 @@ pub struct Weapon {
     /// until its rule ships. `sim_version` 2 only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ride: Option<Ride>,
+    /// The base tree's element cycle: the elements a smash takes in turn. Dormant until its rule
+    /// ships. `sim_version` 2 only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub element_cycle: Option<ElementCycle>,
 }
+
+/// The elements of the cycle: 1 to `MAX_CYCLE_LEN` entries, elements only (no attack type), none
+/// twice (ADR-SIM-9 points 3 and 4, ADR-SVC-1).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ElementCycle {
+    /// The cycle's order.
+    #[schemars(length(min = 1, max = MAX_CYCLE_ELEMENTS))]
+    pub elements: Vec<crate::attack::DamageType>,
+}
+
+/// The cycle's length bound as a count (the one `MAX_CYCLE_LEN` the state row is bounded by).
+pub const MAX_CYCLE_ELEMENTS: usize = crate::limits::MAX_CYCLE_LEN as usize;
 
 /// The fastest a ride goes, a percent of the dash's step a tick (a placeholder).
 pub const MAX_RIDE_SPEED_PCT: u32 = 200;
@@ -270,6 +287,7 @@ impl Weapon {
             press_factor,
             songs,
             ride,
+            element_cycle,
         } = self;
         let mut out = Vec::new();
         if size_stacks.is_some() {
@@ -283,6 +301,9 @@ impl Weapon {
         }
         if ride.is_some() {
             out.push("ride");
+        }
+        if element_cycle.is_some() {
+            out.push("element_cycle");
         }
         // A phase's lingering node is no field of the weapon, but the rider it may name is a
         // decided optional field of its attacks: the one list a stage's inline weapon and a

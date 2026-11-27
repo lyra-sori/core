@@ -128,10 +128,10 @@ fn the_drag_slots_cover_every_form_and_effect() {
     );
 }
 
-/// 33 kinds, the newest `ride` and `drag` last (the order is the declaration's).
+/// 34 kinds, the newest `element_of` last (the order is the declaration's).
 #[test]
-fn there_are_thirty_three_kinds_and_the_newest_are_ride_and_drag() {
-    assert_eq!(StyleKindName::ALL.len(), 33);
+fn there_are_thirty_four_kinds_and_the_newest_are_ride_drag_and_element_of() {
+    assert_eq!(StyleKindName::ALL.len(), 34);
     let tail: Vec<&str> = StyleKindName::ALL[25..].iter().map(|n| n.tag()).collect();
     assert_eq!(
         tail,
@@ -143,7 +143,8 @@ fn there_are_thirty_three_kinds_and_the_newest_are_ride_and_drag() {
             "mark_spread",
             "segment_burst",
             "ride",
-            "drag"
+            "drag",
+            "element_of"
         ]
     );
     assert_eq!(StyleKindName::ALL[24].tag(), "status_tune");

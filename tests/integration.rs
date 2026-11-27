@@ -209,6 +209,7 @@ mod style_scythe_kinds;
 mod style_smash_damage;
 mod style_songs;
 mod style_spirit_effects;
+mod style_staff_kinds;
 mod style_step_groups;
 mod style_sweep_event;
 mod swap_rating;
