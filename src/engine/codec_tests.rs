@@ -733,7 +733,8 @@ fn the_state_has_no_star_offer_fields() {
             len - combat_bytes(&e)
                 - wave_three_bytes(&e)
                 - status_store_bytes(&e)
-                - format_19_bytes(&e),
+                - format_19_bytes(&e)
+                - FORMAT_20_BYTES,
             base - removed
         );
     }
@@ -772,7 +773,7 @@ fn the_state_holds_the_combat_fields() {
         let stores = status_store_bytes(&e);
         assert_eq!(
             crate::savepoint::encode_state(&e).len(),
-            base + added + wave + stores + format_19_bytes(&e)
+            base + added + wave + stores + format_19_bytes(&e) + FORMAT_20_BYTES
         );
     }
 }
@@ -810,9 +811,15 @@ fn the_state_holds_the_wave_three_fields() {
     for (e, base) in cases {
         let added =
             wave_three_bytes(&e) + exposed_bytes(&e) + status_store_bytes(&e) + state_b_bytes(&e);
-        assert_eq!(crate::savepoint::encode_state(&e).len(), base + added);
+        assert_eq!(
+            crate::savepoint::encode_state(&e).len(),
+            base + added + FORMAT_20_BYTES
+        );
     }
 }
+
+/// Format 20 adds the run's `status_drops`, one `u32`, after `status_bursts`.
+const FORMAT_20_BYTES: usize = 4;
 
 /// Format 18 adds to every status store (the boss, each of its parts, each companion and each
 /// enemy; a present player's is the built-in list alone) an empty content list (a `u32` length) and 12 cooldown bytes: 16
@@ -895,7 +902,7 @@ fn the_encoded_state_is_30_bytes_longer_a_player() {
         assert!(st.repeats.is_empty() || st.players.iter().count() > 0);
         assert_eq!(
             crate::savepoint::encode_state(&e).len(),
-            before + format_19_bytes(&e)
+            before + format_19_bytes(&e) + FORMAT_20_BYTES
         );
     }
 }

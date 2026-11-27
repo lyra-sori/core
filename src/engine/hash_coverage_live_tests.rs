@@ -1034,7 +1034,7 @@ fn every_state_field_moves_the_hash_or_is_listed_as_content() {
     let mut p = Probe::new();
 
     each_field_moves_the_hash!(p, State, |s| s,
-        moves: [tick, rng, outcome, players, boss, companions, enemies, tasks, runs, ranged_cooling, orbs, zones, spawned, next_id, next_orb_group, heal_pickups, max_attack_speed_pct, enemy_attack_damage, max_rune_haste_pct, horde, hp_pct, damage_pct, crit_seed, echoes, repeats, lingers, status_bursts],
+        moves: [tick, rng, outcome, players, boss, companions, enemies, tasks, runs, ranged_cooling, orbs, zones, spawned, next_id, next_orb_group, heal_pickups, max_attack_speed_pct, enemy_attack_damage, max_rune_haste_pct, horde, hp_pct, damage_pct, crit_seed, echoes, repeats, lingers, status_bursts, status_drops],
         not_hashed: [move_index],
         // `stars` and each career's `offers` are `Some` together (`hash_fields` asserts it):
         // they are perturbed as a pair below.

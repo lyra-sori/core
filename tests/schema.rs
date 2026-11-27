@@ -381,3 +381,53 @@ fn preset_argument_bounds_in_schema() {
         );
     }
 }
+
+/// A resolved status burst names where it went off, its reach, the row, the applier, the number
+/// each target was dealt and the counts; additive, no hash and no savepoint.
+#[test]
+fn the_status_burst_event_keeps_its_json() {
+    use stella_rain_core::event::DomainEvent;
+    use stella_rain_core::fixed::{Fx, Point};
+    use stella_rain_core::id::{ContentId, EntityId};
+    let event = DomainEvent::StatusBurst {
+        at: Point {
+            x: Fx(256),
+            y: Fx(512),
+        },
+        radius: 12_288,
+        status: ContentId::from("infection"),
+        source: EntityId(5),
+        damage: 300,
+        hit: 3,
+        spread: 2,
+    };
+    let json = r#"{"type":"StatusBurst","data":{"at":{"x":256,"y":512},"radius":12288,"status":"infection","source":5,"damage":300,"hit":3,"spread":2}}"#;
+    assert_eq!(serde_json::to_string(&event).unwrap(), json);
+    assert_eq!(serde_json::from_str::<DomainEvent>(json).unwrap(), event);
+    let extra = json.replace(r#""spread":2"#, r#""spread":2,"power":1"#);
+    assert!(
+        serde_json::from_str::<DomainEvent>(&extra).is_err(),
+        "an extra key"
+    );
+    let missing = json.replace(r#""hit":3,"#, "");
+    assert!(
+        serde_json::from_str::<DomainEvent>(&missing).is_err(),
+        "a missing hit"
+    );
+    let schema: serde_json::Value = stella_rain_core::schema::all()
+        .iter()
+        .find(|(n, _)| *n == "content.schema.json")
+        .map(|(_, j)| serde_json::from_str(j).unwrap())
+        .unwrap();
+    let one_of = schema["$defs"]["DomainEvent"]["oneOf"].as_array().unwrap();
+    let variant = one_of
+        .iter()
+        .find(|v| v["properties"]["type"]["const"] == "StatusBurst")
+        .expect("the variant is in the schema");
+    assert_eq!(
+        variant["properties"]["data"]["required"],
+        serde_json::json!([
+            "at", "radius", "status", "source", "damage", "hit", "spread"
+        ])
+    );
+}

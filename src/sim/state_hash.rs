@@ -1306,6 +1306,7 @@ impl State {
             repeats,
             lingers,
             status_bursts,
+            status_drops,
         } = self;
         tick.stable_hash(h);
         hash_streams(rng, h);
@@ -1334,6 +1335,7 @@ impl State {
         repeats.stable_hash(h);
         lingers.stable_hash(h);
         status_bursts.stable_hash(h);
+        status_drops.stable_hash(h);
         // The presence byte (bit `i` is slot `i`, as in the step log's byte 0), then the block of
         // each present player, ascending. Absent slots write nothing.
         h.write_u8(players.mask());

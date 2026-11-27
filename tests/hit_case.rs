@@ -249,14 +249,14 @@ fn the_spread_ticks_hash_as_they_did_with_every_enemy_tested() {
 }
 
 /// Re-pinned when the case moved to equipment mode (the equipment section is in the hash), and
-/// again when the combat fields joined the hash (every agent and player holds them), then for the counter-bonus mark (every player holds it), then for the counter payout flag, then for the stagger length, then for the Wave 3 fields (every player holds them), then for the swing's hit record in place of `sweep_count` (every player holds it), then for `step_flags` (the same), then for the bundled rules naming `sweep_min_enemies` (every swing now records its hits, so the hash moves; no outcome does), then for `FoeControl::exposed` (every enemy hashes 2 more bytes; no outcome moves), then for the status store's content slots, cooldowns and the burst queue (16 bytes a store; no outcome moves), then for a player's store dropping them again (no outcome moves), then for the player's mode state, `Repeat.from_burst` and the knockdown window moving into the status store (format 19; no outcome moves).
+/// again when the combat fields joined the hash (every agent and player holds them), then for the counter-bonus mark (every player holds it), then for the counter payout flag, then for the stagger length, then for the Wave 3 fields (every player holds them), then for the swing's hit record in place of `sweep_count` (every player holds it), then for `step_flags` (the same), then for the bundled rules naming `sweep_min_enemies` (every swing now records its hits, so the hash moves; no outcome does), then for `FoeControl::exposed` (every enemy hashes 2 more bytes; no outcome moves), then for the status store's content slots, cooldowns and the burst queue (16 bytes a store; no outcome moves), then for a player's store dropping them again (no outcome moves), then for the player's mode state, `Repeat.from_burst` and the knockdown window moving into the status store (format 19), then for the run's `status_drops` counter (format 20; no outcome moves).
 const PINNED_CLUSTERED: [u64; 3] = [
-    2368203605160817985,
-    16030921064641534896,
-    4456524187960046650,
+    2730034846673780081,
+    7775217604116631216,
+    17522187632039246122,
 ];
 const PINNED_SPREAD: [u64; 3] = [
-    15089378969317708172,
-    7181886383261913812,
-    4568732885640992052,
+    6373577383105372748,
+    13996986385979528932,
+    8730345951837451636,
 ];

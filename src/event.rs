@@ -107,6 +107,21 @@ pub enum DomainEvent {
         radius: i32,
         depth: u8,
     },
+    /// A content status's death burst resolved where its holder fell, after its `Hit` events,
+    /// the `Died` they caused and the `StatusApplied` of each spread copy. `radius` is the
+    /// burst's reach in 1/256 pixel (0 for a spread-only entry); `status` the row; `source` the
+    /// applier; `damage` the number each target was dealt, before vulnerability, defence and the
+    /// party percent (0 for a spread-only entry); `hit` how many enemies the burst damaged;
+    /// `spread` how many copies the spread placed.
+    StatusBurst {
+        at: Point,
+        radius: i32,
+        status: ContentId,
+        source: EntityId,
+        damage: u32,
+        hit: u8,
+        spread: u8,
+    },
     /// The main character was hit.
     PlayerHit {
         hp_left: u32,

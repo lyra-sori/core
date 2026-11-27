@@ -949,7 +949,7 @@ fn reaper_script(setup: &Setup, named: bool) -> Rig {
 
 #[test]
 fn d1_no_state_no_rng_savepoint() {
-    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 19);
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
     let s = all_names();
     // A savepoint after an extension, and one after a counter start.
     let mut after_start = arena(&s, 1, &[MAX], 5);

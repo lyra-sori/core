@@ -32,39 +32,40 @@ fn after_commands(name: &str, take: usize) -> Vec<Pin> {
 /// after each. The hash column was re-pinned when the swing's hit record replaced `sweep_count`, and again for `step_flags`, and again
 /// when the bundled rules named `sweep_min_enemies` (`easy` and `rainy` move, `elites` does not), and again for `FoeControl::exposed` (all three move), and again for a player's store dropping the content slots (all three move); the events and ticks are as they were.
 /// The hash column moved again for the player's mode state and the knockdown window moving into
-/// the status store (format 19); the events and ticks columns are identical.
+/// the status store (format 19), and for the run's `status_drops` counter (format 20); the events
+/// and ticks columns are identical.
 const PINS: [(&str, [Pin; 6]); 3] = [
     (
         "easy",
         [
-            (16502871970729342202, 0, 142),
-            (7171173454179043505, 3, 202),
-            (10751977752436957497, 0, 262),
-            (9793901601201060229, 0, 292),
-            (3989628860005263418, 3, 322),
-            (14497145812217609058, 0, 352),
+            (3950669381621372410, 0, 142),
+            (12739009620041033393, 3, 202),
+            (16081846747758218185, 0, 262),
+            (12052048012401352261, 0, 292),
+            (1172580920636463610, 3, 322),
+            (13116282530988646146, 0, 352),
         ],
     ),
     (
         "elites",
         [
-            (8100852152352507908, 0, 4042),
-            (4774186724232993800, 0, 4072),
-            (16066252627089099865, 0, 4102),
-            (3525194552931027787, 0, 4132),
-            (12121412389328083279, 0, 23122),
-            (1954824344906489456, 0, 23152),
+            (12730270362346252356, 0, 4042),
+            (423607028190041656, 0, 4072),
+            (9447382697046648953, 0, 4102),
+            (17063601953789678939, 0, 4132),
+            (17689334396030285487, 0, 23122),
+            (12628295960451184672, 0, 23152),
         ],
     ),
     (
         "rainy",
         [
-            (11063661371175963867, 3, 202),
-            (12434087890994650539, 0, 262),
-            (16930179336277394269, 3, 322),
-            (11290276402384812546, 0, 352),
-            (3837338461504844317, 0, 382),
-            (14646163240846859812, 0, 412),
+            (14531395443979779851, 3, 202),
+            (4437174806084197195, 0, 262),
+            (3941793014041498861, 3, 322),
+            (2491222404280094562, 0, 352),
+            (13439446165586489613, 0, 382),
+            (1207776043286708212, 0, 412),
         ],
     ),
 ];

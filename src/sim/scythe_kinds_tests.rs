@@ -342,28 +342,15 @@ fn same(named: &Played, none: &Played) {
     );
 }
 
-/// A style naming every kind still dormant plays as one naming none: no state, hash or event moves
-/// (ADR-SIM-9 point 5). The dormant kinds are built without the pack check, which refuses them.
-/// Each scenario shows the rules it sits beside do fire, so the comparison is never vacuous.
-#[test]
-fn a_style_naming_the_dormant_kinds_plays_as_one_naming_none() {
-    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 19);
-    let status_tune = json!({ "type": "status_tune", "row": "infection", "spread_count": 3,
-        "vulnerable_pct": true, "burst_soul": 5 });
-    let none = Setup::new(vec![fed_gauge(None)]).smash_effect(Value::Null);
-    let named = Setup::new(vec![fed_gauge(None), status_tune])
-        .smash_effect(Value::Null)
-        .unchecked();
-    let base = play(&none);
-    assert!(!base.log.is_empty(), "the script does something");
-    same(&play(&named), &base);
-}
-
-/// `status_apply` and the `apply_row` smash have shipped, but a row the table lacks (a pack that
-/// names no content row, here built unchecked) gives them nothing to put on anyone: the style
-/// plays as one naming none.
+/// `status_apply`, `status_tune` and the `apply_row` smash have shipped, but a row the table lacks
+/// (a pack that names no content row, here built unchecked) gives them nothing to put on anyone,
+/// burst or tune: the style plays as one naming none. The live behaviour of a row the table holds
+/// is `status_bursts_tests`' and `status_apply_tests`'.
 #[test]
 fn a_style_naming_a_row_the_table_lacks_plays_as_one_naming_none() {
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
+    let status_tune = json!({ "type": "status_tune", "row": "infection", "spread_count": 3,
+        "vulnerable_pct": true, "burst_soul": 5 });
     let status_apply = json!({ "type": "status_apply", "row": "infection", "on": "smash_hit",
         "steps": "smashes", "stacks": 1 });
     let apply_row = json!({ "type": "smash_effect",
@@ -371,7 +358,7 @@ fn a_style_naming_a_row_the_table_lacks_plays_as_one_naming_none() {
     let none = Setup::new(vec![fed_gauge(None)]).smash_effect(Value::Null);
     let base = play(&none);
     assert!(!base.log.is_empty(), "the script does something");
-    for kind in [status_apply, apply_row] {
+    for kind in [status_apply, apply_row, status_tune] {
         let named = Setup::new(vec![fed_gauge(None), kind])
             .smash_effect(Value::Null)
             .unchecked();

@@ -602,7 +602,7 @@ fn the_spin_is_folded_and_read_by_no_rule() {
 /// B14: a savepoint on a counted on-beat step restores to a copy that hashes alike.
 #[test]
 fn a_savepoint_on_the_beat_restores_the_same_run() {
-    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 19);
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
     let setup = setup_of(vec![
         beat_kind(PERIOD, 4, 6, 20),
         accent_kind(2, 60, 100, vec![]),

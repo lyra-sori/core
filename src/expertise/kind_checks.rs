@@ -1750,15 +1750,16 @@ impl DormantName {
         }
     }
 
-    /// Whether its rule has shipped: `true` for `StatusApply` and `SmashApplyRow` (the status row
-    /// engine), `SmashHarvest` and `GaugePerSoul` (the harvest soul), the six names of the reaper
-    /// form (the trigger's `speed_pct`, `harvest_extend`, `rally` and `soul_heal_pct`, the counter
-    /// start and `harvest_on_kill`) and `Beat`, `Accent` and `TempoOnBeatOnly` (the shared beat),
-    /// `false` for the others today, the song effects and the accent's spin among them.
+    /// Whether its rule has shipped: `true` for `StatusApply`, `StatusTune` and `SmashApplyRow` (the
+    /// status row engine and its death bursts), `SmashHarvest` and `GaugePerSoul` (the harvest soul),
+    /// the six names of the reaper form (the trigger's `speed_pct`, `harvest_extend`, `rally` and
+    /// `soul_heal_pct`, the counter start and `harvest_on_kill`) and `Beat`, `Accent` and
+    /// `TempoOnBeatOnly` (the shared beat), `false` for the others today, the song effects and the
+    /// accent's spin among them.
     pub fn shipped(self) -> bool {
         match self {
             DormantName::StatusApply => true,
-            DormantName::StatusTune => false,
+            DormantName::StatusTune => true,
             DormantName::Beat => true,
             DormantName::Accent => true,
             DormantName::StoredFinisher => false,

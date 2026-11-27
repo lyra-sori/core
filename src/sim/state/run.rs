@@ -143,6 +143,8 @@ pub(crate) struct State {
     /// The status bursts waiting to land, at most `MAX_PENDING_BURSTS`; empty until a rule
     /// queues one.
     pub status_bursts: Vec<StatusBurst>,
+    /// Content rows and queued bursts dropped for want of room, run-wide; saturates, never wraps.
+    pub status_drops: u32,
 }
 
 impl Clone for State {
@@ -183,6 +185,7 @@ impl Clone for State {
             repeats,
             lingers,
             status_bursts,
+            status_drops,
         } = self;
         State {
             scratch: scratch.clone(),
@@ -220,6 +223,7 @@ impl Clone for State {
             repeats: repeats.clone(),
             lingers: *lingers,
             status_bursts: status_bursts.clone(),
+            status_drops: *status_drops,
         }
     }
 
@@ -261,6 +265,7 @@ impl Clone for State {
             repeats,
             lingers,
             status_bursts,
+            status_drops,
         } = self;
         let State {
             scratch: s_scratch,
@@ -298,6 +303,7 @@ impl Clone for State {
             repeats: s_repeats,
             lingers: s_lingers,
             status_bursts: s_status_bursts,
+            status_drops: s_status_drops,
         } = source;
         scratch.clone_from(s_scratch);
         kinds.clone_from(s_kinds);
@@ -334,6 +340,7 @@ impl Clone for State {
         repeats.clone_from(s_repeats);
         lingers.clone_live_from(s_lingers);
         status_bursts.clone_from(s_status_bursts);
+        *status_drops = *s_status_drops;
     }
 }
 

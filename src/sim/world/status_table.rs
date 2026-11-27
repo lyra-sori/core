@@ -3,9 +3,10 @@
 //! below `MAX_BUILTIN_SLOTS` and are not here; the bundled pack names no content row, so its table
 //! is empty.
 
+use crate::attack::DamageType;
 use crate::id::ContentId;
 use crate::limits::MAX_BUILTIN_SLOTS;
-use crate::statuses::{StatusRow, StatusTarget};
+use crate::statuses::{SpreadStacks, StatusRow, StatusTarget};
 
 /// Bit of a target kind in `ContentRow::targets` and `PulseRow::targets`.
 pub(crate) const REGULAR: u8 = 1;
@@ -32,6 +33,29 @@ pub(crate) struct PulseRow {
     pub targets: u8,
 }
 
+/// A row's death burst.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DeathBurstRow {
+    pub radius_px: u32,
+    pub damage_pct: u32,
+    pub damage_type: Option<DamageType>,
+}
+
+/// A row's death spread; `stacks` is `None` for `carry`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DeathSpreadRow {
+    pub count: u8,
+    pub radius_px: u32,
+    pub stacks: Option<u8>,
+}
+
+/// A row's `on_death` hook.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct OnDeathRow {
+    pub burst: Option<DeathBurstRow>,
+    pub spread: Option<DeathSpreadRow>,
+}
+
 /// One content row, as the engine reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ContentRow {
@@ -41,6 +65,7 @@ pub(crate) struct ContentRow {
     pub ticks: u32,
     pub vulnerable_pct: Option<u32>,
     pub pulse: Option<PulseRow>,
+    pub on_death: Option<OnDeathRow>,
 }
 
 /// The content rows in table order: the row at table index `MAX_BUILTIN_SLOTS + i` is `rows[i]`.
@@ -65,6 +90,21 @@ impl StatusTable {
                     every_ticks: p.every_ticks,
                     damage_pct: p.damage_pct,
                     targets: mask(&p.targets),
+                }),
+                on_death: r.on_death.as_ref().map(|d| OnDeathRow {
+                    burst: d.burst.as_ref().map(|b| DeathBurstRow {
+                        radius_px: b.radius,
+                        damage_pct: b.damage_pct,
+                        damage_type: b.damage_type,
+                    }),
+                    spread: d.spread.as_ref().map(|sp| DeathSpreadRow {
+                        count: sp.count,
+                        radius_px: sp.radius,
+                        stacks: match sp.stacks {
+                            SpreadStacks::Count(n) => Some(n),
+                            SpreadStacks::Carry(_) => None,
+                        },
+                    }),
                 }),
             })
             .collect();

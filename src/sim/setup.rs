@@ -319,6 +319,7 @@ fn unreserved_state(
         echoes: Vec::new(),
         lingers: InlineVec::new(),
         status_bursts: Vec::new(),
+        status_drops: 0,
         // A run whose styles name no repeat never queues one: no memory is held for it.
         repeats: if stage.has_repeat {
             Vec::with_capacity(crate::limits::MAX_REPEATS_QUEUED)

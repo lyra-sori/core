@@ -2944,6 +2944,66 @@
         },
         {
           "additionalProperties": false,
+          "description": "A content status's death burst resolved where its holder fell, after its `Hit` events,\nthe `Died` they caused and the `StatusApplied` of each spread copy. `radius` is the\nburst's reach in 1/256 pixel (0 for a spread-only entry); `status` the row; `source` the\napplier; `damage` the number each target was dealt, before vulnerability, defence and the\nparty percent (0 for a spread-only entry); `hit` how many enemies the burst damaged;\n`spread` how many copies the spread placed.",
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "at": {
+                  "$ref": "#/$defs/Point"
+                },
+                "damage": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "hit": {
+                  "format": "uint8",
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "radius": {
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "source": {
+                  "$ref": "#/$defs/EntityId"
+                },
+                "spread": {
+                  "format": "uint8",
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "status": {
+                  "$ref": "#/$defs/ContentId"
+                }
+              },
+              "required": [
+                "at",
+                "radius",
+                "status",
+                "source",
+                "damage",
+                "hit",
+                "spread"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "StatusBurst",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "The main character was hit.",
           "properties": {
             "data": {

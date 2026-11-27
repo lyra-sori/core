@@ -881,7 +881,7 @@ fn a_pulse_hurts_only_the_kinds_it_lists() {
 
 #[test]
 fn a_run_holding_rows_round_trips_through_a_savepoint_and_ticks_on_alike() {
-    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 19);
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
     let mut r = rig(&styled(tuned_pulse()), 3);
     let mut guard = 0;
     while st(&mut r.e).boss.is_none() {

@@ -69,6 +69,9 @@ pub(super) fn land(
     if dead && before > 0 {
         if let Who::Enemy(i) = target {
             record_kill(s, i, me);
+            if !s.enemies[i].statuses.content.is_empty() {
+                super::status_bursts::queue_death_bursts(stage, s, i);
+            }
         }
     }
     report(stage, s, me, target, shown, (how, before), events);
@@ -92,6 +95,9 @@ pub(super) fn cull_kill(
     }
     s.enemies[i].hp = 0;
     record_kill(s, i, me);
+    if !s.enemies[i].statuses.content.is_empty() {
+        super::status_bursts::queue_death_bursts(stage, s, i);
+    }
     let how = Landing {
         id: s.enemies[i].id,
         source: s.players.id(me),

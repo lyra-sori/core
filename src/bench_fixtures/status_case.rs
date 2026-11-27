@@ -140,7 +140,7 @@ fn fill_with(engine: &mut Engine, with_stun: bool) {
             applier,
             row: u8::try_from(row).expect("a row"),
             at,
-            power: 1_000,
+            power: 1,
             radius: 32,
             damage_pct: 100,
             spread_count: 4,
