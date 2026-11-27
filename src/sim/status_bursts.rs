@@ -134,11 +134,10 @@ fn resolve(stage: &World, s: &mut State, b: &StatusBurst, events: &mut Vec<Domai
             {
                 continue;
             }
-            let landed = events.len();
+            // `collide::damage` always lands on a target that may be damaged (checked above), so
+            // every one reached is one damaged.
             super::damage(stage, s, me, shot, Who::Enemy(j), events);
-            if events.len() > landed {
-                hit += 1;
-            }
+            hit += 1;
         }
     }
     // The applier's `burst_soul`, read now: a burst that hurt that many enemies raises one soul
