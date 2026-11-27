@@ -1050,6 +1050,37 @@ fn the_bursts_add_nothing_a_swing_hit_adds() {
     assert_eq!(with.2, 0);
 }
 
+/// D4: an accent smash step naming a spin and a segment burst: the swing's first hit, then the ring
+/// (the accent hook runs first), then the segments' bursts, and last the swing's hit on the next foe.
+#[test]
+fn an_accent_smash_spins_then_bursts() {
+    use super::beat_tests::{PERIOD, accent_kind, beat_kind, spin_effect};
+    let kinds = vec![
+        beat_kind(PERIOD, 4, 6, 20),
+        accent_kind(2, 60, 0, vec![spin_effect()]),
+        seg_gauge(100),
+        seg_kind(5, vec![]),
+    ];
+    let s = Setup::new(kinds).smash_effect(Value::Null).unchecked();
+    let mut r = rig(&s, 2);
+    r.foes_at(&[16, 56]);
+    r.idle(200);
+    r.reset_combo();
+    st(&mut r.e).players[ME].combat.accent_count = 1;
+    r.set_gauge(40);
+    let from = r.press_at(PERIOD, 0, true);
+    r.idle(40);
+    let h: Vec<u32> = r.hits_all(from).iter().map(|x| x.1).collect();
+    let d = h[0];
+    let (ring, burst) = (d * 50 / 100, burst_of(d));
+    assert_eq!(r.spent(from), vec![40]);
+    assert_eq!(
+        h,
+        [d, ring, ring, burst, burst, burst, burst, d],
+        "the swing's hit, the ring on both foes, two bursts on both, the swing's second hit"
+    );
+}
+
 /// One played script: the events and state hash of each part, the hash after every tick of the
 /// parts that reach no rule, and the rng streams at the end.
 struct Played {
