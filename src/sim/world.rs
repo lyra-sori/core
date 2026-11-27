@@ -40,15 +40,16 @@ pub(crate) use defs::{AgentDef, AgentDefs, BossDef, HordeDefs, HordeSpec};
 use defs::{leash_eligible, roams};
 pub(crate) use grants::{
     AccentGrant, AreaGrant, BeatGrant, BreakerGrant, BurstGrant, CounterGrant, CullGrant,
-    DownGrant, EncoreGrant, MarkGrant, OrbBreakGrant, RallyGrant, RideBonusGrant, RideGrant,
-    SegmentGrant, SongsGrant, SpiritGrant, StatusGrant, StatusTuneGrant, StoredGrant, TempoGrant,
-    TriggerGrant,
+    DownGrant, DragGrant, EncoreGrant, MarkGrant, OrbBreakGrant, RallyGrant, RideBonusGrant,
+    RideGrant, SegmentGrant, SongsGrant, SpiritGrant, StatusGrant, StatusTuneGrant, StoredGrant,
+    TempoGrant, TriggerGrant,
 };
 #[cfg(test)]
 pub(super) use grants::{
     FullBurstGrant, RideRamGrant, accent_fold, area_fold, beat_fold, clamped, counter_fold,
-    cull_fold, down_fold, encore_fold, gauge_fold, mark_fold, ride_bonus_fold, ride_fold,
-    segment_fold, songs_fold, spirit_fold, status_fold, stored_fold, tempo_fold, trigger_fold,
+    cull_fold, down_fold, drag_fold, encore_fold, gauge_fold, mark_fold, ride_bonus_fold,
+    ride_fold, segment_fold, songs_fold, spirit_fold, status_fold, stored_fold, tempo_fold,
+    trigger_fold,
 };
 pub(crate) use tuning::Tuning;
 
@@ -291,6 +292,12 @@ pub(crate) struct World {
     grant_ride_bonuses: Vec<Option<RideBonusGrant>>,
     #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub has_ride_bonus: bool,
+    /// The drag each of those copies has (the `drag` kinds along the path, folded), at the same
+    /// index; empty when no style names one. Read by no rule yet.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    grant_drags: Vec<Option<DragGrant>>,
+    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    pub has_drags: bool,
     /// Some style names a beat, an accent or a stored finisher: one bool test each.
     pub has_beat: bool,
     pub has_accent: bool,
@@ -326,7 +333,10 @@ pub(crate) struct World {
     pub has_status_row: bool,
     /// The content rows of the statuses table (empty when the pack names none).
     pub status_table: StatusTable,
-    /// The table holds a content row: a combo hit looks for one to apply only then.
+    /// The table holds a content row and this run can put one on a foe (a style's status or mark
+    /// kind, an `apply_row` smash on the weapon or a granted copy): the pulse pass and a hit's row
+    /// lookups run only then. A new path that applies a row extends the rule in `World::compile`. The
+    /// death queue and the spread read the table unflagged: they act on a slot a foe already holds.
     pub has_status_table: bool,
     /// The area bonus each of those copies has (the `area_bonus` kinds along the style's own level
     /// and the path levels taken, folded), at the same index; empty when no style names one.
@@ -549,6 +559,15 @@ impl World {
         self.grant_ride_bonuses
             .get(self.grant_slot(s, me)?)?
             .as_ref()
+    }
+
+    /// The drag player `me`'s style gives; none after one bool test for a run that names none.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    pub(crate) fn drag_of(&self, s: &super::state::State, me: PlayerIdx) -> Option<&DragGrant> {
+        if !self.has_drags {
+            return None;
+        }
+        self.grant_drags.get(self.grant_slot(s, me)?)?.as_ref()
     }
 
     /// The marks player `me`'s style gives; none after one bool test for a run that names none.

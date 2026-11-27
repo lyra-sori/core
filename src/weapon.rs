@@ -371,6 +371,10 @@ pub struct StepRepeat {
     /// Percent the style's `repeat_range_pct` kind makes this repeat reach further, 0 for none.
     /// Runtime only, stamped by `weapon_with_style`; a place entry adds it to the run's range.
     pub range_pct: u16,
+    /// The count the style's `min_carried` asks the swing to end carrying before this repeat
+    /// fires: 0 for none, else 1 to `MAX_DRAGGED`. Runtime only, stamped by `weapon_with_style`;
+    /// no rule reads it yet.
+    pub min_carried: u8,
 }
 
 /// The numbers of a `repeat_bleed` kind at run time, each clamped again to its cap (ADR-SVC-1):

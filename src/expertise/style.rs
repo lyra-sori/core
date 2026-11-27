@@ -3,6 +3,7 @@
 use super::{ExpertiseOption, StepGrant, StepRef, Style, StyleKind};
 use crate::attack::AttackRef;
 use crate::event::Press;
+use crate::limits::MAX_DRAGGED;
 use crate::validate::limits::MAX_DAMAGE;
 use crate::weapon::{Branches, RepeatBleed, Step, StepRepeat, Weapon};
 
@@ -135,6 +136,7 @@ pub(crate) fn weapon_with_style(base: &Weapon, style: &Style, taken: usize) -> W
                     repeat_pct,
                     anchor,
                     proc_pct,
+                    min_carried,
                 } => {
                     for member in step.members_in(&weapon.combo) {
                         if let Some(s) = step_mut(&mut weapon.combo, &member) {
@@ -145,6 +147,8 @@ pub(crate) fn weapon_with_style(base: &Weapon, style: &Style, taken: usize) -> W
                                 proc_pct: proc_pct.map(|p| u16::try_from(p).unwrap_or(u16::MAX)),
                                 bleed: None,
                                 range_pct: 0,
+                                min_carried: min_carried
+                                    .map_or(0, |n| u8::try_from(n).map_or(MAX_DRAGGED, |n| n.min(MAX_DRAGGED))),
                             });
                         }
                     }
@@ -185,7 +189,9 @@ pub(crate) fn weapon_with_style(base: &Weapon, style: &Style, taken: usize) -> W
                 // Nor the segment burst: the grant beside the weapon (`World::segment_of`).
                 | StyleKind::SegmentBurst(_)
                 // Nor the ride bonus: the grant beside the weapon (`World::ride_bonus_of`).
-                | StyleKind::Ride(_) => {}
+                | StyleKind::Ride(_)
+                // Nor the drag: the grant beside the weapon (`World::drag_of`).
+                | StyleKind::Drag(_) => {}
                 // Nor does the orb-breaking kind change a step: `World::repeat_break_of`; nor the
                 // repeats' poise: `World::repeat_poise_of`.
                 StyleKind::RepeatBreaksOrbs { .. } | StyleKind::RepeatPoise { .. } => {}

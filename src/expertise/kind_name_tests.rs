@@ -37,6 +37,17 @@ fn tags_of<T: schemars::JsonSchema>() -> Vec<String> {
         .collect()
 }
 
+/// The values of a plain string enum (no tag): the `const` of each `oneOf` entry.
+fn values_of<T: schemars::JsonSchema>() -> Vec<String> {
+    let schema = serde_json::to_value(schemars::schema_for!(T)).unwrap();
+    schema["oneOf"]
+        .as_array()
+        .expect("a string enum is a oneOf")
+        .iter()
+        .map(|k| k["const"].as_str().unwrap().to_string())
+        .collect()
+}
+
 /// The once-per-level array of `check_spirit` has a slot for every effect variant.
 #[test]
 fn the_spirit_slots_cover_every_effect() {
@@ -104,10 +115,23 @@ fn the_segment_slots_cover_every_effect() {
     );
 }
 
-/// 32 kinds, the newest `ride` last (the order is the declaration's).
+/// The once-per-level arrays of `check_drag` have a slot for every form and effect variant.
 #[test]
-fn there_are_thirty_two_kinds_and_the_newest_is_ride() {
-    assert_eq!(StyleKindName::ALL.len(), 32);
+fn the_drag_slots_cover_every_form_and_effect() {
+    assert_eq!(
+        values_of::<super::DragForm>().len(),
+        super::kind_checks::DRAG_FORM_KINDS
+    );
+    assert_eq!(
+        tags_of::<super::DragEffect>().len(),
+        super::kind_checks::DRAG_EFFECT_KINDS
+    );
+}
+
+/// 33 kinds, the newest `ride` and `drag` last (the order is the declaration's).
+#[test]
+fn there_are_thirty_three_kinds_and_the_newest_are_ride_and_drag() {
+    assert_eq!(StyleKindName::ALL.len(), 33);
     let tail: Vec<&str> = StyleKindName::ALL[25..].iter().map(|n| n.tag()).collect();
     assert_eq!(
         tail,
@@ -118,7 +142,8 @@ fn there_are_thirty_two_kinds_and_the_newest_is_ride() {
             "mark_cap",
             "mark_spread",
             "segment_burst",
-            "ride"
+            "ride",
+            "drag"
         ]
     );
     assert_eq!(StyleKindName::ALL[24].tag(), "status_tune");

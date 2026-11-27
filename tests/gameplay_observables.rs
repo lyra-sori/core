@@ -186,6 +186,8 @@ pub(crate) fn drop_empty_added_fields(text: &str) -> String {
         "revive_range",
         // The tempo view's flag for a stack only on a beat (the Recorder's `on_beat_only`).
         "on_beat_only",
+        // The repeat view's condition on what the swing carries (no bundled repeat names one).
+        "min_carried",
     ]
     .iter()
     .fold(text, |text, key| drop_field(&text, key))
@@ -264,6 +266,15 @@ fn the_mask_removes_the_trigger_views_defaults() {
 fn the_mask_removes_the_tempo_views_on_beat_only() {
     let before = "ComboTempoPct { max_stacks: 3, pct_per_stack: 5, armour_at_full: false, range_pct_at_full: 0, carry_at_full: false }, X";
     let after = "ComboTempoPct { max_stacks: 3, pct_per_stack: 5, armour_at_full: false, range_pct_at_full: 0, carry_at_full: false, on_beat_only: false }, X";
+    assert_eq!(drop_empty_added_fields(after), before);
+}
+
+/// The mask removes the repeat view's `min_carried` and leaves its other fields.
+#[test]
+fn the_mask_removes_the_repeat_views_min_carried() {
+    let before =
+        "Repeat { step: S, after_ticks: 20, repeat_pct: 50, anchor: HitList, proc_pct: None }, X";
+    let after = "Repeat { step: S, after_ticks: 20, repeat_pct: 50, anchor: HitList, proc_pct: None, min_carried: None }, X";
     assert_eq!(drop_empty_added_fields(after), before);
 }
 

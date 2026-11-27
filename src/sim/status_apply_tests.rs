@@ -791,7 +791,7 @@ fn a_refresh_never_resets_the_countdown() {
 
 #[test]
 fn an_untuned_pulse_counts_down_and_hurts_nothing() {
-    let mut r = rig(&styled(vec![]), 1);
+    let mut r = rig(&styled(vec![apply_kind("r1", "normal_hit", None, 1)]), 1);
     put_with(&mut r, INFECTION, 1000);
     r.idle(61);
     assert_eq!(r.dealt, 0);
