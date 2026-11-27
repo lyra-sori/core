@@ -1886,7 +1886,7 @@ fn a_chain_of_deaths_takes_one_hop_a_tick_to_the_third_foe() {
     let mut r = scene(marks_style(), &[30, 70, 110], 100_000);
     kill_marked(&mut r, 3);
     let mut ticks = 0;
-    let mut kill_next = |r: &mut Rig, k: usize| {
+    let kill_next = |r: &mut Rig, k: usize| {
         r.tick(Input::default());
         // The rig places the survivors by order: the dead one's spot goes with it.
         r.at.remove(0);
