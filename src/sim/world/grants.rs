@@ -1690,8 +1690,15 @@ pub(super) fn grant_marks(
 /// A path's gauge naming laid over the folded gauge: the first naming is `clamped`; a later one
 /// replaces the ram fill, and nothing else (the validator holds the rest equal).
 pub(in crate::sim) fn gauge_fold(folded: &mut Option<Gauge>, g: &Gauge) {
-    if folded.is_none() {
-        *folded = Some(clamped(g));
+    let later = clamped(g);
+    match folded {
+        None => *folded = Some(later),
+        Some(first) => {
+            if later.per_ram_hit != 0 {
+                first.per_ram_hit = later.per_ram_hit;
+                first.ram_cap = later.ram_cap;
+            }
+        }
     }
 }
 
@@ -1715,7 +1722,43 @@ pub(crate) struct FullBurstGrant {
 
 /// `kind` laid over the segment grant `g`; any kind but a segment burst changes nothing.
 pub(in crate::sim) fn segment_fold(g: &mut Option<SegmentGrant>, kind: &StyleKind) {
-    let _ = (g, kind);
+    use crate::expertise::{MAX_GAUGE_SEGMENTS, MAX_SEGMENT_EFFECTS, SegmentEffect};
+    use crate::rewards::MAX_BURST_RADIUS_PX;
+    let StyleKind::SegmentBurst(b) = kind else {
+        return;
+    };
+    let wide = |n: u32| u16::try_from(n.clamp(1, MAX_BURST_RADIUS_PX)).unwrap_or(u16::MAX);
+    let segments = u8::try_from(b.segments.clamp(2, u32::from(MAX_GAUGE_SEGMENTS)))
+        .unwrap_or(MAX_GAUGE_SEGMENTS);
+    let grant = g.get_or_insert(SegmentGrant {
+        segments,
+        radius_px: 1,
+        damage_pct: 1,
+        damage_type: b.damage_type,
+        sweep_refund: None,
+        full_burst: None,
+    });
+    // The first naming's `segments` stays; every other number is the later naming's.
+    grant.radius_px = wide(b.radius_px);
+    grant.damage_pct = b.damage_pct.clamp(1, MAX_PCT);
+    grant.damage_type = b.damage_type;
+    for e in b.effects.iter().take(MAX_SEGMENT_EFFECTS) {
+        match e {
+            SegmentEffect::SweepRefund { segments } => {
+                let most = u32::from(grant.segments);
+                grant.sweep_refund = u8::try_from((*segments).clamp(1, most)).ok();
+            }
+            SegmentEffect::FullBurst {
+                radius_px,
+                damage_pct,
+            } => {
+                grant.full_burst = Some(FullBurstGrant {
+                    radius_px: wide(*radius_px),
+                    damage_pct: (*damage_pct).clamp(1, MAX_PCT),
+                });
+            }
+        }
+    }
 }
 
 /// The segment burst of each style and place of its path (see `grant_along`).
