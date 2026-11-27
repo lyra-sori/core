@@ -157,10 +157,10 @@ pub use types::{
     Accent, AccentCounts, AccentEffect, AreaBonus, Beat, BeatEffect, Breaker, BreakerEffect,
     BurstEffect, ComboTempo, CounterBonus, CounterEffect, Cull, CullEffect, CullThreshold, Encore,
     ExpertiseEffect, ExpertiseFile, ExpertiseOption, Gauge, GaugeSpend, GiantTrigger,
-    KnockdownSteps, MarkCap, MarkEffect, MarkSpread, SecondHit, SegmentBurst, SegmentEffect,
-    SetStat, SmashRepeat, Spirit, SpiritEffect, StatusApply, StatusApplyOn, StatusTune, StepGrant,
-    StepGroup, StepRef, StoredFinisher, Style, StyleKind, StyleKindName, TempoEffect,
-    TriggerEffect, TriggerStart, WeaponExpertise,
+    KnockdownSteps, MarkCap, MarkEffect, MarkSpread, RideBonus, SecondHit, SegmentBurst,
+    SegmentEffect, SetStat, SmashRepeat, Spirit, SpiritEffect, StatusApply, StatusApplyOn,
+    StatusTune, StepGrant, StepGroup, StepRef, StoredFinisher, Style, StyleKind, StyleKindName,
+    TempoEffect, TriggerEffect, TriggerStart, WeaponExpertise,
 };
 
 /// Expertise content that passed validation, and the SHA-256 of the bytes it came from.

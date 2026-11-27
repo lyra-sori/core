@@ -171,6 +171,8 @@ mod status_apply_tests;
 
 #[path = "bike_kinds_a_tests.rs"]
 mod bike_kinds_a_tests;
+#[path = "bike_kinds_b_tests.rs"]
+mod bike_kinds_b_tests;
 #[path = "recorder_kinds_b_tests.rs"]
 mod recorder_kinds_b_tests;
 #[path = "recorder_kinds_tests.rs"]
@@ -242,6 +244,8 @@ struct Setup {
     /// The Sword's base-tree `songs` and the rules' `stagger_values.sleep`: both are refused by the
     /// pack check until their rules ship, so `content` lays them over the unchecked content last.
     songs: Option<Value>,
+    /// The Sword's base-tree `ride`: refused by the pack check until its rule ships too.
+    ride: Option<Value>,
     sleep: Option<u32>,
 }
 
@@ -291,6 +295,12 @@ impl Setup {
         self
     }
 
+    /// The Sword's base tree names `ride` (an unchecked setup only).
+    fn ride(mut self, ride: Value) -> Setup {
+        self.ride = Some(ride);
+        self
+    }
+
     /// The rules name `stagger_values.sleep` (an unchecked setup only).
     fn sleep(mut self, sleep: u32) -> Setup {
         self.sleep = Some(sleep);
@@ -321,7 +331,7 @@ impl Setup {
                 .expect("the expertise");
         let mut content = bare.pack().content().clone().with_expertise(expertise);
         let versions = crate::version::Versions::CURRENT;
-        if let Some(songs) = &self.songs {
+        if self.songs.is_some() || self.ride.is_some() {
             let mut weapons = bare.value()["weapons"].clone();
             let w = weapons["weapons"]
                 .as_array_mut()
@@ -329,7 +339,12 @@ impl Setup {
                 .iter_mut()
                 .find(|w| w["id"] == "giant_sword")
                 .expect("the Sword");
-            w["trees"][0]["weapon"]["songs"] = songs.clone();
+            if let Some(songs) = &self.songs {
+                w["trees"][0]["weapon"]["songs"] = songs.clone();
+            }
+            if let Some(ride) = &self.ride {
+                w["trees"][0]["weapon"]["ride"] = ride.clone();
+            }
             let bytes = serde_json::to_vec(&weapons).unwrap();
             content = content.with_weapons(
                 crate::weapons::Weapons::parse(&bytes, versions).expect("the songs' weapons"),

@@ -439,6 +439,31 @@ pub enum StyleKind {
     /// naming's, and an effect a level lists replaces the same effect of an earlier one. Dormant
     /// until its rule ships. `sim_version` 2 only.
     SegmentBurst(SegmentBurst),
+    /// The base tree's ride made longer and its ram stronger: `max_ticks_pct` percent more length,
+    /// `ram_pct` percent more ram damage, the length bonus only for a ride started on the beat when
+    /// `on_beat` (which needs a `beat` at or before its level). May be named at every level of a
+    /// path (a level only once); a later naming's named percent replaces the earlier one, one it
+    /// does not name stays, and `on_beat` stays on once named. Dormant until its rule ships.
+    /// `sim_version` 2 only.
+    Ride(RideBonus),
+}
+
+/// The ride bonus's numbers, each bounded by the validator and clamped again when the world is
+/// built (ADR-SVC-1).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RideBonus {
+    /// The percent more length (0: not named): 0 to `MAX_PCT`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[schemars(range(min = 0, max = MAX_PCT))]
+    pub max_ticks_pct: u32,
+    /// The percent more ram damage (0: not named): 0 to `MAX_PCT`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[schemars(range(min = 0, max = MAX_PCT))]
+    pub ram_pct: u32,
+    /// The length bonus counts only for a ride started on the beat.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_beat: bool,
 }
 
 /// The mark cap's numbers, every one bounded by the validator and clamped again when the world
@@ -940,11 +965,12 @@ pub enum StyleKindName {
     MarkCap,
     MarkSpread,
     SegmentBurst,
+    Ride,
 }
 
 impl StyleKindName {
     /// Every kind, in `StyleKind`'s declaration order (a test keeps it equal to the schema's).
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::ReplaceStep,
         Self::SmashEffect,
         Self::Repeat,
@@ -976,6 +1002,7 @@ impl StyleKindName {
         Self::MarkCap,
         Self::MarkSpread,
         Self::SegmentBurst,
+        Self::Ride,
     ];
 
     /// The kind's `type` tag in the JSON.
@@ -1012,6 +1039,7 @@ impl StyleKindName {
             Self::MarkCap => "mark_cap",
             Self::MarkSpread => "mark_spread",
             Self::SegmentBurst => "segment_burst",
+            Self::Ride => "ride",
         }
     }
 }
@@ -1051,6 +1079,7 @@ impl StyleKind {
             Self::MarkCap(_) => StyleKindName::MarkCap,
             Self::MarkSpread(_) => StyleKindName::MarkSpread,
             Self::SegmentBurst(_) => StyleKindName::SegmentBurst,
+            Self::Ride(_) => StyleKindName::Ride,
         }
     }
 }

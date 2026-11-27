@@ -1769,6 +1769,86 @@ pub(super) fn grant_segments(
     grant_along(main, base, content, segment_fold)
 }
 
+/// The base weapon's ride, folded and clamped (ADR-SVC-1), read by no rule yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RideGrant {
+    pub ticks: u16,
+    pub speed_pct: u16,
+    pub ram: RideRamGrant,
+    pub stun_ends: bool,
+    pub hit_ends: bool,
+}
+
+/// The ram of a ride grant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RideRamGrant {
+    pub radius_px: u16,
+    pub rate_ticks: u16,
+    pub damage_pct: u32,
+}
+
+/// The weapon's ride as a grant, every number held inside its cap again (ADR-SVC-1): the length
+/// to 1 to `MAX_RIDE_TICKS`, the speed to 1 to `MAX_RIDE_SPEED_PCT`, the ram's reach to 1 to
+/// `MAX_BURST_RADIUS_PX`, its rate to 1 to the ride's own length, its damage to 1 to `MAX_PCT`.
+pub(in crate::sim) fn ride_fold(ride: &crate::weapon::Ride) -> RideGrant {
+    use crate::limits::MAX_RIDE_TICKS;
+    use crate::rewards::MAX_BURST_RADIUS_PX;
+    use crate::weapon::{MAX_RIDE_SPEED_PCT, RideEnd};
+    let ticks =
+        u16::try_from(ride.ticks.clamp(1, u32::from(MAX_RIDE_TICKS))).unwrap_or(MAX_RIDE_TICKS);
+    RideGrant {
+        ticks,
+        speed_pct: u16::try_from(ride.speed_pct.clamp(1, MAX_RIDE_SPEED_PCT)).unwrap_or(u16::MAX),
+        ram: RideRamGrant {
+            radius_px: u16::try_from(ride.ram.radius_px.clamp(1, MAX_BURST_RADIUS_PX))
+                .unwrap_or(u16::MAX),
+            rate_ticks: u16::try_from(ride.ram.rate_ticks.clamp(1, u32::from(ticks)))
+                .unwrap_or(ticks),
+            damage_pct: ride.ram.damage_pct.clamp(1, MAX_PCT),
+        },
+        stun_ends: ride.ends_on.contains(&RideEnd::Stun),
+        hit_ends: ride.ends_on.contains(&RideEnd::Hit),
+    }
+}
+
+/// A style's ride bonus resolved once along its path, read by no rule yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RideBonusGrant {
+    pub max_ticks_pct: u32,
+    pub ram_pct: u32,
+    pub on_beat: bool,
+}
+
+/// `kind` laid over the ride bonus `g`: a named percent replaces the earlier one, one the naming
+/// leaves out stays, `on_beat` stays on once named, each percent held to `MAX_PCT`. Any kind but a
+/// ride bonus changes nothing.
+pub(in crate::sim) fn ride_bonus_fold(g: &mut Option<RideBonusGrant>, kind: &StyleKind) {
+    let StyleKind::Ride(r) = kind else {
+        return;
+    };
+    let grant = g.get_or_insert(RideBonusGrant {
+        max_ticks_pct: 0,
+        ram_pct: 0,
+        on_beat: false,
+    });
+    if r.max_ticks_pct != 0 {
+        grant.max_ticks_pct = r.max_ticks_pct.min(MAX_PCT);
+    }
+    if r.ram_pct != 0 {
+        grant.ram_pct = r.ram_pct.min(MAX_PCT);
+    }
+    grant.on_beat |= r.on_beat;
+}
+
+/// The ride bonus of each style and place of its path (see `grant_along`).
+pub(super) fn grant_ride_bonuses(
+    main: &WeaponRef<Weapon>,
+    base: Option<&Weapon>,
+    content: &RunContent,
+) -> Vec<Option<RideBonusGrant>> {
+    grant_along(main, base, content, ride_bonus_fold)
+}
+
 /// `g` with every number inside its cap.
 pub(in crate::sim) fn clamped(g: &Gauge) -> Gauge {
     let max = g.max.clamp(1, MAX_WEAPON_GAUGE);

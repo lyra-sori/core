@@ -9,9 +9,9 @@ use super::{
     MAX_LEVEL_KINDS, MAX_MARK_EFFECTS, MAX_PROC_PCT, MAX_RAM_CAP, MAX_REPEAT_AFTER_TICKS,
     MAX_RUNE_SURGE_STEPS, MAX_SEGMENT_EFFECTS, MAX_SMASH_REPEATS, MAX_SPIRIT_BLEED_STACKS,
     MAX_TEMPO_EFFECTS, MAX_TRIGGER_EFFECTS, MAX_VULNERABLE_AFTER_TICKS, MarkCap, MarkEffect,
-    MarkSpread, SegmentBurst, SegmentEffect, SmashRepeat, Spirit, SpiritEffect, StatusApply,
-    StatusApplyOn, StatusTune, StepGroup, StepRef, StoredFinisher, Style, StyleKind, TempoEffect,
-    TriggerEffect, TriggerStart, style_levels,
+    MarkSpread, RideBonus, SegmentBurst, SegmentEffect, SmashRepeat, Spirit, SpiritEffect,
+    StatusApply, StatusApplyOn, StatusTune, StepGroup, StepRef, StoredFinisher, Style, StyleKind,
+    TempoEffect, TriggerEffect, TriggerStart, style_levels,
 };
 use crate::event::Press;
 use crate::fixed::Fx;
@@ -288,6 +288,22 @@ pub(super) fn check_segment_burst(
         if std::mem::replace(&mut seen[effect.name()], true) {
             issue(at, "the kind already names this effect".into());
         }
+    }
+}
+
+/// The ride bonus's numbers: each percent 0 (not named) to `MAX_PCT`, at least one named, and
+/// `on_beat` only with a length bonus. Its beat prerequisite is `check_step_once`'s.
+pub(super) fn check_ride_bonus(issue: &mut impl FnMut(String, String), at: &str, r: &RideBonus) {
+    check_range(issue, at, "max_ticks_pct", r.max_ticks_pct, (0, MAX_PCT));
+    check_range(issue, at, "ram_pct", r.ram_pct, (0, MAX_PCT));
+    if r.max_ticks_pct == 0 && r.ram_pct == 0 {
+        issue(
+            at.to_owned(),
+            "names at least one of max_ticks_pct and ram_pct".into(),
+        );
+    }
+    if r.on_beat && r.max_ticks_pct == 0 {
+        issue(format!("{at}.on_beat"), "needs max_ticks_pct".into());
     }
 }
 
@@ -1295,6 +1311,7 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
         let mut cull_here = false;
         let mut gauge_here = false;
         let mut segment_here = false;
+        let mut ride_here = false;
         let mut beat_here = false;
         let mut accent_here = false;
         let mut stored_here = false;
@@ -1715,6 +1732,21 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                         None => first_segments = Some(b.segments),
                     }
                 }
+                StyleKind::Ride(r) => {
+                    if ride_here {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the level already names a ride bonus".into(),
+                        );
+                    }
+                    ride_here = true;
+                    if r.on_beat && !beat_set {
+                        issue(
+                            format!("{path}[{k}].on_beat"),
+                            "the kind needs a beat at or before the level".into(),
+                        );
+                    }
+                }
                 StyleKind::Cull(c) => {
                     if cull_here {
                         issue(
@@ -1876,11 +1908,13 @@ pub enum DormantName {
     StoredWithFullGauge,
     GaugePerRamHit,
     SegmentBurst,
+    WeaponRide,
+    RideKind,
 }
 
 impl DormantName {
     /// Every name, in the order of `tag`.
-    pub const ALL: [DormantName; 27] = [
+    pub const ALL: [DormantName; 29] = [
         DormantName::StatusApply,
         DormantName::StatusTune,
         DormantName::Beat,
@@ -1908,6 +1942,8 @@ impl DormantName {
         DormantName::StoredWithFullGauge,
         DormantName::GaugePerRamHit,
         DormantName::SegmentBurst,
+        DormantName::WeaponRide,
+        DormantName::RideKind,
     ];
 
     /// The name as a guard test lists it: the kind, then `.` and the effect or field.
@@ -1940,6 +1976,8 @@ impl DormantName {
             DormantName::StoredWithFullGauge => "stored_finisher.with_full_gauge",
             DormantName::GaugePerRamHit => "gauge.per_ram_hit",
             DormantName::SegmentBurst => "segment_burst",
+            DormantName::WeaponRide => "weapon.ride",
+            DormantName::RideKind => "ride",
         }
     }
 
@@ -1980,6 +2018,8 @@ impl DormantName {
             DormantName::StoredWithFullGauge => false,
             DormantName::GaugePerRamHit => false,
             DormantName::SegmentBurst => false,
+            DormantName::WeaponRide => false,
+            DormantName::RideKind => false,
         }
     }
 
@@ -2013,6 +2053,8 @@ impl DormantName {
             DormantName::StoredWithFullGauge => "the field with_full_gauge is not built yet",
             DormantName::GaugePerRamHit => "the field per_ram_hit is not built yet",
             DormantName::SegmentBurst => "the kind segment_burst is not built yet",
+            DormantName::WeaponRide => "the field ride is not built yet",
+            DormantName::RideKind => "the kind ride is not built yet",
         }
     }
 
@@ -2030,10 +2072,17 @@ impl DormantName {
         }
     }
 
-    /// The dormant name a base tree's or a stage weapon's own field is, if it names one
-    /// (`songs`; the smash is `of_smash`'s).
-    pub fn of_weapon(w: &crate::weapon::Weapon) -> Option<DormantName> {
-        w.songs.as_ref().map(|_| DormantName::WeaponSongs)
+    /// Each dormant name a base tree's or a stage weapon's own fields hold, with the field's JSON
+    /// key (`songs`; the smash is `of_smash`'s).
+    pub fn of_weapon(w: &crate::weapon::Weapon) -> Vec<(DormantName, &'static str)> {
+        let mut found = Vec::new();
+        if w.songs.is_some() {
+            found.push((DormantName::WeaponSongs, "songs"));
+        }
+        if w.ride.is_some() {
+            found.push((DormantName::WeaponRide, "ride"));
+        }
+        found
     }
 
     /// The dormant name a rules file's key is, if it names one (`stagger_values.sleep`).
@@ -2101,6 +2150,7 @@ impl DormantName {
             StyleKind::MarkSpread(_) => found.push((DormantName::MarkSpread, String::new())),
             // The effects `sweep_refund` and `full_burst` ship with the kind: one name.
             StyleKind::SegmentBurst(_) => found.push((DormantName::SegmentBurst, String::new())),
+            StyleKind::Ride(_) => found.push((DormantName::RideKind, String::new())),
             StyleKind::GiantTrigger(t) => {
                 for (i, effect) in t.effects.iter().enumerate() {
                     let name = match effect {
