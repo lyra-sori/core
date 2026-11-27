@@ -176,6 +176,8 @@ mod recorder_kinds_tests;
 
 #[path = "beat_tests.rs"]
 mod beat_tests;
+#[path = "sleep_tests.rs"]
+mod sleep_tests;
 #[path = "status_bursts_tests.rs"]
 mod status_bursts_tests;
 
