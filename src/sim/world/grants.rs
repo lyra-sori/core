@@ -185,8 +185,7 @@ pub(crate) struct TempoGrant {
 }
 
 /// A style's beat resolved once: the latest naming's numbers and each effect folded into its field,
-/// every number inside its cap (ADR-SVC-1). The rules read all but `song_ticks` and `song_below`,
-/// which no rule reads yet.
+/// every number inside its cap (ADR-SVC-1). The rules read all of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct BeatGrant {
     pub period: u16,
@@ -1526,7 +1525,7 @@ pub(crate) struct SongGrant {
     pub pct: u32,
 }
 
-/// The base tree's songs resolved once, read by no rule yet.
+/// The base tree's songs resolved once. The rules read all of it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SongsGrant {
     pub reach_px: u16,
