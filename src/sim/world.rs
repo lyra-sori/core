@@ -45,9 +45,9 @@ pub(crate) use grants::{
 };
 #[cfg(test)]
 pub(super) use grants::{
-    accent_fold, area_fold, beat_fold, clamped, counter_fold, cull_fold, down_fold, encore_fold,
-    gauge_fold, mark_fold, segment_fold, songs_fold, spirit_fold, status_fold, stored_fold,
-    tempo_fold, trigger_fold,
+    FullBurstGrant, accent_fold, area_fold, beat_fold, clamped, counter_fold, cull_fold, down_fold,
+    encore_fold, gauge_fold, mark_fold, segment_fold, songs_fold, spirit_fold, status_fold,
+    stored_fold, tempo_fold, trigger_fold,
 };
 pub(crate) use tuning::Tuning;
 

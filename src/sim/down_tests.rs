@@ -169,6 +169,8 @@ mod scythe_kinds_tests;
 #[path = "status_apply_tests.rs"]
 mod status_apply_tests;
 
+#[path = "bike_kinds_a_tests.rs"]
+mod bike_kinds_a_tests;
 #[path = "recorder_kinds_b_tests.rs"]
 mod recorder_kinds_b_tests;
 #[path = "recorder_kinds_tests.rs"]
