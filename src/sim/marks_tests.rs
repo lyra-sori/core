@@ -547,11 +547,14 @@ fn a_burst_that_kills_leaves_no_mark_spread_but_the_other_rows_still_queue() {
     set_hp(&mut r, 0, 1500);
     let ev = hit(&mut r, 0, Who::Enemy(0), true, 1000);
     assert_eq!(damages(&ev), vec![1000, 600]);
-    assert_eq!(
-        ev.iter()
-            .filter(|e| matches!(e, DomainEvent::Died { .. }))
-            .count(),
-        1
+    let died: Vec<&DomainEvent> = ev
+        .iter()
+        .filter(|e| matches!(e, DomainEvent::Died { .. }))
+        .collect();
+    assert_eq!(died.len(), 1);
+    assert!(
+        matches!(died[0], DomainEvent::Died { killer: Some(k), .. } if *k == me),
+        "the burst's kill is the smasher's: {died:?}"
     );
     let q = queued(&mut r);
     assert_eq!(q.len(), 1);
@@ -685,7 +688,11 @@ fn an_elite_takes_the_whole_burst_and_an_invulnerable_boss_none() {
     hold(&mut b, Who::Boss, 3);
     st(&mut b.e).boss.as_mut().expect("boss").invulnerable = 30;
     let ev = hit(&mut b, 0, Who::Boss, true, 1000);
-    assert!(damages(&ev).len() <= 1, "no burst: {ev:?}");
+    assert_eq!(
+        damages(&ev),
+        vec![1000],
+        "the smash lands, no burst: {ev:?}"
+    );
     assert_eq!(stacks_of(&mut b, Who::Boss), vec![3], "nothing consumed");
 }
 
@@ -896,7 +903,7 @@ fn doom_does_not_queue_without_the_grant_or_after_a_kill() {
 }
 
 #[test]
-fn doom_with_vs_status_carries_900_and_deals_450_and_a_full_queue_drops_it() {
+fn doom_carries_the_burst_600_and_800_and_a_full_queue_drops_it() {
     let mut r = rig(&setup(marks_style()), 2);
     with_run(&mut r);
     let me = id_of(&mut r, 0);
@@ -943,29 +950,69 @@ fn doom_with_vs_status_carries_900_and_deals_450_and_a_full_queue_drops_it() {
     assert_eq!(st(&mut r.e).status_drops, 0);
 }
 
-#[test]
-fn a_party_member_who_smashes_owns_the_burst_the_doom_and_the_credit() {
-    let mut r = rig_party(&setup(marks_style()), 1, 2);
-    let (_p0, p1) = (id_of(&mut r, 0), id_of(&mut r, 1));
+/// Player 1's smash on enemy 0 (holding P0's 3 marks) in a two-player rig with `foes` foes.
+fn p1_party(foes: u32, hp: Option<u32>) -> (Rig, EntityId, EntityId) {
+    let mut r = rig_party(&setup(marks_style()), foes, 2);
+    let (p0, p1) = (id_of(&mut r, 0), id_of(&mut r, 1));
     hold(&mut r, Who::Enemy(0), 3);
     r.lead = 1;
     r.walk_for(&[1], "B", 1);
-    let before = st(&mut r.e).repeats.len();
-    set_hp(&mut r, 0, 1500);
-    let ev = hit(&mut r, 1, Who::Enemy(0), true, 1000);
-    let sources: Vec<EntityId> = ev
-        .iter()
+    assert!(
+        st(&mut r.e).runs.iter().any(|x| x.owner == p1),
+        "a combo run of P1"
+    );
+    if let Some(hp) = hp {
+        set_hp(&mut r, 0, hp);
+    }
+    (r, p0, p1)
+}
+
+fn hit_sources(ev: &[DomainEvent]) -> Vec<EntityId> {
+    ev.iter()
         .filter_map(|e| match e {
             DomainEvent::Hit { source, .. } => Some(*source),
             _ => None,
         })
-        .collect();
-    assert_eq!(sources, vec![p1, p1]);
+        .collect()
+}
+
+#[test]
+fn a_party_members_smash_owns_the_burst_and_queues_the_doom_for_its_slot() {
+    let (mut r, p0, p1) = p1_party(1, None);
+    let before = st(&mut r.e).repeats.len();
+    let ev = hit(&mut r, 1, Who::Enemy(0), true, 1000);
+    assert_eq!(damages(&ev), vec![1000, 600], "the burst does not kill");
+    assert_eq!(hit_sources(&ev), vec![p1, p1]);
+    assert!(!ev.iter().any(|e| matches!(e, DomainEvent::Died { .. })));
+    let reps = st(&mut r.e).repeats.to_vec();
+    assert_eq!(reps.len(), before + 1);
+    let q = reps.last().expect("the doom repeat");
+    assert_eq!((q.owner, q.damage, q.from_burst), (1, 600, 1));
+    assert_ne!(p0, p1);
+}
+
+#[test]
+fn a_party_members_burst_kill_is_its_own_and_its_kill_marks_carry_its_source() {
+    let (mut r, _p0, p1) = p1_party(2, Some(1500));
+    spaced(&mut r, &[60]);
+    let ev = hit(&mut r, 1, Who::Enemy(0), true, 1000);
+    assert_eq!(hit_sources(&ev), vec![p1, p1]);
     assert!(
         ev.iter()
             .any(|e| matches!(e, DomainEvent::Died { killer: Some(k), .. } if *k == p1))
     );
-    let _ = before;
+    assert_eq!(
+        marks_of(&mut r, Who::Enemy(1)),
+        vec![slot_of(MARK, 2, p1, 300, 600)],
+        "P1 is the source, the power is the burst"
+    );
+    // The grant's cap is the detonator's: 4 held by another, plus 2, held to its 5.
+    let (mut r, p0, p1) = p1_party(2, Some(1500));
+    spaced(&mut r, &[60]);
+    put(&mut r, Who::Enemy(1), MARK, 4, p0, 1000);
+    hit(&mut r, 1, Who::Enemy(0), true, 1000);
+    let got = marks_of(&mut r, Who::Enemy(1));
+    assert_eq!((got[0].stacks, got[0].source), (5, p1));
 }
 
 // ---- E. The spread ----
@@ -1522,4 +1569,161 @@ fn a_smash_that_breaks_a_part_leaves_the_bosss_marks_where_they_are() {
     let ev = hit(&mut r, 0, Who::Boss, false, 1000);
     assert_eq!(damages(&ev), vec![1000]);
     assert_eq!(stacks_of(&mut r, Who::Boss), vec![4]);
+}
+
+// ---- K. Effects: pins added after the first pass ----
+
+fn repeat_damages(r: &Rig) -> Vec<u32> {
+    r.log
+        .iter()
+        .filter_map(|(_, e)| match e {
+            DomainEvent::Hit {
+                repeat: true,
+                damage,
+                ..
+            } => Some(*damage),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Ticks until the repeat that is due `ticks` from now has had its tick.
+fn run_to(r: &mut Rig, ticks: u32) {
+    let due = st(&mut r.e).tick + ticks;
+    while st(&mut r.e).tick < due {
+        r.tick(Input::default());
+    }
+}
+
+#[test]
+fn doom_repeat_wakes_a_sleeper_the_same_smash_lulled() {
+    let setup = setup(marks_style())
+        .smash_effect(json!({ "type": "apply_row", "row": "lull", "stacks": 1 }));
+    let mut r = rig(&setup, 1);
+    with_run(&mut r);
+    hold(&mut r, Who::Enemy(0), 3);
+    let due = st(&mut r.e).tick + 60;
+    r.log.clear();
+    let ev = hit(&mut r, 0, Who::Enemy(0), true, 1000);
+    assert_eq!(damages(&ev), vec![1000, 600]);
+    let slots = marks_of(&mut r, Who::Enemy(0));
+    assert_eq!(slots.len(), 1);
+    assert_eq!(slots[0].row, LULL, "the smash lulled the foe");
+    while st(&mut r.e).tick + 1 < due {
+        r.tick(Input::default());
+    }
+    assert!(repeat_damages(&r).is_empty(), "not yet due");
+    assert_eq!(marks_of(&mut r, Who::Enemy(0)).len(), 1, "still asleep");
+    r.tick(Input::default());
+    assert_eq!(repeat_damages(&r), vec![300], "the doom hit lands");
+    assert!(
+        marks_of(&mut r, Who::Enemy(0)).is_empty(),
+        "and it woke the sleeper"
+    );
+}
+
+#[test]
+fn a_lulled_three_stack_smash_carries_900_and_its_repeat_deals_450() {
+    let mut r = rig(&setup(marks_style()), 1);
+    with_run(&mut r);
+    let me = id_of(&mut r, 0);
+    hold(&mut r, Who::Enemy(0), 3);
+    put(&mut r, Who::Enemy(0), LULL, 1, me, 1);
+    let before = st(&mut r.e).repeats.len();
+    r.log.clear();
+    let ev = hit(&mut r, 0, Who::Enemy(0), true, 1000);
+    assert_eq!(damages(&ev), vec![1000, 900]);
+    let reps = st(&mut r.e).repeats.to_vec();
+    assert_eq!(reps.len(), before + 1);
+    assert_eq!(reps.last().expect("doom").damage, 900, "the entry");
+    run_to(&mut r, 60);
+    assert_eq!(repeat_damages(&r), vec![450], "50 percent of 900");
+}
+
+#[test]
+fn doom_carries_the_burst_of_two_and_of_four_stacks() {
+    let mut r = rig(&setup(marks_style()), 2);
+    with_run(&mut r);
+    hold(&mut r, Who::Enemy(0), 2);
+    hold(&mut r, Who::Enemy(1), 4);
+    let before = st(&mut r.e).repeats.len();
+    hit(&mut r, 0, Who::Enemy(0), true, 1000);
+    hit(&mut r, 0, Who::Enemy(1), true, 1000);
+    let new: Vec<u32> = st(&mut r.e).repeats.to_vec()[before..]
+        .iter()
+        .map(|q| q.damage)
+        .collect();
+    assert_eq!(new, vec![400, 800]);
+}
+
+#[test]
+fn a_plain_combo_repeat_is_not_a_burst_repeat() {
+    let own = vec![
+        json!({ "type": "repeat", "step": ["main"], "after_ticks": 120,
+        "repeat_pct": 50, "anchor": "hit_list" }),
+    ];
+    let mut r = rig(&setup(own), 1);
+    r.walk("A", 40);
+    let reps = st(&mut r.e).repeats.to_vec();
+    assert!(!reps.is_empty(), "the style's repeat is queued");
+    assert!(reps.iter().all(|q| q.from_burst == 0), "{reps:?}");
+}
+
+#[test]
+fn kill_marks_marks_an_elite_in_reach_and_not_a_boss_or_a_foe_past_the_radius() {
+    // Layouts: the elite before the plain foe, and after it. 64 px reach: 50 is in, 70 is out.
+    // Layouts: the elite in slot 1 with the plain foe in 2, and the other way round. The reach
+    // is the radius 64 plus an enemy's own 8: 50 and 70 px are in, 80 is out.
+    for (elite, plain) in [(1usize, 2usize), (2, 1)] {
+        let mut r = rig(&setup(marks_style()), 4);
+        let me = id_of(&mut r, 0);
+        let mut at = [0, 0, 80];
+        at[elite - 1] = 50;
+        at[plain - 1] = 70;
+        spaced(&mut r, &at);
+        make_elite(&mut r, elite);
+        hold(&mut r, Who::Enemy(0), 3);
+        set_hp(&mut r, 0, 1500);
+        hit(&mut r, 0, Who::Enemy(0), true, 1000);
+        let marked = vec![slot_of(MARK, 2, me, 300, 600)];
+        assert_eq!(
+            marks_of(&mut r, Who::Enemy(elite)),
+            marked,
+            "elite in {elite}"
+        );
+        assert_eq!(
+            marks_of(&mut r, Who::Enemy(plain)),
+            marked,
+            "70 px, slot {plain}"
+        );
+        assert!(marks_of(&mut r, Who::Enemy(3)).is_empty(), "80 px is out");
+    }
+    // A boss 30 px from the dead enemy takes none: the boss is not an enemy to kill_marks.
+    let mut r = rig(&setup(marks_style()), 1);
+    let mut n = 0;
+    while st(&mut r.e).boss.is_none() && n < 40_000 {
+        r.tick(Input::default());
+        n += 1;
+    }
+    st(&mut r.e).boss.as_mut().expect("a boss").invulnerable = 0;
+    r.at = vec![100];
+    r.boss = Some(BossMode {
+        px: 130,
+        stagger: 0,
+        part: false,
+        shield: 0,
+    });
+    r.place();
+    let (e, b) = (
+        st(&mut r.e).enemies[0].at,
+        st(&mut r.e).boss.as_ref().expect("boss").at,
+    );
+    assert_eq!(
+        e.x.0.abs_diff(b.x.0).max(e.y.0.abs_diff(b.y.0)),
+        Fx::px(30).0.unsigned_abs()
+    );
+    hold(&mut r, Who::Enemy(0), 3);
+    set_hp(&mut r, 0, 1500);
+    hit(&mut r, 0, Who::Enemy(0), true, 1000);
+    assert!(marks_of(&mut r, Who::Boss).is_empty());
 }
