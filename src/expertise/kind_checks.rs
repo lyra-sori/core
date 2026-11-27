@@ -1741,29 +1741,46 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
 /// other field are the first naming's, only `per_ram_hit` and `ram_cap` may differ, and it
 /// names `per_ram_hit` (a restatement that changes nothing is refused).
 fn check_gauge_restate(issue: &mut impl FnMut(String, String), at: &str, first: &Gauge, g: &Gauge) {
-    if g.max != first.max {
+    // Exhaustive: a field added to `Gauge` must be decided here (equal, or free to restate).
+    let Gauge {
+        max,
+        per_step,
+        per_hit,
+        from_damage_pct,
+        step_cap,
+        spend,
+        per_rune,
+        per_soul,
+        per_song,
+        outer_half_pct,
+        per_smash_hit,
+        smash_cap,
+        per_ram_hit,
+        ram_cap: _,
+    } = g;
+    if *max != first.max {
         issue(
             format!("{at}.max"),
             format!("the path's gauge max is the first naming's {}", first.max),
         );
     }
-    if g.spend != first.spend {
+    if *spend != first.spend {
         issue(
             format!("{at}.spend"),
             "restates the first naming's value".into(),
         );
     }
     for (key, v, f) in [
-        ("per_step", g.per_step, first.per_step),
-        ("per_hit", g.per_hit, first.per_hit),
-        ("from_damage_pct", g.from_damage_pct, first.from_damage_pct),
-        ("step_cap", g.step_cap, first.step_cap),
-        ("per_rune", g.per_rune, first.per_rune),
-        ("per_soul", g.per_soul, first.per_soul),
-        ("per_song", g.per_song, first.per_song),
-        ("outer_half_pct", g.outer_half_pct, first.outer_half_pct),
-        ("per_smash_hit", g.per_smash_hit, first.per_smash_hit),
-        ("smash_cap", g.smash_cap, first.smash_cap),
+        ("per_step", *per_step, first.per_step),
+        ("per_hit", *per_hit, first.per_hit),
+        ("from_damage_pct", *from_damage_pct, first.from_damage_pct),
+        ("step_cap", *step_cap, first.step_cap),
+        ("per_rune", *per_rune, first.per_rune),
+        ("per_soul", *per_soul, first.per_soul),
+        ("per_song", *per_song, first.per_song),
+        ("outer_half_pct", *outer_half_pct, first.outer_half_pct),
+        ("per_smash_hit", *per_smash_hit, first.per_smash_hit),
+        ("smash_cap", *smash_cap, first.smash_cap),
     ] {
         if v != f {
             issue(
@@ -1772,7 +1789,7 @@ fn check_gauge_restate(issue: &mut impl FnMut(String, String), at: &str, first: 
             );
         }
     }
-    if g.per_ram_hit == 0 {
+    if *per_ram_hit == 0 {
         issue(at.to_owned(), "a restating gauge names per_ram_hit".into());
     }
 }
