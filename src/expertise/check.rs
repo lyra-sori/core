@@ -2,10 +2,10 @@
 
 use super::kind_checks::{
     check_accent, check_area_bonus, check_beat, check_breaker, check_combo_tempo,
-    check_counter_bonus, check_cull, check_down_bonus, check_drag, check_encore, check_gauge,
-    check_giant_trigger, check_knockdown, check_mark_cap, check_mark_spread, check_proc_pct,
-    check_ride_bonus, check_segment_burst, check_smash_damage, check_spirit, check_status_apply,
-    check_status_tune, check_step_len, check_step_once, check_stored_finisher,
+    check_counter_bonus, check_cull, check_down_bonus, check_drag, check_element_of, check_encore,
+    check_gauge, check_giant_trigger, check_knockdown, check_mark_cap, check_mark_spread,
+    check_proc_pct, check_ride_bonus, check_segment_burst, check_smash_damage, check_spirit,
+    check_status_apply, check_status_tune, check_step_len, check_step_once, check_stored_finisher,
 };
 use super::types::set_stat_most;
 use super::{
@@ -426,6 +426,7 @@ fn check_level(
             StyleKind::SegmentBurst(b) => check_segment_burst(issue, &at, b),
             StyleKind::Ride(r) => check_ride_bonus(issue, &at, r),
             StyleKind::Drag(d) => check_drag(issue, &at, d),
+            StyleKind::ElementOf(e) => check_element_of(issue, &at, e),
         }
     }
 }

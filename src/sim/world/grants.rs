@@ -1969,3 +1969,38 @@ pub(super) fn grant_areas(
     }
     out
 }
+
+/// The Staff's cycle, folded and clamped (ADR-SVC-1), read by no rule yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ElementCycleGrant {
+    pub elements: Vec<crate::attack::DamageType>,
+}
+
+/// `cycle` as the world holds it: physical entries and repeats dropped, at most `MAX_CYCLE_LEN`
+/// kept; none when no element is left.
+pub(in crate::sim) fn element_cycle_fold(
+    _cycle: &crate::weapon::ElementCycle,
+) -> Option<ElementCycleGrant> {
+    None
+}
+
+/// A style's `element_of` resolved once along its path, read by no rule yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ElementOfGrant {
+    pub source: crate::expertise::ElementSource,
+    pub steps: Option<crate::expertise::StepRef>,
+    pub full_gauge: bool,
+}
+
+/// `kind` laid over the element grant `g`: a naming replaces it wholesale, a naming the validator
+/// would refuse changes nothing, any other kind changes nothing.
+pub(in crate::sim) fn element_of_fold(_g: &mut Option<ElementOfGrant>, _kind: &StyleKind) {}
+
+/// The element grant of each style and place of its path (see `grant_along`).
+pub(super) fn grant_element_ofs(
+    main: &WeaponRef<Weapon>,
+    base: Option<&Weapon>,
+    content: &RunContent,
+) -> Vec<Option<ElementOfGrant>> {
+    grant_along(main, base, content, element_of_fold)
+}

@@ -569,6 +569,15 @@ pub enum StyleKindView {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         drop_down: bool,
     },
+    /// The selected hits take the element `source` names (`steps` or `full_gauge`, one of the two;
+    /// the absent one prints no key).
+    ElementOf {
+        source: crate::expertise::ElementSource,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        steps: Option<crate::expertise::StepRef>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        full_gauge: bool,
+    },
     /// Each hit of the step fires a ready on-hit rune only at `proc_pct` percent.
     ProcFactor {
         step: crate::expertise::StepRef,
