@@ -696,3 +696,33 @@ fn the_smash_effect_and_a_status_apply_entry_both_route_to_the_gauge_or_the_slee
         );
     }
 }
+
+/// How far enemy 0 moved in one tick from where the rig stood it (200 px ahead of the player).
+fn moved_in_a_tick(r: &mut Rig) -> i64 {
+    r.at = vec![200];
+    r.place();
+    let from = st(&mut r.e).enemies[0].at;
+    r.e.step(&[Input::default(); 3]);
+    let to = st(&mut r.e).enemies[0].at;
+    let (dx, dy) = (i64::from(to.x.0 - from.x.0), i64::from(to.y.0 - from.y.0));
+    dx.abs() + dy.abs()
+}
+
+#[test]
+fn a_sleeper_does_not_move_and_moves_again_when_the_sleep_ends() {
+    let mut control = rig(&setup(vec![]), 1);
+    assert!(
+        moved_in_a_tick(&mut control) > 0,
+        "the control enemy chases"
+    );
+    let mut r = rig(&setup(vec![]), 1);
+    lull(&mut r);
+    assert!(asleep_of(&mut r, 0));
+    for tick in 0..60 {
+        assert_eq!(moved_in_a_tick(&mut r), 0, "asleep at tick {tick}");
+    }
+    r.at = vec![200];
+    r.idle(130);
+    assert!(!asleep_of(&mut r, 0), "the slot aged out at tick 180");
+    assert!(moved_in_a_tick(&mut r) > 0, "it moves again");
+}

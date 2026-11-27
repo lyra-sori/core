@@ -137,3 +137,39 @@ impl StatusTable {
         u8::try_from(MAX_BUILTIN_SLOTS + at).ok()
     }
 }
+
+/// A table of the eight built-in places and one `lull` row (a sleep that a hit wakes), at table
+/// index 8, for tests that build a `World` by hand.
+#[cfg(test)]
+pub(crate) fn lull_table_for_tests() -> StatusTable {
+    let row = |id: String, control: bool| {
+        let mut v = serde_json::json!({
+            "id": id, "targets": ["regular"], "stack_cap": 1, "ticks": 180
+        });
+        if control {
+            v["control"] = serde_json::json!({ "type": "sleep", "breaks_on_hit": true });
+        }
+        serde_json::from_value::<StatusRow>(v).expect("a status row")
+    };
+    let mut rows: Vec<StatusRow> = (0..MAX_BUILTIN_SLOTS)
+        .map(|i| row(format!("built_in_{i}"), false))
+        .collect();
+    rows.push(row("lull".into(), true));
+    StatusTable::of(&rows)
+}
+
+/// The content slot of a fresh `lull` (table index 8).
+#[cfg(test)]
+pub(crate) fn lull_slot_for_tests(source: crate::id::EntityId) -> crate::sim::state::ContentStatus {
+    crate::sim::state::ContentStatus {
+        row: 8,
+        stacks: 1,
+        variant: 0,
+        source,
+        ticks_left: 180,
+        total: 180,
+        value_pct: 0,
+        next_pulse: 0,
+        power: 1,
+    }
+}

@@ -759,6 +759,27 @@ mod tests {
     }
 
     #[test]
+    fn act_equals_the_base_act_in_a_world_holding_a_sleeper() {
+        use crate::sim::world::status_table::{lull_slot_for_tests, lull_table_for_tests};
+        let mut run = worst_minute_case::Run::fast_forwarded(0);
+        for tick in [600, 1200] {
+            let played = run.engine.tick();
+            run.play(tick - played);
+            let Run::V2 { world, state } = run.engine.run_mut() else {
+                panic!("the live rules");
+            };
+            std::sync::Arc::make_mut(world).status_table = lull_table_for_tests();
+            let mut asleep = 0;
+            for e in state.enemies.iter_mut().filter(|e| e.hp > 0).take(4) {
+                e.statuses.content.push(lull_slot_for_tests(e.id));
+                asleep += 1;
+            }
+            assert_eq!(asleep, 4, "four sleepers at tick {tick}");
+            assert_acts_alike(&mut run, &format!("a sleeper, tick {tick}"));
+        }
+    }
+
+    #[test]
     fn act_equals_the_base_act_for_a_party_of_two() {
         let mut run = worst_minute_case::Run::fast_forwarded(0);
         run.engine = run.engine.into_party(2);

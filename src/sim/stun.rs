@@ -1179,6 +1179,35 @@ mod tests {
     }
 
     #[test]
+    fn a_sleeping_enemy_is_given_no_ranged_token() {
+        use crate::sim::world::status_table::{lull_slot_for_tests, lull_table_for_tests};
+        let (mut w, mut s) = downable();
+        w.status_table = lull_table_for_tests();
+        let up = super::super::select::Up::of(&s.players);
+        let granted = |w: &World, s: &mut State| {
+            super::attacks::grant_ranged(w, s, &up);
+            s.scratch
+                .ranged_grants
+                .iter()
+                .flatten()
+                .copied()
+                .collect::<Vec<_>>()
+        };
+        let standing = granted(&w, &mut s);
+        let id = *standing
+            .first()
+            .expect("a ready ranged enemy in the fixture");
+        let i = s.enemies.iter().position(|e| e.id == id).unwrap();
+        let source = s.enemies[i].id;
+        s.enemies[i]
+            .statuses
+            .content
+            .push(lull_slot_for_tests(source));
+        assert!(asleep(&w, &s.enemies[i]), "the path ran: it sleeps");
+        assert!(!granted(&w, &mut s).contains(&id), "no token for a sleeper");
+    }
+
+    #[test]
     fn a_downed_enemy_is_given_no_ranged_token() {
         let (w, mut s) = downable();
         let up = super::super::select::Up::of(&s.players);
