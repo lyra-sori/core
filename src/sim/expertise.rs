@@ -904,6 +904,11 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                     .iter()
                     .any(|e| matches!(e, DragEffect::DropDown {})),
             },
+            StyleKind::ElementOf(e) => StyleKindView::ElementOf {
+                source: e.source,
+                steps: e.steps.clone(),
+                full_gauge: e.full_gauge,
+            },
             StyleKind::DownBonusPct { pct } => StyleKindView::DownBonusPct { pct: *pct },
             StyleKind::SmashDamagePct { pct } => StyleKindView::SmashDamagePct { pct: *pct },
             StyleKind::AreaBonus(a) => StyleKindView::AreaBonus {

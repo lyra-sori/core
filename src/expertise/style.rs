@@ -191,7 +191,9 @@ pub(crate) fn weapon_with_style(base: &Weapon, style: &Style, taken: usize) -> W
                 // Nor the ride bonus: the grant beside the weapon (`World::ride_bonus_of`).
                 | StyleKind::Ride(_)
                 // Nor the drag: the grant beside the weapon (`World::drag_of`).
-                | StyleKind::Drag(_) => {}
+                | StyleKind::Drag(_)
+                // Nor the element: the grant beside the weapon (`World::element_of`).
+                | StyleKind::ElementOf(_) => {}
                 // Nor does the orb-breaking kind change a step: `World::repeat_break_of`; nor the
                 // repeats' poise: `World::repeat_poise_of`.
                 StyleKind::RepeatBreaksOrbs { .. } | StyleKind::RepeatPoise { .. } => {}

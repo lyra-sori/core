@@ -2,10 +2,10 @@
 
 use super::{
     Accent, AccentEffect, AreaBonus, Beat, BeatEffect, Breaker, BreakerEffect, BurstEffect,
-    ComboTempo, CounterBonus, CounterEffect, Cull, CullEffect, CullThreshold, Drag, Encore, Gauge,
-    GaugeSpend, GiantTrigger, KnockdownSteps, MAX_ACCENT_EFFECTS, MAX_BEAT_EFFECTS,
-    MAX_BEAT_PERIOD, MAX_COUNTED_PRESSES, MAX_COUNTER_EFFECTS, MAX_CULL_EFFECTS, MAX_CULL_PCT,
-    MAX_CULL_VULNERABLE_TICKS, MAX_DRAG_EFFECTS, MAX_DRAG_FORMS, MAX_GAUGE_SEGMENTS,
+    ComboTempo, CounterBonus, CounterEffect, Cull, CullEffect, CullThreshold, Drag, ElementOf,
+    ElementSource, Encore, Gauge, GaugeSpend, GiantTrigger, KnockdownSteps, MAX_ACCENT_EFFECTS,
+    MAX_BEAT_EFFECTS, MAX_BEAT_PERIOD, MAX_COUNTED_PRESSES, MAX_COUNTER_EFFECTS, MAX_CULL_EFFECTS,
+    MAX_CULL_PCT, MAX_CULL_VULNERABLE_TICKS, MAX_DRAG_EFFECTS, MAX_DRAG_FORMS, MAX_GAUGE_SEGMENTS,
     MAX_HOLD_MOVE_PCT, MAX_KNOCKDOWN_STEPS, MAX_LEVEL_KINDS, MAX_MARK_EFFECTS, MAX_PROC_PCT,
     MAX_RAM_CAP, MAX_REPEAT_AFTER_TICKS, MAX_RUNE_SURGE_STEPS, MAX_SEGMENT_EFFECTS,
     MAX_SMASH_REPEATS, MAX_SPIRIT_BLEED_STACKS, MAX_TEMPO_EFFECTS, MAX_TRIGGER_EFFECTS,
@@ -356,6 +356,29 @@ pub(super) fn check_drag(issue: &mut impl FnMut(String, String), at: &str, d: &D
                 "the kind already names this effect".into(),
             );
         }
+    }
+}
+
+/// An `element_of`: a fixed source is an element, exactly one selector, a path of legal length.
+pub(super) fn check_element_of(issue: &mut impl FnMut(String, String), at: &str, e: &ElementOf) {
+    if let ElementSource::Fixed(t) = e.source
+        && t.is_physical()
+    {
+        issue(
+            format!("{at}.source"),
+            "an element, not an attack type".into(),
+        );
+    }
+    match (&e.steps, e.full_gauge) {
+        (None, false) => issue(at.to_string(), "names one of steps and full_gauge".into()),
+        (Some(_), true) => issue(
+            at.to_string(),
+            "names one of steps and full_gauge, not both".into(),
+        ),
+        _ => {}
+    }
+    if let Some(step) = &e.steps {
+        check_step_len_at(issue, &format!("{at}.steps"), step);
     }
 }
 
@@ -1375,6 +1398,7 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
         let mut knockdown_here = false;
         let mut area_here = false;
         let mut cull_here = false;
+        let mut element_here = false;
         let mut gauge_here = false;
         let mut segment_here = false;
         let mut ride_here = false;
@@ -1868,6 +1892,23 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                         None => first_forms = Some(set),
                     }
                 }
+                StyleKind::ElementOf(e) => {
+                    if element_here {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the level already names an element_of".into(),
+                        );
+                    }
+                    element_here = true;
+                    if e.full_gauge && !gauge_set {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the kind reads the weapon gauge: the style names a gauge at or \
+                             before the level"
+                                .into(),
+                        );
+                    }
+                }
                 StyleKind::Cull(c) => {
                     if cull_here {
                         issue(
@@ -2033,11 +2074,13 @@ pub enum DormantName {
     RideKind,
     Drag,
     RepeatMinCarried,
+    WeaponElementCycle,
+    ElementOf,
 }
 
 impl DormantName {
     /// Every name, in the order of `tag`.
-    pub const ALL: [DormantName; 31] = [
+    pub const ALL: [DormantName; 33] = [
         DormantName::StatusApply,
         DormantName::StatusTune,
         DormantName::Beat,
@@ -2069,6 +2112,8 @@ impl DormantName {
         DormantName::RideKind,
         DormantName::Drag,
         DormantName::RepeatMinCarried,
+        DormantName::WeaponElementCycle,
+        DormantName::ElementOf,
     ];
 
     /// The name as a guard test lists it: the kind, then `.` and the effect or field.
@@ -2105,6 +2150,8 @@ impl DormantName {
             DormantName::RideKind => "ride",
             DormantName::Drag => "drag",
             DormantName::RepeatMinCarried => "repeat.min_carried",
+            DormantName::WeaponElementCycle => "weapon.element_cycle",
+            DormantName::ElementOf => "element_of",
         }
     }
 
@@ -2150,6 +2197,8 @@ impl DormantName {
             DormantName::RideKind => false,
             DormantName::Drag => false,
             DormantName::RepeatMinCarried => false,
+            DormantName::WeaponElementCycle => false,
+            DormantName::ElementOf => false,
         }
     }
 
@@ -2187,6 +2236,8 @@ impl DormantName {
             DormantName::RideKind => "the kind ride is not built yet",
             DormantName::Drag => "the kind drag is not built yet",
             DormantName::RepeatMinCarried => "the field min_carried is not built yet",
+            DormantName::WeaponElementCycle => "the field element_cycle is not built yet",
+            DormantName::ElementOf => "the kind element_of is not built yet",
         }
     }
 
@@ -2213,6 +2264,9 @@ impl DormantName {
         }
         if w.ride.is_some() {
             found.push((DormantName::WeaponRide, "ride"));
+        }
+        if w.element_cycle.is_some() {
+            found.push((DormantName::WeaponElementCycle, "element_cycle"));
         }
         found
     }
@@ -2285,6 +2339,7 @@ impl DormantName {
             StyleKind::Ride(_) => found.push((DormantName::RideKind, String::new())),
             // The effect `drop_down` ships with the kind: one name.
             StyleKind::Drag(_) => found.push((DormantName::Drag, String::new())),
+            StyleKind::ElementOf(_) => found.push((DormantName::ElementOf, String::new())),
             StyleKind::Repeat { min_carried, .. } => {
                 if min_carried.is_some() {
                     found.push((DormantName::RepeatMinCarried, ".min_carried".into()));
