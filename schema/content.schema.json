@@ -5100,6 +5100,53 @@
       ],
       "type": "object"
     },
+    "ElementCycle": {
+      "additionalProperties": false,
+      "description": "The elements of the cycle: 1 to `MAX_CYCLE_LEN` entries, elements only (no attack type), none\ntwice (ADR-SIM-9 points 3 and 4, ADR-SVC-1).",
+      "properties": {
+        "elements": {
+          "description": "The cycle's order.",
+          "items": {
+            "$ref": "#/$defs/DamageType"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "elements"
+      ],
+      "type": "object"
+    },
+    "ElementSource": {
+      "description": "Where an `element_of` reads its element: a closed list built into `core`. A fixed element is\nan element, not an attack type (the validator).",
+      "oneOf": [
+        {
+          "const": "cycle",
+          "description": "The element the Staff's cycle stands at.",
+          "type": "string"
+        },
+        {
+          "const": "last_smash",
+          "description": "The element the last smash took.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "This element, fixed.",
+          "properties": {
+            "fixed": {
+              "$ref": "#/$defs/DamageType"
+            }
+          },
+          "required": [
+            "fixed"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Elite": {
       "additionalProperties": false,
       "description": "What makes an enemy an elite.",
@@ -15331,6 +15378,40 @@
             "effects"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The element the selected hits take: `source` is the Staff's cycle (the next element), the\nelement the last smash took, or a fixed element; the hits are the `steps` (a path of presses\nor a group) or the full-gauge attack, exactly one of the two. May be named at every level\nof a path (a level only once); a later naming replaces the earlier wholesale. A `cycle` or\n`last_smash` source needs a base tree that names an `element_cycle` (the pack check).\nDormant until its rule ships. `sim_version` 2 only.",
+          "properties": {
+            "full_gauge": {
+              "description": "Whether the full-gauge attack's hits take it; the key is absent when false. Needs a gauge.",
+              "type": "boolean"
+            },
+            "source": {
+              "$ref": "#/$defs/ElementSource",
+              "description": "Where the element comes from."
+            },
+            "steps": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/StepRef"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The combo steps whose hits take it (a path of 1 to `MAX_COMBO_DEPTH` presses or a group).\nExactly one of `steps` and `full_gauge`."
+            },
+            "type": {
+              "const": "element_of",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "source"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -16183,6 +16264,37 @@
             "type",
             "cap",
             "forms"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The selected hits take the element `source` names (`steps` or `full_gauge`, one of the two;\nthe absent one prints no key).",
+          "properties": {
+            "full_gauge": {
+              "type": "boolean"
+            },
+            "source": {
+              "$ref": "#/$defs/ElementSource"
+            },
+            "steps": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/StepRef"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "const": "element_of",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "source"
           ],
           "type": "object"
         },
@@ -17574,6 +17686,17 @@
           "maximum": 60,
           "minimum": 0,
           "type": "integer"
+        },
+        "element_cycle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ElementCycle"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The base tree's element cycle: the elements a smash takes in turn. Dormant until its rule\nships. `sim_version` 2 only."
         },
         "press_factor": {
           "anyOf": [
