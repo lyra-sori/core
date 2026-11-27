@@ -24,9 +24,9 @@ type Keep = (&'static str, u32, &'static str, &'static str, u32);
 const KEEPS: &[Keep] = &[
     ("runs/easy", 6000, "Running", "|", 12590),
     ("runs/elites", 48700, "Failed", "|", 1360),
-    ("runs/hammer_breaker", 14400, "Running", "|", 27300),
-    ("runs/hammer_momentum", 14400, "Running", "|", 27340),
-    ("runs/hammer_titan", 14400, "Running", "|", 27330),
+    ("runs/hammer_breaker", 14400, "Running", "|", 27190),
+    ("runs/hammer_momentum", 14400, "Running", "|", 27370),
+    ("runs/hammer_titan", 14400, "Running", "|", 27340),
     ("runs/rainy", 2974, "Failed", "|", 1860),
     ("runs/scissors_cross_cut", 14400, "Running", "|", 27400),
     ("runs/scissors_cutting_edge", 14400, "Running", "|", 27290),

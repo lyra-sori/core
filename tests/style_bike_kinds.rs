@@ -668,10 +668,10 @@ fn a_restated_gauge_reports_a_bad_spend_once() {
     // The spend is the Hammer's own first step: the pack check refuses it, once, at the first
     // naming (the restate rule makes every later spend equal to it).
     let same = json!({ "inline": [
-        { "kind": "wind_up", "ticks": 6 },
+        { "kind": "wind_up", "ticks": 9 },
         { "hit_box": { "offset": { "forward": 0, "right": 0 }, "radius": 8192, "type": "circle" },
-          "kind": "active", "ticks": 4, "type": "strike" },
-        { "kind": "recovery", "ticks": 14 } ] });
+          "kind": "active", "ticks": 6, "type": "strike" },
+        { "kind": "recovery", "ticks": 21 } ] });
     let mut first = gauge(1, 5);
     first["spend"]["attack"] = same.clone();
     let mut later = gauge(2, 5);

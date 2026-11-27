@@ -230,11 +230,11 @@ fn an_upgrade_s_grant_applies_once_it_is_taken() {
     let aa = |e: &mut Engine| {
         // A, then A again held: the second step is the granted one.
         step(e, main_held());
-        for _ in 0..30 {
+        for _ in 0..45 {
             step(e, idle());
         }
         let mut held = false;
-        for _ in 0..12 {
+        for _ in 0..18 {
             step(e, main_held());
             held |= hold_of(e);
         }
