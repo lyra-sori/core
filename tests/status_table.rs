@@ -752,3 +752,43 @@ fn every_status_row_has_a_text_in_both_languages() {
     }
     assert_eq!(set.check_pack(pack), Ok(()));
 }
+
+// ---- At most one detonate row ----
+
+#[test]
+fn at_most_one_row_holds_a_detonate_hook() {
+    // One holds it: the design's rows load.
+    accepted(&content_rows());
+    let second = |i: usize| {
+        let mut v = content_rows();
+        v["rows"][i]["detonate"] = json!({"by": "smash_hit", "pct_per_stack": 10, "boss_pct": 10});
+        v
+    };
+    // The mark row is row 8; a second row naming it is refused at its own path, and only there.
+    for j in [9, 10, 11] {
+        // infection, sleep, aura
+        refused(
+            &second(j),
+            &format!("$.rows[{j}].detonate"),
+            "at most one detonate row",
+        );
+        let found = issues(&second(j));
+        assert!(
+            !found.iter().any(|(p, _)| p == "$.rows[8].detonate"),
+            "the first holder is not refused: {found:?}"
+        );
+    }
+    // Two extra holders: both are refused.
+    let mut v = second(9);
+    v["rows"][10]["detonate"] = json!({"by": "smash_hit", "pct_per_stack": 10, "boss_pct": 10});
+    let found = issues(&v);
+    for j in [9, 10] {
+        assert!(
+            found
+                .iter()
+                .any(|(p, m)| *p == format!("$.rows[{j}].detonate")
+                    && m.contains("at most one detonate row")),
+            "{found:?}"
+        );
+    }
+}
