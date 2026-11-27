@@ -335,6 +335,55 @@ enum Case {
     Out,
 }
 
+/// `combat.element_cycle` and the view's stay 0: no rule writes the row.
+fn empty(r: &mut Rig) {
+    for i in 0..2 {
+        let p = &st(&mut r.e).players[slot(i)];
+        assert_eq!(p.combat.element_cycle, 0, "element_cycle");
+    }
+    for p in &r.e.snapshot().players {
+        assert_eq!(p.element_cycle, 0, "the view's element_cycle");
+    }
+}
+
+/// `Rig::tick_who`, then the row check: every tick of the script is checked, not once a part.
+fn tick_c(r: &mut Rig, who: &[u8], input: Input) {
+    r.tick_who(who, input);
+    empty(r);
+}
+
+fn idle_c(r: &mut Rig, ticks: u32) {
+    for _ in 0..ticks {
+        tick_c(r, &[0], Input::default());
+    }
+}
+
+/// `Rig::walk`, with the row checked after every tick.
+fn walk_c(r: &mut Rig, presses: &str, tail: u32) {
+    let base = r.depth();
+    for (i, p) in presses.chars().enumerate() {
+        let mut waited = 0;
+        tick_c(r, &[0], Input::default());
+        tick_c(r, &[0], press(p == 'B'));
+        while usize::from(r.depth()) < usize::from(base) + i + 1 {
+            tick_c(r, &[0], Input::default());
+            waited += 1;
+            assert!(waited < 300, "the press {p} at {i} is never taken");
+        }
+    }
+    idle_c(r, tail);
+}
+
+fn reset_c(r: &mut Rig) {
+    for _ in 0..600 {
+        if r.depth() == 0 {
+            return;
+        }
+        tick_c(r, &[0], Input::default());
+    }
+    panic!("the combo never resets");
+}
+
 /// AA, a B, AAAAA, a hit taken, a dash and an idle stretch, with the case's player trouble in the
 /// middle; `combat.element_cycle` and the view's stay 0 on every tick (no rule writes the row).
 fn play(content: &crate::run_content::RunContent, case: Case) -> Played {
@@ -359,23 +408,13 @@ fn play(content: &crate::run_content::RunContent, case: Case) -> Played {
             world.element_of(state, ME).is_some(),
         )
     };
-    let empty = |r: &mut Rig| {
-        for i in 0..2 {
-            let p = &st(&mut r.e).players[slot(i)];
-            assert_eq!(p.combat.element_cycle, 0, "element_cycle");
-        }
-        for p in &r.e.snapshot().players {
-            assert_eq!(p.element_cycle, 0, "the view's element_cycle");
-        }
-    };
     for (i, (path, tail)) in [("AA", 30), ("B", 30), ("AAAAA", 60)]
         .into_iter()
         .enumerate()
     {
         let from = r.log.len();
-        r.walk(path, tail);
-        r.reset_combo();
-        empty(&mut r);
+        walk_c(&mut r, path, tail);
+        reset_c(&mut r);
         hashes.push(r.e.state_hash());
         parts.push(r.log[from..].iter().map(|(_, e)| e.clone()).collect());
         if i == 2 {
@@ -383,22 +422,22 @@ fn play(content: &crate::run_content::RunContent, case: Case) -> Played {
                 Case::Plain => {}
                 Case::Downed | Case::Revived => {
                     st(&mut r.e).players[ME].hp = 0;
-                    r.tick(Input::default());
+                    tick_c(&mut r, &[0], Input::default());
                     if matches!(case, Case::Revived) {
                         let hold = Input {
                             interact: true,
                             ..Input::default()
                         };
                         for _ in 0..=crate::sim::state::REVIVE_HOLD_TICKS {
-                            r.tick_who(&[1], hold);
+                            tick_c(&mut r, &[1], hold);
                         }
-                        r.idle(5);
+                        idle_c(&mut r, 5);
                     }
                 }
                 Case::Out => {
                     st(&mut r.e).players[ME].hp = 0;
                     st(&mut r.e).players[ME].out = true;
-                    r.tick(Input::default());
+                    tick_c(&mut r, &[0], Input::default());
                 }
             }
             let p = &st(&mut r.e).players[ME];
@@ -408,12 +447,15 @@ fn play(content: &crate::run_content::RunContent, case: Case) -> Played {
         }
     }
     let from = r.log.len();
-    r.tick(Input {
-        evade: true,
-        ..Input::default()
-    });
-    r.idle(90);
-    empty(&mut r);
+    tick_c(
+        &mut r,
+        &[0],
+        Input {
+            evade: true,
+            ..Input::default()
+        },
+    );
+    idle_c(&mut r, 90);
     hashes.push(r.e.state_hash());
     parts.push(r.log[from..].iter().map(|(_, e)| e.clone()).collect());
     assert_eq!(held(&mut r), grants, "the grants stand to the end");

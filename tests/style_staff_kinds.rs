@@ -428,6 +428,7 @@ fn a_selected_path_is_one_to_six_presses() {
         "1 to 6 presses (found 0)",
     );
     valid(&alone(vec![of_steps(json!("cycle"), path(1))]));
+    valid(&alone(vec![of_steps(json!("cycle"), path(6))]));
     refused_at(
         &alone(vec![of_steps(json!("cycle"), path(7))]),
         &format!("{K0}[0].steps"),
@@ -736,6 +737,83 @@ fn the_views_show_each_levels_own_naming() {
         json!(["main", "smash"]),
     )]);
     assert_eq!(v["source"], json!({ "fixed": "geo" }), "{v}");
+}
+
+/// The kinds of the first option at each of the four tree picks, taken in order.
+fn views_along(levels: [Vec<Value>; 4]) -> Vec<Value> {
+    use stella_rain_core::id::PlayerIdx;
+    use stella_rain_core::input::EquipAction;
+    let mut e = engine_with(hammer_expertise(levels));
+    let mut views = Vec::new();
+    for _ in 0..4 {
+        let snap = e.snapshot();
+        let ready = serde_json::to_value(snap.players[0].tree_ready.as_ref().unwrap()).unwrap();
+        views.push(ready["kinds"][0].clone());
+        e.act(PlayerIdx::SOLO, EquipAction::TreePick { option: 0 })
+            .expect("a pick");
+    }
+    views
+}
+
+#[test]
+fn the_views_show_the_naming_at_upgrade_2() {
+    let along = views_along([
+        vec![],
+        vec![],
+        vec![gauge(), of_gauge(json!("cycle"))],
+        vec![],
+    ]);
+    let v = &along[2][1];
+    assert_eq!(v["source"], "cycle", "{v}");
+    assert_eq!(v["full_gauge"], true, "{v}");
+    assert!(v.get("steps").is_none(), "{v}");
+}
+
+#[test]
+fn a_restating_level_shows_only_its_own_source_and_selector() {
+    let along = views_along([
+        vec![gauge(), of_steps(json!("last_smash"), json!("normals"))],
+        vec![],
+        vec![of_gauge(json!("cycle"))],
+        vec![of_steps(
+            json!({ "fixed": "geo" }),
+            json!(["main", "smash"]),
+        )],
+    ]);
+    let first = &along[0][1];
+    assert_eq!(first["source"], "last_smash", "{first}");
+    assert_eq!(first["steps"], "normals", "{first}");
+    assert!(first.get("full_gauge").is_none(), "{first}");
+    // Nothing of the earlier naming shows: its `steps` is not carried over.
+    let second = &along[2][0];
+    assert_eq!(second["source"], "cycle", "{second}");
+    assert_eq!(second["full_gauge"], true, "{second}");
+    assert!(second.get("steps").is_none(), "{second}");
+    let third = &along[3][0];
+    assert_eq!(third["source"], json!({ "fixed": "geo" }), "{third}");
+    assert_eq!(third["steps"], json!(["main", "smash"]), "{third}");
+    assert!(third.get("full_gauge").is_none(), "{third}");
+}
+
+#[test]
+fn a_level_with_no_kinds_prints_no_key_of_the_new_names() {
+    let along = views_along([vec![], vec![], vec![], vec![]]);
+    for (i, v) in along.iter().enumerate() {
+        // The style level prints an empty list, an upgrade with no kinds none at all.
+        assert!(v == &json!([]) || v.is_null(), "level {i}: {v}");
+    }
+    // A level naming a neutral kind prints that kind alone: the same bytes as it ever did.
+    let neutral = json!({ "type": "down_bonus_pct", "pct": 1 });
+    let along = views_along([vec![neutral.clone()], vec![], vec![], vec![]]);
+    assert_eq!(along[0], json!([{ "type": "down_bonus_pct", "pct": 1 }]));
+    let text = along
+        .to_vec()
+        .iter()
+        .map(Value::to_string)
+        .collect::<String>();
+    for key in ["element_of", "source", "full_gauge"] {
+        assert!(!text.contains(key), "{key} printed: {text}");
+    }
 }
 
 // ---- Allocations ----
