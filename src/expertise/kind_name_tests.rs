@@ -95,10 +95,19 @@ fn the_counter_slots_cover_every_effect() {
     );
 }
 
-/// 30 kinds, the newest `mark_spread` last (the order is the declaration's).
+/// The once-per-level array of `check_segment_burst` has a slot for every effect variant.
 #[test]
-fn there_are_thirty_kinds_and_the_newest_is_mark_spread() {
-    assert_eq!(StyleKindName::ALL.len(), 30);
+fn the_segment_slots_cover_every_effect() {
+    assert_eq!(
+        tags_of::<super::SegmentEffect>().len(),
+        super::kind_checks::SEGMENT_EFFECT_KINDS
+    );
+}
+
+/// 31 kinds, the newest `segment_burst` last (the order is the declaration's).
+#[test]
+fn there_are_thirty_one_kinds_and_the_newest_is_segment_burst() {
+    assert_eq!(StyleKindName::ALL.len(), 31);
     let tail: Vec<&str> = StyleKindName::ALL[25..].iter().map(|n| n.tag()).collect();
     assert_eq!(
         tail,
@@ -107,7 +116,8 @@ fn there_are_thirty_kinds_and_the_newest_is_mark_spread() {
             "accent",
             "stored_finisher",
             "mark_cap",
-            "mark_spread"
+            "mark_spread",
+            "segment_burst"
         ]
     );
     assert_eq!(StyleKindName::ALL[24].tag(), "status_tune");

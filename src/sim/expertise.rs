@@ -610,6 +610,12 @@ fn gauge_fills(g: &crate::expertise::Gauge) -> Vec<GaugeFillView> {
     if g.per_song != 0 {
         fills.push(GaugeFillView::PerSong { amount: g.per_song });
     }
+    if g.per_ram_hit != 0 || g.ram_cap != 0 {
+        fills.push(GaugeFillView::PerRamHit {
+            amount: g.per_ram_hit,
+            cap: g.ram_cap,
+        });
+    }
     fills
 }
 
@@ -851,6 +857,34 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                 count: m.count,
                 radius: m.radius,
             },
+            StyleKind::SegmentBurst(b) => {
+                let mut sweep_refund = None;
+                let mut full_burst = None;
+                for effect in &b.effects {
+                    match effect {
+                        crate::expertise::SegmentEffect::SweepRefund { segments } => {
+                            sweep_refund = Some(*segments);
+                        }
+                        crate::expertise::SegmentEffect::FullBurst {
+                            radius_px,
+                            damage_pct,
+                        } => {
+                            full_burst = Some(crate::snapshot::FullBurstView {
+                                radius_px: *radius_px,
+                                damage_pct: *damage_pct,
+                            });
+                        }
+                    }
+                }
+                StyleKindView::SegmentBurst {
+                    segments: b.segments,
+                    radius_px: b.radius_px,
+                    damage_pct: b.damage_pct,
+                    damage_type: b.damage_type,
+                    sweep_refund,
+                    full_burst,
+                }
+            }
             StyleKind::DownBonusPct { pct } => StyleKindView::DownBonusPct { pct: *pct },
             StyleKind::SmashDamagePct { pct } => StyleKindView::SmashDamagePct { pct: *pct },
             StyleKind::AreaBonus(a) => StyleKindView::AreaBonus {
