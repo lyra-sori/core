@@ -450,7 +450,7 @@ fn a_smash_lulls_after_its_own_hit_a_normal_hit_wakes_it_and_the_count_stays() {
     );
     assert_eq!(slots_of(&mut r, Who::Enemy(0))[0].total, 180);
     r.reset_combo();
-    r.walk("A", 1);
+    r.walk("A", 5);
     assert!(
         slots_of(&mut r, Who::Enemy(0)).is_empty(),
         "the normal hit woke it"

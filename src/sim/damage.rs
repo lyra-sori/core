@@ -76,6 +76,13 @@ pub(super) fn land(
             }
         }
     }
+    // A friendly hit that deals damage and leaves a sleeper standing wakes it; a damage-over-time
+    // tick or a status pulse does not.
+    if foe && !dead && !how.dot && shown > 0 && stage.status_table.has_sleep() {
+        if let Who::Enemy(i) = target {
+            super::stun::wake(stage, s, i);
+        }
+    }
     report(stage, s, me, target, shown, (how, before), events);
     Landed { dead }
 }
