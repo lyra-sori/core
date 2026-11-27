@@ -21,6 +21,28 @@ fn aaa<'a>(v: &'a mut Value, weapon: &str) -> &'a mut serde_json::Map<String, Va
         .unwrap()
 }
 
+/// Every `{"preset": {"id", "args"}}` in `v` becomes `{"inline": <that preset's phases>}`.
+fn expand_presets(v: &mut Value) {
+    match v {
+        Value::Object(map) => {
+            if let Some(p) = map.get("preset") {
+                let id = p["id"].as_str().expect("a preset id").to_string();
+                assert_eq!(
+                    p["args"],
+                    json!([]),
+                    "the sword's presets take no arguments"
+                );
+                map.remove("preset");
+                map.insert("inline".to_string(), preset_phases(&id));
+            } else {
+                map.values_mut().for_each(expand_presets);
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(expand_presets),
+        _ => {}
+    }
+}
+
 #[test]
 fn the_bundled_weapons_file_holds_the_hammer_and_sword_trees_as_before() {
     let bytes = std::fs::read(crate::data_root::data_root().join("content/weapons.json"))
@@ -35,6 +57,9 @@ fn the_bundled_weapons_file_holds_the_hammer_and_sword_trees_as_before() {
     let moved_hold = aaa(&mut before, "giant_hammer")
         .remove("hold")
         .expect("a hold");
+    // The Sword's steps are inline copies of the presets they named: expand each preset of the
+    // old tree the same way, so the compare still proves its steps, keys and branches.
+    expand_presets(&mut before["giant_sword"]);
     let mut now = serde_json::Map::new();
     // The weapons the old file held: a weapon the old content never had (the Yo-Yo, the Umbrella) is
     // read by `yo_yo_content` and `umbrella_content`, not matched against `BEFORE`.
@@ -236,5 +261,177 @@ fn a_pack_with_two_trees_on_a_weapon_is_refused_before_its_files_are_read() {
     match Pack::from_bytes(&serde_json::to_vec(&v).unwrap()) {
         Err(PackError::Budget { path, .. }) => assert_eq!(path, "$.weapons.weapons[0].trees"),
         other => panic!("{:?}", other.map(|_| ())),
+    }
+}
+
+// --- The Sword's tempo ------------------------------------------------------------------------
+
+/// The sword's 13 player steps: name, path of `main`/`smash` keys from the tree's root, and the
+/// wind-up, active and recovery ticks before the move to 1.5 times (the table of the retune).
+const SWORD_STEPS: [(&str, &[&str], [u64; 3], [u64; 3]); 13] = [
+    ("A", &["combo", "main"], [4, 3, 10], [6, 5, 15]),
+    ("AA", &["combo", "main", "main"], [4, 3, 10], [6, 5, 15]),
+    (
+        "AAA",
+        &["combo", "main", "main", "main"],
+        [6, 3, 12],
+        [9, 5, 18],
+    ),
+    (
+        "AAAA",
+        &["combo", "main", "main", "main", "main"],
+        [4, 3, 10],
+        [6, 5, 15],
+    ),
+    (
+        "AAAAA",
+        &["combo", "main", "main", "main", "main", "main"],
+        [6, 3, 12],
+        [9, 5, 18],
+    ),
+    ("B", &["combo", "smash"], [4, 3, 10], [6, 5, 15]),
+    ("AB", &["combo", "main", "smash"], [6, 3, 12], [9, 5, 18]),
+    (
+        "AAB",
+        &["combo", "main", "main", "smash"],
+        [10, 5, 18],
+        [15, 8, 27],
+    ),
+    (
+        "AAAB",
+        &["combo", "main", "main", "main", "smash"],
+        [13, 4, 23],
+        [20, 6, 35],
+    ),
+    (
+        "AAAAB",
+        &["combo", "main", "main", "main", "main", "smash"],
+        [13, 5, 20],
+        [20, 8, 30],
+    ),
+    (
+        "AAAAAB",
+        &["combo", "main", "main", "main", "main", "main", "smash"],
+        [15, 5, 28],
+        [23, 8, 42],
+    ),
+    ("dash main", &["dash", "main"], [6, 3, 12], [9, 5, 18]),
+    ("dash smash", &["dash", "smash"], [4, 3, 10], [6, 5, 15]),
+];
+
+/// The step at `path` of the bundled sword tree: `main`/`smash` below the root's `combo` or `dash`
+/// go through each step's `next`.
+fn sword_step(path: &[&str]) -> Value {
+    let file = bundled_file();
+    let sword = file["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["id"] == "giant_sword")
+        .expect("the sword");
+    let mut at = &sword["trees"][0]["weapon"][path[0]];
+    for (i, key) in path[1..].iter().enumerate() {
+        if i > 0 {
+            at = &at["next"];
+        }
+        at = &at[*key];
+    }
+    // The first element of `path` is `combo` or `dash`, whose own `main`/`smash` is the step.
+    at["attack"].clone()
+}
+
+fn phase_ticks(attack: &Value) -> [u64; 3] {
+    let phases = attack["inline"].as_array().expect("an inline step");
+    assert_eq!(phases.len(), 3);
+    [0, 1, 2].map(|i| phases[i]["ticks"].as_u64().unwrap())
+}
+
+fn preset_phases(id: &str) -> Value {
+    let file: Value = serde_json::from_slice(
+        &std::fs::read(crate::data_root::data_root().join("content/attack_presets.json")).unwrap(),
+    )
+    .unwrap();
+    file["presets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == id)
+        .unwrap_or_else(|| panic!("preset {id}"))["phases"]
+        .clone()
+}
+
+/// What each of the nine steps named before the retune.
+const SWORD_PRESET_STEPS: [(&str, &str); 9] = [
+    ("A", "slash"),
+    ("AA", "slash"),
+    ("AAA", "thrust"),
+    ("AAAA", "slash"),
+    ("AAAAA", "thrust"),
+    ("B", "slash"),
+    ("AB", "thrust"),
+    ("dash main", "thrust"),
+    ("dash smash", "slash"),
+];
+
+/// A step's phases with every `ticks` set to `ticks` (to compare all the other fields).
+fn without_ticks(phases: &Value) -> Value {
+    let mut v = phases.clone();
+    for p in v.as_array_mut().unwrap() {
+        p["ticks"] = json!(0);
+    }
+    v
+}
+
+#[test]
+fn the_sword_steps_are_inline_copies_of_the_presets_they_used() {
+    for (name, path, _, _) in SWORD_STEPS {
+        let step = sword_step(path);
+        assert!(step.get("preset").is_none(), "{name} still names a preset");
+        assert!(step.get("inline").is_some(), "{name} is not inline");
+    }
+    // The nine former preset steps equal their preset in every field but the ticks the retune
+    // moved (the kind, the hit box and the damage type are the preset's).
+    for (name, id) in SWORD_PRESET_STEPS {
+        let (_, path, _, _) = SWORD_STEPS.iter().find(|s| s.0 == name).unwrap();
+        let step = sword_step(path);
+        assert_eq!(
+            without_ticks(&step["inline"]),
+            without_ticks(&preset_phases(id)),
+            "{name} is not {id}'s copy"
+        );
+    }
+    // The presets the enemies and the creator's stages use keep their speed.
+    assert_eq!(
+        phase_ticks(&json!({"inline": preset_phases("slash")})),
+        [4, 3, 10]
+    );
+    assert_eq!(
+        phase_ticks(&json!({"inline": preset_phases("thrust")})),
+        [6, 3, 12]
+    );
+    // What the retune leaves alone.
+    let file = bundled_file();
+    let tree = &file["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["id"] == "giant_sword")
+        .unwrap()["trees"][0]["weapon"];
+    assert_eq!(tree["window_ticks"], json!(36));
+    assert_eq!(tree["dash_strike_ticks"], json!(10));
+    assert_eq!(tree["assist_range"], json!(40960));
+    assert_eq!(tree["smash"], json!({"type": "bleed"}));
+}
+
+#[test]
+fn the_sword_steps_are_the_tempo_table() {
+    for (name, path, before, after) in SWORD_STEPS {
+        let ticks = phase_ticks(&sword_step(path));
+        assert_eq!(ticks, after, "{name}");
+        assert_eq!(
+            after,
+            before.map(|t| (3 * t + 1) / 2),
+            "{name} is 1.5 times its old ticks"
+        );
     }
 }
