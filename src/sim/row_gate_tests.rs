@@ -200,7 +200,7 @@ fn each_applier_turns_the_gate_on_and_lands_its_row() {
     };
     assert_eq!(cases.len(), 5);
     for (name, _, mut r) in cases {
-        assert_eq!(gate(&mut r).0, true, "{name}: gate");
+        assert!(gate(&mut r).0, "{name}: gate");
         assert!(holds_infection(r), "{name}: the row landed");
     }
 }
@@ -211,7 +211,7 @@ fn a_mark_or_a_tune_alone_turns_the_gate_on() {
     let tune = json!({ "type": "status_tune", "row": "infection", "spread_count": 3 });
     for (name, kind) in [("mark_cap", mark), ("status_tune", tune)] {
         let mut r = rig(&probe(vec![kind]), 1);
-        assert_eq!(gate(&mut r).0, true, "{name}");
+        assert!(gate(&mut r).0, "{name}");
     }
 }
 
