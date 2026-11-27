@@ -1,0 +1,979 @@
+//! The Bike's ride half, dormant (ADR-SIM-9 points 3 to 7, ADR-SVC-1, ADR-CONT-1): the weapon
+//! field `ride`, the style kinds `ride` and `drag` (with the effect `drop_down`) and the repeat's
+//! `min_carried`. These tests pin their bounds (read from the schema, never by text), the
+//! once-per and restate rules, the pack guard that refuses them until their rule ships and the
+//! views. Test code only: the numbers are test values.
+
+use serde_json::{Value, json};
+use stella_rain_core::expertise::{DormantName, Expertise, StyleKind, StyleKindName};
+use stella_rain_core::pack::{Pack, PackError};
+use stella_rain_core::validate::Error;
+use stella_rain_core::version::Versions;
+use stella_rain_core::weapons::Weapons;
+
+const K0: &str = "$.weapons[0].styles[0].kinds";
+const U1: &str = "$.weapons[0].styles[0].upgrade_1[0].kinds";
+const U2: &str = "$.weapons[0].styles[0].upgrade_2[0].kinds";
+const CAP: &str = "$.weapons[0].styles[0].capstone[0].kinds";
+
+// ---- Data builders ----
+
+fn ride_field() -> Value {
+    json!({ "ticks": 180, "speed_pct": 75,
+        "ram": { "radius_px": 48, "rate_ticks": 15, "damage_pct": 30 },
+        "ends_on": ["stun"] })
+}
+
+fn ride_with(path: &[&str], value: Value) -> Value {
+    let mut v = ride_field();
+    let mut at = &mut v;
+    for key in &path[..path.len() - 1] {
+        at = &mut at[*key];
+    }
+    at[path[path.len() - 1]] = value;
+    v
+}
+
+fn bonus(max_ticks_pct: u32, ram_pct: u32, on_beat: bool) -> Value {
+    let mut k = json!({ "type": "ride" });
+    if max_ticks_pct != 0 {
+        k["max_ticks_pct"] = json!(max_ticks_pct);
+    }
+    if ram_pct != 0 {
+        k["ram_pct"] = json!(ram_pct);
+    }
+    if on_beat {
+        k["on_beat"] = json!(true);
+    }
+    k
+}
+
+fn beat() -> Value {
+    json!({ "type": "beat", "period_ticks": 30, "window_ticks": 4, "snap_ticks": 6,
+        "on_beat_pct": 20, "effects": [] })
+}
+
+fn drag(cap: u32, forms: &[&str], drop_down: bool) -> Value {
+    let effects = if drop_down {
+        json!([{ "type": "drop_down" }])
+    } else {
+        json!([])
+    };
+    json!({ "type": "drag", "cap": cap, "forms": forms, "effects": effects })
+}
+
+const ALL_FORMS: [&str; 3] = ["ride", "evade_attack", "smash"];
+
+fn repeat(min_carried: Option<u32>) -> Value {
+    let mut r = json!({ "type": "repeat", "step": ["main"], "after_ticks": 20, "repeat_pct": 100,
+        "anchor": "hit_list" });
+    if let Some(n) = min_carried {
+        r["min_carried"] = json!(n);
+    }
+    r
+}
+
+fn parse_at(v: &Value, sim_version: u32) -> Result<Expertise, Error> {
+    let versions = Versions {
+        sim_version,
+        ..Versions::CURRENT
+    };
+    Expertise::parse(v.to_string().as_bytes(), versions)
+}
+
+/// The first style naming `levels[i]` at its level i (style, upgrade 1, upgrade 2, capstone); a
+/// level given as `None` stays as the file has it.
+fn path_with(levels: [Option<Vec<Value>>; 4]) -> Value {
+    let mut file: Value = crate::before::expertise_file();
+    let style = &mut file["weapons"][0]["styles"][0];
+    for (i, kinds) in levels.into_iter().enumerate() {
+        let Some(kinds) = kinds else { continue };
+        if i == 0 {
+            style["kinds"] = json!(kinds);
+            continue;
+        }
+        let field = ["", "upgrade_1", "upgrade_2", "capstone"][i];
+        let level = &mut style[field][0];
+        level["effect"] = json!("none");
+        level.as_object_mut().unwrap().remove("amount");
+        level["kinds"] = json!(kinds);
+    }
+    file
+}
+
+fn alone(kinds: Vec<Value>) -> Value {
+    path_with([Some(kinds), None, None, None])
+}
+
+fn issues_of(file: &Value, sim_version: u32) -> Vec<(String, String)> {
+    match parse_at(file, sim_version) {
+        Err(Error::Invalid(issues)) => issues.into_iter().map(|i| (i.path, i.message)).collect(),
+        Ok(_) => Vec::new(),
+        Err(e) => panic!("expected a refusal or a parse, got {e:?}"),
+    }
+}
+
+fn valid(file: &Value) {
+    let issues = issues_of(file, 2);
+    assert!(issues.is_empty(), "expected valid, got {issues:?}");
+}
+
+fn refused_at(file: &Value, path: &str, word: &str) {
+    let issues = issues_of(file, 2);
+    assert!(
+        issues.iter().any(|(p, m)| p == path && m.contains(word)),
+        "{path} {word}: {issues:?}"
+    );
+}
+
+fn schema_of<T: schemars::JsonSchema>() -> Value {
+    serde_json::to_value(schemars::schema_for!(T)).unwrap()
+}
+
+fn bound(schema: &Value, field: &str, which: &str) -> u64 {
+    let props = &schema["properties"][field];
+    props[which]
+        .as_u64()
+        .unwrap_or_else(|| panic!("no {which} on {field}: {props}"))
+}
+
+fn expertise_schema() -> Value {
+    schema_of::<stella_rain_core::expertise::ExpertiseFile>()
+}
+
+fn kind_schema(tag: &str) -> Value {
+    expertise_schema()["$defs"]["StyleKind"]["oneOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["properties"]["type"]["const"] == tag)
+        .unwrap_or_else(|| panic!("no kind {tag}"))
+        .clone()
+}
+
+fn tags_of(schema: &Value, def: &str) -> Vec<String> {
+    schema["$defs"][def]["oneOf"]
+        .as_array()
+        .or_else(|| schema["$defs"][def]["enum"].as_array())
+        .unwrap_or_else(|| panic!("no list {def}"))
+        .iter()
+        .map(|e| {
+            e.as_str()
+                .or_else(|| e["properties"]["type"]["const"].as_str())
+                .or_else(|| e["const"].as_str())
+                .expect("a tag")
+                .to_owned()
+        })
+        .collect()
+}
+
+fn weapons_schema() -> Value {
+    schema_of::<stella_rain_core::weapons::WeaponsFile>()
+}
+
+// ---- Round trips and schema ----
+
+#[test]
+fn the_names_round_trip_and_absent_fills_stay_absent() {
+    for kind in [
+        bonus(50, 0, true),
+        bonus(0, 30, false),
+        bonus(50, 30, false),
+        drag(8, &ALL_FORMS, false),
+        drag(8, &ALL_FORMS, true),
+        repeat(Some(5)),
+        repeat(None),
+    ] {
+        let k: StyleKind = serde_json::from_value(kind.clone()).expect("parses");
+        assert_eq!(serde_json::to_value(&k).unwrap(), kind);
+    }
+    let one =
+        serde_json::to_value(serde_json::from_value::<StyleKind>(bonus(50, 0, false)).unwrap())
+            .unwrap();
+    assert!(one.get("ram_pct").is_none() && one.get("on_beat").is_none());
+    let none =
+        serde_json::to_value(serde_json::from_value::<StyleKind>(repeat(None)).unwrap()).unwrap();
+    assert!(none.get("min_carried").is_none());
+}
+
+fn hammer_weapons(ride: Option<Value>) -> (Value, usize) {
+    let pack: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
+    let mut w = pack["weapons"].clone();
+    let at = w["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|x| x["id"] == "giant_hammer")
+        .unwrap();
+    if let Some(r) = ride {
+        w["weapons"][at]["trees"][0]["weapon"]["ride"] = r;
+    }
+    (w, at)
+}
+
+#[test]
+fn the_weapon_field_round_trips_byte_for_byte() {
+    let (w, at) = hammer_weapons(Some(ride_field()));
+    let file: stella_rain_core::weapons::WeaponsFile = serde_json::from_value(w).expect("parses");
+    let out = serde_json::to_value(&file).unwrap();
+    assert_eq!(
+        out["weapons"][at]["trees"][0]["weapon"]["ride"],
+        ride_field()
+    );
+    for ends in [json!([]), json!(["stun", "hit"])] {
+        let r = ride_with(&["ends_on"], ends.clone());
+        let (w, at) = hammer_weapons(Some(r));
+        let file: stella_rain_core::weapons::WeaponsFile = serde_json::from_value(w).unwrap();
+        let out = serde_json::to_value(&file).unwrap();
+        let back = &out["weapons"][at]["trees"][0]["weapon"]["ride"];
+        if ends == json!([]) {
+            assert!(
+                back.get("ends_on").is_none(),
+                "an empty list is not written"
+            );
+        } else {
+            assert_eq!(back["ends_on"], ends);
+        }
+    }
+}
+
+#[test]
+fn the_bundled_pack_serialises_without_the_new_names() {
+    let pack: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
+    let file: stella_rain_core::expertise::ExpertiseFile =
+        serde_json::from_value(pack["expertise"].clone()).unwrap();
+    let text = serde_json::to_value(&file).unwrap().to_string();
+    for word in [
+        "drop_down",
+        "min_carried",
+        "max_ticks_pct",
+        "ram_pct",
+        "\"drag\"",
+    ] {
+        assert!(!text.contains(word), "{word} serialised");
+    }
+    let weapons: stella_rain_core::weapons::WeaponsFile =
+        serde_json::from_value(pack["weapons"].clone()).unwrap();
+    let text = serde_json::to_value(&weapons).unwrap().to_string();
+    assert!(!text.contains("\"ride\""), "ride serialised");
+}
+
+#[test]
+fn the_schema_names_the_bounds() {
+    let w = weapons_schema();
+    let ride = &w["$defs"]["Ride"];
+    assert_eq!(bound(ride, "ticks", "minimum"), 1);
+    assert_eq!(bound(ride, "ticks", "maximum"), 360);
+    assert_eq!(bound(ride, "speed_pct", "minimum"), 1);
+    assert_eq!(bound(ride, "speed_pct", "maximum"), 200);
+    let ram = &w["$defs"]["RideRam"];
+    assert_eq!(bound(ram, "radius_px", "minimum"), 1);
+    assert_eq!(bound(ram, "radius_px", "maximum"), 240);
+    assert_eq!(bound(ram, "rate_ticks", "minimum"), 1);
+    assert_eq!(bound(ram, "rate_ticks", "maximum"), 360);
+    assert_eq!(bound(ram, "damage_pct", "minimum"), 1);
+    assert_eq!(bound(ram, "damage_pct", "maximum"), 1000);
+    assert_eq!(tags_of(&w, "RideEnd"), ["stun", "hit"]);
+    assert_eq!(
+        tags_of(&w, "RideEnd").len(),
+        stella_rain_core::weapon::RIDE_END_KINDS
+    );
+
+    let r = kind_schema("ride");
+    assert_eq!(bound(&r, "max_ticks_pct", "maximum"), 1000);
+    assert_eq!(bound(&r, "ram_pct", "maximum"), 1000);
+    let d = kind_schema("drag");
+    assert_eq!(bound(&d, "cap", "minimum"), 1);
+    assert_eq!(bound(&d, "cap", "maximum"), 12);
+    let e = expertise_schema();
+    assert_eq!(tags_of(&e, "DragForm"), ["ride", "evade_attack", "smash"]);
+    assert_eq!(tags_of(&e, "DragEffect"), ["drop_down"]);
+    let rep = kind_schema("repeat");
+    assert_eq!(bound(&rep, "min_carried", "minimum"), 1);
+    assert_eq!(bound(&rep, "min_carried", "maximum"), 12);
+}
+
+#[test]
+fn there_are_thirty_three_kinds_and_the_newest_are_ride_and_drag() {
+    let tags: Vec<&str> = StyleKindName::ALL.iter().map(|n| n.tag()).collect();
+    assert_eq!(tags.len(), 33);
+    assert_eq!(tags[30], "segment_burst");
+    assert_eq!(tags[31], "ride");
+    assert_eq!(tags[32], "drag");
+}
+
+// ---- The helpers ----
+
+#[test]
+fn the_helpers_never_round_a_bonus_away_and_hold_the_caps() {
+    use stella_rain_core::weapon::{Ride, RideRam};
+    let ride = |ticks| -> Ride {
+        let mut r = ride_field();
+        r["ticks"] = json!(ticks);
+        serde_json::from_value(r).unwrap()
+    };
+    assert_eq!(ride(180).ticks_after(50), 270);
+    assert_eq!(ride(180).ticks_with(50), 270);
+    assert_eq!(ride(300).ticks_after(50), 450);
+    assert_eq!(ride(300).ticks_with(50), 360);
+    assert_eq!(ride(1).ticks_after(1), 2);
+    let ram = |pct| -> RideRam {
+        serde_json::from_value(json!({ "radius_px": 48, "rate_ticks": 15, "damage_pct": pct }))
+            .unwrap()
+    };
+    assert_eq!(ram(30).damage_after(30), 39);
+    assert_eq!(ram(30).damage_with(30), 39);
+    assert_eq!(ram(900).damage_after(20), 1080);
+    assert_eq!(ram(900).damage_with(20), 1000);
+}
+
+// ---- The weapon field ----
+
+const RIDE: &str = "$.weapons[0].trees[0].weapon.ride";
+
+fn weapon_issues(ride: Value, sim_version: u32) -> Vec<(String, String)> {
+    let (mut w, at) = hammer_weapons(Some(ride));
+    // The Hammer is not weapon 0 of the bundled pack: the paths are read at its place.
+    let want = format!("$.weapons[{at}]");
+    let versions = Versions {
+        sim_version,
+        ..Versions::CURRENT
+    };
+    let _ = &mut w;
+    match Weapons::parse(serde_json::to_vec(&w).unwrap().as_slice(), versions) {
+        Err(Error::Invalid(issues)) => issues
+            .into_iter()
+            .map(|i| (i.path.replacen(&want, "$.weapons[0]", 1), i.message))
+            .collect(),
+        Ok(_) => Vec::new(),
+        Err(e) => panic!("expected a refusal or a parse, got {e:?}"),
+    }
+}
+
+fn ride_refused(ride: Value, tail: &str, word: &str) {
+    let issues = weapon_issues(ride, 2);
+    let path = format!("{RIDE}{tail}");
+    assert!(
+        issues.iter().any(|(p, m)| *p == path && m.contains(word)),
+        "{path} {word}: {issues:?}"
+    );
+}
+
+fn ride_valid(ride: Value) {
+    let issues = weapon_issues(ride, 2);
+    assert!(issues.is_empty(), "{issues:?}");
+}
+
+#[test]
+fn the_weapon_fields_numbers_are_bounded() {
+    ride_valid(ride_field());
+    for (path, bad, good, tail, word) in [
+        (
+            ["ticks"].as_slice(),
+            [0, 361],
+            [1, 360],
+            ".ticks",
+            "1 to 360",
+        ),
+        (
+            ["speed_pct"].as_slice(),
+            [0, 201],
+            [75, 200],
+            ".speed_pct",
+            "1 to 200",
+        ),
+        (
+            ["ram", "radius_px"].as_slice(),
+            [0, 241],
+            [48, 240],
+            ".ram.radius_px",
+            "1 to 240",
+        ),
+        (
+            ["ram", "damage_pct"].as_slice(),
+            [0, 1001],
+            [30, 1000],
+            ".ram.damage_pct",
+            "1 to 1000",
+        ),
+    ] {
+        for v in bad {
+            ride_refused(ride_with(path, json!(v)), tail, word);
+        }
+        for v in good {
+            ride_valid(ride_with(path, json!(v)));
+        }
+    }
+    ride_refused(
+        ride_with(&["ticks"], json!(361)),
+        ".ticks",
+        "1 to 360 (found 361)",
+    );
+}
+
+#[test]
+fn the_rams_rate_is_held_to_the_rides_own_ticks() {
+    ride_refused(
+        ride_with(&["ram", "rate_ticks"], json!(0)),
+        ".ram.rate_ticks",
+        "1 to",
+    );
+    ride_refused(
+        ride_with(&["ram", "rate_ticks"], json!(181)),
+        ".ram.rate_ticks",
+        "1 to the ride's ticks 180 (found 181)",
+    );
+    ride_valid(ride_with(&["ram", "rate_ticks"], json!(180)));
+    ride_valid(ride_with(&["ram", "rate_ticks"], json!(1)));
+}
+
+#[test]
+fn the_ends_are_each_named_once_and_the_list_may_be_empty() {
+    ride_valid(ride_with(&["ends_on"], json!(["stun"])));
+    ride_valid(ride_with(&["ends_on"], json!(["stun", "hit"])));
+    ride_valid(ride_with(&["ends_on"], json!([])));
+    ride_refused(
+        ride_with(&["ends_on"], json!(["stun", "stun"])),
+        ".ends_on[1]",
+        "the list already names this end",
+    );
+    for bad in [
+        ride_with(&["ends_on"], json!(["fall"])),
+        ride_with(&["bogus"], json!(1)),
+    ] {
+        let (w, _) = hammer_weapons(Some(bad));
+        let r = Weapons::parse(
+            serde_json::to_vec(&w).unwrap().as_slice(),
+            Versions::CURRENT,
+        );
+        assert!(matches!(r, Err(Error::Parse { .. })), "{r:?}");
+    }
+}
+
+fn node() -> Value {
+    json!({ "attack": attack() })
+}
+
+fn attack() -> Value {
+    json!({ "inline": [
+        { "kind": "active", "ticks": 2, "damage": 100,
+          "hit_box": { "type": "circle", "offset": { "forward": 0, "right": 0 },
+                       "radius": 30_000 } },
+        { "kind": "recovery", "ticks": 2 }
+    ] })
+}
+
+const STAGE_RIDE: &str = "$.player.weapon.inline.ride";
+
+fn inline_stage(sim_version: u32) -> stella_rain_core::stage::Stage {
+    use crate::common::*;
+    let weapon = json!({ "inline": { "combo": { "main": node(), "smash": node() },
+        "window_ticks": 30, "assist_range": 0, "dash_strike_ticks": 30, "ride": ride_field() } });
+    let e = enemy(1_000_000, hold(START_X, START_Y - 12_000), json!([]));
+    let mut stage = armed(
+        stage_full(
+            18_000,
+            Some(far_boss()),
+            vec![wave(1, 1, 0, e, START_X, START_Y - 12_000)],
+            vec![],
+        ),
+        weapon,
+    );
+    stage.sim_version = sim_version;
+    stage
+}
+
+fn stage_issues(stage: &stella_rain_core::stage::Stage) -> Vec<(String, String)> {
+    match stella_rain_core::validate::validate(stage) {
+        Err(Error::Invalid(issues)) => issues.into_iter().map(|i| (i.path, i.message)).collect(),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_stage_weapon_naming_ride_needs_version_two_and_meets_the_guard() {
+    let found = stage_issues(&inline_stage(1));
+    assert!(
+        found
+            .iter()
+            .any(|(p, m)| p == STAGE_RIDE && m.contains("needs sim_version 2")),
+        "{found:?}"
+    );
+    let found = stage_issues(&inline_stage(2));
+    assert!(
+        found
+            .iter()
+            .any(|(p, m)| p == STAGE_RIDE && m.contains("the field ride is not built yet")),
+        "{found:?}"
+    );
+    assert!(
+        !found.iter().any(|(_, m)| m.contains("needs sim_version 2")),
+        "{found:?}"
+    );
+}
+
+// ---- The ride kind ----
+
+#[test]
+fn a_ride_bonus_is_bounded_and_names_something() {
+    for kind in [bonus(0, 0, false)] {
+        refused_at(
+            &alone(vec![kind]),
+            K0,
+            "names at least one of max_ticks_pct and ram_pct",
+        );
+    }
+    for (k, path) in [
+        (bonus(1001, 0, false), ".max_ticks_pct"),
+        (bonus(0, 1001, false), ".ram_pct"),
+    ] {
+        refused_at(
+            &alone(vec![k]),
+            &format!("{K0}[0]{path}"),
+            "0 to 1000 (found 1001)",
+        );
+    }
+    for k in [
+        bonus(1000, 0, false),
+        bonus(0, 1000, false),
+        bonus(50, 30, false),
+    ] {
+        valid(&alone(vec![k]));
+    }
+}
+
+#[test]
+fn on_beat_needs_a_length_bonus_and_a_beat() {
+    refused_at(
+        &alone(vec![beat(), bonus(0, 30, true)]),
+        &format!("{K0}[1].on_beat"),
+        "needs max_ticks_pct",
+    );
+    refused_at(
+        &alone(vec![bonus(50, 0, true)]),
+        &format!("{K0}[0].on_beat"),
+        "the kind needs a beat at or before the level",
+    );
+    // A beat at the style level and the bonus at upgrade 2 (Values).
+    valid(&path_with([
+        Some(vec![beat()]),
+        None,
+        Some(vec![bonus(50, 0, true)]),
+        None,
+    ]));
+}
+
+#[test]
+fn a_level_names_one_ride_bonus_and_a_later_naming_replaces() {
+    refused_at(
+        &alone(vec![bonus(50, 0, false), bonus(0, 30, false)]),
+        &format!("{K0}[1]"),
+        "the level already names a ride bonus",
+    );
+    valid(&path_with([
+        None,
+        None,
+        Some(vec![bonus(50, 0, false)]),
+        Some(vec![bonus(0, 30, false)]),
+    ]));
+}
+
+// ---- The drag kind ----
+
+#[test]
+fn a_drag_is_bounded_and_names_each_form_and_effect_once() {
+    for cap in [0, 13] {
+        refused_at(
+            &alone(vec![drag(cap, &ALL_FORMS, false)]),
+            &format!("{K0}[0].cap"),
+            &format!("1 to 12 (found {cap})"),
+        );
+    }
+    for cap in [8, 12] {
+        valid(&alone(vec![drag(cap, &ALL_FORMS, false)]));
+    }
+    refused_at(
+        &alone(vec![drag(8, &[], false)]),
+        &format!("{K0}[0].forms"),
+        "1 to 3 forms (found 0)",
+    );
+    refused_at(
+        &alone(vec![drag(8, &["ride", "ride"], false)]),
+        &format!("{K0}[0].forms[1]"),
+        "the kind already names this form",
+    );
+    let mut twice = drag(8, &ALL_FORMS, true);
+    twice["effects"] = json!([{ "type": "drop_down" }, { "type": "drop_down" }]);
+    let file = alone(vec![twice]);
+    refused_at(
+        &file,
+        &format!("{K0}[0].effects"),
+        "0 to 1 effects (found 2)",
+    );
+    refused_at(
+        &file,
+        &format!("{K0}[0].effects[1]"),
+        "the kind already names this effect",
+    );
+}
+
+#[test]
+fn a_drag_is_restated_with_a_cap_that_never_falls_and_the_same_forms() {
+    // The Values path: the cap 8, drop_down at upgrade 1, the cap 12 with the forms reordered.
+    valid(&path_with([
+        Some(vec![drag(8, &ALL_FORMS, false)]),
+        Some(vec![drag(8, &ALL_FORMS, true)]),
+        Some(vec![drag(12, &["smash", "ride", "evade_attack"], false)]),
+        None,
+    ]));
+    refused_at(
+        &path_with([
+            Some(vec![drag(8, &ALL_FORMS, false)]),
+            None,
+            Some(vec![drag(4, &ALL_FORMS, false)]),
+            None,
+        ]),
+        &format!("{U2}[0].cap"),
+        "never lower than the earlier level's 8 (found 4)",
+    );
+    refused_at(
+        &path_with([
+            Some(vec![drag(8, &ALL_FORMS, false)]),
+            Some(vec![drag(8, &["ride", "smash"], false)]),
+            None,
+            None,
+        ]),
+        &format!("{U1}[0].forms"),
+        "the path's forms are the first naming's",
+    );
+    refused_at(
+        &alone(vec![drag(8, &ALL_FORMS, false), drag(8, &ALL_FORMS, false)]),
+        &format!("{K0}[1]"),
+        "the level already names a drag",
+    );
+}
+
+// ---- min_carried ----
+
+#[test]
+fn min_carried_is_bounded_and_reads_a_drag() {
+    let with_drag = |cap: u32, n: u32| alone(vec![drag(cap, &ALL_FORMS, false), repeat(Some(n))]);
+    for n in [0, 13] {
+        refused_at(
+            &with_drag(12, n),
+            &format!("{K0}[1].min_carried"),
+            &format!("1 to 12 (found {n})"),
+        );
+    }
+    valid(&with_drag(8, 5));
+    refused_at(
+        &alone(vec![repeat(Some(5))]),
+        &format!("{K0}[0].min_carried"),
+        "the field reads what a drag carries: the style names a drag at or before the level",
+    );
+    // A drag in the same level but after the repeat does not count.
+    refused_at(
+        &alone(vec![repeat(Some(5)), drag(8, &ALL_FORMS, false)]),
+        &format!("{K0}[0].min_carried"),
+        "the field reads what a drag carries",
+    );
+    refused_at(
+        &with_drag(8, 9),
+        &format!("{K0}[1].min_carried"),
+        "1 to the drag's cap 8 (found 9)",
+    );
+    // The capstone after a drag restated to 12.
+    valid(&path_with([
+        Some(vec![drag(8, &ALL_FORMS, false)]),
+        None,
+        Some(vec![drag(12, &ALL_FORMS, false)]),
+        Some(vec![repeat(Some(9))]),
+    ]));
+    valid(&alone(vec![repeat(None)]));
+}
+
+// ---- Version one and the guard ----
+
+#[test]
+fn the_kinds_at_version_one_are_refused_at_the_kinds_list() {
+    for kinds in [
+        vec![bonus(50, 0, false)],
+        vec![drag(8, &ALL_FORMS, false)],
+        vec![drag(8, &ALL_FORMS, false), repeat(Some(5))],
+    ] {
+        let issues = issues_of(&alone(kinds), 1);
+        assert!(
+            issues
+                .iter()
+                .any(|(p, m)| p == K0 && m.contains("need sim_version 2")),
+            "{issues:?}"
+        );
+    }
+}
+
+fn hammer_pack(levels: [Vec<Value>; 4]) -> Value {
+    let mut v: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
+    let w = v["expertise"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["weapon"] == "giant_hammer")
+        .expect("the Hammer's expertise");
+    let [own, u1, u2, cap] = levels;
+    w["styles"][0]["kinds"] = json!(own);
+    for (field, kinds) in [("upgrade_1", u1), ("upgrade_2", u2), ("capstone", cap)] {
+        let level = &mut w["styles"][0][field][0];
+        level["effect"] = json!("none");
+        level.as_object_mut().unwrap().remove("amount");
+        level["kinds"] = json!(kinds);
+    }
+    v
+}
+
+fn hammer_at(pack: &Value) -> usize {
+    pack["expertise"]["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|w| w["weapon"] == "giant_hammer")
+        .unwrap()
+}
+
+fn pack_issues(v: &Value) -> Vec<(String, String)> {
+    match Pack::from_bytes(&serde_json::to_vec(v).unwrap()) {
+        Ok(_) => Vec::new(),
+        Err(PackError::File {
+            error: Error::Invalid(issues),
+            ..
+        }) => issues.into_iter().map(|i| (i.path, i.message)).collect(),
+        Err(e) => panic!("expected a file refusal or a load, got {e:?}"),
+    }
+}
+
+fn expect_issue(pack: &Value, path: &str, message: &str) {
+    let issues = pack_issues(pack);
+    assert!(
+        issues.iter().any(|(p, m)| p == path && m.contains(message)),
+        "{path} {message}: {issues:?}"
+    );
+}
+
+#[test]
+fn this_tasks_four_names_are_dormant_and_listed_once() {
+    for tag in ["weapon.ride", "ride", "drag", "repeat.min_carried"] {
+        let found: Vec<_> = DormantName::ALL.iter().filter(|n| n.tag() == tag).collect();
+        assert_eq!(found.len(), 1, "{tag}");
+        assert!(!found[0].shipped(), "{tag}: flip this when its rule ships");
+    }
+}
+
+#[test]
+fn a_pack_naming_each_is_refused_at_its_path() {
+    // A base tree naming `ride`.
+    let (w, at) = hammer_weapons(Some(ride_field()));
+    let mut pack: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
+    pack["weapons"] = w;
+    expect_issue(
+        &pack,
+        &format!("$.weapons[{at}].trees[0].weapon.ride"),
+        "the field ride is not built yet",
+    );
+    // A style naming `ride` (no on_beat, so no prerequisite hides the guard).
+    let pack = hammer_pack([vec![bonus(50, 0, false)], vec![], vec![], vec![]]);
+    let at = hammer_at(&pack);
+    let base = format!("$.weapons[{at}].styles[0]");
+    expect_issue(
+        &pack,
+        &format!("{base}.kinds[0]"),
+        "the kind ride is not built yet",
+    );
+    // A drag with drop_down: one name for the kind and the effect.
+    let pack = hammer_pack([vec![drag(8, &ALL_FORMS, true)], vec![], vec![], vec![]]);
+    expect_issue(
+        &pack,
+        &format!("{base}.kinds[0]"),
+        "the kind drag is not built yet",
+    );
+    // A repeat naming min_carried, after a drag so the prerequisite hides nothing.
+    let pack = hammer_pack([
+        vec![drag(8, &ALL_FORMS, false), repeat(Some(5))],
+        vec![],
+        vec![],
+        vec![],
+    ]);
+    expect_issue(
+        &pack,
+        &format!("{base}.kinds[1].min_carried"),
+        "the field min_carried is not built yet",
+    );
+    // A repeat naming none is not held.
+    let issues = pack_issues(&hammer_pack([vec![repeat(None)], vec![], vec![], vec![]]));
+    assert!(
+        !issues.iter().any(|(_, m)| m.contains("min_carried")),
+        "{issues:?}"
+    );
+}
+
+#[test]
+fn drop_down_raises_no_name_of_its_own() {
+    let kind: StyleKind = serde_json::from_value(drag(8, &ALL_FORMS, true)).unwrap();
+    let named = DormantName::named(&kind);
+    assert_eq!(named.len(), 1);
+    assert_eq!(named[0].tag(), "drag");
+    let plain: StyleKind = serde_json::from_value(repeat(None)).unwrap();
+    assert!(DormantName::located(&plain).is_empty());
+    let held: StyleKind = serde_json::from_value(repeat(Some(5))).unwrap();
+    assert_eq!(
+        DormantName::located(&held)
+            .into_iter()
+            .map(|(n, at)| (n.tag(), at))
+            .collect::<Vec<_>>(),
+        vec![("repeat.min_carried", ".min_carried".to_owned())]
+    );
+}
+
+/// The pack check passes `ride` and `drag` over (they change no step): a pack naming them at
+/// every level reports only the guard's issues, and a `repeat` naming `min_carried` still queues.
+#[test]
+fn the_pack_check_reads_the_kinds_as_kinds_that_change_no_step() {
+    let pack = hammer_pack([
+        vec![drag(8, &ALL_FORMS, false)],
+        vec![drag(8, &ALL_FORMS, true)],
+        vec![drag(12, &ALL_FORMS, false), bonus(0, 30, false)],
+        vec![repeat(Some(5))],
+    ]);
+    let at = hammer_at(&pack);
+    let base = format!("$.weapons[{at}].styles[0]");
+    let mut issues = pack_issues(&pack);
+    issues.sort();
+    let mut want: Vec<(String, String)> = [
+        (format!("{base}.kinds[0]"), "the kind drag is not built yet"),
+        (
+            format!("{base}.upgrade_1[0].kinds[0]"),
+            "the kind drag is not built yet",
+        ),
+        (
+            format!("{base}.upgrade_2[0].kinds[0]"),
+            "the kind drag is not built yet",
+        ),
+        (
+            format!("{base}.upgrade_2[0].kinds[1]"),
+            "the kind ride is not built yet",
+        ),
+        (
+            format!("{base}.capstone[0].kinds[0].min_carried"),
+            "the field min_carried is not built yet",
+        ),
+    ]
+    .into_iter()
+    .map(|(p, m)| (p, m.to_owned()))
+    .collect();
+    want.sort();
+    assert_eq!(issues, want);
+}
+
+#[test]
+fn the_bundled_pack_names_none_of_them() {
+    Pack::from_bytes(Pack::BUNDLED).expect("the bundled pack loads");
+}
+
+// ---- Views ----
+
+fn hammer_expertise(levels: [Vec<Value>; 4]) -> Expertise {
+    let mut file: Value = serde_json::from_slice(crate::common::bundled_file("expertise")).unwrap();
+    file["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+    let w = file["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["weapon"] == "giant_hammer")
+        .unwrap();
+    w["base"] = json!([]);
+    for s in w["styles"].as_array_mut().unwrap() {
+        s["stats"] = json!([]);
+    }
+    let [own, u1, u2, cap] = levels;
+    if own.is_empty() {
+        w["styles"][0]["effect"] = json!("attack_pct");
+        w["styles"][0]["amount"] = json!(10);
+    }
+    w["styles"][0]["kinds"] = json!(own);
+    for (field, kinds) in [("upgrade_1", u1), ("upgrade_2", u2), ("capstone", cap)] {
+        let level = &mut w["styles"][0][field][0];
+        level["effect"] = json!("attack_pct");
+        level["amount"] = json!(10);
+        level["kinds"] = json!(kinds);
+    }
+    Expertise::parse(file.to_string().as_bytes(), Versions::CURRENT).expect("the expertise")
+}
+
+fn view_of(kinds: Vec<Value>) -> Value {
+    let snap =
+        crate::style_grants::build(hammer_expertise([kinds, vec![], vec![], vec![]])).snapshot();
+    let ready = serde_json::to_value(snap.players[0].tree_ready.as_ref().unwrap()).unwrap();
+    ready["kinds"][0].clone()
+}
+
+#[test]
+fn the_views_show_each_levels_own_naming() {
+    let v = view_of(vec![bonus(50, 0, true)]);
+    assert_eq!(v["max_ticks_pct"], 50);
+    assert_eq!(v["on_beat"], true);
+    assert!(v.get("ram_pct").is_none(), "{v}");
+    let v = view_of(vec![bonus(0, 30, false)]);
+    assert_eq!(v["ram_pct"], 30);
+    assert!(
+        v.get("max_ticks_pct").is_none() && v.get("on_beat").is_none(),
+        "{v}"
+    );
+    let v = view_of(vec![drag(8, &ALL_FORMS, false)]);
+    assert_eq!(v["cap"], 8);
+    assert_eq!(v["forms"], json!(ALL_FORMS));
+    assert!(v.get("drop_down").is_none(), "{v}");
+    let v = view_of(vec![drag(12, &ALL_FORMS, true)]);
+    assert_eq!(v["cap"], 12);
+    assert_eq!(v["drop_down"], true);
+}
+
+#[test]
+fn a_repeat_shows_min_carried_only_when_named() {
+    let named = view_of(vec![drag(8, &ALL_FORMS, false), repeat(Some(5))]);
+    let _ = named;
+    let snap = crate::style_grants::build(hammer_expertise([
+        vec![drag(8, &ALL_FORMS, false), repeat(Some(5))],
+        vec![],
+        vec![],
+        vec![],
+    ]))
+    .snapshot();
+    let ready = serde_json::to_value(snap.players[0].tree_ready.as_ref().unwrap()).unwrap();
+    assert_eq!(ready["kinds"][1]["min_carried"], 5);
+    let bare = view_of(vec![repeat(None)]);
+    assert!(bare.get("min_carried").is_none(), "{bare}");
+}
+
+#[test]
+fn a_level_with_no_kinds_prints_the_whole_tree_ready_as_the_base_does() {
+    let snap = crate::style_grants::build(hammer_expertise([
+        vec![repeat(None)],
+        vec![],
+        vec![],
+        vec![],
+    ]))
+    .snapshot();
+    let text = serde_json::to_string(&snap.players[0].tree_ready).unwrap();
+    for word in ["min_carried", "max_ticks_pct", "ram_pct", "drop_down"] {
+        assert!(!text.contains(word), "{word} printed");
+    }
+}
+
+#[test]
+fn the_capstone_repeat_with_min_carried_validates_as_in_the_values() {
+    valid(&path_with([
+        Some(vec![drag(8, &ALL_FORMS, false)]),
+        Some(vec![drag(8, &ALL_FORMS, true)]),
+        Some(vec![drag(12, &["smash", "ride", "evade_attack"], false)]),
+        Some(vec![repeat(Some(5))]),
+    ]));
+    let _ = CAP;
+}

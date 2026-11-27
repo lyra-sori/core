@@ -198,15 +198,7 @@ fn the_schema_names_the_bounds() {
 }
 
 #[test]
-fn there_are_thirty_one_kinds_and_the_newest_is_segment_burst() {
-    let tags: Vec<&str> = StyleKindName::ALL.iter().map(|n| n.tag()).collect();
-    assert_eq!(tags.len(), 31);
-    assert_eq!(tags[30], "segment_burst");
-    assert_eq!(tags[29], "mark_spread");
-}
-
 // ---- The gauge's ram fill ----
-
 #[test]
 fn the_ram_fill_is_held_to_the_bar_and_the_cap_to_a_pulse() {
     let at = format!("{K0}[0]");
