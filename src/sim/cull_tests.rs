@@ -843,3 +843,6 @@ fn a_style_with_no_cull_plays_as_before() {
 
 #[path = "scissors_content_tests.rs"]
 mod scissors_content_tests;
+
+#[path = "scythe_content_tests.rs"]
+mod scythe_content_tests;

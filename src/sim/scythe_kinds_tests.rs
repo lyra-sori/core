@@ -137,9 +137,9 @@ fn the_gauge_clamps_per_soul_to_the_bar() {
     assert_eq!(clamped(&gauge(5_000)).per_soul, 100);
 }
 
-/// The bundled table and a ninth row, `infection`.
+/// The eight built-in rows and two content rows, `infection` and `lull`.
 fn table() -> Vec<StatusRow> {
-    let mut rows = Statuses::bundled().rows().to_vec();
+    let mut rows = Statuses::bundled().rows()[..crate::limits::MAX_BUILTIN_SLOTS].to_vec();
     rows.push(
         serde_json::from_value(json!({ "id": "infection", "targets": ["regular"],
             "stack_cap": 5, "ticks": 600 }))
@@ -349,9 +349,9 @@ fn same(named: &Played, none: &Played) {
 #[test]
 fn a_style_naming_a_row_the_table_lacks_plays_as_one_naming_none() {
     assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
-    let status_tune = json!({ "type": "status_tune", "row": "infection", "spread_count": 3,
+    let status_tune = json!({ "type": "status_tune", "row": "absent", "spread_count": 3,
         "vulnerable_pct": true, "burst_soul": 5 });
-    let status_apply = json!({ "type": "status_apply", "row": "infection", "on": "smash_hit",
+    let status_apply = json!({ "type": "status_apply", "row": "absent", "on": "smash_hit",
         "steps": "smashes", "stacks": 1 });
     let apply_row = json!({ "type": "smash_effect",
         "effect": { "type": "apply_row", "row": "lull", "stacks": 2 } });
@@ -367,10 +367,10 @@ fn a_style_naming_a_row_the_table_lacks_plays_as_one_naming_none() {
 }
 
 #[test]
-fn the_bundled_pack_names_no_content_row() {
+fn the_bundled_pack_holds_one_content_row_and_a_sword_world_gates_it_off() {
     assert_eq!(
         crate::statuses::Statuses::bundled().rows().len(),
-        crate::limits::MAX_BUILTIN_SLOTS
+        crate::limits::MAX_BUILTIN_SLOTS + 1
     );
     let r = rig(&Setup::new(vec![]), 1);
     let Run::V2 { world, .. } = r.e.run() else {

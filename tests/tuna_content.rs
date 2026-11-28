@@ -151,6 +151,7 @@ fn the_weapons_file_lists_the_tuna_in_registry_order_and_its_base_tree_is_plain(
         [
             "giant_hammer",
             "giant_scissors",
+            "giant_scythe",
             "giant_sword",
             "giant_tuna",
             "giant_umbrella",

@@ -686,7 +686,8 @@ fn the_bundled_table_is_the_file_on_disk_parsed() {
     let bytes = stella_rain_core::pack::ContentFiles::bundled_file("statuses");
     let parsed = Statuses::parse(bytes, Versions::CURRENT).expect("the bundled file loads");
     assert_eq!(Statuses::bundled(), &parsed);
-    assert_eq!(Statuses::bundled().rows().len(), 8);
+    assert_eq!(Statuses::bundled().rows().len(), 9);
+    assert_eq!(Statuses::bundled().rows()[8].id.as_str(), "infection");
     assert!(Statuses::bundled().reactions().is_empty());
 }
 
@@ -714,7 +715,7 @@ fn the_content_hash_covers_a_table_that_is_not_the_bundled_one() {
     // pack pins do: re-pin it in the same change.
     assert_eq!(
         hex(content_sha256_with("trial", &derived).unwrap()),
-        "2963a03e04926731f8e157dce8f620cbb2f6c3739f96cdc26b9f487e814c786c",
+        "062d4ef297cf25fb2a79ed124ab02c21413b0f443738080cd47a2f0374b77e3c",
         "the bundled table adds nothing to a derived hash"
     );
     let mut v = base();

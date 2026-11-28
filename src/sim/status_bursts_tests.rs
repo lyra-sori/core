@@ -1125,12 +1125,12 @@ fn contagion_passes_from_the_dead_to_the_crowd_one_hop_a_tick() {
 // ---- M. Dormancy and the savepoint ----
 
 #[test]
-fn the_bundled_pack_names_no_content_row() {
+fn the_bundled_pack_holds_one_content_row_and_a_sword_world_gates_it_off() {
     let mut r = rig(&Setup::new(vec![]), 1);
     assert!(!with(&mut r, |w, _| w.has_status_table));
     assert_eq!(
         crate::statuses::Statuses::bundled().rows().len(),
-        crate::limits::MAX_BUILTIN_SLOTS
+        crate::limits::MAX_BUILTIN_SLOTS + 1
     );
 }
 

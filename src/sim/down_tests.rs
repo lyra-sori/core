@@ -251,8 +251,9 @@ struct Setup {
     smash: Option<Value>,
     /// The kinds of the Sword's second style, which the rig's player never takes.
     second: Option<Vec<Value>>,
-    /// Content rows of the statuses table, after the eight built-ins.
-    rows: Vec<Value>,
+    /// Content rows of the statuses table, after the eight built-ins: `None` keeps the bundled
+    /// table, `Some` replaces its content rows with these.
+    rows: Option<Vec<Value>>,
     /// The Sword's base-tree `songs` and the rules' `stagger_values.sleep`: both are refused by the
     /// pack check until their rules ship, so `content` lays them over the unchecked content last.
     songs: Option<Value>,
@@ -321,7 +322,7 @@ impl Setup {
 
     /// Content rows pushed onto the statuses table, so the pack names them.
     fn status_rows(mut self, rows: Vec<Value>) -> Setup {
-        self.rows = rows;
+        self.rows = Some(rows);
         self
     }
 
@@ -464,11 +465,10 @@ impl Setup {
         if let Some(kinds) = &self.second {
             w["styles"][1]["kinds"] = json!(kinds);
         }
-        for row in &self.rows {
-            v["statuses"]["rows"]
-                .as_array_mut()
-                .unwrap()
-                .push(row.clone());
+        if let Some(rows) = &self.rows {
+            let table = v["statuses"]["rows"].as_array_mut().unwrap();
+            table.truncate(crate::limits::MAX_BUILTIN_SLOTS);
+            table.extend(rows.iter().cloned());
         }
         v
     }

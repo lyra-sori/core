@@ -68,7 +68,7 @@ fn verify_prints_the_hash_and_sim_version_of_a_valid_pack() {
          starting_unlocks: 1 weapons, 1 perk_sets, 1 stage_skills, 3 runes\n\
          constellations: 4 sets\n\
          stardust: 2 modes\n\
-         star_chart: 5 weapons, 3 perk_sets, 4 stage_skills, 5 stats\n\
+         star_chart: 6 weapons, 3 perk_sets, 4 stage_skills, 5 stats\n\
          rules: crowd_target 200, cap_headroom_pct 30\n"
     );
     let file = Scratch::new("valid.json", &bytes);
@@ -148,7 +148,7 @@ fn verify_says_when_a_pack_lists_no_starting_unlocks() {
     assert!(
         text(&out.stdout).ends_with(
             "starting_unlocks: none\nconstellations: 4 sets\nstardust: 2 modes\n\
-                 star_chart: 5 weapons, 3 perk_sets, 4 stage_skills, 5 stats\n\
+                 star_chart: 6 weapons, 3 perk_sets, 4 stage_skills, 5 stats\n\
                  rules: crowd_target 200, cap_headroom_pct 30\n"
         ),
         "{}",

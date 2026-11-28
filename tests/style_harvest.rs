@@ -65,8 +65,8 @@ fn an_absent_harvest_heal_pct_heals_nothing() {
 }
 
 #[test]
-fn the_bundled_rules_name_no_harvest_heal_pct() {
+fn the_bundled_rules_name_a_harvest_heal_pct_of_one() {
     let v: Value = serde_json::from_slice(common::bundled_file("rules")).unwrap();
-    assert!(v.get("harvest_heal_pct").is_none());
-    assert_eq!(Rules::bundled().harvest_heal_pct(), 0);
+    assert_eq!(v["harvest_heal_pct"], 1);
+    assert_eq!(Rules::bundled().harvest_heal_pct(), 1);
 }

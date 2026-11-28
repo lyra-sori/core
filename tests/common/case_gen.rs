@@ -23,6 +23,8 @@ pub enum Steer {
     Combo,
     /// `steer_bot::charge_input(level)`, the level read from the pack.
     Charge(fn() -> u8),
+    /// `steer_bot::counter_input`: the bot also presses into an open counter window.
+    Counter,
 }
 
 /// A style's effect promise, read from the replay and the content it ran on.
@@ -75,6 +77,36 @@ pub const STYLE_CASES: &[StyleCase] = &[
         bot_seed: 1,
         effect: Some(crate::corpus_scissors::cross_cut_effect),
     },
+    StyleCase {
+        name: "scythe_death_trance",
+        weapon: "giant_scythe",
+        style: "death_trance",
+        ticks: crate::common::run::SCYTHE_TICKS,
+        steer: Steer::Shared,
+        seed: 1,
+        bot_seed: 1,
+        effect: Some(crate::corpus_scythe::death_trance_effect),
+    },
+    StyleCase {
+        name: "scythe_veliona",
+        weapon: "giant_scythe",
+        style: "veliona",
+        ticks: crate::common::run::SCYTHE_TICKS,
+        steer: Steer::Counter,
+        seed: 1,
+        bot_seed: 1,
+        effect: Some(crate::corpus_scythe::veliona_effect),
+    },
+    StyleCase {
+        name: "scythe_contagion",
+        weapon: "giant_scythe",
+        style: "contagion",
+        ticks: crate::common::run::SCYTHE_TICKS,
+        steer: Steer::Shared,
+        seed: 3,
+        bot_seed: 11,
+        effect: Some(crate::corpus_scythe::contagion_effect),
+    },
 ];
 
 /// The case of `row`, built from its seeds.
@@ -83,7 +115,7 @@ pub fn generate(row: &StyleCase) -> RunDefinition {
     use crate::common::run::limited_setup;
     use crate::party_bot::PartyBot;
     use crate::run_play::{play_equipment_run_from, play_equipment_run_with};
-    use crate::steer_bot::{charge_input, combo_input};
+    use crate::steer_bot::{charge_input, combo_input, counter_input};
     use stella_rain_core::run_setup::RunSetup;
     // The bot's one-option `Style` offer takes the unlocked style, whatever the seeds.
     let setup = equipment_setup(RunSetup {
@@ -96,6 +128,7 @@ pub fn generate(row: &StyleCase) -> RunDefinition {
     let commands = match row.steer {
         Steer::Shared => play_equipment_run_from(&setup, row.ticks, &bot),
         Steer::Combo => play_equipment_run_with(&setup, bundled, row.ticks, combo_input, &bot),
+        Steer::Counter => play_equipment_run_with(&setup, bundled, row.ticks, counter_input, &bot),
         Steer::Charge(level) => {
             let input = charge_input(level());
             play_equipment_run_with(&setup, bundled, row.ticks, input, &bot)

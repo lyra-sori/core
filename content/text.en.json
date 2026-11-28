@@ -51,6 +51,22 @@
     "description": "Smashes break boss parts faster; a stagger bursts and stuns nearby enemies",
     "title": "Breaker II"
   },
+  "expertise/contagion": {
+    "description": "Smashes infect enemies they leave standing; an infected enemy bursts when it dies",
+    "title": "Contagion"
+  },
+  "expertise/contagion_cap": {
+    "description": "Infected elites and bosses take damage every second",
+    "title": "Contagion Capstone"
+  },
+  "expertise/contagion_up_1": {
+    "description": "A burst spreads the infection to 3 enemies, up from 2",
+    "title": "Contagion I"
+  },
+  "expertise/contagion_up_2": {
+    "description": "Infected enemies take 20% more damage; a burst that hurts 5 enemies raises a soul",
+    "title": "Contagion II"
+  },
   "expertise/counter_snap": {
     "description": "Snap right after a perfect evade to counter: heavy damage, a big stagger, a stun and a pull on nearby enemies",
     "title": "Counter Snap"
@@ -102,6 +118,22 @@
   "expertise/damage": {
     "description": "10 percent more damage",
     "title": "Damage"
+  },
+  "expertise/death_trance": {
+    "description": "Hold the third swing to spin; souls fill a gauge, and a full gauge makes you a giant reaper",
+    "title": "Death Trance"
+  },
+  "expertise/death_trance_cap": {
+    "description": "When the reaper form ends, a ring of death sweeps out around you",
+    "title": "Death Trance Capstone"
+  },
+  "expertise/death_trance_up_1": {
+    "description": "The reaper form lasts 15 seconds, up from 10",
+    "title": "Death Trance I"
+  },
+  "expertise/death_trance_up_2": {
+    "description": "Souls add 0.2 seconds to the form (up to 5 seconds), and hits taken become a rally",
+    "title": "Death Trance II"
   },
   "expertise/down_specialist": {
     "description": "The deep smashes' waves knock enemies down, and downed enemies take more from smashes",
@@ -318,6 +350,22 @@
   "expertise/twin_blades_up_2": {
     "description": "Repeat strikes reach 20% farther",
     "title": "Twin Blades II"
+  },
+  "expertise/veliona": {
+    "description": "A counter makes you a giant reaper for 5 seconds; smashes hit harder and souls heal more",
+    "title": "Veliona"
+  },
+  "expertise/veliona_cap": {
+    "description": "A counter returns a spent evade, and the reaper form lasts 8 seconds",
+    "title": "Veliona Capstone"
+  },
+  "expertise/veliona_up_1": {
+    "description": "The counter window is a little longer",
+    "title": "Veliona I"
+  },
+  "expertise/veliona_up_2": {
+    "description": "A counter slides you forward, and a counter kill harvests a soul",
+    "title": "Veliona II"
   },
   "expertise/vitality": {
     "description": "100 more hit points at most, and as many healed",
@@ -955,6 +1003,10 @@
     "description": "Takes fire damage over time, and stacks",
     "title": "Burn"
   },
+  "statuses/infection": {
+    "description": "Bursts when it dies and spreads to the nearest enemies",
+    "title": "Infection"
+  },
   "statuses/poison": {
     "description": "Takes poison damage over time, and stacks",
     "title": "Poison"
@@ -980,6 +1032,9 @@
   },
   "weapons/giant_scissors": {
     "title": "Giant Scissors"
+  },
+  "weapons/giant_scythe": {
+    "title": "Giant Scythe"
   },
   "weapons/giant_sword": {
     "title": "Giant Sword"
