@@ -4,7 +4,7 @@
 mod support;
 
 use stella_rain_net::session::Wait;
-use support::{Mesh, Xorshift, script, slot, straight};
+use support::{Mesh, Xorshift, persistent_flip, script, slot, straight};
 
 const STOP: u32 = 612;
 const DELAY: u32 = 2;
@@ -51,17 +51,11 @@ fn constant_lateness_agrees_with_the_straight_run() {
     }
 }
 
-/// The tick of the first scripted action of `who`.
-fn first_action(s: &support::Script, who: usize) -> u32 {
-    let at = s.eff.iter().position(|row| row[who].action.is_some());
-    u32::try_from(at.expect("the script holds an action")).unwrap()
-}
-
 #[test]
 fn an_action_that_arrives_three_ticks_late_rolls_back_three_and_is_not_lost() {
     let s = script(2, STOP, DELAY, None);
     let oracle = straight(&s, 2);
-    let m = first_action(&s, 1);
+    let m = u32::try_from(s.first_action(1).expect("the script holds an action")).unwrap();
     let lat = DELAY + 3;
     let mut mesh = Mesh::new(&s, 2, DELAY, WINDOW, STOP, Box::new(move |_, _, _| lat));
     mesh.run(1200);
@@ -87,7 +81,18 @@ fn an_action_that_arrives_three_ticks_late_rolls_back_three_and_is_not_lost() {
 fn a_mutated_input_delivered_late_makes_the_sync_test_fail() {
     let s = script(2, STOP, DELAY, None);
     let oracle = straight(&s, 2);
-    let flips = 280u32..300;
+    let flips = persistent_flip(&s, 1, 280, 20, 590);
+    let mut flipped = s.clone();
+    for row in &mut flipped.eff[flips.start as usize..flips.end as usize] {
+        row[1].main = !row[1].main;
+    }
+    let straight_flipped = straight(&flipped, 2);
+    for k in 600..=STOP as usize {
+        assert_ne!(
+            straight_flipped[k], oracle[k],
+            "the flipped window still changes the run at the confirmed tick {k}"
+        );
+    }
     let mut mesh = Mesh::new(&s, 2, DELAY, WINDOW, STOP, Box::new(|_, _, _| DELAY + 2));
     mesh.tamper = Some(Box::new(move |from, _to, frame| {
         if from == 1 {
