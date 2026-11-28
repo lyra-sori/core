@@ -1003,3 +1003,20 @@ fn a_savepoint_of_a_run_holding_auras_and_cells_round_trips() {
         assert_eq!(tick_events(&a), tick_events(&b), "tick {tick}");
     }
 }
+    // The save carries the format word the build writes (bytes 4..8).
+    let replay = {
+        let run = RunSetup {
+            mode: "time_limit".into(),
+            weapon: "giant_sword".into(),
+            seed: 20_261_123,
+            ..RunSetup::default()
+        };
+        crate::run_replay::RunRecorder::start_with(&run, &setup.content())
+            .expect("a recorder")
+            .replay()
+    };
+    let bytes = crate::savepoint::save(&a.e, &replay);
+    let format = crate::savepoint::SAVEPOINT_FORMAT;
+    assert_eq!(&bytes[4..8], &format.to_le_bytes());
+    let file = crate::savepoint::Savepoint::from_bytes(&bytes).expect("the file parses");
+    assert_eq!(file.header().format, format);
