@@ -1,0 +1,253 @@
+//! The held-evade ride (ADR-SIM-9): one charge at the press, a ride along the facing while the
+//! button stays held, the ends of the closed list. Every number is a test value, not content.
+
+use super::*;
+
+/// The evade held and nothing else.
+fn held() -> Input {
+    Input {
+        evade: true,
+        ..Input::default()
+    }
+}
+
+/// A pack whose Sword names a ride of 180 ticks at 75 percent of the dash's step, ending on `ends`.
+fn ride_setup(ends: Value) -> Setup {
+    Setup::new(vec![])
+        .unchecked()
+        .ride(json!({ "ticks": 180, "speed_pct": 75,
+        "ram": { "radius_px": 48, "rate_ticks": 15, "damage_pct": 30 }, "ends_on": ends }))
+}
+
+/// A rig of `players` with the ride, no foe in reach, two evade charges every player at the
+/// map's centre (the start), so no clamp touches a ride.
+fn ride_rig(ends: Value, players: u8) -> Rig {
+    let mut r = rig_party(&ride_setup(ends), 1, players);
+    r.at = vec![FAR];
+    for i in 0..players {
+        let p = &mut st(&mut r.e).players[slot(i)];
+        p.evade_charges = 2;
+    }
+    r
+}
+
+fn pos(r: &mut Rig) -> (i32, i32) {
+    let at = st(&mut r.e).players[ME].at;
+    (at.x.0, at.y.0)
+}
+
+fn left(r: &mut Rig) -> (u16, u16) {
+    let c = &st(&mut r.e).players[ME].combat;
+    (c.ride_left, c.ride_total)
+}
+
+/// The step the last tick took, in raw units.
+fn tick_step(r: &mut Rig, input: Input) -> (i32, i32) {
+    let (x, y) = pos(r);
+    r.tick(input);
+    let (nx, ny) = pos(r);
+    (nx - x, ny - y)
+}
+
+/// Held through tick P+179: the counter, the ride's whole length and the steps.
+#[test]
+fn a_held_press_rides_180_ticks() {
+    let mut r = ride_rig(json!(["stun"]), 1);
+    let (x0, y0) = pos(&mut r);
+    for k in 0..181u32 {
+        let step = tick_step(&mut r, held());
+        let want = match k {
+            0..=7 => (0, -1_536),
+            8..=179 => (0, -1_152),
+            _ => (0, 0),
+        };
+        assert_eq!(step, want, "tick P+{k}");
+        let ride = match k {
+            0..=179 => (180 - k as u16, 180),
+            _ => (0, 0),
+        };
+        assert_eq!(left(&mut r), ride, "after P+{k}");
+        // One charge, not one a tick.
+        let c = &st(&mut r.e).players[ME];
+        assert_eq!((c.evade_charges, c.evade_recovering.len()), (2, 1), "P+{k}");
+    }
+    assert_eq!(pos(&mut r), (x0, y0 - 12_288 - 172 * 1_152));
+}
+
+/// A tap is today's dash: the same end position as a weapon with no ride, no ride state.
+#[test]
+fn a_tap_is_the_plain_dash() {
+    let mut r = ride_rig(json!(["stun"]), 1);
+    let mut plain = rig(&Setup::new(vec![]), 1);
+    plain.at = vec![FAR];
+    st(&mut plain.e).players[ME].evade_charges = 2;
+    let (x0, y0) = pos(&mut r);
+    r.tick(held());
+    plain.tick(held());
+    for k in 1..30 {
+        r.tick(Input::default());
+        plain.tick(Input::default());
+        assert_eq!(pos(&mut r), pos(&mut plain), "P+{k}");
+        assert_eq!(left(&mut r), (0, 0), "P+{k}");
+    }
+    assert_eq!(pos(&mut r), (x0, y0 - 12_288));
+    assert!(st(&mut r.e).lingers.is_empty());
+}
+
+/// A weapon with no ride stops at the dash's distance whatever is held.
+#[test]
+fn a_weapon_with_no_ride_never_rides() {
+    let mut plain = rig(&Setup::new(vec![]), 1);
+    plain.at = vec![FAR];
+    st(&mut plain.e).players[ME].evade_charges = 2;
+    let (x0, y0) = pos(&mut plain);
+    for _ in 0..60 {
+        plain.tick(held());
+    }
+    assert_eq!(pos(&mut plain), (x0, y0 - 12_288));
+    assert_eq!(left(&mut plain), (0, 0));
+}
+
+/// The facing steers: a quarter turn of the stick at P+20 turns the next step, at the same speed.
+#[test]
+fn the_facing_steers_the_ride() {
+    let mut r = ride_rig(json!(["stun"]), 1);
+    for k in 0..20 {
+        let step = tick_step(&mut r, held());
+        assert_eq!(step, (0, if k < 8 { -1_536 } else { -1_152 }), "P+{k}");
+    }
+    let turn = Input {
+        move_x: 127,
+        ..held()
+    };
+    assert_eq!(tick_step(&mut r, turn), (1_152, 0), "P+20");
+    assert_eq!(
+        tick_step(&mut r, held()),
+        (1_152, 0),
+        "P+21: the facing stays"
+    );
+    assert_eq!(left(&mut r), (158, 180));
+}
+
+/// The release is read once the dash is over, and a held button never restarts a ride.
+#[test]
+fn a_release_ends_the_ride_and_a_held_button_never_restarts_it() {
+    let mut r = ride_rig(json!(["stun"]), 1);
+    for _ in 0..60 {
+        r.tick(held());
+    }
+    assert_eq!(left(&mut r), (121, 180));
+    r.tick(Input::default());
+    assert_eq!(
+        left(&mut r),
+        (0, 0),
+        "P+60: the first tick read as not held"
+    );
+    for k in 61..80 {
+        assert_eq!(tick_step(&mut r, held()), (0, 0), "P+{k}: no restart");
+        // A held button with no new press rides nothing.
+        assert_eq!(left(&mut r), (0, 0), "P+{k}");
+    }
+}
+
+/// A release inside the dash is not read; a press with the second charge restarts the ride.
+#[test]
+fn a_new_press_restarts_the_ride_with_the_next_charge() {
+    let mut r = ride_rig(json!(["stun"]), 1);
+    r.tick(held());
+    r.tick(Input::default());
+    assert_eq!(
+        left(&mut r),
+        (179, 180),
+        "a release inside the dash is not read"
+    );
+    r.tick(held());
+    assert_eq!(
+        left(&mut r),
+        (180, 180),
+        "P+2: the second press starts again"
+    );
+    let c = &st(&mut r.e).players[ME];
+    assert_eq!(c.evade_recovering.len(), 2, "two charges spent");
+    // A release after the ride, then a press with no charge left, rides nothing.
+    for _ in 0..70 {
+        r.tick(held());
+    }
+    r.tick(Input::default());
+    assert_eq!(left(&mut r), (0, 0));
+    r.tick(held());
+    assert_eq!(left(&mut r), (0, 0), "no charge left, no ride");
+}
+
+/// A press of A or B in the dash branch ends the ride that tick, and the step is the evade's.
+#[test]
+fn a_press_of_a_or_b_takes_the_dash_branch_and_ends_the_ride() {
+    for smash in [false, true] {
+        let mut r = ride_rig(json!(["stun"]), 1);
+        for _ in 0..30 {
+            r.tick(held());
+        }
+        assert_eq!(left(&mut r), (151, 180));
+        r.tick(Input {
+            main: !smash,
+            smash,
+            ..held()
+        });
+        assert_eq!(left(&mut r), (0, 0), "smash {smash}");
+        assert!(st(&mut r.e).players[ME].combo.dash, "smash {smash}");
+    }
+}
+
+/// Auto mode never presses the evade, and a hand ride starts no auto step.
+#[test]
+fn auto_mode_never_rides_and_a_hand_ride_stops_it() {
+    let mut r = ride_rig(json!(["stun"]), 1);
+    r.at = vec![REACH];
+    let auto = Input {
+        auto: true,
+        ..Input::default()
+    };
+    for _ in 0..60 {
+        r.tick(auto);
+    }
+    assert!(r.steps.len() > 0, "auto fights on its own");
+    assert_eq!(left(&mut r), (0, 0));
+    let before = r.steps.len();
+    r.tick(Input {
+        evade: true,
+        ..auto
+    });
+    for _ in 0..100 {
+        r.tick(Input {
+            evade: true,
+            ..auto
+        });
+    }
+    assert_eq!(r.steps.len(), before, "no step while the ride runs");
+}
+
+/// A rooted reviver's evade reads as let go: the ride ends. A downed rider's ends the same tick.
+#[test]
+fn a_rooted_or_downed_rider_ends_its_ride() {
+    let mut r = ride_rig(json!(["stun"]), 2);
+    for _ in 0..20 {
+        r.tick(held());
+    }
+    assert_eq!(left(&mut r), (161, 180));
+    st(&mut r.e).players[slot(1)].hp = 0;
+    let there = st(&mut r.e).players[ME].at;
+    st(&mut r.e).players[slot(1)].at = there;
+    r.tick(Input {
+        interact: true,
+        ..held()
+    });
+    assert_eq!(left(&mut r), (0, 0), "rooted");
+
+    let mut r = ride_rig(json!(["stun"]), 2);
+    for _ in 0..20 {
+        r.tick(held());
+    }
+    st(&mut r.e).players[ME].hp = 0;
+    r.tick(held());
+    assert_eq!(left(&mut r), (0, 0), "downed");
+}

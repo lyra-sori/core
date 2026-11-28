@@ -177,6 +177,8 @@ mod bike_kinds_b_tests;
 mod recorder_kinds_b_tests;
 #[path = "recorder_kinds_tests.rs"]
 mod recorder_kinds_tests;
+#[path = "ride_tests.rs"]
+mod ride_tests;
 #[path = "staff_kinds_a_tests.rs"]
 mod staff_kinds_a_tests;
 #[path = "staff_kinds_b_tests.rs"]
