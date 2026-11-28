@@ -757,6 +757,109 @@ const TUNA_STEPS: [TempoStep; 13] = [
     ("dash smash", &["dash", "smash"], &[6, 6, 16], &[9, 9, 24]),
 ];
 
+/// The giant yo-yo's 13 player steps (the A chain, the six smashes, the dash main and smash).
+const YO_YO_STEPS: [TempoStep; 13] = [
+    ("A", &["combo", "main"], &[6, 4, 4, 10], &[9, 6, 6, 15]),
+    (
+        "AA",
+        &["combo", "main", "main"],
+        &[6, 4, 4, 10],
+        &[9, 6, 6, 15],
+    ),
+    (
+        "AAA",
+        &["combo", "main", "main", "main"],
+        &[8, 4, 4, 14],
+        &[12, 6, 6, 21],
+    ),
+    (
+        "AAAA",
+        &["combo", "main", "main", "main", "main"],
+        &[8, 4, 4, 12],
+        &[12, 6, 6, 18],
+    ),
+    (
+        "AAAAA",
+        &["combo", "main", "main", "main", "main", "main"],
+        &[8, 4, 4, 14],
+        &[12, 6, 6, 21],
+    ),
+    ("B", &["combo", "smash"], &[10, 4, 16], &[15, 6, 24]),
+    (
+        "AB",
+        &["combo", "main", "smash"],
+        &[10, 4, 18],
+        &[15, 6, 27],
+    ),
+    (
+        "AAB",
+        &["combo", "main", "main", "smash"],
+        &[12, 4, 20],
+        &[18, 6, 30],
+    ),
+    (
+        "AAAB",
+        &["combo", "main", "main", "main", "smash"],
+        &[14, 6, 22],
+        &[21, 9, 33],
+    ),
+    (
+        "AAAAB",
+        &["combo", "main", "main", "main", "main", "smash"],
+        &[14, 6, 24],
+        &[21, 9, 36],
+    ),
+    (
+        "AAAAAB",
+        &["combo", "main", "main", "main", "main", "main", "smash"],
+        &[16, 6, 28],
+        &[24, 9, 42],
+    ),
+    ("dash main", &["dash", "main"], &[4, 6, 12], &[6, 9, 18]),
+    ("dash smash", &["dash", "smash"], &[6, 6, 16], &[9, 9, 24]),
+];
+
+/// The first 16 hex digits of the SHA-256 of a bundled weapon's whole entry.
+fn weapon_digest16(id: &str) -> String {
+    let file = bundled_file();
+    let entry = file["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["id"] == id)
+        .unwrap_or_else(|| panic!("weapon {id}"));
+    let sum = stella_rain_core::content_hash::sha256(&serde_json::to_vec(entry).unwrap());
+    sum.iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
+#[test]
+fn the_yo_yo_steps_are_the_old_ticks() {
+    let tree = weapon_tree("giant_yo_yo");
+    for (name, path, before, _) in YO_YO_STEPS {
+        let step = tree_step(&tree, path);
+        assert!(
+            step.get("preset").is_none(),
+            "giant_yo_yo {name} names a preset"
+        );
+        assert_eq!(all_ticks(&step), *before, "giant_yo_yo {name}");
+    }
+}
+
+#[test]
+fn the_other_six_weapons_are_byte_identical() {
+    let pins = [
+        ("giant_hammer", "d8900a219c07e13f"),
+        ("giant_sword", "360ab771ccdb7691"),
+        ("giant_scissors", "0232ed33df6cc11b"),
+        ("giant_tuna", "a4ae0f829c59b770"),
+        ("giant_scythe", "fdfed4bd2e0b6262"),
+        ("giant_umbrella", "e0aec7eb310fc873"),
+    ];
+    for (id, pin) in pins {
+        assert_eq!(weapon_digest16(id), pin, "{id}");
+    }
+}
+
 /// The base tree of the bundled weapon `id`.
 fn weapon_tree(id: &str) -> Value {
     bundled_file()["weapons"]
