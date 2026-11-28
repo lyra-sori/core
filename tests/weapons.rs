@@ -611,6 +611,20 @@ fn the_bundled_scissors_and_tunas_first_a_and_smash_run_at_one_and_a_half_times(
 }
 
 #[test]
+fn the_bundled_yo_yos_first_a_and_smash_run_at_one_and_a_half_times() {
+    let smash = Input {
+        smash: true,
+        ..Input::default()
+    };
+    let (seen, named) = phases_after("giant_yo_yo", pressing_main(), 90);
+    assert_eq!(seen, [(0, 9), (1, 6), (2, 6), (3, 15)], "A");
+    assert_eq!(named, Some(None), "A names no preset");
+    let (seen, named) = phases_after("giant_yo_yo", smash, 110);
+    assert_eq!(seen, [(0, 15), (1, 6), (2, 24)], "B");
+    assert_eq!(named, Some(None), "B names no preset");
+}
+
+#[test]
 fn a_preset_and_its_inline_copy_run_the_same() {
     let preset_of = |id: &str| Weapons::bundled().tree(id, None).expect("a weapon preset");
     let copy = |w: Value| json!({ "inline": w });
