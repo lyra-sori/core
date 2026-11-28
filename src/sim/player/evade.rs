@@ -190,6 +190,58 @@ pub(super) fn dash(stage: &World, p: &mut PlayerState) {
     });
 }
 
+/// The press that has just dashed starts the weapon's ride, if it names one: `ride_left` and
+/// `ride_total` are its length, and a new press while a ride runs starts it again. The dash's
+/// own charge is the only one spent; the ride costs nothing a tick. A weapon with no ride, and a
+/// button held after any other end, never rides: only a press comes here.
+pub(super) fn start_ride(stage: &World, s: &mut State, me: PlayerIdx) {
+    let Some(g) = stage.ride() else {
+        return;
+    };
+    let c = &mut s.players[me].combat;
+    c.ride_left = g.ticks;
+    c.ride_total = g.ticks;
+}
+
+/// One tick of `me`'s ride, before the press and the combo read the tick: a tick off first; the
+/// ride ends when it reaches 0, or on the first tick the dash is over and `evade` reads as let go
+/// (a release inside the dash is not read, so a tap is the plain dash). A ride tick keeps the
+/// dash branch open, so a press of A or B takes the evade attack. One compare for a run with no
+/// ride.
+pub(super) fn ride_tick(s: &mut State, me: PlayerIdx, held: bool) {
+    let p = &mut s.players[me];
+    if p.combat.ride_left == 0 {
+        return;
+    }
+    p.combat.ride_left -= 1;
+    if p.combat.ride_left == 0 || (p.dash.is_none() && !held) {
+        stop_ride(s, me);
+        return;
+    }
+    p.combo.dash_strike_left = p.combo.dash_strike_left.max(1);
+}
+
+/// Ends `me`'s ride whatever the cause: the counter and its total are cleared.
+pub(in crate::sim) fn stop_ride(s: &mut State, me: PlayerIdx) {
+    let c = &mut s.players[me].combat;
+    c.ride_left = 0;
+    c.ride_total = 0;
+}
+
+/// One tick of the ride after the dash: `distance × speed_pct / (ticks × 100)` along the facing,
+/// the dash's step at the ride's percent (integer, floor), held to the map.
+pub(super) fn ride_move(stage: &World, p: &mut PlayerState, speed_pct: u16) {
+    let evade = &stage.player.evade;
+    let step = i64::from(evade.distance.0) * i64::from(speed_pct) / (i64::from(evade.ticks) * 100);
+    let scale = i64::from(SCALE);
+    move_by(
+        stage,
+        p,
+        i64::from(p.facing.x) * step / scale,
+        i64::from(p.facing.y) * step / scale,
+    );
+}
+
 /// `me`'s near miss was a perfect evade. Cold, as `gauge_filled`.
 #[cold]
 #[inline(never)]

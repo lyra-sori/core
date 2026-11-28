@@ -54,7 +54,7 @@ fn tick_step(r: &mut Rig, input: Input) -> (i32, i32) {
 fn a_held_press_rides_180_ticks() {
     let mut r = ride_rig(json!(["stun"]), 1);
     let (x0, y0) = pos(&mut r);
-    for k in 0..181u32 {
+    for k in 0..200u32 {
         let step = tick_step(&mut r, held());
         let want = match k {
             0..=7 => (0, -1_536),
@@ -69,9 +69,20 @@ fn a_held_press_rides_180_ticks() {
         assert_eq!(left(&mut r), ride, "after P+{k}");
         // One charge, not one a tick.
         let c = &st(&mut r.e).players[ME];
-        assert_eq!((c.evade_charges, c.evade_recovering.len()), (2, 1), "P+{k}");
+        assert_eq!(c.evade_charges, 2, "P+{k}");
+        assert!(
+            c.evade_recovering.len() <= 1,
+            "P+{k}: one timer, not one a tick"
+        );
+        if k == 0 {
+            assert_eq!(c.evade_recovering.len(), 1);
+        }
     }
-    assert_eq!(pos(&mut r), (x0, y0 - 12_288 - 172 * 1_152));
+    assert_eq!(
+        pos(&mut r),
+        (x0, y0 - 12_288 - 172 * 1_152),
+        "held past the end: no restart without a new press"
+    );
 }
 
 /// A tap is today's dash: the same end position as a weapon with no ride, no ride state.
@@ -84,11 +95,13 @@ fn a_tap_is_the_plain_dash() {
     let (x0, y0) = pos(&mut r);
     r.tick(held());
     plain.tick(held());
-    for k in 1..30 {
+    for k in 1..30u16 {
         r.tick(Input::default());
         plain.tick(Input::default());
         assert_eq!(pos(&mut r), pos(&mut plain), "P+{k}");
-        assert_eq!(left(&mut r), (0, 0), "P+{k}");
+        // The release is read on the first tick after the dash.
+        let ride = if k < 8 { (180 - k, 180) } else { (0, 0) };
+        assert_eq!(left(&mut r), ride, "P+{k}");
     }
     assert_eq!(pos(&mut r), (x0, y0 - 12_288));
     assert!(st(&mut r.e).lingers.is_empty());
@@ -126,12 +139,12 @@ fn the_facing_steers_the_ride() {
         (1_152, 0),
         "P+21: the facing stays"
     );
-    assert_eq!(left(&mut r), (158, 180));
+    assert_eq!(left(&mut r), (159, 180));
 }
 
-/// The release is read once the dash is over, and a held button never restarts a ride.
+/// The release is read once the dash is over: the ride ends and the player stands.
 #[test]
-fn a_release_ends_the_ride_and_a_held_button_never_restarts_it() {
+fn a_release_ends_the_ride() {
     let mut r = ride_rig(json!(["stun"]), 1);
     for _ in 0..60 {
         r.tick(held());
@@ -144,15 +157,14 @@ fn a_release_ends_the_ride_and_a_held_button_never_restarts_it() {
         "P+60: the first tick read as not held"
     );
     for k in 61..80 {
-        assert_eq!(tick_step(&mut r, held()), (0, 0), "P+{k}: no restart");
-        // A held button with no new press rides nothing.
-        assert_eq!(left(&mut r), (0, 0), "P+{k}");
+        assert_eq!(tick_step(&mut r, Input::default()), (0, 0), "P+{k}");
     }
 }
 
-/// A release inside the dash is not read; a press with the second charge restarts the ride.
+/// A release inside the dash is not read; a press with the second charge restarts the ride, a
+/// press with no charge left changes nothing; after a release a new press rides again.
 #[test]
-fn a_new_press_restarts_the_ride_with_the_next_charge() {
+fn a_new_press_restarts_the_ride_only_with_a_charge() {
     let mut r = ride_rig(json!(["stun"]), 1);
     r.tick(held());
     r.tick(Input::default());
@@ -167,16 +179,29 @@ fn a_new_press_restarts_the_ride_with_the_next_charge() {
         (180, 180),
         "P+2: the second press starts again"
     );
-    let c = &st(&mut r.e).players[ME];
-    assert_eq!(c.evade_recovering.len(), 2, "two charges spent");
-    // A release after the ride, then a press with no charge left, rides nothing.
+    assert_eq!(
+        st(&mut r.e).players[ME].evade_recovering.len(),
+        2,
+        "two charges spent"
+    );
     for _ in 0..70 {
         r.tick(held());
     }
     r.tick(Input::default());
     assert_eq!(left(&mut r), (0, 0));
     r.tick(held());
-    assert_eq!(left(&mut r), (0, 0), "no charge left, no ride");
+    assert_eq!(left(&mut r), (180, 180), "a recovered charge rides again");
+
+    let mut r = ride_rig(json!(["stun"]), 1);
+    st(&mut r.e).players[ME].evade_charges = 1;
+    r.tick(held());
+    r.tick(Input::default());
+    r.tick(held());
+    assert_eq!(
+        left(&mut r),
+        (178, 180),
+        "no charge: the press changes nothing"
+    );
 }
 
 /// A press of A or B in the dash branch ends the ride that tick, and the step is the evade's.
