@@ -726,9 +726,46 @@ fn tick_pulses(stage: &World, s: &mut State, who: Who, events: &mut Vec<DomainEv
     }
 }
 
+/// How the holder's list stands for the dot pass, from one look at it.
+#[derive(PartialEq)]
+enum DotsLook {
+    /// No status holds a dot.
+    None,
+    /// Every dot only counts down this tick: its `next_in` and its `remaining` are both above 1.
+    Quiet,
+    /// A dot is due or ends this tick.
+    Due,
+}
+
+fn look_at_dots(s: &State, who: Who) -> DotsLook {
+    let mut any = false;
+    for st in s.statuses(who).iter() {
+        if let Some(dot) = st.dot {
+            if dot.next_in <= 1 || st.remaining <= 1 {
+                return DotsLook::Due;
+            }
+            any = true;
+        }
+    }
+    if any { DotsLook::Quiet } else { DotsLook::None }
+}
+
 fn tick_builtin_dots(stage: &World, s: &mut State, who: Who, events: &mut Vec<DomainEvent>) {
-    if s.statuses(who).iter().all(|st| st.dot.is_none()) {
-        return;
+    match look_at_dots(s, who) {
+        DotsLook::None => return,
+        // What the loop below does for such a list when the holder stands: no damage, no
+        // removal, each dot one tick closer to its tick and its end, a status with no dot left
+        // as it is. A dead holder takes the loop, which strips its dots.
+        DotsLook::Quiet if s.is_alive(who) => {
+            for st in s.statuses_mut(who).iter_mut() {
+                if let Some(dot) = st.dot.as_mut() {
+                    dot.next_in -= 1;
+                    st.remaining -= 1;
+                }
+            }
+            return;
+        }
+        DotsLook::Quiet | DotsLook::Due => {}
     }
     let absorbed = matches!(who, Who::Boss | Who::BossPart(_))
         && s.boss.as_ref().is_some_and(|b| b.invulnerable > 0);
