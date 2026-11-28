@@ -833,19 +833,6 @@ fn weapon_digest16(id: &str) -> String {
 }
 
 #[test]
-fn the_yo_yo_steps_are_the_old_ticks() {
-    let tree = weapon_tree("giant_yo_yo");
-    for (name, path, before, _) in YO_YO_STEPS {
-        let step = tree_step(&tree, path);
-        assert!(
-            step.get("preset").is_none(),
-            "giant_yo_yo {name} names a preset"
-        );
-        assert_eq!(all_ticks(&step), *before, "giant_yo_yo {name}");
-    }
-}
-
-#[test]
 fn the_yo_yo_steps_are_the_tempo_table() {
     let tree = weapon_tree("giant_yo_yo");
     for (name, path, before, after) in YO_YO_STEPS {
