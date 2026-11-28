@@ -581,7 +581,7 @@ fn smash_effect(effect: Value) -> Value {
 
 #[test]
 fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
-    assert_eq!(DormantName::ALL.len(), 34);
+    assert_eq!(DormantName::ALL.len(), 41);
     for (i, a) in DormantName::ALL.iter().enumerate() {
         // The harvest soul, the status row engine with its death bursts, the reaper form and the
         // shared beat and the stored finisher have shipped.
@@ -660,6 +660,13 @@ fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
             "weapon.element_cycle",
             "element_of",
             "smash_repeat.element",
+            "gauge.per_reaction",
+            "spirit.gauge_fill_pct",
+            "reaction_force",
+            "reaction_pct",
+            "aura_cooldown_pct",
+            "reaction_stagger_pct",
+            "reaction_poise",
         ]
     );
 }
