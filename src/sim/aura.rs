@@ -102,7 +102,16 @@ pub(super) fn hit(
             u8::try_from(entry.cooldown_ticks).unwrap_or(u8::MAX)
         }
     };
-    let cell = base.max(1);
+    // The owner's style may scale this class's cooldown: scaled before the clamp, truncated.
+    let cell = match stage
+        .reaction_of(s, owner)
+        .and_then(|g| g.aura_cooldown_pct[class.index()])
+    {
+        Some(pct) => {
+            u8::try_from((u64::from(base) * u64::from(pct) / 100).clamp(1, 255)).unwrap_or(u8::MAX)
+        }
+        None => base.max(1),
+    };
     let id = stage.status_table.get(rt.row)?.id.clone();
     let variant = u8::try_from(element.index()).ok()?;
     let target_id = s.id_of(holder);

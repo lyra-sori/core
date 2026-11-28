@@ -753,7 +753,12 @@ fn the_seven_names_are_dormant_and_listed_once_at_the_end() {
     for tag in SEVEN_TAGS {
         let found: Vec<_> = DormantName::ALL.iter().filter(|n| n.tag() == tag).collect();
         assert_eq!(found.len(), 1, "{tag}");
-        assert!(!found[0].shipped(), "{tag}: flip this when its rule ships");
+        // `aura_cooldown_pct` ships with the aura's application cooldown; the other six wait.
+        assert_eq!(
+            found[0].shipped(),
+            tag == "aura_cooldown_pct",
+            "{tag}: flip this when its rule ships"
+        );
     }
     let n = DormantName::ALL.len();
     let tail: Vec<&str> = DormantName::ALL[n - 7..].iter().map(|d| d.tag()).collect();
@@ -764,7 +769,7 @@ fn the_seven_names_are_dormant_and_listed_once_at_the_end() {
 
 #[test]
 fn a_pack_naming_each_is_refused_at_its_path_alone() {
-    let cases: [(Vec<Value>, &str, &str); 8] = [
+    let cases: [(Vec<Value>, &str, &str); 7] = [
         (
             vec![gauge()],
             ".kinds[0].per_reaction",
@@ -794,11 +799,6 @@ fn a_pack_naming_each_is_refused_at_its_path_alone() {
             vec![reaction_pct(30)],
             ".kinds[0]",
             "the kind reaction_pct is not built yet",
-        ),
-        (
-            vec![aura("normals", 50)],
-            ".kinds[0]",
-            "the kind aura_cooldown_pct is not built yet",
         ),
         (
             vec![stagger_pct(300)],
@@ -857,10 +857,24 @@ fn located_lists_the_name_and_its_tail() {
         (reaction_pct(30), "reaction_pct"),
         (stagger_pct(300), "reaction_stagger_pct"),
         (poise(20), "reaction_poise"),
-        (aura("area", 90), "aura_cooldown_pct"),
         (force_gauge(), "reaction_force"),
     ] {
         assert_eq!(located(k), vec![(tag, String::new())]);
+    }
+}
+
+#[test]
+fn a_pack_naming_aura_cooldown_pct_loads_and_the_other_six_stay_refused() {
+    for class in ["normals", "smashes", "rune", "area"] {
+        let pack = hammer_pack([vec![aura(class, 50)], vec![], vec![], vec![]]);
+        assert_eq!(pack_issues(&pack), vec![], "{class}");
+    }
+    // Located lists unshipped names only: the shipped one has no tail to point at.
+    let kind: StyleKind = serde_json::from_value(aura("area", 90)).unwrap();
+    assert!(DormantName::located(&kind).is_empty());
+    for tag in SEVEN_TAGS.iter().filter(|t| **t != "aura_cooldown_pct") {
+        let n = DormantName::ALL.iter().find(|n| n.tag() == *tag).unwrap();
+        assert!(!n.shipped(), "{tag} is still refused");
     }
 }
 

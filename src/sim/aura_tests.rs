@@ -741,9 +741,13 @@ fn a_second_rune_is_held_by_the_class_cell_of_the_first() {
 
 #[test]
 fn a_rune_file_cooldown_past_255_is_held_to_255() {
-    let mut file: Value =
-        serde_json::from_str(include_str!("../../content/runes.json")).expect("the runes file");
+    // The bundled runes file with the explosion's cooldown at 400 ticks.
+    let bytes = crate::pack::ContentFiles::bundled()
+        .get("runes")
+        .expect("a runes file");
+    let mut file: Value = serde_json::from_slice(bytes).expect("the runes file");
     file["on_hit"][0]["cooldown_ticks"] = json!(400);
+    assert_eq!(file["on_hit"][0]["rune"], "explosion");
     let long = crate::runes::Runes::parse(
         file.to_string().as_bytes(),
         crate::version::Versions::CURRENT,
@@ -849,6 +853,14 @@ fn the_tune_of_one_class_leaves_the_others_and_a_later_level_replaces_its_own() 
 
     let setup = tuned_setup(vec![tuned("normals", 50)]).level(0, vec![tuned("normals", 200)]);
     let mut r = rig(&setup, 1);
+    pyro_normal(&mut r, 0, Who::Enemy(0));
+    assert_eq!(
+        cells_of(&mut r, Who::Enemy(0))[0][0],
+        30,
+        "the upgrade is not taken yet"
+    );
+    idle(&mut r, 60);
+    places(&mut r, 1);
     pyro_normal(&mut r, 0, Who::Enemy(0));
     assert_eq!(
         cells_of(&mut r, Who::Enemy(0))[0][0],
