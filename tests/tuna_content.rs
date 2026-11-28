@@ -182,27 +182,27 @@ fn the_five_normals_carry_the_planned_shapes_and_timings() {
     let t = tuna_tree();
     let l = |len: u32, w: u32| json!({"type":"line","length":len,"width":w,"offset":{"forward":0,"right":0},"angle":0});
     let want = [
-        ("A", 6, 4, 10, l(14336, 3584)),
-        ("AA", 6, 4, 12, l(16384, 3584)),
+        ("A", 9, 6, 15, l(14336, 3584)),
+        ("AA", 9, 6, 18, l(16384, 3584)),
         (
             "AAA",
+            12,
             8,
-            5,
-            14,
+            21,
             json!({"type":"circle","radius":12288,"offset":{"forward":6144,"right":0}}),
         ),
         (
             "AAAA",
+            12,
             8,
-            5,
-            14,
+            21,
             json!({"type":"arc","radius":16384,"half_angle":20480,"offset":{"forward":2048,"right":0}}),
         ),
         (
             "AAAAA",
-            10,
-            6,
-            18,
+            15,
+            9,
+            27,
             json!({"type":"arc","radius":20480,"half_angle":24576,"offset":{"forward":2048,"right":0}}),
         ),
     ];
@@ -231,12 +231,12 @@ fn the_six_smashes_are_growing_geo_rings_that_hit_each_enemy_once() {
     let t = tuna_tree();
     // (path, outer radius in px, wind_up, recovery)
     let want = [
-        ("B", 72, 10, 16),
-        ("AB", 90, 11, 18),
-        ("AAB", 108, 12, 20),
-        ("AAAB", 126, 13, 22),
-        ("AAAAB", 144, 14, 24),
-        ("AAAAAB", 168, 16, 28),
+        ("B", 72, 15, 24),
+        ("AB", 90, 17, 27),
+        ("AAB", 108, 18, 30),
+        ("AAAB", 126, 20, 33),
+        ("AAAAB", 144, 21, 36),
+        ("AAAAAB", 168, 24, 42),
     ];
     for (p, outer, wind, rec) in want {
         let ph = phases(step(&t, p));
@@ -262,7 +262,7 @@ fn the_six_smashes_are_growing_geo_rings_that_hit_each_enemy_once() {
         for (i, r) in rings.iter().enumerate() {
             assert_eq!(r["type"], "geo", "{p}");
             assert_eq!(r["damage"], 16000, "{p}");
-            assert_eq!(r["ticks"], 3, "{p}");
+            assert_eq!(r["ticks"], 5, "{p}");
             assert_eq!(r["hit_box"]["type"], "circle", "{p}");
             assert_eq!(
                 r["hit_box"]["offset"],
