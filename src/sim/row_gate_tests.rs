@@ -245,7 +245,10 @@ fn nothing_that_can_apply_keeps_the_gate_off() {
         json!({ "type": "mark_cap", "cap": 2, "effects": [] }),
         json!({ "type": "smash_effect", "effect": apply_row() }),
     ];
-    let s = Setup::new(kinds).smash_effect(apply_row()).unchecked();
+    let s = Setup::new(kinds)
+        .smash_effect(apply_row())
+        .status_rows(vec![])
+        .unchecked();
     let mut r = rig(&s, 1);
     assert_eq!(gate(&mut r), (false, false), "an empty table");
     assert!(with(&mut r, |w, _| w.has_marks), "the mark clause was true");
@@ -309,7 +312,12 @@ fn play_applying(s: &Setup) -> (Vec<(u32, DomainEvent)>, u64, Vec<u8>) {
 fn an_applying_world_differs_from_one_without_the_table_only_by_the_rows() {
     let kinds = || vec![apply_kind("normal_hit", None)];
     let with = play_applying(&probe(kinds()));
-    let without = play_applying(&Setup::new(kinds()).smash_effect(Value::Null).unchecked());
+    let without = play_applying(
+        &Setup::new(kinds())
+            .smash_effect(Value::Null)
+            .status_rows(vec![])
+            .unchecked(),
+    );
     let is_infection = |e: &DomainEvent| matches!(e, DomainEvent::StatusApplied { status, .. } if status.as_str() == "infection");
     let applied = |log: &[(u32, DomainEvent)]| log.iter().filter(|(_, e)| is_infection(e)).count();
     assert_eq!(applied(&without.0), 0, "no table, no application");

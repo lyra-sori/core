@@ -533,8 +533,10 @@ fn hammer_pack(kinds: Vec<Value>) -> Value {
     v
 }
 
-/// The same pack with a ninth statuses row, `infection`, holding every field a tune reads.
+/// The same pack with the eight built-in statuses rows and then `infection`, holding every field a
+/// tune reads, and `plain`: any content row the bundled pack holds is dropped first.
 fn with_infection(mut v: Value) -> Value {
+    v["statuses"]["rows"].as_array_mut().unwrap().truncate(8);
     v["statuses"]["rows"].as_array_mut().unwrap().push(json!({
         "id": "infection", "targets": ["regular"], "stack_cap": 5, "ticks": 600,
         "on_death": {
