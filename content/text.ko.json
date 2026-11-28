@@ -61,11 +61,11 @@
   },
   "expertise/contagion_up_1": {
     "description": "폭발이 감염을 2명에서 3명에게 퍼뜨려요",
-    "title": "전염 I"
+    "title": "전염 Ⅰ"
   },
   "expertise/contagion_up_2": {
     "description": "감염된 적이 20% 더 큰 피해를 받고, 5명을 다치게 한 폭발은 영혼을 모아요",
-    "title": "전염 II"
+    "title": "전염 Ⅱ"
   },
   "expertise/counter_snap": {
     "description": "완벽한 회피 직후 요요를 휘둘러 반격해요: 큰 피해와 경직, 기절을 주고 주변 적을 끌어당겨요",
@@ -129,11 +129,11 @@
   },
   "expertise/death_trance_up_1": {
     "description": "사신 상태가 10초에서 15초로 늘어나요",
-    "title": "죽음의 무아지경 I"
+    "title": "죽음의 무아지경 Ⅰ"
   },
   "expertise/death_trance_up_2": {
     "description": "영혼마다 0.2초씩 늘어나고(최대 5초), 받은 피해가 반격 회복으로 바뀌어요",
-    "title": "죽음의 무아지경 II"
+    "title": "죽음의 무아지경 Ⅱ"
   },
   "expertise/down_specialist": {
     "description": "깊은 강타의 파동이 적을 쓰러뜨리고, 쓰러진 적은 강타에 더 큰 피해를 받아요",
@@ -361,11 +361,11 @@
   },
   "expertise/veliona_up_1": {
     "description": "반격 가능 시간이 조금 늘어나요",
-    "title": "벨리오나 I"
+    "title": "벨리오나 Ⅰ"
   },
   "expertise/veliona_up_2": {
     "description": "반격하면 앞으로 미끄러지고, 반격으로 처치하면 영혼을 거둬요",
-    "title": "벨리오나 II"
+    "title": "벨리오나 Ⅱ"
   },
   "expertise/vitality": {
     "description": "최대 체력이 100 늘고, 그만큼 회복해요",
