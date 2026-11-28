@@ -384,6 +384,7 @@ fn play(setup: &Setup, case: Case, probe: Probe) -> Played {
 /// revived and out. The named world holds the grants and the script reaches hits and a dash.
 #[test]
 fn a_run_naming_the_ride_plays_as_one_naming_none() {
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
     for case in [Case::Plain, Case::Downed, Case::Revived, Case::Out] {
         let base = play(&baseline_setup(), case, ride_probe);
         let dormant = play(&path_setup(), case, ride_probe);
