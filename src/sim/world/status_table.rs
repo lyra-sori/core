@@ -78,6 +78,30 @@ pub(crate) struct ContentRow {
     pub detonate: Option<DetonateRow>,
 }
 
+/// The aura row, as the engine reads it: one per table at most (the pack check holds that).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct AuraRt {
+    /// The row's table index.
+    pub row: u8,
+    /// Bit `DamageType::index()` is set for each element the row lists.
+    pub mask: u16,
+    /// The application cooldowns in ticks (the row's `u16`s held to 255).
+    pub normals: u8,
+    pub smashes: u8,
+    pub area: u8,
+    /// The duration of an application.
+    pub ticks: u32,
+    /// The foes that carry one (`REGULAR`, `ELITE`, `BOSS`).
+    pub targets: u8,
+}
+
+impl AuraRt {
+    /// Whether the row lists `element`.
+    pub(crate) fn lays(&self, element: DamageType) -> bool {
+        self.mask >> element.index() & 1 == 1
+    }
+}
+
 /// The content rows in table order: the row at table index `MAX_BUILTIN_SLOTS + i` is `rows[i]`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct StatusTable {
@@ -86,6 +110,8 @@ pub(crate) struct StatusTable {
     sleep: bool,
     /// The table index of the mark row (the first row with a `detonate` hook).
     mark: Option<u8>,
+    /// The aura row.
+    aura: Option<AuraRt>,
 }
 
 impl StatusTable {
@@ -132,12 +158,44 @@ impl StatusTable {
             .iter()
             .position(|r| r.detonate.is_some())
             .and_then(|at| u8::try_from(MAX_BUILTIN_SLOTS + at).ok());
-        StatusTable { rows, sleep, mark }
+        let aura = table
+            .iter()
+            .enumerate()
+            .skip(MAX_BUILTIN_SLOTS)
+            .find_map(|(at, r)| Some((at, r, r.aura.as_ref()?)))
+            .and_then(|(at, r, a)| {
+                let cap = |v: u16| u8::try_from(v).unwrap_or(u8::MAX);
+                Some(AuraRt {
+                    row: u8::try_from(at).ok()?,
+                    mask: a.elements.iter().fold(0, |m, e| m | 1 << e.index()),
+                    normals: cap(a.apply_cooldowns.normals),
+                    smashes: cap(a.apply_cooldowns.smashes),
+                    area: cap(a.apply_cooldowns.area),
+                    ticks: r.ticks,
+                    targets: mask(&r.targets),
+                })
+            });
+        StatusTable {
+            rows,
+            sleep,
+            mark,
+            aura,
+        }
     }
 
     /// Whether any content row puts its holder to sleep: one bool test before any sleep rule runs.
     pub(crate) fn has_sleep(&self) -> bool {
         self.sleep
+    }
+
+    /// The aura row; none for a table that names none.
+    pub(crate) fn aura(&self) -> Option<&AuraRt> {
+        self.aura.as_ref()
+    }
+
+    /// Whether the table names an aura row: one bool test before any aura rule runs.
+    pub(crate) fn has_aura(&self) -> bool {
+        self.aura.is_some()
     }
 
     pub(crate) fn is_empty(&self) -> bool {

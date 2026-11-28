@@ -304,7 +304,6 @@ pub(crate) struct World {
     grant_element_ofs: Vec<Option<ElementOfGrant>>,
     /// The reaction grant each of those copies has (the reaction kinds along the path, folded), at
     /// the same index; empty when no style names one. Read by no rule yet.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     grant_reactions: Vec<Option<ReactionGrant>>,
     /// The Starfall grant each of those copies has (the `crescendo` and `smash_linger` kinds
     /// along the path, folded), at the same index; empty when no style names one. Read by no rule
@@ -315,7 +314,6 @@ pub(crate) struct World {
     #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub has_starfall: bool,
     /// Some style folds to a reaction grant: one bool test before the lookup.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub has_reactions: bool,
     /// Some style folds to an element grant: one bool test before the lookup.
     #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
@@ -606,7 +604,6 @@ impl World {
 
     /// The reaction grant player `me`'s style gives; none after one bool test for a run that names
     /// none.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub(crate) fn reaction_of(
         &self,
         s: &super::state::State,

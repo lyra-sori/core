@@ -195,6 +195,7 @@ mod act;
 mod agents;
 mod attack_table;
 mod attacks;
+mod aura;
 mod boss;
 #[cfg(test)]
 mod breaker_tests;
