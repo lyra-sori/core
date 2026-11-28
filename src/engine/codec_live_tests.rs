@@ -1382,6 +1382,39 @@ fn a_lingering_areas_fields_agree_with_each_other_at_decode() {
     ));
 }
 
+/// A short ride's ram (5 ticks of ride left, 10 of rate) decodes in a full state: the ride's 5 as
+/// `ticks_left`, the rate as `ticks`. Red against a decoder that held `ticks` to the ride's ticks left
+/// (a mutation that refuses `rate_ticks` past `ticks_left`, which I ran: `expect("decodes")` fails).
+#[test]
+fn a_short_rides_ram_decodes_in_a_full_state() {
+    use crate::attack::ZoneShape;
+    use crate::sim::state::{Linger, LingerAnchor};
+    let fresh = engine();
+    let mut s = base();
+    s.lingers = [Linger {
+        owner: 0,
+        anchor: LingerAnchor::Ride,
+        ticks_left: 5,
+        ticks: 10,
+        next_pulse: 10,
+        rate_ticks: 10,
+        damage: 100,
+        damage_pct: 30,
+        shape: ZoneShape::Circle { radius: Fx(256) },
+        pull: Fx(0),
+        cuts_orbs: false,
+        proc_pct: None,
+        damage_type: None,
+    }]
+    .into_iter()
+    .collect();
+    s.players[PlayerIdx::SOLO].combat.ride_left = 5;
+    let back = decoded(&bytes_of(&s), fresh.run.live()).expect("decodes");
+    let l = back.lingers[0];
+    assert_eq!((l.ticks_left, l.ticks, l.rate_ticks), (5, 10, 10));
+    assert_eq!(l.anchor, LingerAnchor::Ride);
+}
+
 fn bytes_of(s: &State) -> Vec<u8> {
     bytes(s)
 }
