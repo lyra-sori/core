@@ -59,12 +59,15 @@ class Workspace(unittest.TestCase):
         self.assertIn("stella-rain-net", dev, "the rollback_session bench needs it")
         self.assertEqual(dev["stella-rain-net"], {"path": "net"})
         # The one allowed dev-dependency is the rollback Session bench's: nothing else under
-        # src/, tests/, examples/ or benches/ names the crate, except the bench's own helpers and
-        # the test that pins the bench's cases.
+        # src/, tests/, examples/ or benches/ names the crate, except the bench's own helpers, the
+        # test that pins the bench's cases, and the two files that measure net's
+        # save ring (CloneRing, Save): the status worst-tick bench and the allocation test.
         allowed = (
             "benches/rollback_session.rs",
             "benches/session_case/",
             "tests/bench_fixture_pins.rs",
+            "benches/worst_tick_status.rs",
+            "tests/alloc.rs",
         )
         users = []
         for top in ("src", "tests", "examples", "benches"):
