@@ -1913,6 +1913,7 @@ pub(in crate::sim) fn clamped(g: &Gauge) -> Gauge {
         per_rune: g.per_rune.min(max),
         per_soul: g.per_soul.min(max),
         per_song: g.per_song.min(max),
+        per_reaction: g.per_reaction.min(max),
         outer_half_pct: g.outer_half_pct.min(MAX_PCT),
         per_smash_hit: g.per_smash_hit.min(max),
         smash_cap: g.smash_cap.min(max),

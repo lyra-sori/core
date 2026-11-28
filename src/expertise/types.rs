@@ -1768,6 +1768,11 @@ pub struct Gauge {
     #[serde(default, skip_serializing_if = "is_zero")]
     #[schemars(range(min = 0, max = MAX_RAM_CAP))]
     pub ram_cap: u32,
+    /// Each reaction the player sets off adds this to the gauge, inside the bar; absent (0): no
+    /// rule. At most `max`. A later level naming the gauge again repeats it. Dormant until its
+    /// rule ships.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub per_reaction: u32,
 }
 
 /// What a full gauge is spent on: a closed list, one variant now.

@@ -620,6 +620,11 @@ fn gauge_fills(g: &crate::expertise::Gauge) -> Vec<GaugeFillView> {
             cap: g.ram_cap,
         });
     }
+    if g.per_reaction != 0 {
+        fills.push(GaugeFillView::PerReaction {
+            amount: g.per_reaction,
+        });
+    }
     fills
 }
 

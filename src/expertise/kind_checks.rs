@@ -57,6 +57,12 @@ pub(super) fn check_gauge(issue: &mut impl FnMut(String, String), at: &str, g: &
             format!("0 to the gauge's max {most} (found {})", g.per_song),
         );
     }
+    if g.per_reaction > most {
+        issue(
+            format!("{at}.per_reaction"),
+            format!("0 to the gauge's max {most} (found {})", g.per_reaction),
+        );
+    }
     if g.per_rune > most {
         issue(
             format!("{at}.per_rune"),
@@ -1951,6 +1957,7 @@ fn check_gauge_restate(issue: &mut impl FnMut(String, String), at: &str, first: 
         smash_cap,
         per_ram_hit,
         ram_cap: _,
+        per_reaction,
     } = g;
     if *max != first.max {
         issue(
@@ -1972,6 +1979,7 @@ fn check_gauge_restate(issue: &mut impl FnMut(String, String), at: &str, first: 
         ("per_rune", *per_rune, first.per_rune),
         ("per_soul", *per_soul, first.per_soul),
         ("per_song", *per_song, first.per_song),
+        ("per_reaction", *per_reaction, first.per_reaction),
         ("outer_half_pct", *outer_half_pct, first.outer_half_pct),
         ("per_smash_hit", *per_smash_hit, first.per_smash_hit),
         ("smash_cap", *smash_cap, first.smash_cap),
@@ -2077,11 +2085,12 @@ pub enum DormantName {
     WeaponElementCycle,
     ElementOf,
     SmashRepeatElement,
+    GaugePerReaction,
 }
 
 impl DormantName {
     /// Every name, in the order of `tag`.
-    pub const ALL: [DormantName; 34] = [
+    pub const ALL: [DormantName; 35] = [
         DormantName::StatusApply,
         DormantName::StatusTune,
         DormantName::Beat,
@@ -2116,6 +2125,7 @@ impl DormantName {
         DormantName::WeaponElementCycle,
         DormantName::ElementOf,
         DormantName::SmashRepeatElement,
+        DormantName::GaugePerReaction,
     ];
 
     /// The name as a guard test lists it: the kind, then `.` and the effect or field.
@@ -2155,6 +2165,7 @@ impl DormantName {
             DormantName::WeaponElementCycle => "weapon.element_cycle",
             DormantName::ElementOf => "element_of",
             DormantName::SmashRepeatElement => "smash_repeat.element",
+            DormantName::GaugePerReaction => "gauge.per_reaction",
         }
     }
 
@@ -2205,6 +2216,7 @@ impl DormantName {
             DormantName::WeaponElementCycle => false,
             DormantName::ElementOf => false,
             DormantName::SmashRepeatElement => false,
+            DormantName::GaugePerReaction => false,
         }
     }
 
@@ -2245,6 +2257,7 @@ impl DormantName {
             DormantName::WeaponElementCycle => "the field element_cycle is not built yet",
             DormantName::ElementOf => "the kind element_of is not built yet",
             DormantName::SmashRepeatElement => "the field element is not built yet",
+            DormantName::GaugePerReaction => "the field per_reaction is not built yet",
         }
     }
 
@@ -2337,6 +2350,9 @@ impl DormantName {
                 }
                 if g.per_ram_hit != 0 {
                     found.push((DormantName::GaugePerRamHit, ".per_ram_hit".into()));
+                }
+                if g.per_reaction != 0 {
+                    found.push((DormantName::GaugePerReaction, ".per_reaction".into()));
                 }
             }
             StyleKind::MarkCap(_) => found.push((DormantName::MarkCap, String::new())),
