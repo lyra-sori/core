@@ -891,3 +891,114 @@ fn one_players_tune_never_changes_a_teammates_cell() {
         [[30, 0, 0, 0], [60, 0, 0, 0], [0; 4]]
     );
 }
+
+// ---- F. Dormancy and the savepoint ----
+
+/// Every event of the last tick, as text (an event has no `PartialEq`).
+fn tick_events(r: &Rig) -> Vec<String> {
+    r.e.events().iter().map(|e| format!("{e:?}")).collect()
+}
+
+#[test]
+fn the_bundled_table_lays_nothing_from_a_pyro_combo_hit() {
+    let mut r = rig(&Setup::new(vec![]).unchecked(), 1);
+    let ev = hit(&mut r, 0, Who::Enemy(0), PYRO, Src::Normal, 1000);
+    assert!(aura_of(&mut r, Who::Enemy(0)).is_empty());
+    assert_eq!(cells_of(&mut r, Who::Enemy(0)), [[0; 4]; 3]);
+    assert!(
+        !ev.iter()
+            .any(|e| matches!(e, DomainEvent::StatusApplied { .. })),
+        "no StatusApplied"
+    );
+}
+
+/// 120 ticks of one script: a Slash, a Strike and a neutral combo hit every 20 ticks. The state
+/// hash and the events of every tick.
+fn unlisted_script(setup: &Setup) -> Vec<(u64, Vec<String>)> {
+    let mut r = rig(setup, 1);
+    let mut log = Vec::new();
+    for t in 0..120 {
+        if t % 20 == 0 {
+            for e in [Some(DamageType::Slash), Some(DamageType::Strike), None] {
+                hit_as(&mut r, 0, None, Who::Enemy(0), e, Src::Normal, 1000);
+            }
+        }
+        r.tick(Input::default());
+        log.push((r.e.state_hash(), tick_events(&r)));
+    }
+    log
+}
+
+#[test]
+fn a_pack_with_the_aura_row_and_no_listed_element_plays_as_one_without_it() {
+    let with_row = unlisted_script(&setup());
+    let without = unlisted_script(&setup_with(table_of(row("f1", 300, &ALL), 0), vec![]));
+    assert_eq!(with_row.len(), 120);
+    assert_eq!(with_row, without, "every tick's hash and every event");
+}
+
+#[test]
+fn laying_moves_the_state_hash_and_a_held_hit_does_not() {
+    let mut r = rig(&setup(), 1);
+    let h0 = r.e.state_hash();
+    assert_eq!(h0, r.e.state_hash());
+    let (got, _) = lay(&mut r, 0, Who::Enemy(0), PYRO, Src::Normal, 700);
+    assert_eq!(got, Some(crate::sim::aura::Laid::Pushed));
+    let h1 = r.e.state_hash();
+    assert_ne!(h0, h1, "a slot and a cell");
+    let (got, ev) = lay(&mut r, 0, Who::Enemy(0), PYRO, Src::Normal, 900);
+    assert_eq!((got, ev.len()), (None, 0), "held by the cell");
+    assert_eq!(h1, r.e.state_hash());
+}
+
+#[test]
+fn a_savepoint_of_a_run_holding_auras_and_cells_round_trips() {
+    let setup = setup();
+    let mut a = boss_rig(&setup, 16, 1, 0, 0);
+    // Three more enemies beside the boss.
+    {
+        let s = st(&mut a.e);
+        let model = s.enemies.first().cloned();
+        let model = model.unwrap_or_else(|| panic!("a spawned enemy"));
+        for k in 0..3u32 {
+            let mut f = model.clone();
+            f.id = EntityId(s.next_id + k);
+            f.hp = BIG;
+            f.max_hp = BIG;
+            f.defence = 0;
+            a.foes.push(f.id);
+            a.at.push(REACH);
+            s.enemies.push(f);
+        }
+        s.next_id += 3;
+    }
+    a.place();
+    let me = id_of(&mut a, 0);
+    let holders = [Who::Enemy(0), Who::Enemy(1), Who::Enemy(2), Who::Boss];
+    for (n, (who, cell)) in holders.into_iter().zip([60u8, 255, 1, 60]).enumerate() {
+        let variant = [3u8, 4, 5, 6][n];
+        put_slot(
+            &mut a,
+            who,
+            slot_of(8, variant, me, 300 - 50 * n as u32, 700 + n as u32),
+        );
+        let s = st(&mut a.e);
+        let store = match who {
+            Who::Enemy(i) => &mut s.enemies[i].statuses,
+            _ => &mut s.boss.as_mut().expect("a boss").statuses,
+        };
+        store.aura_cooldown[0][n % 3] = cell;
+    }
+    let mut b = restored_rig(&a, &setup);
+    assert_eq!(a.e.state_hash(), b.e.state_hash(), "restored hashes alike");
+    for who in holders {
+        assert_eq!(aura_of(&mut a, who), aura_of(&mut b, who), "{who:?}");
+        assert_eq!(cells_of(&mut a, who), cells_of(&mut b, who), "{who:?}");
+    }
+    for tick in 0..120 {
+        a.tick(Input::default());
+        b.tick(Input::default());
+        assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
+        assert_eq!(tick_events(&a), tick_events(&b), "tick {tick}");
+    }
+}
