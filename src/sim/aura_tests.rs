@@ -9,7 +9,8 @@ use crate::rune::Rune;
 use crate::sim::entity::Who;
 use crate::sim::state::ContentStatus;
 use crate::sim::world::World;
-use crate::statuses::Statuses;
+use crate::sim::world::status_table::{AuraRt, StatusTable};
+use crate::statuses::{StatusRow, Statuses};
 use serde_json::{Value, json};
 
 /// First content row of the table (after the eight built-ins): the aura.
@@ -78,10 +79,45 @@ enum Src {
     Dot,
     /// A kill burst or another chained hit.
     Chain,
+    /// A combo hit that is not a player's friendly one.
+    Hostile,
 }
 
-/// A friendly hit of `damage` by player `who`, owned by `owner` (default: the player), on
-/// `target`, of `element`, from `src`. The events it reported.
+/// The shot of a hit of `damage` by player `who`, owned by `owner` (default: the player), on
+/// `target`, of `element`, from `src`.
+fn shot_of(
+    s: &mut State,
+    who: u8,
+    owner: Option<EntityId>,
+    target: Who,
+    element: Option<DamageType>,
+    src: Src,
+    damage: u32,
+) -> crate::sim::Shot {
+    let me = slot(who);
+    if let Src::Normal | Src::Smash = src {
+        s.players[me].combo.path = u32::from(matches!(src, Src::Smash));
+        s.players[me].combo.depth = 1;
+    }
+    crate::sim::Shot {
+        at: s.at(target),
+        owner: owner.unwrap_or_else(|| s.players.id(me)),
+        friendly: !matches!(src, Src::Hostile),
+        damage,
+        damage_type: element,
+        breaks_charge: false,
+        smash: None,
+        combo: matches!(src, Src::Normal | Src::Smash | Src::Hostile),
+        rune: match src {
+            Src::Rune(rune) => Some(rune),
+            _ => None,
+        },
+        chain: matches!(src, Src::Chain),
+        dot: matches!(src, Src::Dot),
+    }
+}
+
+/// A hit by player `who` through `damage()`. The events it reported.
 fn hit_as(
     r: &mut Rig,
     who: u8,
@@ -92,30 +128,27 @@ fn hit_as(
     damage: u32,
 ) -> Vec<DomainEvent> {
     with(r, |w, s| {
-        let me = slot(who);
-        if let Src::Normal | Src::Smash = src {
-            s.players[me].combo.path = u32::from(matches!(src, Src::Smash));
-            s.players[me].combo.depth = 1;
-        }
-        let b = crate::sim::Shot {
-            at: s.at(target),
-            owner: owner.unwrap_or_else(|| s.players.id(me)),
-            friendly: true,
-            damage,
-            damage_type: element,
-            breaks_charge: false,
-            smash: None,
-            combo: matches!(src, Src::Normal | Src::Smash),
-            rune: match src {
-                Src::Rune(rune) => Some(rune),
-                _ => None,
-            },
-            chain: matches!(src, Src::Chain),
-            dot: matches!(src, Src::Dot),
-        };
+        let b = shot_of(s, who, owner, target, element, src, damage);
         let mut ev = Vec::new();
-        crate::sim::damage(w, s, me, b, target, &mut ev);
+        crate::sim::damage(w, s, slot(who), b, target, &mut ev);
         ev
+    })
+}
+
+/// The lay alone (no damage), with the answer of `aura::hit` and its events.
+fn lay(
+    r: &mut Rig,
+    who: u8,
+    target: Who,
+    element: DamageType,
+    src: Src,
+    dealt: u32,
+) -> (Option<crate::sim::aura::Laid>, Vec<DomainEvent>) {
+    with(r, |w, s| {
+        let b = shot_of(s, who, None, target, Some(element), src, dealt);
+        let mut ev = Vec::new();
+        let got = crate::sim::aura::hit(w, s, slot(who), &b, target, dealt, &mut ev);
+        (got, ev)
     })
 }
 
@@ -197,4 +230,452 @@ fn the_rig_lands_a_shot_at_its_exact_damage_and_the_bundled_table_has_no_aura() 
     let me = id_of(&mut r, 0);
     assert_eq!(me, st(&mut r.e).players.id(slot(0)));
     assert!(Statuses::bundled().rows().iter().all(|x| x.aura.is_none()));
+}
+
+fn rows_of(values: Vec<Value>) -> Vec<StatusRow> {
+    let mut rows: Vec<StatusRow> = (0..crate::limits::MAX_BUILTIN_SLOTS)
+        .map(|i| {
+            serde_json::from_value(row(&format!("built_in_{i}"), 10, &ALL)).expect("a status row")
+        })
+        .collect();
+    rows.extend(
+        values
+            .into_iter()
+            .map(|v| serde_json::from_value::<StatusRow>(v).expect("a status row")),
+    );
+    rows
+}
+
+fn put_slot(r: &mut Rig, who: Who, c: ContentStatus) {
+    let s = st(&mut r.e);
+    let store = match who {
+        Who::Enemy(i) => &mut s.enemies[i].statuses,
+        Who::Boss => &mut s.boss.as_mut().expect("a boss").statuses,
+        _ => panic!("no content slots there"),
+    };
+    assert!(store.content.try_push(c));
+}
+
+fn slot_of(row: u8, variant: u8, source: EntityId, ticks: u32, power: u32) -> ContentStatus {
+    ContentStatus {
+        row,
+        stacks: 1,
+        variant,
+        source,
+        ticks_left: ticks,
+        total: ticks,
+        value_pct: 0,
+        next_pulse: 0,
+        power,
+    }
+}
+
+const PYRO: DamageType = DamageType::Pyro;
+const HYDRO: DamageType = DamageType::Hydro;
+
+// ---- A. The table ----
+
+#[test]
+fn the_table_reads_the_aura_row() {
+    let t = StatusTable::of(&rows_of(table()));
+    assert!(t.has_aura());
+    let a = *t.aura().expect("an aura row");
+    assert_eq!(
+        a,
+        AuraRt {
+            row: 8,
+            mask: 0b10_0111_1000,
+            normals: 60,
+            smashes: 60,
+            area: 30,
+            ticks: 300,
+            targets: 7,
+        }
+    );
+    for e in [
+        PYRO,
+        HYDRO,
+        DamageType::Electro,
+        DamageType::Cryo,
+        DamageType::Dendro,
+    ] {
+        assert!(a.lays(e), "{e:?}");
+    }
+    for e in [
+        DamageType::Slash,
+        DamageType::Pierce,
+        DamageType::Strike,
+        DamageType::Anemo,
+        DamageType::Geo,
+    ] {
+        assert!(!a.lays(e), "{e:?}");
+    }
+    let codes: Vec<usize> = [
+        PYRO,
+        HYDRO,
+        DamageType::Electro,
+        DamageType::Cryo,
+        DamageType::Dendro,
+    ]
+    .iter()
+    .map(|e| e.index())
+    .collect();
+    assert_eq!(codes, vec![3, 4, 5, 6, 9]);
+}
+
+#[test]
+fn a_table_with_no_aura_hook_and_the_bundled_table_have_none() {
+    let plain = StatusTable::of(&rows_of(vec![row("f1", 100, &ALL)]));
+    assert!(!plain.has_aura());
+    assert!(plain.aura().is_none());
+    let bundled = StatusTable::of(Statuses::bundled().rows());
+    assert_eq!(Statuses::bundled().rows().len(), 9);
+    assert!(!bundled.has_aura());
+    let two = StatusTable::of(&rows_of(table_of(aura_row(&["regular", "boss"], 255), 1)));
+    let a = two.aura().expect("an aura row");
+    assert_eq!((a.targets, a.normals, a.row), (5, 255, 8));
+}
+
+// ---- B. The lay ----
+
+fn pyro_normal(r: &mut Rig, who: u8, target: Who) -> (Vec<DomainEvent>, u32) {
+    let ev = hit(r, who, target, PYRO, Src::Normal, 1000);
+    let dealt = damages(&ev).first().copied().unwrap_or(0);
+    (ev, dealt)
+}
+
+#[test]
+fn a_pyro_normal_hit_lays_the_aura_and_still_deals_its_damage() {
+    let mut r = rig(&setup(), 1);
+    let p0 = id_of(&mut r, 0);
+    let foe = st(&mut r.e).enemies[0].id;
+    let (ev, dealt) = pyro_normal(&mut r, 0, Who::Enemy(0));
+    assert_eq!(damages(&ev), vec![dealt]);
+    assert_eq!(dealt, 1000, "the rig's pyro match-up");
+    assert_eq!(
+        aura_of(&mut r, Who::Enemy(0)),
+        vec![ContentStatus {
+            row: 8,
+            stacks: 1,
+            variant: 3,
+            source: p0,
+            ticks_left: 300,
+            total: 300,
+            value_pct: 0,
+            next_pulse: 0,
+            power: dealt,
+        }]
+    );
+    assert_eq!(
+        cells_of(&mut r, Who::Enemy(0)),
+        [[60, 0, 0, 0], [0; 4], [0; 4]]
+    );
+    assert_eq!(applied(&ev), vec![(foe, 1, 300, Some(p0))]);
+}
+
+#[test]
+fn a_hit_of_an_unlisted_element_or_none_lays_nothing_and_sets_no_cooldown() {
+    let mut r = rig(&setup(), 1);
+    for e in [
+        Some(DamageType::Slash),
+        Some(DamageType::Pierce),
+        Some(DamageType::Strike),
+        None,
+        Some(DamageType::Geo),
+        Some(DamageType::Anemo),
+    ] {
+        let ev = hit_as(&mut r, 0, None, Who::Enemy(0), e, Src::Normal, 1000);
+        assert_eq!(damages(&ev).len(), 1, "{e:?} still deals its damage");
+        assert!(aura_of(&mut r, Who::Enemy(0)).is_empty(), "{e:?}");
+        assert_eq!(cells_of(&mut r, Who::Enemy(0)), [[0; 4]; 3], "{e:?}");
+        assert!(applied(&ev).is_empty(), "{e:?}");
+    }
+}
+
+#[test]
+fn an_elite_takes_the_aura_unless_the_row_leaves_elites_out() {
+    let mut r = rig(&setup(), 1);
+    make_elite(&mut r, 0);
+    pyro_normal(&mut r, 0, Who::Enemy(0));
+    assert_eq!(aura_of(&mut r, Who::Enemy(0)).len(), 1);
+    assert_eq!(cells_of(&mut r, Who::Enemy(0))[0][0], 60);
+
+    let rows = table_of(aura_row(&["regular", "boss"], 60), 0);
+    let mut r = rig(&setup_with(rows.clone(), vec![]), 2);
+    make_elite(&mut r, 0);
+    let (ev, _) = pyro_normal(&mut r, 0, Who::Enemy(0));
+    assert!(aura_of(&mut r, Who::Enemy(0)).is_empty());
+    assert_eq!(
+        cells_of(&mut r, Who::Enemy(0)),
+        [[0; 4]; 3],
+        "no cooldown either"
+    );
+    assert!(applied(&ev).is_empty());
+    pyro_normal(&mut r, 0, Who::Enemy(1));
+    assert_eq!(
+        aura_of(&mut r, Who::Enemy(1)).len(),
+        1,
+        "a regular enemy does"
+    );
+    let mut b = boss_rig(&setup_with(rows, vec![]), 16, 1, 0, 0);
+    pyro_normal(&mut b, 0, Who::Boss);
+    assert_eq!(aura_of(&mut b, Who::Boss).len(), 1, "and the boss");
+}
+
+#[test]
+fn a_boss_part_hit_lays_on_the_boss_and_a_dead_boss_takes_none() {
+    let mut r = boss_rig(&setup(), 16, 1, 0, 0);
+    let boss_id = st(&mut r.e).boss.as_ref().expect("a boss").id;
+    let (ev, dealt) = pyro_normal(&mut r, 0, Who::BossPart(0));
+    let on_boss = aura_of(&mut r, Who::Boss);
+    assert_eq!(on_boss.len(), 1);
+    assert_eq!((on_boss[0].variant, on_boss[0].power), (3, dealt));
+    assert!(aura_of(&mut r, Who::BossPart(0)).is_empty());
+    assert_eq!(cells_of(&mut r, Who::BossPart(0)), [[0; 4]; 3]);
+    assert_eq!(cells_of(&mut r, Who::Boss)[0][0], 60);
+    assert_eq!(
+        applied(&ev).iter().map(|a| a.0).collect::<Vec<_>>(),
+        vec![boss_id]
+    );
+
+    let mut r = boss_rig(&setup(), 16, 1, 0, 0);
+    st(&mut r.e).boss.as_mut().expect("a boss").hp = 0;
+    pyro_normal(&mut r, 0, Who::BossPart(0));
+    assert!(aura_of(&mut r, Who::Boss).is_empty());
+    assert_eq!(cells_of(&mut r, Who::Boss), [[0; 4]; 3]);
+}
+
+#[test]
+fn a_lethal_hit_a_hidden_foe_and_a_player_take_none() {
+    let mut r = rig(&setup(), 2);
+    st(&mut r.e).enemies[0].hp = 1;
+    pyro_normal(&mut r, 0, Who::Enemy(0));
+    assert!(aura_of(&mut r, Who::Enemy(0)).is_empty(), "a lethal hit");
+    assert_eq!(cells_of(&mut r, Who::Enemy(0)), [[0; 4]; 3]);
+    make_elite(&mut r, 1);
+    st(&mut r.e).enemies[1]
+        .elite
+        .as_mut()
+        .expect("an elite")
+        .disguised = true;
+    pyro_normal(&mut r, 0, Who::Enemy(1));
+    assert!(aura_of(&mut r, Who::Enemy(1)).is_empty(), "a hidden foe");
+    pyro_normal(&mut r, 0, Who::Player(slot(0)));
+}
+
+#[test]
+fn a_shot_that_is_not_a_players_friendly_combo_or_rune_hit_lays_none() {
+    let mut r = rig(&setup(), 1);
+    let ghost = EntityId(st(&mut r.e).next_id + 500);
+    let ev = hit_as(
+        &mut r,
+        0,
+        Some(ghost),
+        Who::Enemy(0),
+        Some(PYRO),
+        Src::Normal,
+        1000,
+    );
+    assert_eq!(damages(&ev).len(), 1, "a companion's hit still lands");
+    for src in [Src::Dot, Src::Chain, Src::Plain, Src::Hostile] {
+        hit(&mut r, 0, Who::Enemy(0), PYRO, src, 1000);
+        assert!(aura_of(&mut r, Who::Enemy(0)).is_empty());
+        assert_eq!(cells_of(&mut r, Who::Enemy(0)), [[0; 4]; 3]);
+    }
+}
+
+// ---- C. The cooldown and the countdown ----
+
+#[test]
+fn the_cooldown_holds_a_second_hit_off_until_it_runs_out() {
+    let mut r = rig(&setup(), 1);
+    pyro_normal(&mut r, 0, Who::Enemy(0));
+    assert_eq!(cells_of(&mut r, Who::Enemy(0))[0][0], 60);
+    idle(&mut r, 59);
+    assert_eq!(cells_of(&mut r, Who::Enemy(0))[0][0], 1);
+    let (ev, _) = pyro_normal(&mut r, 0, Who::Enemy(0));
+    assert!(applied(&ev).is_empty());
+    let held = aura_of(&mut r, Who::Enemy(0));
+    assert_eq!((held[0].ticks_left, held.len()), (241, 1));
+    assert_eq!(cells_of(&mut r, Who::Enemy(0))[0][0], 1);
+    idle(&mut r, 1);
+    assert_eq!(cells_of(&mut r, Who::Enemy(0))[0][0], 0);
+    let (ev, _) = pyro_normal(&mut r, 0, Who::Enemy(0));
+    assert_eq!(applied(&ev).len(), 1);
+    assert_eq!(aura_of(&mut r, Who::Enemy(0))[0].ticks_left, 300);
+    assert_eq!(cells_of(&mut r, Who::Enemy(0))[0][0], 60);
+}
+
+#[test]
+fn the_cells_never_wrap_and_the_aura_ages_out_after_its_ticks() {
+    let mut r = rig(&setup(), 1);
+    pyro_normal(&mut r, 0, Who::Enemy(0));
+    idle(&mut r, 70);
+    assert_eq!(cells_of(&mut r, Who::Enemy(0)), [[0; 4]; 3]);
+    assert_eq!(aura_of(&mut r, Who::Enemy(0))[0].ticks_left, 230);
+    idle(&mut r, 229);
+    assert_eq!(aura_of(&mut r, Who::Enemy(0))[0].ticks_left, 1);
+    idle(&mut r, 1);
+    assert!(aura_of(&mut r, Who::Enemy(0)).is_empty());
+}
+
+#[test]
+fn each_class_has_its_own_cooldown() {
+    let mut r = rig(&setup(), 1);
+    pyro_normal(&mut r, 0, Who::Enemy(0));
+    hit(&mut r, 0, Who::Enemy(0), HYDRO, Src::Smash, 1000);
+    let held = aura_of(&mut r, Who::Enemy(0));
+    assert_eq!((held.len(), held[0].variant), (1, 4));
+    assert_eq!(
+        cells_of(&mut r, Who::Enemy(0)),
+        [[60, 60, 0, 0], [0; 4], [0; 4]]
+    );
+}
+
+#[test]
+fn each_owner_has_its_own_cooldown_and_the_last_to_lay_holds_the_source() {
+    let mut r = rig_party(&setup(), 1, 2);
+    let (p0, p1) = (id_of(&mut r, 0), id_of(&mut r, 1));
+    pyro_normal(&mut r, 0, Who::Enemy(0));
+    let (_, d1) = pyro_normal(&mut r, 1, Who::Enemy(0));
+    let held = aura_of(&mut r, Who::Enemy(0));
+    assert_eq!((held[0].source, held[0].power), (p1, d1));
+    assert_ne!(p0, p1);
+    assert_eq!(
+        cells_of(&mut r, Who::Enemy(0)),
+        [[60, 0, 0, 0], [60, 0, 0, 0], [0; 4]]
+    );
+    idle(&mut r, 10);
+    let (ev, _) = pyro_normal(&mut r, 0, Who::Enemy(0));
+    assert!(applied(&ev).is_empty(), "p0's second hit is held");
+    assert_eq!(
+        cells_of(&mut r, Who::Enemy(0)),
+        [[50, 0, 0, 0], [50, 0, 0, 0], [0; 4]]
+    );
+    assert_eq!(aura_of(&mut r, Who::Enemy(0))[0].source, p1);
+}
+
+#[test]
+fn the_boss_cells_count_down_and_a_cooldown_of_255_holds_254_ticks() {
+    let mut b = boss_rig(&setup(), 16, 1, 0, 0);
+    pyro_normal(&mut b, 0, Who::Boss);
+    idle(&mut b, 10);
+    assert_eq!(cells_of(&mut b, Who::Boss)[0][0], 50);
+    assert_eq!(aura_of(&mut b, Who::Boss)[0].ticks_left, 290);
+
+    let long = setup_with(table_of(aura_row(&ALL, 255), 0), vec![]);
+    let mut r = rig(&long, 1);
+    pyro_normal(&mut r, 0, Who::Enemy(0));
+    assert_eq!(cells_of(&mut r, Who::Enemy(0))[0][0], 255);
+    idle(&mut r, 254);
+    assert_eq!(cells_of(&mut r, Who::Enemy(0))[0][0], 1);
+    let (ev, _) = pyro_normal(&mut r, 0, Who::Enemy(0));
+    assert!(applied(&ev).is_empty());
+    idle(&mut r, 1);
+    let (ev, _) = pyro_normal(&mut r, 0, Who::Enemy(0));
+    assert_eq!(applied(&ev).len(), 1, "it lands on 255");
+}
+
+// ---- D. Refresh and replace ----
+
+#[test]
+fn the_same_element_refreshes_and_another_replaces() {
+    let mut r = rig_party(&setup(), 1, 2);
+    let p1 = id_of(&mut r, 1);
+    pyro_normal(&mut r, 0, Who::Enemy(0));
+    idle(&mut r, 10);
+    let (_, d2) = pyro_normal(&mut r, 1, Who::Enemy(0));
+    let held = aura_of(&mut r, Who::Enemy(0));
+    assert_eq!(held.len(), 1);
+    assert_eq!(
+        (
+            held[0].source,
+            held[0].power,
+            held[0].ticks_left,
+            held[0].total,
+            held[0].stacks
+        ),
+        (p1, d2, 300, 300, 1)
+    );
+
+    let mut r = rig(&setup(), 1);
+    let me = id_of(&mut r, 0);
+    assert_eq!(
+        lay(&mut r, 0, Who::Enemy(0), PYRO, Src::Normal, 700).0,
+        Some(crate::sim::aura::Laid::Pushed)
+    );
+    idle(&mut r, 61);
+    assert_eq!(
+        lay(&mut r, 0, Who::Enemy(0), PYRO, Src::Normal, 800).0,
+        Some(crate::sim::aura::Laid::Refreshed)
+    );
+    idle(&mut r, 61);
+    let (got, ev) = lay(&mut r, 0, Who::Enemy(0), HYDRO, Src::Normal, 900);
+    assert_eq!(got, Some(crate::sim::aura::Laid::Replaced { held: 3 }));
+    assert_eq!(applied(&ev).len(), 1);
+    assert_eq!(
+        aura_of(&mut r, Who::Enemy(0)),
+        vec![slot_of(8, 4, me, 300, 900)]
+    );
+}
+
+#[test]
+fn a_slot_of_no_listed_element_is_replaced_without_a_panic() {
+    for held in [0u8, 200] {
+        let mut r = rig(&setup(), 1);
+        let me = id_of(&mut r, 0);
+        put_slot(&mut r, Who::Enemy(0), slot_of(8, held, me, 50, 5));
+        let (got, _) = lay(&mut r, 0, Who::Enemy(0), PYRO, Src::Normal, 700);
+        assert_eq!(got, Some(crate::sim::aura::Laid::Replaced { held }));
+        assert_eq!(
+            aura_of(&mut r, Who::Enemy(0)),
+            vec![slot_of(8, 3, me, 300, 700)]
+        );
+    }
+}
+
+#[test]
+fn six_places_full_drop_the_aura_but_a_held_aura_still_refreshes() {
+    let full = setup_with(table_of(aura_row(&ALL, 60), 6), vec![]);
+    let mut r = rig(&full, 1);
+    let me = id_of(&mut r, 0);
+    for row in 9..15 {
+        put_slot(&mut r, Who::Enemy(0), slot_of(row, 0, me, 100, 1));
+    }
+    let before = aura_of(&mut r, Who::Enemy(0));
+    let drops = st(&mut r.e).status_drops;
+    let (got, ev) = lay(&mut r, 0, Who::Enemy(0), PYRO, Src::Normal, 700);
+    assert_eq!(got, Some(crate::sim::aura::Laid::Dropped));
+    assert_eq!(aura_of(&mut r, Who::Enemy(0)), before);
+    assert_eq!(
+        cells_of(&mut r, Who::Enemy(0)),
+        [[0; 4]; 3],
+        "no cooldown set"
+    );
+    assert_eq!(st(&mut r.e).status_drops, drops + 1);
+    assert!(applied(&ev).is_empty());
+
+    let mut r = rig(&full, 1);
+    put_slot(&mut r, Who::Enemy(0), slot_of(8, 3, me, 50, 5));
+    for row in 9..14 {
+        put_slot(&mut r, Who::Enemy(0), slot_of(row, 0, me, 100, 1));
+    }
+    let (got, _) = lay(&mut r, 0, Who::Enemy(0), PYRO, Src::Normal, 700);
+    assert_eq!(got, Some(crate::sim::aura::Laid::Refreshed));
+    assert_eq!(aura_of(&mut r, Who::Enemy(0))[0].ticks_left, 300);
+}
+
+#[test]
+fn the_aura_lands_after_the_rows_held_and_reorders_none() {
+    let full = setup_with(table_of(aura_row(&ALL, 60), 2), vec![]);
+    let mut r = rig(&full, 1);
+    let me = id_of(&mut r, 0);
+    put_slot(&mut r, Who::Enemy(0), slot_of(10, 0, me, 100, 1));
+    put_slot(&mut r, Who::Enemy(0), slot_of(9, 0, me, 100, 1));
+    pyro_normal(&mut r, 0, Who::Enemy(0));
+    let rows: Vec<u8> = aura_of(&mut r, Who::Enemy(0))
+        .iter()
+        .map(|c| c.row)
+        .collect();
+    assert_eq!(rows, vec![10, 9, 8]);
 }
