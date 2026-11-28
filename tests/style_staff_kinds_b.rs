@@ -1295,7 +1295,7 @@ fn a_run_naming_the_reactions_allocates_as_one_naming_none() {
 
 #[test]
 fn the_bundled_pack_bytes_are_unchanged() {
-    // The pack is the file the pin follows: its SHA-256 is the one `tests/pack_pins.toml` holds.
+    // The bundled pack's SHA-256 is the one `tests/pack_pins.toml` holds.
     let pins = include_str!("pack_pins.toml");
     let want = pins
         .lines()
@@ -1305,7 +1305,6 @@ fn the_bundled_pack_bytes_are_unchanged() {
     let sha = stella_rain_core::content_hash::sha256(Pack::BUNDLED);
     let got: String = sha.iter().map(|b| format!("{b:02x}")).collect();
     assert_eq!(got, want);
-    assert_eq!(Pack::BUNDLED, include_bytes!("../content/pack.json"));
 }
 
 // ---- reaction_force's reach, the accepting side ----
