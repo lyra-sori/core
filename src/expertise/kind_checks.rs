@@ -2,24 +2,25 @@
 
 use super::{
     Accent, AccentEffect, AreaBonus, AuraClass, Beat, BeatEffect, Breaker, BreakerEffect,
-    BurstEffect, ComboTempo, CounterBonus, CounterEffect, Cull, CullEffect, CullThreshold, Drag,
-    ElementOf, ElementSource, Encore, Gauge, GaugeSpend, GiantTrigger, KnockdownSteps,
-    MAX_ACCENT_EFFECTS, MAX_BEAT_EFFECTS, MAX_BEAT_PERIOD, MAX_COUNTED_PRESSES,
+    BurstEffect, ComboTempo, CounterBonus, CounterEffect, Crescendo, Cull, CullEffect,
+    CullThreshold, Drag, ElementOf, ElementSource, Encore, Gauge, GaugeSpend, GiantTrigger,
+    KnockdownSteps, MAX_ACCENT_EFFECTS, MAX_BEAT_EFFECTS, MAX_BEAT_PERIOD, MAX_COUNTED_PRESSES,
     MAX_COUNTER_EFFECTS, MAX_CULL_EFFECTS, MAX_CULL_PCT, MAX_CULL_VULNERABLE_TICKS,
-    MAX_DRAG_EFFECTS, MAX_DRAG_FORMS, MAX_GAUGE_SEGMENTS, MAX_HOLD_MOVE_PCT, MAX_KNOCKDOWN_STEPS,
-    MAX_LEVEL_KINDS, MAX_MARK_EFFECTS, MAX_PROC_PCT, MAX_RAM_CAP, MAX_REPEAT_AFTER_TICKS,
-    MAX_RUNE_SURGE_STEPS, MAX_SEGMENT_EFFECTS, MAX_SMASH_REPEATS, MAX_SPIRIT_BLEED_STACKS,
-    MAX_TEMPO_EFFECTS, MAX_TRIGGER_EFFECTS, MAX_VULNERABLE_AFTER_TICKS, MarkCap, MarkEffect,
-    MarkSpread, ReactionForce, RideBonus, SegmentBurst, SegmentEffect, SmashRepeat, Spirit,
-    SpiritEffect, StatusApply, StatusApplyOn, StatusTune, StepGroup, StepRef, StoredFinisher,
-    Style, StyleKind, TempoEffect, TriggerEffect, TriggerStart, style_levels,
+    MAX_DRAG_EFFECTS, MAX_DRAG_FORMS, MAX_GAUGE_SEGMENTS, MAX_HIT_STOP_TICKS, MAX_HOLD_MOVE_PCT,
+    MAX_KNOCKDOWN_STEPS, MAX_LEVEL_KINDS, MAX_MARK_EFFECTS, MAX_PROC_PCT, MAX_RAM_CAP,
+    MAX_REPEAT_AFTER_TICKS, MAX_RUNE_SURGE_STEPS, MAX_SEGMENT_EFFECTS, MAX_SMASH_REPEATS,
+    MAX_SPIRIT_BLEED_STACKS, MAX_TEMPO_EFFECTS, MAX_TRIGGER_EFFECTS, MAX_VULNERABLE_AFTER_TICKS,
+    MarkCap, MarkEffect, MarkSpread, ReactionForce, RideBonus, SegmentBurst, SegmentEffect,
+    SmashLinger, SmashRepeat, Spirit, SpiritEffect, StatusApply, StatusApplyOn, StatusTune,
+    StepGroup, StepRef, StoredFinisher, Style, StyleKind, TempoEffect, TriggerEffect, TriggerStart,
+    style_levels,
 };
 use crate::event::Press;
 use crate::fixed::Fx;
 use crate::limits::{
-    MAX_COUNTER_WINDOW_TICKS, MAX_ENCORE_TICKS, MAX_GAUGE_DAMAGE_PCT, MAX_PCT, MAX_SIZE_STACKS,
-    MAX_SPIRIT_DECAY_TICKS, MAX_SPIRIT_LEVEL, MAX_TEMPO_STACKS, MAX_TRIGGER_TICKS,
-    MAX_WEAPON_GAUGE,
+    MAX_COUNTER_WINDOW_TICKS, MAX_ENCORE_TICKS, MAX_GAUGE_DAMAGE_PCT, MAX_LINGER_TICKS,
+    MAX_LINGERS_PER_OWNER, MAX_PCT, MAX_SIZE_STACKS, MAX_SPIRIT_DECAY_TICKS, MAX_SPIRIT_LEVEL,
+    MAX_TEMPO_STACKS, MAX_TRIGGER_TICKS, MAX_WEAPON_GAUGE,
 };
 use crate::registry;
 use crate::rewards::{MAX_BURST_RADIUS_PX, MAX_RANGE_PCT, MAX_RUNE_HASTE_PCT};
@@ -1364,6 +1365,84 @@ pub(super) fn check_reaction_poise(issue: &mut impl FnMut(String, String), at: &
     );
 }
 
+/// A `crescendo`'s four per-press numbers: at least one is named, each within its own range.
+pub(super) fn check_crescendo(issue: &mut impl FnMut(String, String), at: &str, c: &Crescendo) {
+    if c.burst_pct == 0 && c.aura_pct == 0 && c.stagger_pct == 0 && c.hit_stop_ticks == 0 {
+        issue(
+            at.to_string(),
+            "names at least one of burst_pct, aura_pct, stagger_pct and hit_stop_ticks".into(),
+        );
+    }
+    check_range(issue, at, "burst_pct", c.burst_pct, (0, MAX_RANGE_PCT));
+    check_range(issue, at, "aura_pct", c.aura_pct, (0, MAX_PCT));
+    check_range(issue, at, "stagger_pct", c.stagger_pct, (0, MAX_PCT));
+    check_range(
+        issue,
+        at,
+        "hit_stop_ticks",
+        c.hit_stop_ticks,
+        (0, MAX_HIT_STOP_TICKS),
+    );
+}
+
+/// Whether a `smash_linger` entry rides a smash step: a path ending in `smash` or the group
+/// `smashes`.
+pub(crate) fn is_smash_step(step: &StepRef) -> bool {
+    match step {
+        StepRef::Path(p) => p.last() == Some(&Press::Smash),
+        StepRef::Group(g) => matches!(g, super::StepGroup::Smashes),
+    }
+}
+
+/// A `smash_linger`'s steps and numbers: 1 to `MAX_LINGERS_PER_OWNER` entries holding that many
+/// members in all, each a smash step of legal length and listed once, then the three numbers.
+pub(super) fn check_smash_linger(
+    issue: &mut impl FnMut(String, String),
+    at: &str,
+    l: &SmashLinger,
+) {
+    if l.steps.is_empty() || l.steps.len() > MAX_LINGERS_PER_OWNER {
+        issue(
+            format!("{at}.steps"),
+            format!(
+                "1 to {MAX_LINGERS_PER_OWNER} steps (found {})",
+                l.steps.len()
+            ),
+        );
+    } else {
+        let members: usize = l.steps.iter().map(|s| s.members().len()).sum();
+        if members > MAX_LINGERS_PER_OWNER {
+            issue(
+                format!("{at}.steps"),
+                format!(
+                    "at most {MAX_LINGERS_PER_OWNER} steps in all, a group counted by its members (found {members})"
+                ),
+            );
+        }
+    }
+    let mut listed: Vec<Vec<Press>> = Vec::new();
+    for (i, step) in l.steps.iter().enumerate().take(MAX_LINGERS_PER_OWNER) {
+        let entry = format!("{at}.steps[{i}]");
+        check_step_len_at(issue, &entry, step);
+        if !is_smash_step(step) {
+            issue(entry.clone(), "a smash_linger rides smash steps".into());
+        }
+        if claims(&mut listed, step) {
+            issue(entry, "the step is already listed".into());
+        }
+    }
+    let most = u32::from(MAX_LINGER_TICKS);
+    check_range(issue, at, "ticks", l.ticks, (1, most));
+    check_range(
+        issue,
+        at,
+        "rate_ticks",
+        l.rate_ticks,
+        (1, l.ticks.clamp(1, most)),
+    );
+    check_range(issue, at, "damage_pct", l.damage_pct, (1, MAX_PCT));
+}
+
 /// A smash damage percent's `pct`.
 pub(super) fn check_smash_damage(issue: &mut impl FnMut(String, String), at: &str, pct: u32) {
     check_range(issue, at, "pct", pct, (1, MAX_PCT));
@@ -1463,6 +1542,8 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
         let mut aura_here = [false; AuraClass::ALL.len()];
         let mut reaction_stagger_here = false;
         let mut reaction_poise_here = false;
+        let mut crescendo_here = false;
+        let mut linger_here = false;
         let mut gauge_here = false;
         let mut segment_here = false;
         let mut ride_here = false;
@@ -2034,6 +2115,24 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                     }
                     reaction_poise_here = true;
                 }
+                StyleKind::Crescendo(_) => {
+                    if crescendo_here {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the level already names a crescendo".into(),
+                        );
+                    }
+                    crescendo_here = true;
+                }
+                StyleKind::SmashLinger(_) => {
+                    if linger_here {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the level already names a smash_linger".into(),
+                        );
+                    }
+                    linger_here = true;
+                }
                 StyleKind::Cull(c) => {
                     if cull_here {
                         issue(
@@ -2211,11 +2310,13 @@ pub enum DormantName {
     AuraCooldownPct,
     ReactionStaggerPct,
     ReactionPoise,
+    Crescendo,
+    SmashLinger,
 }
 
 impl DormantName {
     /// Every name, in the order of `tag`.
-    pub const ALL: [DormantName; 41] = [
+    pub const ALL: [DormantName; 43] = [
         DormantName::StatusApply,
         DormantName::StatusTune,
         DormantName::Beat,
@@ -2257,6 +2358,8 @@ impl DormantName {
         DormantName::AuraCooldownPct,
         DormantName::ReactionStaggerPct,
         DormantName::ReactionPoise,
+        DormantName::Crescendo,
+        DormantName::SmashLinger,
     ];
 
     /// The name as a guard test lists it: the kind, then `.` and the effect or field.
@@ -2303,6 +2406,8 @@ impl DormantName {
             DormantName::AuraCooldownPct => "aura_cooldown_pct",
             DormantName::ReactionStaggerPct => "reaction_stagger_pct",
             DormantName::ReactionPoise => "reaction_poise",
+            DormantName::Crescendo => "crescendo",
+            DormantName::SmashLinger => "smash_linger",
         }
     }
 
@@ -2360,6 +2465,8 @@ impl DormantName {
             DormantName::AuraCooldownPct => false,
             DormantName::ReactionStaggerPct => false,
             DormantName::ReactionPoise => false,
+            DormantName::Crescendo => false,
+            DormantName::SmashLinger => false,
         }
     }
 
@@ -2407,6 +2514,8 @@ impl DormantName {
             DormantName::AuraCooldownPct => "the kind aura_cooldown_pct is not built yet",
             DormantName::ReactionStaggerPct => "the kind reaction_stagger_pct is not built yet",
             DormantName::ReactionPoise => "the kind reaction_poise is not built yet",
+            DormantName::Crescendo => "the kind crescendo is not built yet",
+            DormantName::SmashLinger => "the kind smash_linger is not built yet",
         }
     }
 
@@ -2521,6 +2630,12 @@ impl DormantName {
             }
             StyleKind::ReactionStaggerPct { .. } => {
                 found.push((DormantName::ReactionStaggerPct, String::new()));
+            }
+            StyleKind::Crescendo(_) => {
+                found.push((DormantName::Crescendo, String::new()));
+            }
+            StyleKind::SmashLinger(_) => {
+                found.push((DormantName::SmashLinger, String::new()));
             }
             StyleKind::ReactionPoise { .. } => {
                 found.push((DormantName::ReactionPoise, String::new()));

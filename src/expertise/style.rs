@@ -199,6 +199,9 @@ pub(crate) fn weapon_with_style(base: &Weapon, style: &Style, taken: usize) -> W
                 | StyleKind::ReactionPct { .. }
                 | StyleKind::AuraCooldownPct { .. }
                 | StyleKind::ReactionStaggerPct { .. }
+                // Nor the Starfall kinds: grants beside the weapon (`World::starfall_of`).
+                | StyleKind::Crescendo(_)
+                | StyleKind::SmashLinger(_)
                 | StyleKind::ReactionPoise { .. } => {}
                 // Nor does the orb-breaking kind change a step: `World::repeat_break_of`; nor the
                 // repeats' poise: `World::repeat_poise_of`.

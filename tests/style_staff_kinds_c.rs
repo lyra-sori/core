@@ -14,9 +14,6 @@ use stella_rain_core::validate::Error;
 use stella_rain_core::version::Versions;
 
 const K0: &str = "$.weapons[0].styles[0].kinds";
-const U1: &str = "$.weapons[0].styles[0].upgrade_1[0].kinds";
-const U2: &str = "$.weapons[0].styles[0].upgrade_2[0].kinds";
-const CAP: &str = "$.weapons[0].styles[0].capstone[0].kinds";
 
 const NEW_TAGS: [&str; 2] = ["crescendo", "smash_linger"];
 
@@ -284,7 +281,7 @@ fn the_bundled_pack_serialises_without_the_new_names() {
 #[test]
 fn the_schema_names_the_bounds() {
     let e = expertise_schema();
-    let c = &e["$defs"]["Crescendo"];
+    let c = &variant(&e, "StyleKind", "crescendo");
     let min = |v: &Value, key: &str| v["properties"][key].get("minimum").cloned();
     assert_eq!(
         bound(c, "burst_pct", "maximum"),
@@ -300,7 +297,7 @@ fn the_schema_names_the_bounds() {
     for key in ["burst_pct", "aura_pct", "stagger_pct", "hit_stop_ticks"] {
         assert!(min(c, key).is_none_or(|m| m == 0), "{key}: {c}");
     }
-    let s = &e["$defs"]["SmashLinger"];
+    let s = &variant(&e, "StyleKind", "smash_linger");
     assert_eq!(bound(s, "ticks", "minimum"), 1, "{s}");
     assert_eq!(
         bound(s, "ticks", "maximum"),
@@ -663,9 +660,8 @@ fn the_pack_check_reads_the_kinds_as_kinds_that_change_no_step() {
 
 #[test]
 fn a_linger_step_must_reach_the_base_tree() {
-    // The Hammer's tree is two presses deep at most along `["main", "main", "main", "main"]`?
-    // A path of presses the tree lacks is refused at its entry.
-    let lacking = json!(["alt", "alt", "alt", "alt", "alt", "smash"]);
+    // A path of presses the tree lacks (a smash ends a combo) is refused at its entry.
+    let lacking = json!(["smash", "smash", "smash", "smash", "smash", "smash"]);
     let pack = hammer_pack([
         vec![linger_at(json!([AAAAB, lacking]))],
         vec![],

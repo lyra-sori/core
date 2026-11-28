@@ -15,7 +15,7 @@ use crate::event::Press;
 use crate::fixed::Fx;
 use crate::id::ContentId;
 use crate::limits::{
-    MAX_COUNTER_WINDOW_TICKS, MAX_ENCORE_TICKS, MAX_GAUGE_DAMAGE_PCT, MAX_PCT,
+    MAX_COUNTER_WINDOW_TICKS, MAX_ENCORE_TICKS, MAX_GAUGE_DAMAGE_PCT, MAX_LINGER_TICKS, MAX_PCT,
     MAX_SPIRIT_DECAY_TICKS, MAX_SPIRIT_LEVEL, MAX_TEMPO_STACKS, MAX_TRIGGER_TICKS,
     MAX_WEAPON_GAUGE,
 };
@@ -503,6 +503,63 @@ pub enum StyleKind {
         #[schemars(range(min = 1, max = crate::validate::limits::MAX_POISE_DAMAGE))]
         damage: u32,
     },
+    /// The Staff's crescendo: each A press before the B makes the smash's burst wider, its
+    /// element's aura longer, its stagger bigger and its hit stop heavier. The presses are counted
+    /// from the combo path (held to `MAX_COUNTED_PRESSES`) and every number is per press. At
+    /// least one of the four is named. May be named at every level of a path (a level only
+    /// once); a later naming replaces the earlier wholesale. Dormant until its rule ships.
+    /// `sim_version` 2 only.
+    Crescendo(Crescendo),
+    /// The listed smash steps leave a lingering area on the ground (the stars a smash leaves):
+    /// at most `MAX_LINGERS_PER_OWNER` steps in all, a group counted by its members. May be named
+    /// at every level of a path (a level only once); a later naming replaces the earlier
+    /// wholesale. Dormant until its rule ships. `sim_version` 2 only.
+    SmashLinger(SmashLinger),
+}
+
+/// A `crescendo`'s per-press numbers, each bounded by the validator and clamped again when the
+/// world is built (ADR-SVC-1). Every field is per A press: the rule counts the presses (held to
+/// `MAX_COUNTED_PRESSES`) and holds each sum to the field's own cap. An unnamed field is 0 and
+/// absent from the JSON.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Crescendo {
+    /// Percent wider the burst grows per press: 0 to `MAX_RANGE_PCT`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[schemars(range(max = MAX_RANGE_PCT))]
+    pub burst_pct: u32,
+    /// Percent more aura time per press: 0 to `MAX_PCT`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[schemars(range(max = MAX_PCT))]
+    pub aura_pct: u32,
+    /// Percent more stagger per press: 0 to `MAX_PCT`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[schemars(range(max = MAX_PCT))]
+    pub stagger_pct: u32,
+    /// Ticks of hit stop per press: 0 to `MAX_HIT_STOP_TICKS`. Presentation only: no simulation
+    /// outcome reads it, the view surfaces it for the frontend.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[schemars(range(max = super::MAX_HIT_STOP_TICKS))]
+    pub hit_stop_ticks: u32,
+}
+
+/// A `smash_linger`'s steps and numbers, each bounded by the validator and clamped again when the
+/// world is built (ADR-SVC-1).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SmashLinger {
+    /// The smash steps that leave an area: at most `MAX_LINGERS_PER_OWNER` steps in all, a group
+    /// counted by its members; each a smash step, none listed twice.
+    pub steps: Vec<StepRef>,
+    /// How many ticks an area lasts: 1 to `MAX_LINGER_TICKS`.
+    #[schemars(range(min = 1, max = MAX_LINGER_TICKS))]
+    pub ticks: u32,
+    /// Ticks between pulses: 1 to `ticks`.
+    #[schemars(range(min = 1, max = MAX_LINGER_TICKS))]
+    pub rate_ticks: u32,
+    /// Percent of the swing's damage one pulse deals: 1 to `MAX_PCT`.
+    #[schemars(range(min = 1, max = MAX_PCT))]
+    pub damage_pct: u32,
 }
 
 /// A `reaction_force`'s selector and conditions, each bounded by the validator and clamped again
@@ -1167,11 +1224,13 @@ pub enum StyleKindName {
     AuraCooldownPct,
     ReactionStaggerPct,
     ReactionPoise,
+    Crescendo,
+    SmashLinger,
 }
 
 impl StyleKindName {
     /// Every kind, in `StyleKind`'s declaration order (a test keeps it equal to the schema's).
-    pub const ALL: [Self; 39] = [
+    pub const ALL: [Self; 41] = [
         Self::ReplaceStep,
         Self::SmashEffect,
         Self::Repeat,
@@ -1211,6 +1270,8 @@ impl StyleKindName {
         Self::AuraCooldownPct,
         Self::ReactionStaggerPct,
         Self::ReactionPoise,
+        Self::Crescendo,
+        Self::SmashLinger,
     ];
 
     /// The kind's `type` tag in the JSON.
@@ -1255,6 +1316,8 @@ impl StyleKindName {
             Self::AuraCooldownPct => "aura_cooldown_pct",
             Self::ReactionStaggerPct => "reaction_stagger_pct",
             Self::ReactionPoise => "reaction_poise",
+            Self::Crescendo => "crescendo",
+            Self::SmashLinger => "smash_linger",
         }
     }
 }
@@ -1302,6 +1365,8 @@ impl StyleKind {
             Self::AuraCooldownPct { .. } => StyleKindName::AuraCooldownPct,
             Self::ReactionStaggerPct { .. } => StyleKindName::ReactionStaggerPct,
             Self::ReactionPoise { .. } => StyleKindName::ReactionPoise,
+            Self::Crescendo(_) => StyleKindName::Crescendo,
+            Self::SmashLinger(_) => StyleKindName::SmashLinger,
         }
     }
 }

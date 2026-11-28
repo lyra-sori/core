@@ -275,6 +275,9 @@ fn every_other_kind_changes_nothing() {
         "aura_cooldown_pct",
         "reaction_stagger_pct",
         "reaction_poise",
+        // The Starfall kinds have a fold of their own (`staff_kinds_c_tests`): not samples here.
+        "crescendo",
+        "smash_linger",
     ];
     let want: Vec<&str> = crate::expertise::StyleKindName::ALL
         .iter()
