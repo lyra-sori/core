@@ -624,6 +624,24 @@ pub enum StyleKindView {
     ReactionStaggerPct { pct: u32 },
     /// A reaction deals `damage` poise to a regular enemy.
     ReactionPoise { damage: u32 },
+    /// The Staff's crescendo: the per-press numbers (a field of 0 prints nothing).
+    Crescendo {
+        #[serde(default, skip_serializing_if = "view_is_zero")]
+        burst_pct: u32,
+        #[serde(default, skip_serializing_if = "view_is_zero")]
+        aura_pct: u32,
+        #[serde(default, skip_serializing_if = "view_is_zero")]
+        stagger_pct: u32,
+        #[serde(default, skip_serializing_if = "view_is_zero")]
+        hit_stop_ticks: u32,
+    },
+    /// The listed smash steps leave a lingering area.
+    SmashLinger {
+        steps: Vec<crate::expertise::StepRef>,
+        ticks: u32,
+        rate_ticks: u32,
+        damage_pct: u32,
+    },
     /// Each hit of the step fires a ready on-hit rune only at `proc_pct` percent.
     ProcFactor {
         step: crate::expertise::StepRef,

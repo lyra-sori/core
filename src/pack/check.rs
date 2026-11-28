@@ -792,6 +792,20 @@ pub(super) fn check_style_grants(
                         | StyleKind::AuraCooldownPct { .. }
                         | StyleKind::ReactionStaggerPct { .. }
                         | StyleKind::ReactionPoise { .. } => continue,
+                        // Nor does the crescendo.
+                        StyleKind::Crescendo(_) => continue,
+                        // Each step a smash_linger lists must reach a step of the tree.
+                        StyleKind::SmashLinger(l) => {
+                            for (i, step) in l.steps.iter().enumerate() {
+                                if step.members_in(&tree.combo).is_empty() {
+                                    issues.push(validate::Issue {
+                                        path: format!("{at}.steps[{i}]"),
+                                        message: "no such step in the weapon's base tree".into(),
+                                    });
+                                }
+                            }
+                            continue;
+                        }
                         // Each step an element_of selects must reach a step of the tree.
                         StyleKind::ElementOf(e) => {
                             if let Some(step) = &e.steps {

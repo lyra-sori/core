@@ -110,6 +110,9 @@ pub const MAX_STEP_REPEATS: usize = 4;
 /// The most presses a spirit's `extra_presses` adds to the combo's count (a tuning placeholder:
 /// the five of the base, the spirit's and an encore's, with room).
 pub const MAX_COUNTED_PRESSES: u32 = 16;
+/// The most ticks of hit stop one `crescendo` press adds, and the most its held total reaches (a
+/// tuning placeholder: a presentation bound, half a second at 60 ticks a second).
+pub const MAX_HIT_STOP_TICKS: u32 = 30;
 /// The most entries one spirit `smash_repeat` effect names (a tuning placeholder).
 pub const MAX_SMASH_REPEATS: usize = 4;
 /// The most steps one spirit `rune_surge` effect lists (a tuning placeholder).
@@ -148,6 +151,7 @@ mod types;
 
 pub use check::validate;
 pub use kind_checks::DormantName;
+pub(crate) use kind_checks::is_smash_step;
 pub(crate) use style::{
     grant_step, sooner_step, step_mut, style_levels, weapon_attacks, weapon_with_style,
 };
@@ -159,13 +163,14 @@ mod step_names_tests;
 pub(crate) use style::{sooner_at, step_ref};
 pub use types::{
     Accent, AccentCounts, AccentEffect, AreaBonus, AuraClass, Beat, BeatEffect, Breaker,
-    BreakerEffect, BurstEffect, ComboTempo, CounterBonus, CounterEffect, Cull, CullEffect,
-    CullThreshold, Drag, DragEffect, DragForm, ElementOf, ElementSource, Encore, ExpertiseEffect,
-    ExpertiseFile, ExpertiseOption, Gauge, GaugeSpend, GiantTrigger, KnockdownSteps, MarkCap,
-    MarkEffect, MarkSpread, ReactionForce, RepeatElement, RideBonus, SecondHit, SegmentBurst,
-    SegmentEffect, SetStat, SmashRepeat, Spirit, SpiritEffect, StatusApply, StatusApplyOn,
-    StatusTune, StepGrant, StepGroup, StepRef, StoredFinisher, Style, StyleKind, StyleKindName,
-    TempoEffect, TriggerEffect, TriggerStart, WeaponExpertise,
+    BreakerEffect, BurstEffect, ComboTempo, CounterBonus, CounterEffect, Crescendo, Cull,
+    CullEffect, CullThreshold, Drag, DragEffect, DragForm, ElementOf, ElementSource, Encore,
+    ExpertiseEffect, ExpertiseFile, ExpertiseOption, Gauge, GaugeSpend, GiantTrigger,
+    KnockdownSteps, MarkCap, MarkEffect, MarkSpread, ReactionForce, RepeatElement, RideBonus,
+    SecondHit, SegmentBurst, SegmentEffect, SetStat, SmashLinger, SmashRepeat, Spirit,
+    SpiritEffect, StatusApply, StatusApplyOn, StatusTune, StepGrant, StepGroup, StepRef,
+    StoredFinisher, Style, StyleKind, StyleKindName, TempoEffect, TriggerEffect, TriggerStart,
+    WeaponExpertise,
 };
 
 /// Expertise content that passed validation, and the SHA-256 of the bytes it came from.
