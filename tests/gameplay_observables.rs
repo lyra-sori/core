@@ -24,6 +24,7 @@ use stella_rain_core::engine::Engine;
 use stella_rain_core::input::Input;
 use stella_rain_core::replay::Replay;
 use stella_rain_core::run_replay::RunReplay;
+use stella_rain_core::statuses::{BUILTIN_IDS, Statuses};
 use stella_rain_core::validate::parse_and_validate;
 
 use crate::common::run_steps::{self, RunSteps, Step};
@@ -334,11 +335,36 @@ fn feed(sha: &mut Sha256, value: &impl Debug) {
 
 /// What one tick adds to the digest.
 fn observe_tick(sha: &mut Sha256, engine: &Engine, snapshot: bool) {
+    observe_tick_with(sha, engine, snapshot, false);
+}
+
+/// The ID of every content row of the bundled statuses table: what `strip_content` removes.
+fn content_row_ids() -> Vec<String> {
+    Statuses::bundled()
+        .rows()
+        .iter()
+        .map(|r| r.id.as_str().to_owned())
+        .filter(|id| !BUILTIN_IDS.contains(&id.as_str()))
+        .collect()
+}
+
+/// `observe_tick`; with `strip_content` the snapshot is digested without the content rows of the
+/// statuses table in each entity's `statuses`, as it read before they were shown.
+fn observe_tick_with(sha: &mut Sha256, engine: &Engine, snapshot: bool, strip_content: bool) {
     sha.update(engine.tick().to_le_bytes());
     feed(sha, &engine.events());
     feed(sha, &engine.outcome());
     if snapshot {
-        feed(sha, &engine.snapshot());
+        let mut view = engine.snapshot();
+        if strip_content {
+            let ids = content_row_ids();
+            for entity in &mut view.entities {
+                entity
+                    .statuses
+                    .retain(|s| !ids.iter().any(|id| id == s.id.as_str()));
+            }
+        }
+        feed(sha, &view);
     }
 }
 
@@ -453,6 +479,10 @@ fn stage_digest(case: &Path) -> String {
 }
 
 fn run_digest(case: &Path) -> String {
+    run_digest_with(case, false)
+}
+
+fn run_digest_with(case: &Path, strip_content: bool) -> String {
     let name = case.file_name().unwrap().to_string_lossy().into_owned();
     let bytes = std::fs::read(case.join("run.replay")).expect("run.replay");
     let recorded = RunReplay::from_bytes(&bytes).expect("the run replay parses");
@@ -467,10 +497,11 @@ fn run_digest(case: &Path) -> String {
         }
         run_steps::apply(&mut engine, step);
         if matches!(step, Step::Tick(_)) {
-            observe_tick(
+            observe_tick_with(
                 &mut sha,
                 &engine,
                 sampled(engine.tick(), engine.tick() == played),
+                strip_content,
             );
         }
     }
@@ -640,4 +671,13 @@ fn the_removed_offer_field_is_restored_for_the_digest() {
     let open = "ProgressView { level: 1, spent: [], offer: Some(OfferView { kind: Star }) }";
     assert_eq!(restore_removed_fields(open), open);
     assert_eq!(restore_removed_fields("no view here"), "no view here");
+}
+
+/// The Scythe's Contagion digest moved only because the snapshot now shows the content rows of
+/// the statuses table: digested without them, the case reads as it did before (`301199e7121d1fb3`).
+#[test]
+fn the_scythe_contagion_digest_moved_only_by_the_content_rows_shown() {
+    let case = current_dir().join("runs/scythe_contagion");
+    assert_eq!(run_digest_with(&case, true), "301199e7121d1fb3");
+    assert_ne!(run_digest_with(&case, false), "301199e7121d1fb3");
 }
