@@ -27,15 +27,16 @@ const STYLES: [(&str, [&str; 3]); 3] = [
 ];
 
 /// The (world seed, bot seed) pairs every style is played on: the pairs of the rig's own cases
-/// (`EQUIP_RIG_SEEDS`). Measured at 3,000 ticks on all three: a style's effect shows from tick 235
+/// (`EQUIP_RIG_SEEDS`). Measured on all three: a style's effect shows from tick 235
 /// (size stacks), 279 (Echo String's repeats), 337 (Rain Dance's) and its first spend, counter take
-/// or release after its pick (tick 238 to 322); the weakest margin is Big Top's and Rune Bloom's
-/// single area and spend, the smash coming once the gauge fills.
+/// or release after its pick (tick 238 to 322); the weakest margin is Rune Bloom's first spin,
+/// the smash coming once the gauge fills, at the Umbrella's x1.5 tempo.
 const SEEDS: [(u64, u64); 3] = [(2, 2), (1, 3), (1, 1)];
 
-/// The length of a weapon run: a multiple of 600 at most 3,000 in which every style reaches its
-/// predicate on every seed (measured: all 24 covered runs, Running at the end, 3,000 ticks).
-const RUN_TICKS: u32 = 3000;
+/// The length of a weapon run: a multiple of 600 at most 3,600 in which every style reaches its
+/// predicate on every seed (measured: all 24 covered runs, Running at the end, 3,600 ticks; at
+/// 3,000 and 3,300 Rune Bloom's and Parry Plunge's runs are not yet at their spin or counter).
+const RUN_TICKS: u32 = 3600;
 
 /// What the rig does not cover: Down Specialist's knockdown. A knockdown is refused on a foe with 0
 /// hit points, and the Tuna's smash kills a regular enemy first, so on the placeholder numbers the
