@@ -409,12 +409,12 @@ mod tests {
 
     // --- Rune Bloom's spin --------------------------------------------------------------------
 
-    fn umbrella_setup(world: u64) -> RunSetup {
+    fn umbrella_setup(world: u64, rune: &str) -> RunSetup {
         RunSetup {
             seed: world,
             weapon: "giant_umbrella".into(),
             unlocked_styles: Some(vec!["rune_bloom".into()]),
-            starting_rune: Some("explosion".into()),
+            starting_rune: Some(rune.into()),
             ..time_limit_setup()
         }
     }
@@ -437,10 +437,21 @@ mod tests {
     fn umbrella_run(
         bound: u32,
         drive: impl Fn(&Engine, u32) -> Input,
+        check: impl FnMut(&Engine, u32) -> bool,
+    ) -> RunRecorder {
+        umbrella_run_with("explosion", bound, drive, check)
+    }
+
+    /// `umbrella_run` with another starting rune (Thunder: the explosion is never held).
+    fn umbrella_run_with(
+        rune: &str,
+        bound: u32,
+        drive: impl Fn(&Engine, u32) -> Input,
         mut check: impl FnMut(&Engine, u32) -> bool,
     ) -> RunRecorder {
         let bot = PartyBot::building(1);
-        let mut rec = RunRecorder::start_with(&umbrella_setup(2), RunContent::bundled()).unwrap();
+        let mut rec =
+            RunRecorder::start_with(&umbrella_setup(2, rune), RunContent::bundled()).unwrap();
         loop {
             let t = rec.engine().tick();
             assert!(t < bound, "no stop by tick {bound}");
@@ -573,5 +584,90 @@ mod tests {
         let inside = beyond - blast;
         assert!(survivor(me, &[at(inside), at(beyond)], reach, blast));
         assert!(!survivor(me, &[at(inside - 1), at(beyond)], reach, blast));
+    }
+
+    #[test]
+    fn without_the_explosion_it_holds_the_spin_all_the_same() {
+        // Thunder is the starting rune and the explosion is never held. A tick with the gauge
+        // full, a survivor, another rune on cooldown, and the shared bot pressing smash: the
+        // spin waits for the explosion's cooldown, which a missing explosion never has.
+        let mut seen = None;
+        umbrella_run_with("thunder", 6_000, never_spins, |e, t| {
+            let cooling_other = e.snapshot().players[0]
+                .runes
+                .iter()
+                .any(|v| v.cooldown_left > 0);
+            if gauge_full(e)
+                && explosion_cooldown(e).is_none()
+                && cooling_other
+                && spin_has_a_survivor(e)
+                && run_base(e, t).smash
+            {
+                let (got, want) = (rune_bloom_input(e, t), run_base(e, t));
+                assert!(!got.smash, "{t} {got:?}");
+                assert_eq!(Input { smash: true, ..got }, want, "{t}");
+                seen = Some(t);
+                return true;
+            }
+            false
+        });
+        assert!(seen.is_some());
+    }
+
+    #[test]
+    fn with_no_gauge_it_is_the_shared_bot_even_where_that_presses_smash() {
+        // Before the style's pick the player has no gauge; the explosion is held and ready, so a
+        // gauge read as full would hold the spin where the shared bot presses it.
+        let (mut none, mut smashing) = (0, 0);
+        umbrella_run(6_000, rune_bloom_input, |e, t| {
+            if e.snapshot().players[0].gauge.is_some() {
+                return true;
+            }
+            let base = run_base(e, t);
+            assert_eq!(rune_bloom_input(e, t), base, "{t}");
+            none += 1;
+            smashing += usize::from(base.smash);
+            false
+        });
+        assert!(
+            none > 0 && smashing > 0,
+            "{none} ticks, {smashing} smashing"
+        );
+    }
+
+    #[test]
+    fn a_gauge_is_full_only_with_a_length_that_it_has_reached() {
+        let view = |value, max| GaugeView { value, max };
+        assert!(!gauge_is_full(None));
+        // A gauge of length 0 is never full, whatever it holds.
+        assert!(!gauge_is_full(Some(&view(0, 0))));
+        assert!(!gauge_is_full(Some(&view(5, 0))));
+        assert!(!gauge_is_full(Some(&view(99, 100))));
+        assert!(gauge_is_full(Some(&view(100, 100))));
+        assert!(gauge_is_full(Some(&view(101, 100))));
+    }
+
+    #[test]
+    fn a_survivor_needs_a_foe_inside_the_reach_and_reads_both_axes() {
+        use stella_rain_core::fixed::Fx;
+        let (reach, blast) = spin_and_blast();
+        let at = |d: i64| Point {
+            x: Fx(i32::try_from(d).unwrap()),
+            y: Fx(0),
+        };
+        let up = |d: i64| Point {
+            x: Fx(0),
+            y: Fx(i32::try_from(d).unwrap()),
+        };
+        let me = at(0);
+        let beyond = reach + SURVIVOR_MARGIN + 1;
+        // No foe inside the reach: the one just past it and the one beyond the margin are both
+        // out of the spin's first hit, so nothing opens the explosion.
+        assert!(!survivor(me, &[at(reach + 1), at(beyond)], reach, blast));
+        // The same pair on the y axis: an inside foe and one beyond the margin within the blast.
+        let near = reach - 1;
+        assert!(survivor(me, &[up(near), up(beyond)], reach, blast));
+        // A foe inside on one axis and one beyond on the other, farther than the blast apart.
+        assert!(!survivor(me, &[at(near), up(beyond)], reach, blast));
     }
 }
