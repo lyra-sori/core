@@ -466,6 +466,12 @@ pub enum StyleKind {
     /// `last_smash` source reads the base tree's `element_cycle`.
     /// Dormant until its rule ships. `sim_version` 2 only.
     ElementOf(ElementOf),
+    /// The selected hits set off a reaction: the `steps` (a path of presses or a group) or the
+    /// full-gauge attack, exactly one of the two, optionally only at spirit level `min_spirit` or
+    /// above, or (with `steps`) only after `min_presses` presses. May be named at every level of a
+    /// path (a level only once); a later naming replaces the earlier wholesale. Dormant until its
+    /// rule ships. `sim_version` 2 only.
+    ReactionForce(ReactionForce),
     /// The player's reactions deal `pct` percent more damage (30 is x1.3). 1 to `MAX_PCT`. May
     /// be named at every level of a path (a level only once); a later naming replaces the
     /// earlier. Dormant until its rule ships. `sim_version` 2 only.
@@ -497,6 +503,31 @@ pub enum StyleKind {
         #[schemars(range(min = 1, max = crate::validate::limits::MAX_POISE_DAMAGE))]
         damage: u32,
     },
+}
+
+/// A `reaction_force`'s selector and conditions, each bounded by the validator and clamped again
+/// when the world is built (ADR-SVC-1).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReactionForce {
+    /// The combo steps whose hits set off a reaction (a path of 1 to `MAX_COMBO_DEPTH` presses or
+    /// a group). Exactly one of `steps` and `full_gauge`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steps: Option<StepRef>,
+    /// Whether the full-gauge attack's hits set one off; the key is absent when false. Needs a
+    /// gauge.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub full_gauge: bool,
+    /// Only while the spirit is at this level or above: 1 to `MAX_SPIRIT_LEVEL`. Needs a spirit at
+    /// or before the level.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = MAX_SPIRIT_LEVEL))]
+    pub min_spirit: Option<u32>,
+    /// Only after this many presses of the combo, the presses a path of `MAX_COMBO_DEPTH` holds
+    /// before its last: 1 to `MAX_COMBO_DEPTH` minus 1. Needs `steps`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = crate::validate::limits::MAX_COMBO_DEPTH - 1))]
+    pub min_presses: Option<u32>,
 }
 
 /// The source classes the aura's application cooldown is kept for: a closed list built into
@@ -1131,6 +1162,7 @@ pub enum StyleKindName {
     Ride,
     Drag,
     ElementOf,
+    ReactionForce,
     ReactionPct,
     AuraCooldownPct,
     ReactionStaggerPct,
@@ -1139,7 +1171,7 @@ pub enum StyleKindName {
 
 impl StyleKindName {
     /// Every kind, in `StyleKind`'s declaration order (a test keeps it equal to the schema's).
-    pub const ALL: [Self; 38] = [
+    pub const ALL: [Self; 39] = [
         Self::ReplaceStep,
         Self::SmashEffect,
         Self::Repeat,
@@ -1174,6 +1206,7 @@ impl StyleKindName {
         Self::Ride,
         Self::Drag,
         Self::ElementOf,
+        Self::ReactionForce,
         Self::ReactionPct,
         Self::AuraCooldownPct,
         Self::ReactionStaggerPct,
@@ -1217,6 +1250,7 @@ impl StyleKindName {
             Self::Ride => "ride",
             Self::Drag => "drag",
             Self::ElementOf => "element_of",
+            Self::ReactionForce => "reaction_force",
             Self::ReactionPct => "reaction_pct",
             Self::AuraCooldownPct => "aura_cooldown_pct",
             Self::ReactionStaggerPct => "reaction_stagger_pct",
@@ -1263,6 +1297,7 @@ impl StyleKind {
             Self::Ride(_) => StyleKindName::Ride,
             Self::Drag(_) => StyleKindName::Drag,
             Self::ElementOf(_) => StyleKindName::ElementOf,
+            Self::ReactionForce(_) => StyleKindName::ReactionForce,
             Self::ReactionPct { .. } => StyleKindName::ReactionPct,
             Self::AuraCooldownPct { .. } => StyleKindName::AuraCooldownPct,
             Self::ReactionStaggerPct { .. } => StyleKindName::ReactionStaggerPct,

@@ -918,6 +918,12 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                 steps: e.steps.clone(),
                 full_gauge: e.full_gauge,
             },
+            StyleKind::ReactionForce(f) => StyleKindView::ReactionForce {
+                steps: f.steps.clone(),
+                full_gauge: f.full_gauge,
+                min_spirit: f.min_spirit,
+                min_presses: f.min_presses,
+            },
             StyleKind::ReactionPct { pct } => StyleKindView::ReactionPct { pct: *pct },
             StyleKind::AuraCooldownPct { class, pct } => StyleKindView::AuraCooldownPct {
                 class: *class,

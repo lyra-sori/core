@@ -235,7 +235,8 @@ fn the_bundled_pack_serialises_without_the_new_names() {
 #[test]
 fn the_schema_names_the_bounds() {
     let e = expertise_schema();
-    let g = &e["$defs"]["Gauge"];
+    // The gauge's fields sit inline in the `gauge` kind's entry.
+    let g = &variant(&e, "StyleKind", "gauge");
     assert!(g["properties"].get("per_reaction").is_some(), "{g}");
     assert!(
         g["required"]
@@ -763,7 +764,7 @@ fn the_seven_names_are_dormant_and_listed_once_at_the_end() {
 
 #[test]
 fn a_pack_naming_each_is_refused_at_its_path_alone() {
-    let cases: [(Vec<Value>, &str, &str); 7] = [
+    let cases: [(Vec<Value>, &str, &str); 8] = [
         (
             vec![gauge()],
             ".kinds[0].per_reaction",
@@ -777,7 +778,7 @@ fn a_pack_naming_each_is_refused_at_its_path_alone() {
         (
             vec![
                 gauge_with(0),
-                values_spirit(),
+                plain_spirit(),
                 json!({ "type": "reaction_force",
                 "full_gauge": true, "min_spirit": 3 }),
             ],
@@ -804,6 +805,11 @@ fn a_pack_naming_each_is_refused_at_its_path_alone() {
             ".kinds[0]",
             "the kind reaction_stagger_pct is not built yet",
         ),
+        (
+            vec![poise(20)],
+            ".kinds[0]",
+            "the kind reaction_poise is not built yet",
+        ),
     ];
     for (kinds, tail, message) in cases {
         let pack = hammer_pack([kinds, vec![], vec![], vec![]]);
@@ -813,15 +819,6 @@ fn a_pack_naming_each_is_refused_at_its_path_alone() {
             vec![(format!("{base}{tail}"), message.to_owned())],
         );
     }
-    let pack = hammer_pack([vec![], vec![], vec![], vec![poise(20)]]);
-    let base = format!("$.weapons[{}].styles[0]", hammer_at(&pack));
-    assert_eq!(
-        export_issues(&pack),
-        vec![(
-            format!("{base}.capstone[0].kinds[0]"),
-            "the kind reaction_poise is not built yet".to_owned()
-        )]
-    );
 }
 
 #[test]

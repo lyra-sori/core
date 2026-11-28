@@ -195,6 +195,7 @@ pub(crate) fn weapon_with_style(base: &Weapon, style: &Style, taken: usize) -> W
                 // Nor the element: the grant beside the weapon (`World::element_of`).
                 | StyleKind::ElementOf(_)
                 // Nor the reactions' numbers: the grant beside the weapon (`World::reaction_of`).
+                | StyleKind::ReactionForce(_)
                 | StyleKind::ReactionPct { .. }
                 | StyleKind::AuraCooldownPct { .. }
                 | StyleKind::ReactionStaggerPct { .. }

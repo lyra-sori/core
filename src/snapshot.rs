@@ -601,6 +601,18 @@ pub enum StyleKindView {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         full_gauge: bool,
     },
+    /// The selected hits set off a reaction (`steps` or `full_gauge`, one of the two; the absent
+    /// keys print nothing).
+    ReactionForce {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        steps: Option<crate::expertise::StepRef>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        full_gauge: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min_spirit: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min_presses: Option<u32>,
+    },
     /// The player's reactions deal `pct` percent more.
     ReactionPct { pct: u32 },
     /// The `class` source's application cooldown is `pct` percent of what it would be.
