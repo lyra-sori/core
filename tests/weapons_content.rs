@@ -626,3 +626,173 @@ fn the_hammers_style_attacks_and_rewards_keep_their_speed() {
         );
     }
 }
+
+// --- The Scissors' and the Tuna's tempo ---------------------------------------------------------
+
+/// One player step: name, path in the tree, and every phase's ticks before the move to 1.5 times
+/// and after it. A smash holds four or five phases, so the tables are slices (not `SwordStep`).
+type TempoStep = (
+    &'static str,
+    &'static [&'static str],
+    &'static [u64],
+    &'static [u64],
+);
+
+/// The giant scissors' 13 player steps (the A chain, the six smashes, the dash main and smash).
+const SCISSORS_STEPS: [TempoStep; 13] = [
+    ("A", &["combo", "main"], &[8, 5, 14], &[12, 8, 21]),
+    ("AA", &["combo", "main", "main"], &[8, 5, 15], &[12, 8, 23]),
+    (
+        "AAA",
+        &["combo", "main", "main", "main"],
+        &[9, 5, 16],
+        &[14, 8, 24],
+    ),
+    (
+        "AAAA",
+        &["combo", "main", "main", "main", "main"],
+        &[10, 5, 18],
+        &[15, 8, 27],
+    ),
+    (
+        "AAAAA",
+        &["combo", "main", "main", "main", "main", "main"],
+        &[12, 6, 22],
+        &[18, 9, 33],
+    ),
+    ("B", &["combo", "smash"], &[12, 4, 3, 20], &[18, 6, 5, 30]),
+    (
+        "AB",
+        &["combo", "main", "smash"],
+        &[13, 4, 3, 22],
+        &[20, 6, 5, 33],
+    ),
+    (
+        "AAB",
+        &["combo", "main", "main", "smash"],
+        &[14, 4, 3, 24],
+        &[21, 6, 5, 36],
+    ),
+    (
+        "AAAB",
+        &["combo", "main", "main", "main", "smash"],
+        &[15, 4, 3, 26],
+        &[23, 6, 5, 39],
+    ),
+    (
+        "AAAAB",
+        &["combo", "main", "main", "main", "main", "smash"],
+        &[16, 5, 3, 28],
+        &[24, 8, 5, 42],
+    ),
+    (
+        "AAAAAB",
+        &["combo", "main", "main", "main", "main", "main", "smash"],
+        &[18, 5, 3, 32],
+        &[27, 8, 5, 48],
+    ),
+    ("dash main", &["dash", "main"], &[4, 5, 12], &[6, 8, 18]),
+    ("dash smash", &["dash", "smash"], &[8, 4, 16], &[12, 6, 24]),
+];
+
+/// The giant tuna's 13 player steps.
+const TUNA_STEPS: [TempoStep; 13] = [
+    ("A", &["combo", "main"], &[6, 4, 10], &[9, 6, 15]),
+    ("AA", &["combo", "main", "main"], &[6, 4, 12], &[9, 6, 18]),
+    (
+        "AAA",
+        &["combo", "main", "main", "main"],
+        &[8, 5, 14],
+        &[12, 8, 21],
+    ),
+    (
+        "AAAA",
+        &["combo", "main", "main", "main", "main"],
+        &[8, 5, 14],
+        &[12, 8, 21],
+    ),
+    (
+        "AAAAA",
+        &["combo", "main", "main", "main", "main", "main"],
+        &[10, 6, 18],
+        &[15, 9, 27],
+    ),
+    (
+        "B",
+        &["combo", "smash"],
+        &[10, 3, 3, 3, 16],
+        &[15, 5, 5, 5, 24],
+    ),
+    (
+        "AB",
+        &["combo", "main", "smash"],
+        &[11, 3, 3, 3, 18],
+        &[17, 5, 5, 5, 27],
+    ),
+    (
+        "AAB",
+        &["combo", "main", "main", "smash"],
+        &[12, 3, 3, 3, 20],
+        &[18, 5, 5, 5, 30],
+    ),
+    (
+        "AAAB",
+        &["combo", "main", "main", "main", "smash"],
+        &[13, 3, 3, 3, 22],
+        &[20, 5, 5, 5, 33],
+    ),
+    (
+        "AAAAB",
+        &["combo", "main", "main", "main", "main", "smash"],
+        &[14, 3, 3, 3, 24],
+        &[21, 5, 5, 5, 36],
+    ),
+    (
+        "AAAAAB",
+        &["combo", "main", "main", "main", "main", "main", "smash"],
+        &[16, 3, 3, 3, 28],
+        &[24, 5, 5, 5, 42],
+    ),
+    ("dash main", &["dash", "main"], &[4, 5, 12], &[6, 8, 18]),
+    ("dash smash", &["dash", "smash"], &[6, 6, 16], &[9, 9, 24]),
+];
+
+/// The base tree of the bundled weapon `id`.
+fn weapon_tree(id: &str) -> Value {
+    bundled_file()["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["id"] == id)
+        .unwrap_or_else(|| panic!("weapon {id}"))["trees"][0]["weapon"]
+        .clone()
+}
+
+/// The attack of the step at `path` of `tree` (as `hammer_step`).
+fn tree_step(tree: &Value, path: &[&str]) -> Value {
+    let mut at = &tree[path[0]];
+    for (i, key) in path[1..].iter().enumerate() {
+        if i > 0 {
+            at = &at["next"];
+        }
+        at = &at[*key];
+    }
+    at["attack"].clone()
+}
+
+const TEMPO_WEAPONS: [(&str, &[TempoStep; 13]); 2] = [
+    ("giant_scissors", &SCISSORS_STEPS),
+    ("giant_tuna", &TUNA_STEPS),
+];
+
+#[test]
+fn the_scissors_and_tuna_steps_are_the_old_ticks() {
+    for (id, steps) in TEMPO_WEAPONS {
+        let tree = weapon_tree(id);
+        for (name, path, before, _) in steps {
+            let step = tree_step(&tree, path);
+            assert!(step.get("preset").is_none(), "{id} {name} names a preset");
+            assert_eq!(all_ticks(&step), *before, "{id} {name}");
+        }
+    }
+}
