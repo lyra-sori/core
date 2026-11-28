@@ -298,3 +298,220 @@ fn the_status_row_gate_is_per_weapon() {
     }
     assert_eq!(sword.tuning.harvest_heal_pct, 1);
 }
+
+// ---- The reaper form, as Death Trance names it ----
+
+/// Death Trance with `taken` upgrades, the form running `state` ticks when it is `Some`.
+fn form_rig(taken: usize, foes: &[u32], state: Option<u16>) -> Rig {
+    let mut r = harvest_tests::arena(&bundled("death_trance"), 1, foes, 5);
+    places(&mut r, taken);
+    if let Some(t) = state {
+        st(&mut r.e).players[ME].combat.giant_trigger = t;
+    }
+    r
+}
+
+/// Whether the first normal step hits a foe `d` px ahead, the form running when `state`.
+fn step_hits(d: i32, state: bool) -> bool {
+    let mut r = rig(&bundled("death_trance"), 1);
+    r.at = vec![d];
+    if state {
+        st(&mut r.e).players[ME].combat.giant_trigger = 600;
+    }
+    r.tick(press(false));
+    r.idle(60);
+    r.dealt > 0
+}
+
+/// The farthest foe (px ahead) the first step reaches, to the pixel.
+fn step_reach(state: bool) -> i32 {
+    let (mut lo, mut hi) = (40, 600);
+    assert!(step_hits(lo, state) && !step_hits(hi, state));
+    while hi - lo > 1 {
+        let mid = (lo + hi) / 2;
+        if step_hits(mid, state) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
+/// The rig plays the Sword's first step: its arc's radius plus forward offset, in px.
+fn rig_step_reach_px() -> i32 {
+    let w = pack_file()["weapons"]["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["id"] == "giant_sword")
+        .unwrap()
+        .clone();
+    let phase = &w["trees"][0]["weapon"]["combo"]["main"]["attack"]["inline"][1]["hit_box"];
+    let (r, o) = (
+        phase["radius"].as_i64().unwrap(),
+        phase["offset"]["forward"].as_i64().unwrap(),
+    );
+    i32::try_from((r + o) / 256).unwrap()
+}
+
+/// A hit of `damage` on player `i`, as the hit pass reports it: the hit points it took.
+fn hurt(r: &mut Rig, i: u8, damage: u32) -> u32 {
+    use crate::sim::{Blame, Culprit, Shot, hurt_player};
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let before = state.players[slot(i)].hp;
+    let shot = Shot {
+        at: state.players[slot(i)].at,
+        owner: EntityId(99),
+        friendly: false,
+        damage,
+        damage_type: None,
+        breaks_charge: false,
+        smash: None,
+        combo: false,
+        rune: None,
+        chain: false,
+        dot: false,
+    };
+    let by = Blame {
+        kind: crate::event::HitKind::Attack,
+        by: Culprit::Run(crate::sim::world::AttackIndex(0)),
+    };
+    let mut events = Vec::new();
+    hurt_player(world, state, slot(i), shot, by, &mut events);
+    let after = state.players[slot(i)].hp;
+    for e in events {
+        r.log.push((r.ticks, e));
+    }
+    before - after
+}
+
+fn rally_of(r: &mut Rig, i: u8) -> (u32, u16) {
+    let c = &st(&mut r.e).players[slot(i)].combat;
+    (c.rally, c.rally_ticks)
+}
+
+fn gained(r: &Rig) -> usize {
+    r.log
+        .iter()
+        .filter(|(_, e)| matches!(e, DomainEvent::RallyGained { .. }))
+        .count()
+}
+
+#[test]
+fn the_form_reaches_forty_percent_farther_has_armour_and_is_faster() {
+    // Range: the arc grows x140/100, so the reach grows by 40 percent of the arc's own length,
+    // within the pixel the search resolves.
+    let (plain, form) = (step_reach(false), step_reach(true));
+    let want = rig_step_reach_px() * 40 / 100;
+    assert!(
+        ((form - plain) - want).abs() <= 1,
+        "{plain} -> {form}, want +{want}"
+    );
+    // Super armour: only while the form runs.
+    let armoured = |state: Option<u16>| {
+        let mut r = form_rig(0, &[harvest_tests::MAX], state);
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        crate::sim::player::super_armour(world, state, slot(0))
+    };
+    assert!(!armoured(None));
+    assert!(armoured(Some(600)));
+    // Speed: +20 percent shortens the first step, a step already running keeps its length.
+    let len = |state: bool| {
+        let mut r = rig(&bundled("death_trance"), 1);
+        r.tick(press(false));
+        if state {
+            st(&mut r.e).players[ME].combat.giant_trigger = 600;
+        }
+        let mut n = 1;
+        while st(&mut r.e).players[ME].combo.running && n < 300 {
+            r.tick(Input::default());
+            n += 1;
+        }
+        n
+    };
+    let first_len = |state: bool| {
+        let mut r = rig(&bundled("death_trance"), 1);
+        if state {
+            st(&mut r.e).players[ME].combat.giant_trigger = 600;
+        }
+        r.tick(press(false));
+        let mut n = 1;
+        while st(&mut r.e).players[ME].combo.running && n < 300 {
+            r.tick(Input::default());
+            n += 1;
+        }
+        n
+    };
+    let plain_len = first_len(false);
+    assert!(first_len(true) < plain_len, "the form is faster");
+    assert_eq!(len(true), plain_len, "a running step keeps its speed");
+}
+
+#[test]
+fn the_extension_adds_twelve_a_soul_and_stops_at_three_hundred() {
+    let mut r = form_rig(2, &[1], Some(600));
+    let mut steps = Vec::new();
+    for _ in 0..26 {
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        crate::sim::player::trigger_extend(world, state, ME);
+        steps.push(st(&mut r.e).players[ME].combat.harvest_extended);
+    }
+    assert_eq!(steps[0], 12);
+    assert_eq!(steps[24], 300, "25 souls x 12");
+    assert_eq!(steps[25], 300, "the 26th adds nothing");
+    assert_eq!(steps[23], 288);
+}
+
+#[test]
+fn the_form_carries_its_own_rally_and_no_rally_outside_it() {
+    let rally = |state: Option<u16>| {
+        let mut r = form_rig(2, &[harvest_tests::MAX], state);
+        let lost = hurt(&mut r, 0, 100);
+        (lost, gained(&r), rally_of(&mut r, 0))
+    };
+    let (lost, events, held) = rally(Some(600));
+    assert!(lost > 0);
+    assert_eq!(events, 1);
+    assert_eq!(held, (lost * 50 / 100, 180));
+    assert_eq!(rally(None).1, 0, "outside the form: none");
+    // Before the second upgrade the form names no rally.
+    let mut r = form_rig(1, &[harvest_tests::MAX], Some(600));
+    hurt(&mut r, 0, 100);
+    assert_eq!(gained(&r), 0);
+    // A combo hit inside the form wins back what it can.
+    let mut r = form_rig(2, &[harvest_tests::MAX], Some(600));
+    {
+        let c = &mut st(&mut r.e).players[ME];
+        c.max_hp = 1_000_000;
+        c.hp = 500;
+        c.combat.rally = 900_000;
+        c.combat.rally_ticks = 180;
+    }
+    r.play_keep(&[0], "A", 10);
+    let won = r
+        .log
+        .iter()
+        .filter(|(_, e)| matches!(e, DomainEvent::RallyWon { .. }))
+        .count();
+    assert!(won > 0, "RallyWon inside the form");
+    let mut r = form_rig(2, &[harvest_tests::MAX], None);
+    {
+        let c = &mut st(&mut r.e).players[ME];
+        c.max_hp = 1_000_000;
+        c.hp = 500;
+    }
+    r.play_keep(&[0], "A", 10);
+    assert!(
+        !r.log
+            .iter()
+            .any(|(_, e)| matches!(e, DomainEvent::RallyWon { .. })),
+        "none outside"
+    );
+}
