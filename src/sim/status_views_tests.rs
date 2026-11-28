@@ -205,15 +205,39 @@ fn hand(row: u8, source: EntityId, ticks: u32) -> ContentStatus {
     }
 }
 
+/// A boss rig whose boss is one the pack defines with parts (the first), with two parts in its
+/// state, so the snapshot draws two `BossPart` entities.
+fn parted_boss_rig() -> Rig {
+    let mut r = boss_rig(&setup(), FAR, 2, 0, 0);
+    with(&mut r, |w, s| {
+        let i = w
+            .bosses
+            .iter()
+            .position(|b| b.boss.parts.len() >= 2)
+            .expect("a pack boss with two parts");
+        s.boss.as_mut().expect("a boss").boss =
+            crate::sim::BossIndex(u16::try_from(i).expect("an index"));
+    });
+    r
+}
+
 #[test]
-fn the_boss_shows_its_rows_including_one_put_through_a_part() {
-    let mut r = boss_rig(&setup(), FAR, 1, 0, 0);
+fn the_boss_shows_its_rows_and_its_parts_none() {
+    let mut r = parted_boss_rig();
     assert_eq!(apply(&mut r, Who::Boss, INFECTION), Applied::Put);
-    assert_eq!(
-        apply(&mut r, Who::BossPart(0), BLOOM),
-        Applied::Put,
-        "a part's row is the boss's"
-    );
+    // A row put through a part is the boss's; a row hand-built into a part's own store shows
+    // on no part.
+    assert_eq!(apply(&mut r, Who::BossPart(0), BLOOM), Applied::Put);
+    with(&mut r, |_, s| {
+        let source = s.players.id(slot(0));
+        let b = s.boss.as_mut().unwrap();
+        assert!(
+            b.parts[1]
+                .statuses
+                .content
+                .try_push(hand(PLAIN, source, 70))
+        );
+    });
     let snap = r.e.snapshot();
     let of = |kind| {
         snap.entities
@@ -226,8 +250,30 @@ fn the_boss_shows_its_rows_including_one_put_through_a_part() {
         of(EntityKind::Boss),
         vec![vec![sv("bloom", 40, 40), sv("infection", 60, 60)]]
     );
-    // The run's boss definitions hold no parts, so no part entity is drawn here.
-    assert_eq!(of(EntityKind::BossPart), Vec::<Vec<StatusView>>::new());
+    assert_eq!(
+        of(EntityKind::BossPart),
+        vec![vec![], vec![]],
+        "two parts are drawn and neither shows a row"
+    );
+}
+
+#[test]
+fn a_dead_boss_shows_no_entity_and_so_no_row() {
+    let mut r = parted_boss_rig();
+    apply(&mut r, Who::Boss, INFECTION);
+    assert!(
+        r.e.snapshot()
+            .entities
+            .iter()
+            .any(|e| e.kind == EntityKind::Boss)
+    );
+    with(&mut r, |_, s| s.boss.as_mut().unwrap().hp = 0);
+    let snap = r.e.snapshot();
+    assert!(
+        snap.entities
+            .iter()
+            .all(|e| e.kind != EntityKind::Boss && e.kind != EntityKind::BossPart)
+    );
 }
 
 #[test]
