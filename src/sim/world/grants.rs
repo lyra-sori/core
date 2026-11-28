@@ -2052,7 +2052,48 @@ pub(crate) struct ReactionGrant {
 /// (a cooldown the earlier one of its class), a `reaction_force` the validator would refuse
 /// changes nothing, any other kind changes nothing.
 pub(in crate::sim) fn reaction_fold(g: &mut Option<ReactionGrant>, kind: &StyleKind) {
-    let _ = (g, kind);
+    use crate::expertise::ReactionForce;
+    use crate::limits::MAX_SPIRIT_LEVEL;
+    use crate::validate::limits::{MAX_COMBO_DEPTH, MAX_POISE_DAMAGE};
+    match kind {
+        StyleKind::ReactionForce(ReactionForce {
+            steps,
+            full_gauge,
+            min_spirit,
+            min_presses,
+        }) => {
+            // Exactly one selector, and presses only with steps: anything else is the
+            // validator's refusal.
+            if steps.is_some() == *full_gauge || (*full_gauge && min_presses.is_some()) {
+                return;
+            }
+            let held = |v: Option<u32>, most: u32| {
+                v.map_or(0, |v| u8::try_from(v.clamp(1, most)).unwrap_or(u8::MAX))
+            };
+            g.get_or_insert_with(ReactionGrant::default).force = Some(ReactionForceGrant {
+                steps: steps.clone(),
+                full_gauge: *full_gauge,
+                min_spirit: held(*min_spirit, u32::from(MAX_SPIRIT_LEVEL)),
+                min_presses: held(*min_presses, MAX_COMBO_DEPTH - 1),
+            });
+        }
+        StyleKind::ReactionPct { pct } => {
+            g.get_or_insert_with(ReactionGrant::default).pct = Some((*pct).clamp(1, MAX_PCT));
+        }
+        StyleKind::ReactionStaggerPct { pct } => {
+            g.get_or_insert_with(ReactionGrant::default).stagger_pct =
+                Some((*pct).clamp(1, MAX_PCT));
+        }
+        StyleKind::ReactionPoise { damage } => {
+            g.get_or_insert_with(ReactionGrant::default).poise =
+                Some((*damage).clamp(1, MAX_POISE_DAMAGE));
+        }
+        StyleKind::AuraCooldownPct { class, pct } => {
+            g.get_or_insert_with(ReactionGrant::default)
+                .aura_cooldown_pct[class.index()] = Some((*pct).clamp(1, MAX_PCT));
+        }
+        _ => {}
+    }
 }
 
 /// The reaction grant of each style and place of its path (see `grant_along`).

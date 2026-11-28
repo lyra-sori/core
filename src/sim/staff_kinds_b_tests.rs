@@ -347,7 +347,10 @@ fn the_spirits_fill_is_carried_replaced_or_kept() {
             .collect::<Vec<_>>()
     };
     let named = spirit(Some(fill(200)));
-    assert_eq!(fills(&fold_spirits(&[named.clone()])), [0, 0, 200]);
+    assert_eq!(
+        fills(&fold_spirits(std::slice::from_ref(&named))),
+        [0, 0, 200]
+    );
     // A later level restating it replaces it.
     assert_eq!(
         fills(&fold_spirits(&[named.clone(), spirit(Some(fill(300)))])),
