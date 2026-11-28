@@ -800,3 +800,82 @@ fn a_played_combo_hit_fires_the_explosion_and_the_blast_lays_pyro_in_the_rune_cl
         "the Slash swing laid nothing"
     );
 }
+
+// ---- G. `aura_cooldown_pct` ----
+
+fn tuned(class: &str, pct: u32) -> Value {
+    json!({ "type": "aura_cooldown_pct", "class": class, "pct": pct })
+}
+
+fn tuned_setup(kinds: Vec<Value>) -> Setup {
+    setup_with(table(), kinds)
+}
+
+/// The normals cell after one Pyro normal hit by a player whose style names `kinds`.
+fn normals_cell(kinds: Vec<Value>) -> u8 {
+    let mut r = rig(&tuned_setup(kinds), 1);
+    pyro_normal(&mut r, 0, Who::Enemy(0));
+    cells_of(&mut r, Who::Enemy(0))[0][0]
+}
+
+#[test]
+fn a_style_scales_its_class_cooldown_and_the_result_is_held_to_one_to_255() {
+    assert_eq!(normals_cell(vec![]), 60, "no style names one");
+    assert_eq!(normals_cell(vec![tuned("normals", 50)]), 30);
+    assert_eq!(normals_cell(vec![tuned("normals", 100)]), 60);
+    assert_eq!(normals_cell(vec![tuned("normals", 200)]), 120);
+    assert_eq!(
+        normals_cell(vec![tuned("normals", 500)]),
+        255,
+        "300 held to 255"
+    );
+    assert_eq!(normals_cell(vec![tuned("normals", 1)]), 1, "0 held to 1");
+    assert_eq!(
+        normals_cell(vec![tuned("smashes", 50)]),
+        60,
+        "another class changes nothing"
+    );
+}
+
+#[test]
+fn the_tune_of_one_class_leaves_the_others_and_a_later_level_replaces_its_own() {
+    let mut r = rig(&tuned_setup(vec![tuned("normals", 50)]), 1);
+    pyro_normal(&mut r, 0, Who::Enemy(0));
+    hit(&mut r, 0, Who::Enemy(0), HYDRO, Src::Smash, 1000);
+    assert_eq!(
+        cells_of(&mut r, Who::Enemy(0)),
+        [[30, 60, 0, 0], [0; 4], [0; 4]]
+    );
+
+    let setup = tuned_setup(vec![tuned("normals", 50)]).level(0, vec![tuned("normals", 200)]);
+    let mut r = rig(&setup, 1);
+    pyro_normal(&mut r, 0, Who::Enemy(0));
+    assert_eq!(
+        cells_of(&mut r, Who::Enemy(0))[0][0],
+        120,
+        "the later naming replaces"
+    );
+}
+
+#[test]
+fn the_rune_tune_scales_the_rune_files_cooldown() {
+    let mut r = rig(&tuned_setup(vec![tuned("rune", 50)]), 1);
+    explosion(&mut r, Some(PYRO));
+    assert_eq!(cells_of(&mut r, Who::Enemy(0))[0][2], 45);
+}
+
+#[test]
+fn one_players_tune_never_changes_a_teammates_cell() {
+    let mut setup = tuned_setup(vec![tuned("normals", 50)]);
+    setup.second = Some(vec![]);
+    let mut r = rig_party(&setup, 1, 2);
+    if let Some(g) = st(&mut r.e).players.career_mut(slot(1)).expertise.as_mut() {
+        g.style = Some(1);
+    }
+    pyro_normal(&mut r, 0, Who::Enemy(0));
+    pyro_normal(&mut r, 1, Who::Enemy(0));
+    assert_eq!(
+        cells_of(&mut r, Who::Enemy(0)),
+        [[30, 0, 0, 0], [60, 0, 0, 0], [0; 4]]
+    );
+}
