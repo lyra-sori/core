@@ -167,11 +167,11 @@ fn the_weapons_file_lists_the_scissors_second_and_its_base_tree_is_plain() {
 fn the_five_normals_slash_with_the_planned_shapes_and_carry_no_damage() {
     // (path, wind_up, radius, half_angle, active, recovery)
     let want = [
-        ("A", 8, 10240, 20480, 5, 14),
-        ("AA", 8, 11264, 20480, 5, 15),
-        ("AAA", 9, 12288, 20480, 5, 16),
-        ("AAAA", 10, 13312, 20480, 5, 18),
-        ("AAAAA", 12, 14336, 24576, 6, 22),
+        ("A", 12, 10240, 20480, 8, 21),
+        ("AA", 12, 11264, 20480, 8, 23),
+        ("AAA", 14, 12288, 20480, 8, 24),
+        ("AAAA", 15, 13312, 20480, 8, 27),
+        ("AAAAA", 18, 14336, 24576, 9, 33),
     ];
     let t = tree();
     for (path, wind, radius, half, active, recovery) in want {
@@ -197,17 +197,17 @@ fn the_five_normals_slash_with_the_planned_shapes_and_carry_no_damage() {
 fn each_smash_sweeps_then_snips_and_only_the_snip_makes_the_elite_vulnerable() {
     // (path, wind_up, sweep ticks, radius, half_angle, d, snip ticks, length, width, s, recovery)
     let want = [
-        ("B", 12, 4, 11264, 20480, 10000, 3, 14336, 4096, 16000, 20),
-        ("AB", 13, 4, 12288, 20480, 12000, 3, 15360, 4096, 20000, 22),
-        ("AAB", 14, 4, 13312, 20480, 14000, 3, 16384, 5120, 22000, 24),
+        ("B", 18, 6, 11264, 20480, 10000, 5, 14336, 4096, 16000, 30),
+        ("AB", 20, 6, 12288, 20480, 12000, 5, 15360, 4096, 20000, 33),
+        ("AAB", 21, 6, 13312, 20480, 14000, 5, 16384, 5120, 22000, 36),
         (
-            "AAAB", 15, 4, 14336, 22528, 16000, 3, 17408, 5120, 26000, 26,
+            "AAAB", 23, 6, 14336, 22528, 16000, 5, 17408, 5120, 26000, 39,
         ),
         (
-            "AAAAB", 16, 5, 15360, 22528, 20000, 3, 18432, 6144, 32000, 28,
+            "AAAAB", 24, 8, 15360, 22528, 20000, 5, 18432, 6144, 32000, 42,
         ),
         (
-            "AAAAAB", 18, 5, 16384, 24576, 26000, 3, 20480, 6144, 42000, 32,
+            "AAAAAB", 27, 8, 16384, 24576, 26000, 5, 20480, 6144, 42000, 48,
         ),
     ];
     let t = tree();
