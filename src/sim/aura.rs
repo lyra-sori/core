@@ -11,6 +11,7 @@ use super::world::World;
 use super::world::status_table::{BOSS, ELITE, REGULAR};
 use crate::event::DomainEvent;
 use crate::expertise::AuraClass;
+use crate::rune::RuneKind;
 
 /// What a lay did to the foe's aura slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +37,10 @@ fn store_of(s: &mut State, holder: Who) -> Option<&mut StatusStore> {
 
 /// The class of a hit, none for one that never lays (an orb, a zone, a skill).
 fn class_of(s: &State, me: PlayerIdx, b: &Shot) -> Option<AuraClass> {
+    // An on-hit rune's own attack; a damage-over-time rune's hit (the reap burst) is none.
+    if b.rune.is_some_and(|r| r.kind() == RuneKind::OnHit) {
+        return Some(AuraClass::Rune);
+    }
     if !b.combo {
         return None;
     }
@@ -91,7 +96,11 @@ pub(super) fn hit(
         AuraClass::Normals => rt.normals,
         AuraClass::Smashes => rt.smashes,
         AuraClass::Area => rt.area,
-        AuraClass::Rune => return None,
+        // The firing rune's own cooldown, not shortened by Rune Haste, held to a cell's 255.
+        AuraClass::Rune => {
+            let entry = s.runes.on_hit(b.rune?)?;
+            u8::try_from(entry.cooldown_ticks).unwrap_or(u8::MAX)
+        }
     };
     let cell = base.max(1);
     let id = stage.status_table.get(rt.row)?.id.clone();
