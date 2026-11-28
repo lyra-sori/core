@@ -819,17 +819,21 @@ const YO_YO_STEPS: [TempoStep; 13] = [
     ("dash smash", &["dash", "smash"], &[6, 6, 16], &[9, 9, 24]),
 ];
 
-/// The first 16 hex digits of the SHA-256 of a bundled weapon's whole entry.
-fn weapon_digest16(id: &str) -> String {
-    let file = bundled_file();
-    let entry = file["weapons"]
+/// The first 16 hex digits of the SHA-256 of a JSON value's serialization.
+fn digest16(value: &Value) -> String {
+    let sum = stella_rain_core::content_hash::sha256(&serde_json::to_vec(value).unwrap());
+    sum.iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
+/// A bundled weapon's whole entry.
+fn weapon_entry(id: &str) -> Value {
+    bundled_file()["weapons"]
         .as_array()
         .unwrap()
         .iter()
         .find(|w| w["id"] == id)
-        .unwrap_or_else(|| panic!("weapon {id}"));
-    let sum = stella_rain_core::content_hash::sha256(&serde_json::to_vec(entry).unwrap());
-    sum.iter().take(8).map(|b| format!("{b:02x}")).collect()
+        .unwrap_or_else(|| panic!("weapon {id}"))
+        .clone()
 }
 
 #[test]
@@ -877,14 +881,7 @@ fn the_yo_yo_tree_keeps_what_the_retune_leaves_alone() {
         assert_eq!(moves, if is_smash { vec![50] } else { vec![] }, "{name}");
     }
     // Nothing but phase ticks moved: the entry with every inline phase's ticks zeroed.
-    let file = bundled_file();
-    let mut entry = file["weapons"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|w| w["id"] == "giant_yo_yo")
-        .unwrap()
-        .clone();
+    let mut entry = weapon_entry("giant_yo_yo");
     fn zero(v: &mut Value) {
         match v {
             Value::Object(map) => {
@@ -900,8 +897,7 @@ fn the_yo_yo_tree_keeps_what_the_retune_leaves_alone() {
         }
     }
     zero(&mut entry);
-    let sum = stella_rain_core::content_hash::sha256(&serde_json::to_vec(&entry).unwrap());
-    let digest: String = sum.iter().take(8).map(|b| format!("{b:02x}")).collect();
+    let digest = digest16(&entry);
     assert_eq!(digest, "d7677b0b0380db59");
 }
 
@@ -916,7 +912,7 @@ fn the_other_six_weapons_are_byte_identical() {
         ("giant_umbrella", "e0aec7eb310fc873"),
     ];
     for (id, pin) in pins {
-        assert_eq!(weapon_digest16(id), pin, "{id}");
+        assert_eq!(digest16(&weapon_entry(id)), pin, "{id}");
     }
 }
 
