@@ -547,7 +547,7 @@ const PINS: &[(&str, &str)] = &[
     ("runs/scissors_cross_cut", "e4ae90b127ef296a"),
     ("runs/scissors_cutting_edge", "f8037c24cb39c4ec"),
     ("runs/scissors_twin_blades", "ebecc485eff1c8fc"),
-    ("runs/scythe_contagion", "301199e7121d1fb3"),
+    ("runs/scythe_contagion", "6333081ca75f0d12"),
     ("runs/scythe_death_trance", "5654095812f31d5f"),
     ("runs/scythe_veliona", "8800f272e839d424"),
     ("runs/stage_skill", "bdddc89440b70fae"),
