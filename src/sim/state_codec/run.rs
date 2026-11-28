@@ -237,7 +237,7 @@ impl Decode for Linger {
                     return Err(DecodeError::Invalid("linger facing past its bound"));
                 }
             }
-            LingerAnchor::Player => {
+            LingerAnchor::Player | LingerAnchor::Ride => {
                 if !matches!(shape, crate::attack::ZoneShape::Circle { .. }) {
                     return Err(DecodeError::Invalid("a following linger is a circle"));
                 }
@@ -270,6 +270,7 @@ impl Encode for LingerAnchor {
                 facing.encode(w);
             }
             LingerAnchor::Player => w.u8(1),
+            LingerAnchor::Ride => w.u8(2),
         }
     }
 }
@@ -282,6 +283,7 @@ impl Decode for LingerAnchor {
                 facing: Decode::decode(r)?,
             }),
             1 => Ok(LingerAnchor::Player),
+            2 => Ok(LingerAnchor::Ride),
             _ => Err(DecodeError::Invalid("linger anchor tag")),
         }
     }
@@ -690,6 +692,16 @@ impl State {
             careers.push(career);
         }
         state.players = Players::from_parts(mask, generations, items, careers);
+        // A ride-bound area stands only while its owner's ride runs.
+        for l in &state.lingers {
+            if l.anchor == LingerAnchor::Ride {
+                let rides = crate::sim::state::PlayerIdx::new(l.owner)
+                    .is_some_and(|me| state.players[me].combat.ride_left > 0);
+                if !rides {
+                    return Err(DecodeError::Invalid("a ride area without its owner's ride"));
+                }
+            }
+        }
         Ok(state)
     }
 }

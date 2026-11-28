@@ -201,7 +201,7 @@ impl Targets {
 fn pulse(stage: &World, s: &mut State, me: PlayerIdx, l: &Linger, events: &mut Vec<DomainEvent>) {
     let (centre, facing) = match l.anchor {
         LingerAnchor::Place { at, facing } => (at, facing),
-        LingerAnchor::Player => (s.at(Who::Player(me)), Dir::UP),
+        LingerAnchor::Player | LingerAnchor::Ride => (s.at(Who::Player(me)), Dir::UP),
     };
     let area = super::hit_boxes::zone_area(&l.shape, centre, facing);
     if l.cuts_orbs && !s.orbs.is_empty() {

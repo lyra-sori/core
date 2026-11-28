@@ -189,7 +189,7 @@ fn the_vortex_opens_longer_and_wider_and_nothing_else_moves() {
 fn centre(l: &Linger) -> Point {
     match l.anchor {
         LingerAnchor::Place { at, .. } => at,
-        LingerAnchor::Player => panic!("a placed area"),
+        LingerAnchor::Player | LingerAnchor::Ride => panic!("a placed area"),
     }
 }
 

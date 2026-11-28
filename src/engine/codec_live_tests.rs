@@ -1386,6 +1386,68 @@ fn bytes_of(s: &State) -> Vec<u8> {
     bytes(s)
 }
 
+/// A ride-bound area: tag 2 round-trips, hashes apart from the same entry on the player, is a
+/// circle, and a tag past it is refused; a state holding one decodes only while its owner's ride
+/// runs.
+#[test]
+fn a_ride_anchored_linger_round_trips_and_needs_its_owners_ride() {
+    use crate::attack::ZoneShape;
+    use crate::sim::state::{Linger, LingerAnchor};
+    let ram = Linger {
+        owner: 0,
+        anchor: LingerAnchor::Ride,
+        ticks_left: 10,
+        ticks: 12,
+        next_pulse: 5,
+        rate_ticks: 5,
+        damage: 100,
+        damage_pct: 30,
+        shape: ZoneShape::Circle { radius: Fx(256) },
+        pull: Fx(0),
+        cuts_orbs: false,
+        proc_pct: None,
+        damage_type: None,
+    };
+    round_trip_hashed(&ram);
+    let on_player = Linger {
+        anchor: LingerAnchor::Player,
+        ..ram
+    };
+    assert_ne!(hash_of(&ram), hash_of(&on_player), "tag 2, not tag 1");
+    assert_eq!(*to_bytes(&ram.anchor).as_slice(), [2u8]);
+    assert!(from_bytes::<LingerAnchor>(&[3u8]).is_err(), "tag 3");
+    assert!(from_bytes::<LingerAnchor>(&[255u8]).is_err(), "tag 255");
+    for shape in [
+        ZoneShape::Arc {
+            radius: Fx(256),
+            half_angle: 10,
+        },
+        ZoneShape::Line {
+            length: Fx(256),
+            width: Fx(256),
+        },
+    ] {
+        assert!(matches!(
+            from_bytes::<Linger>(&to_bytes(&Linger { shape, ..ram })),
+            Err(DecodeError::Invalid(_))
+        ));
+    }
+    let fresh = engine();
+    let mut s = base();
+    s.lingers = [ram].into_iter().collect();
+    s.players[PlayerIdx::SOLO].combat.ride_left = 0;
+    assert!(
+        matches!(
+            decoded(&bytes_of(&s), fresh.run.live()),
+            Err(DecodeError::Invalid(_))
+        ),
+        "no ride: refused"
+    );
+    s.players[PlayerIdx::SOLO].combat.ride_left = 1;
+    let back = decoded(&bytes_of(&s), fresh.run.live()).expect("a ride runs");
+    assert_eq!(back.lingers[0].anchor, LingerAnchor::Ride);
+}
+
 /// A downed enemy round-trips through the savepoint codec and hashes as it did.
 #[test]
 fn a_knocked_down_enemy_round_trips_with_an_equal_hash() {

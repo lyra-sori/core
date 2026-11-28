@@ -497,7 +497,7 @@ pub(crate) fn build(world: &World, content: &RunContent, s: &State) -> Snapshot 
                         },
                         false,
                     ),
-                    LingerAnchor::Player => {
+                    LingerAnchor::Player | LingerAnchor::Ride => {
                         // An area that follows an owner who left has nowhere to be drawn.
                         if !s.players.is_present(owner) {
                             return None;
