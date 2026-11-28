@@ -103,8 +103,8 @@ pub const STYLE_CASES: &[StyleCase] = &[
         style: "contagion",
         ticks: crate::common::run::SCYTHE_TICKS,
         steer: Steer::Shared,
-        seed: 1,
-        bot_seed: 1,
+        seed: 3,
+        bot_seed: 11,
         effect: Some(crate::corpus_scythe::contagion_effect),
     },
 ];
