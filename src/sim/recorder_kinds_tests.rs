@@ -331,7 +331,7 @@ fn play(setup: &Setup) -> Played {
 /// so the checks below are never vacuous. The dormant kinds are built without the pack check.
 #[test]
 fn a_style_naming_the_stored_finisher_holds_its_grant() {
-    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 21);
     let beat = json!({ "type": "beat", "period_ticks": 30, "window_ticks": 4, "snap_ticks": 6,
         "on_beat_pct": 20,
         "effects": [{ "type": "song_ticks", "ticks": 60 }, { "type": "song_below" }] });

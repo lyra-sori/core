@@ -209,7 +209,7 @@ fn the_world_differs_from_the_ring_on() {
 /// copy that hashes alike every tick of 40 more, at the format `interim` holds.
 #[test]
 fn a_savepoint_on_the_rings_step_restores_the_same_run() {
-    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 21);
     let setup = setup_of(kinds_with(vec![spin_effect()]));
     let mut r = accent_rig(kinds_with(vec![spin_effect()]), &[10, -30]);
     play_step(&mut r);

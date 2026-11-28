@@ -468,7 +468,7 @@ fn area() -> Value {
 /// full at 40, a full gauge spent, a hit taken. The burst's own rules are `segments_tests.rs`.
 #[test]
 fn a_run_naming_the_bikes_gauge_half_plays_as_one_naming_none() {
-    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 21);
     let none = Setup::new(vec![part_gauge(None)])
         .smash_effect(Value::Null)
         .level(0, vec![neutral()])

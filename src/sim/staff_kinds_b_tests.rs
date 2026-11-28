@@ -678,7 +678,7 @@ fn play(setup: &Setup, case: Case) -> Played {
 /// the script reaches hits, a full-gauge spend and a dash. Passes at once: nothing reads a grant.
 #[test]
 fn a_run_naming_the_reactions_plays_as_one_naming_none() {
-    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 21);
     for case in [
         Case::Plain,
         Case::Hit,

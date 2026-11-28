@@ -1199,7 +1199,7 @@ fn a_style_naming_the_kind_plays_as_one_naming_none_where_no_rule_is_reached() {
 /// the round trip, and a decode accepts bit 10 and refuses bit 11.
 #[test]
 fn a_savepoint_taken_after_a_spend_inside_the_swing_restores() {
-    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 21);
     let s = setup(5, vec![refund(1)]);
     let mut r = rig(&s, 3);
     three(&mut r);

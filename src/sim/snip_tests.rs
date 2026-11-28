@@ -287,7 +287,7 @@ fn a_snip_draws_no_rng_and_changes_no_format() {
     r.walk("B", 12);
     assert_eq!(applied(&r), 1);
     assert_eq!(st(&mut r.e).rng.states(), before);
-    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 21);
     let (mut a, mut b) = (
         elites(&setup(vec![phase(300, snip(), false)]), 1),
         elites(&setup(vec![phase(300, snip(), false)]), 1),
@@ -673,7 +673,7 @@ fn a_savepoint_before_and_after_a_snip_restores_the_same_run() {
         assert_eq!(a.e.state_hash(), c.e.state_hash(), "after, tick {tick}");
     }
     assert_eq!(statuses(&mut c, 0), statuses(&mut a, 0));
-    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 21);
 }
 
 /// Runs the repeat's smash with a copy of the player's run held in its wind-up as the foe's own

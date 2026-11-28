@@ -435,7 +435,7 @@ fn play(setup: &Setup) -> Played {
 /// streams. The named world does hold every grant and the script does reach every path.
 #[test]
 fn a_run_naming_the_second_recorder_set_plays_as_one_naming_none() {
-    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 21);
     let table = table_rows();
     let none = Setup::new(vec![fed_gauge(None)])
         .smash_effect(Value::Null)
