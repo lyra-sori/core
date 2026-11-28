@@ -51,6 +51,22 @@
     "description": "강타가 보스 부위를 더 빨리 부수고, 경직 시 폭발해 주변 적을 기절시켜요",
     "title": "파괴자 Ⅱ"
   },
+  "expertise/contagion": {
+    "description": "강타가 살아남은 적을 감염시키고, 감염된 적은 죽을 때 폭발해요",
+    "title": "전염"
+  },
+  "expertise/contagion_cap": {
+    "description": "감염된 정예와 보스가 매초 피해를 입어요",
+    "title": "전염 최종"
+  },
+  "expertise/contagion_up_1": {
+    "description": "폭발이 감염을 2명에서 3명에게 퍼뜨려요",
+    "title": "전염 I"
+  },
+  "expertise/contagion_up_2": {
+    "description": "감염된 적이 20% 더 큰 피해를 받고, 5명을 다치게 한 폭발은 영혼을 모아요",
+    "title": "전염 II"
+  },
   "expertise/counter_snap": {
     "description": "완벽한 회피 직후 요요를 휘둘러 반격해요: 큰 피해와 경직, 기절을 주고 주변 적을 끌어당겨요",
     "title": "반격 스냅"
@@ -102,6 +118,22 @@
   "expertise/damage": {
     "description": "피해가 10% 늘어요",
     "title": "피해"
+  },
+  "expertise/death_trance": {
+    "description": "세 번째 휘두르기를 누르면 회전하고, 영혼이 게이지를 채워 가득 차면 거대한 사신이 돼요",
+    "title": "죽음의 무아지경"
+  },
+  "expertise/death_trance_cap": {
+    "description": "사신 상태가 끝나면 죽음의 고리가 주변으로 퍼져요",
+    "title": "죽음의 무아지경 최종"
+  },
+  "expertise/death_trance_up_1": {
+    "description": "사신 상태가 10초에서 15초로 늘어나요",
+    "title": "죽음의 무아지경 I"
+  },
+  "expertise/death_trance_up_2": {
+    "description": "영혼마다 0.2초씩 늘어나고(최대 5초), 받은 피해가 반격 회복으로 바뀌어요",
+    "title": "죽음의 무아지경 II"
   },
   "expertise/down_specialist": {
     "description": "깊은 강타의 파동이 적을 쓰러뜨리고, 쓰러진 적은 강타에 더 큰 피해를 받아요",
@@ -318,6 +350,22 @@
   "expertise/twin_blades_up_2": {
     "description": "되풀이 공격의 범위가 20% 넓어져요",
     "title": "쌍날 Ⅱ"
+  },
+  "expertise/veliona": {
+    "description": "반격하면 5초 동안 거대한 사신이 되고, 강타가 더 세지며 영혼 회복이 늘어요",
+    "title": "벨리오나"
+  },
+  "expertise/veliona_cap": {
+    "description": "반격하면 쓴 회피를 돌려받고, 사신 상태가 8초 동안 이어져요",
+    "title": "벨리오나 최종"
+  },
+  "expertise/veliona_up_1": {
+    "description": "반격 가능 시간이 조금 늘어나요",
+    "title": "벨리오나 I"
+  },
+  "expertise/veliona_up_2": {
+    "description": "반격하면 앞으로 미끄러지고, 반격으로 처치하면 영혼을 거둬요",
+    "title": "벨리오나 II"
   },
   "expertise/vitality": {
     "description": "최대 체력이 100 늘고, 그만큼 회복해요",
@@ -955,6 +1003,10 @@
     "description": "시간이 지날수록 불 피해를 입고, 겹쳐 쌓여요",
     "title": "화상"
   },
+  "statuses/infection": {
+    "description": "죽을 때 폭발하고 가까운 적에게 퍼져요",
+    "title": "감염"
+  },
   "statuses/poison": {
     "description": "시간이 지날수록 독 피해를 입고, 겹쳐 쌓여요",
     "title": "중독"
@@ -980,6 +1032,9 @@
   },
   "weapons/giant_scissors": {
     "title": "거대 가위"
+  },
+  "weapons/giant_scythe": {
+    "title": "거대 낫"
   },
   "weapons/giant_sword": {
     "title": "거대 검"
