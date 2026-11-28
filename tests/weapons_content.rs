@@ -846,6 +846,79 @@ fn the_yo_yo_steps_are_the_old_ticks() {
 }
 
 #[test]
+fn the_yo_yo_steps_are_the_tempo_table() {
+    let tree = weapon_tree("giant_yo_yo");
+    for (name, path, before, after) in YO_YO_STEPS {
+        let step = tree_step(&tree, path);
+        assert!(
+            step.get("preset").is_none(),
+            "giant_yo_yo {name} names a preset"
+        );
+        assert_eq!(all_ticks(&step), *after, "giant_yo_yo {name}");
+        let scaled: Vec<u64> = before.iter().map(|t| (3 * t).div_ceil(2)).collect(); // (3t + 1) / 2
+        assert_eq!(
+            *after, scaled,
+            "giant_yo_yo {name} is 1.5 times its old ticks"
+        );
+    }
+}
+
+#[test]
+fn the_yo_yo_tree_keeps_what_the_retune_leaves_alone() {
+    let tree = weapon_tree("giant_yo_yo");
+    assert_eq!(tree["window_ticks"], json!(20));
+    assert_eq!(tree["dash_strike_ticks"], json!(12));
+    assert_eq!(tree["assist_range"], json!(40960));
+    assert_eq!(
+        tree["size_stacks"],
+        json!({"max_stacks": 3, "pct_per_stack": 20, "ticks": 300})
+    );
+    assert_eq!(
+        tree["smash"],
+        json!({"type": "pull", "distance": 10240, "ticks": 8})
+    );
+    // `move_pct` is a percentage: exactly [50] in the seven smash steps, absent elsewhere.
+    for (name, path, _, _) in YO_YO_STEPS {
+        let step = tree_step(&tree, path);
+        let moves: Vec<u64> = step["inline"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p.get("move_pct").map(|m| m.as_u64().unwrap()))
+            .collect();
+        let is_smash = path.last() == Some(&"smash");
+        assert_eq!(moves, if is_smash { vec![50] } else { vec![] }, "{name}");
+    }
+    // Nothing but phase ticks moved: the entry with every inline phase's ticks zeroed.
+    let file = bundled_file();
+    let mut entry = file["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["id"] == "giant_yo_yo")
+        .unwrap()
+        .clone();
+    fn zero(v: &mut Value) {
+        match v {
+            Value::Object(map) => {
+                if let Some(Value::Array(phases)) = map.get_mut("inline") {
+                    for p in phases {
+                        p["ticks"] = json!(0);
+                    }
+                }
+                map.values_mut().for_each(zero);
+            }
+            Value::Array(items) => items.iter_mut().for_each(zero),
+            _ => {}
+        }
+    }
+    zero(&mut entry);
+    let sum = stella_rain_core::content_hash::sha256(&serde_json::to_vec(&entry).unwrap());
+    let digest: String = sum.iter().take(8).map(|b| format!("{b:02x}")).collect();
+    assert_eq!(digest, "d7677b0b0380db59");
+}
+
+#[test]
 fn the_other_six_weapons_are_byte_identical() {
     let pins = [
         ("giant_hammer", "d8900a219c07e13f"),
@@ -1025,5 +1098,66 @@ fn the_scissors_and_tuna_styles_keep_their_attacks_and_rewards_at_their_speed() 
                 .collect();
             assert_eq!(by_level, reward, "{style_id}");
         }
+    }
+}
+
+#[test]
+fn the_yo_yo_styles_keep_their_attacks_and_rewards_at_their_speed() {
+    let file: Value = serde_json::from_slice(
+        &std::fs::read(crate::data_root::data_root().join("content/expertise.json")).unwrap(),
+    )
+    .unwrap();
+    let weapon = file["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["weapon"] == "giant_yo_yo")
+        .expect("the yo-yo's styles");
+    let ids: Vec<&str> = weapon["styles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["big_top", "counter_snap", "echo_string"]);
+    let charge = "kinds/0/grant/charge/levels";
+    let mut found = Vec::new();
+    for style in weapon["styles"].as_array().unwrap() {
+        inline_attacks(style, style["id"].as_str().unwrap(), &mut found);
+    }
+    found.sort();
+    let mut want: Vec<(String, Vec<u64>)> = vec![
+        (format!("big_top/{charge}/0/attack"), vec![10, 5, 20]),
+        (format!("big_top/{charge}/1/attack"), vec![10, 40, 20]),
+        ("big_top/kinds/1/spend/attack".into(), vec![12, 4, 20]),
+    ];
+    want.sort();
+    assert_eq!(found, want, "the yo-yo's style attacks");
+    let slow: Vec<u64> = (1..=10).map(|n| n * 30).collect();
+    let fast: Vec<u64> = (1..=10).map(|n| n * 100).collect();
+    let rewards = [
+        ("big_top", slow.clone()),
+        ("counter_snap", fast),
+        ("echo_string", slow),
+    ];
+    for (style_id, reward) in rewards {
+        let style = weapon["styles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == style_id)
+            .unwrap();
+        let by_level: Vec<u64> = style["stats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["effect"] == "attack_speed_pct")
+            .unwrap_or_else(|| panic!("{style_id} has an attack-speed reward"))["by_level"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap())
+            .collect();
+        assert_eq!(by_level, reward, "{style_id}");
     }
 }
