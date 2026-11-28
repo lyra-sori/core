@@ -546,17 +546,20 @@ fn a_stage_weapon_naming_ride_needs_version_two_and_meets_the_guard() {
             .any(|(p, m)| p == STAGE_RIDE && m.contains("needs sim_version 2")),
         "{found:?}"
     );
-    let found = stage_issues(&inline_stage(2));
-    assert!(
-        found
-            .iter()
-            .any(|(p, m)| p == STAGE_RIDE && m.contains("the field ride is not built yet")),
-        "{found:?}"
-    );
-    assert!(
-        !found.iter().any(|(_, m)| m.contains("needs sim_version 2")),
-        "{found:?}"
-    );
+    // At version 2 the ride is built: the stage loads, or refuses for another reason.
+    match stella_rain_core::validate::validate(&inline_stage(2)) {
+        Ok(_) => {}
+        Err(Error::Invalid(issues)) => {
+            assert!(
+                !issues
+                    .iter()
+                    .any(|i| i.message.contains("not built yet")
+                        || i.message.contains("sim_version 2")),
+                "{issues:?}"
+            )
+        }
+        Err(e) => panic!("unexpected {e:?}"),
+    }
 }
 
 // ---- The ride kind ----
@@ -838,36 +841,35 @@ fn expect_issue(pack: &Value, path: &str, message: &str) {
 }
 
 #[test]
-fn this_tasks_four_names_are_dormant_and_listed_once() {
-    for tag in ["weapon.ride", "ride", "drag", "repeat.min_carried"] {
+fn this_tasks_four_names_are_listed_once_and_two_have_shipped() {
+    for (tag, shipped) in [
+        ("weapon.ride", true),
+        ("ride", true),
+        ("drag", false),
+        ("repeat.min_carried", false),
+    ] {
         let found: Vec<_> = DormantName::ALL.iter().filter(|n| n.tag() == tag).collect();
         assert_eq!(found.len(), 1, "{tag}");
-        assert!(!found[0].shipped(), "{tag}: flip this when its rule ships");
+        assert_eq!(found[0].shipped(), shipped, "{tag}");
     }
 }
 
 #[test]
 fn a_pack_naming_each_is_refused_at_its_path() {
-    // A base tree naming `ride`.
-    let (w, at) = hammer_weapons(Some(ride_field()));
+    // A base tree naming `ride` is built: the pack check no longer refuses it.
+    let (w, _) = hammer_weapons(Some(ride_field()));
     let mut pack: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
     pack["weapons"] = w;
-    expect_issue(
-        &pack,
-        &format!("$.weapons[{at}].trees[0].weapon.ride"),
-        "the field ride is not built yet",
+    assert!(
+        !pack_issues(&pack)
+            .iter()
+            .any(|(_, m)| m.contains("not built yet")),
+        "the field ride is built"
     );
-    // A style naming `ride` is refused: with no base ride by the cross-check (the next test), and
-    // with one the weapon's own guard speaks first, so the kind's name is read off the closed list
-    // the pack's guard walks, at the kind itself.
+    // The kind is on the closed list but shipped, so the guard names and locates nothing.
     let kind: StyleKind = serde_json::from_value(bonus(50, 0, true)).unwrap();
-    assert_eq!(
-        DormantName::located(&kind)
-            .into_iter()
-            .map(|(n, at)| (n.tag(), n.message(), at))
-            .collect::<Vec<_>>(),
-        vec![("ride", "the kind ride is not built yet", String::new())]
-    );
+    assert!(DormantName::named(&kind).is_empty());
+    assert!(DormantName::located(&kind).is_empty());
     // A drag with drop_down: one name for the kind and the effect. It lists no ride form, so the
     // cross-check for a ride form (the next tests) hides nothing.
     let base = format!("$.weapons[{at}].styles[0]", at = hammer_at(&pack));
@@ -916,10 +918,8 @@ fn the_pack_check_reads_the_ride_kind_as_a_kind_that_changes_no_step() {
     let at = hammer_at(&pack);
     assert_eq!(
         pack_issues(&pack),
-        vec![(
-            format!("$.weapons[{at}].trees[0].weapon.ride"),
-            "the field ride is not built yet".to_owned()
-        )]
+        vec![],
+        "{at}: a pack naming the ride loads"
     );
 }
 
@@ -1147,7 +1147,8 @@ fn ride_check_issues(pack: &Value) -> Vec<(String, String)> {
             .filter(|(_, m)| !m.contains("not built yet"))
             .collect(),
         Err(e) => panic!("expected a file refusal, got {e:?}"),
-        Ok(_) => panic!("a ride in the base tree is dormant: the pack cannot load"),
+        // The ride is built: a base tree naming one loads, and only the cross-checks speak.
+        Ok(_) => Vec::new(),
     }
 }
 
