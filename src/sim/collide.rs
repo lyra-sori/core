@@ -332,6 +332,9 @@ pub(super) fn damage(
             runes::fire_owed(stage, s, me, id, at, events);
         }
     }
+    if stage.status_table.has_aura() {
+        super::aura::hit(stage, s, me, &b, target, dealt, events);
+    }
 }
 
 /// The content rows a combo hit of player `me` puts on the foe it left standing (ADR-SIM-9

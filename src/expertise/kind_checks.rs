@@ -2315,7 +2315,8 @@ impl DormantName {
     /// `MarkSpread` (the mark row's marking, detonation, effects and spread), `SegmentBurst` (the
     /// spend at a smash's first landed hit, the sweep refund and the full burst: one name for all
     /// three), the four song names (the base tree's `songs`, the gauge's `per_song`, the beat's
-    /// `song_ticks` and `song_below`), `false` for the others today, the stored finisher's
+    /// `song_ticks` and `song_below`), `AuraCooldownPct` (the enemy aura's per-class application
+    /// cooldown, scaled where a hit sets its cell), `false` for the others today, the stored finisher's
     /// `counter_lull` and `with_full_gauge` among them.
     pub fn shipped(self) -> bool {
         match self {
@@ -2357,7 +2358,7 @@ impl DormantName {
             DormantName::SpiritGaugeFillPct => false,
             DormantName::ReactionForce => false,
             DormantName::ReactionPct => false,
-            DormantName::AuraCooldownPct => false,
+            DormantName::AuraCooldownPct => true,
             DormantName::ReactionStaggerPct => false,
             DormantName::ReactionPoise => false,
         }
