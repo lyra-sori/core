@@ -626,3 +626,301 @@ fn the_hammers_style_attacks_and_rewards_keep_their_speed() {
         );
     }
 }
+
+// --- The Scissors' and the Tuna's tempo ---------------------------------------------------------
+
+/// One player step: name, path in the tree, and every phase's ticks before the move to 1.5 times
+/// and after it. A smash holds four or five phases, so the tables are slices (not `SwordStep`).
+type TempoStep = (
+    &'static str,
+    &'static [&'static str],
+    &'static [u64],
+    &'static [u64],
+);
+
+/// The giant scissors' 13 player steps (the A chain, the six smashes, the dash main and smash).
+const SCISSORS_STEPS: [TempoStep; 13] = [
+    ("A", &["combo", "main"], &[8, 5, 14], &[12, 8, 21]),
+    ("AA", &["combo", "main", "main"], &[8, 5, 15], &[12, 8, 23]),
+    (
+        "AAA",
+        &["combo", "main", "main", "main"],
+        &[9, 5, 16],
+        &[14, 8, 24],
+    ),
+    (
+        "AAAA",
+        &["combo", "main", "main", "main", "main"],
+        &[10, 5, 18],
+        &[15, 8, 27],
+    ),
+    (
+        "AAAAA",
+        &["combo", "main", "main", "main", "main", "main"],
+        &[12, 6, 22],
+        &[18, 9, 33],
+    ),
+    ("B", &["combo", "smash"], &[12, 4, 3, 20], &[18, 6, 5, 30]),
+    (
+        "AB",
+        &["combo", "main", "smash"],
+        &[13, 4, 3, 22],
+        &[20, 6, 5, 33],
+    ),
+    (
+        "AAB",
+        &["combo", "main", "main", "smash"],
+        &[14, 4, 3, 24],
+        &[21, 6, 5, 36],
+    ),
+    (
+        "AAAB",
+        &["combo", "main", "main", "main", "smash"],
+        &[15, 4, 3, 26],
+        &[23, 6, 5, 39],
+    ),
+    (
+        "AAAAB",
+        &["combo", "main", "main", "main", "main", "smash"],
+        &[16, 5, 3, 28],
+        &[24, 8, 5, 42],
+    ),
+    (
+        "AAAAAB",
+        &["combo", "main", "main", "main", "main", "main", "smash"],
+        &[18, 5, 3, 32],
+        &[27, 8, 5, 48],
+    ),
+    ("dash main", &["dash", "main"], &[4, 5, 12], &[6, 8, 18]),
+    ("dash smash", &["dash", "smash"], &[8, 4, 16], &[12, 6, 24]),
+];
+
+/// The giant tuna's 13 player steps.
+const TUNA_STEPS: [TempoStep; 13] = [
+    ("A", &["combo", "main"], &[6, 4, 10], &[9, 6, 15]),
+    ("AA", &["combo", "main", "main"], &[6, 4, 12], &[9, 6, 18]),
+    (
+        "AAA",
+        &["combo", "main", "main", "main"],
+        &[8, 5, 14],
+        &[12, 8, 21],
+    ),
+    (
+        "AAAA",
+        &["combo", "main", "main", "main", "main"],
+        &[8, 5, 14],
+        &[12, 8, 21],
+    ),
+    (
+        "AAAAA",
+        &["combo", "main", "main", "main", "main", "main"],
+        &[10, 6, 18],
+        &[15, 9, 27],
+    ),
+    (
+        "B",
+        &["combo", "smash"],
+        &[10, 3, 3, 3, 16],
+        &[15, 5, 5, 5, 24],
+    ),
+    (
+        "AB",
+        &["combo", "main", "smash"],
+        &[11, 3, 3, 3, 18],
+        &[17, 5, 5, 5, 27],
+    ),
+    (
+        "AAB",
+        &["combo", "main", "main", "smash"],
+        &[12, 3, 3, 3, 20],
+        &[18, 5, 5, 5, 30],
+    ),
+    (
+        "AAAB",
+        &["combo", "main", "main", "main", "smash"],
+        &[13, 3, 3, 3, 22],
+        &[20, 5, 5, 5, 33],
+    ),
+    (
+        "AAAAB",
+        &["combo", "main", "main", "main", "main", "smash"],
+        &[14, 3, 3, 3, 24],
+        &[21, 5, 5, 5, 36],
+    ),
+    (
+        "AAAAAB",
+        &["combo", "main", "main", "main", "main", "main", "smash"],
+        &[16, 3, 3, 3, 28],
+        &[24, 5, 5, 5, 42],
+    ),
+    ("dash main", &["dash", "main"], &[4, 5, 12], &[6, 8, 18]),
+    ("dash smash", &["dash", "smash"], &[6, 6, 16], &[9, 9, 24]),
+];
+
+/// The base tree of the bundled weapon `id`.
+fn weapon_tree(id: &str) -> Value {
+    bundled_file()["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["id"] == id)
+        .unwrap_or_else(|| panic!("weapon {id}"))["trees"][0]["weapon"]
+        .clone()
+}
+
+/// The attack of the step at `path` of `tree` (as `hammer_step`).
+fn tree_step(tree: &Value, path: &[&str]) -> Value {
+    let mut at = &tree[path[0]];
+    for (i, key) in path[1..].iter().enumerate() {
+        if i > 0 {
+            at = &at["next"];
+        }
+        at = &at[*key];
+    }
+    at["attack"].clone()
+}
+
+const TEMPO_WEAPONS: [(&str, &[TempoStep; 13]); 2] = [
+    ("giant_scissors", &SCISSORS_STEPS),
+    ("giant_tuna", &TUNA_STEPS),
+];
+
+#[test]
+fn the_scissors_and_tuna_steps_are_the_tempo_table() {
+    for (id, steps) in TEMPO_WEAPONS {
+        let tree = weapon_tree(id);
+        for (name, path, before, after) in steps {
+            let step = tree_step(&tree, path);
+            assert!(step.get("preset").is_none(), "{id} {name} names a preset");
+            assert_eq!(all_ticks(&step), *after, "{id} {name}");
+            let scaled: Vec<u64> = before.iter().map(|t| (3 * t).div_ceil(2)).collect(); // (3t + 1) / 2
+            assert_eq!(*after, scaled, "{id} {name} is 1.5 times its old ticks");
+        }
+    }
+}
+
+#[test]
+fn the_scissors_and_tuna_trees_keep_what_the_retune_leaves_alone() {
+    let scissors = weapon_tree("giant_scissors");
+    assert_eq!(scissors["window_ticks"], json!(40));
+    assert_eq!(scissors["dash_strike_ticks"], json!(12));
+    assert_eq!(scissors["assist_range"], json!(40960));
+    let tuna = weapon_tree("giant_tuna");
+    assert_eq!(tuna["window_ticks"], json!(36));
+    assert_eq!(tuna["dash_strike_ticks"], json!(10));
+    assert_eq!(tuna["assist_range"], json!(40960));
+    assert_eq!(tuna["press_factor"], json!({"pct_per_press": 25}));
+}
+
+/// Every inline attack under `at`, as its path from the style and its phase ticks.
+fn inline_attacks(at: &Value, path: &str, out: &mut Vec<(String, Vec<u64>)>) {
+    match at {
+        Value::Object(map) => {
+            if map.get("inline").is_some_and(Value::is_array) {
+                out.push((path.to_string(), all_ticks(at)));
+            }
+            for (k, v) in map {
+                inline_attacks(v, &format!("{path}/{k}"), out);
+            }
+        }
+        Value::Array(items) => {
+            for (i, v) in items.iter().enumerate() {
+                inline_attacks(v, &format!("{path}/{i}"), out);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn the_scissors_and_tuna_styles_keep_their_attacks_and_rewards_at_their_speed() {
+    let file: Value = serde_json::from_slice(
+        &std::fs::read(crate::data_root::data_root().join("content/expertise.json")).unwrap(),
+    )
+    .unwrap();
+    let charge = "kinds/0/grant/charge/levels";
+    // weapon, its styles in order with the attack-speed reward's ten values, and every inline
+    // attack its styles hold (path from the style, ticks)
+    let slow: [u64; 10] = [30, 60, 90, 120, 150, 180, 210, 240, 270, 300];
+    let fast: [u64; 10] = [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000];
+    #[allow(clippy::type_complexity)]
+    let cases: [(&str, [(&str, [u64; 10]); 3], Vec<(String, Vec<u64>)>); 2] = [
+        (
+            "giant_scissors",
+            [
+                ("cutting_edge", slow),
+                ("twin_blades", fast),
+                ("cross_cut", slow),
+            ],
+            vec![(
+                "cutting_edge/kinds/0/spend/attack".into(),
+                vec![14, 3, 3, 24],
+            )],
+        ),
+        (
+            "giant_tuna",
+            [
+                ("spring_tide", slow),
+                ("encore", fast),
+                ("down_specialist", slow),
+            ],
+            vec![
+                (
+                    format!("spring_tide/{charge}/0/attack"),
+                    vec![10, 3, 3, 3, 18],
+                ),
+                (
+                    format!("spring_tide/{charge}/1/attack"),
+                    vec![15, 3, 3, 3, 25],
+                ),
+                (
+                    "spring_tide/kinds/1/spend/attack".into(),
+                    vec![12, 3, 3, 3, 3, 3, 3, 20],
+                ),
+            ],
+        ),
+    ];
+    for (id, styles, attacks) in cases {
+        let weapon = file["weapons"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["weapon"] == id)
+            .unwrap_or_else(|| panic!("{id}'s styles"));
+        let ids: Vec<&str> = weapon["styles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, styles.map(|s| s.0), "{id}'s styles");
+        let mut found = Vec::new();
+        for style in weapon["styles"].as_array().unwrap() {
+            inline_attacks(style, style["id"].as_str().unwrap(), &mut found);
+        }
+        found.sort();
+        let mut want = attacks;
+        want.sort();
+        assert_eq!(found, want, "{id}'s style attacks");
+        for (style_id, reward) in styles {
+            let style = weapon["styles"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|s| s["id"] == style_id)
+                .unwrap();
+            let by_level: Vec<u64> = style["stats"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|s| s["effect"] == "attack_speed_pct")
+                .unwrap_or_else(|| panic!("{style_id} has an attack-speed reward"))["by_level"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_u64().unwrap())
+                .collect();
+            assert_eq!(by_level, reward, "{style_id}");
+        }
+    }
+}

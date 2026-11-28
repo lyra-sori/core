@@ -182,27 +182,27 @@ fn the_five_normals_carry_the_planned_shapes_and_timings() {
     let t = tuna_tree();
     let l = |len: u32, w: u32| json!({"type":"line","length":len,"width":w,"offset":{"forward":0,"right":0},"angle":0});
     let want = [
-        ("A", 6, 4, 10, l(14336, 3584)),
-        ("AA", 6, 4, 12, l(16384, 3584)),
+        ("A", 9, 6, 15, l(14336, 3584)),
+        ("AA", 9, 6, 18, l(16384, 3584)),
         (
             "AAA",
+            12,
             8,
-            5,
-            14,
+            21,
             json!({"type":"circle","radius":12288,"offset":{"forward":6144,"right":0}}),
         ),
         (
             "AAAA",
+            12,
             8,
-            5,
-            14,
+            21,
             json!({"type":"arc","radius":16384,"half_angle":20480,"offset":{"forward":2048,"right":0}}),
         ),
         (
             "AAAAA",
-            10,
-            6,
-            18,
+            15,
+            9,
+            27,
             json!({"type":"arc","radius":20480,"half_angle":24576,"offset":{"forward":2048,"right":0}}),
         ),
     ];
@@ -231,12 +231,12 @@ fn the_six_smashes_are_growing_geo_rings_that_hit_each_enemy_once() {
     let t = tuna_tree();
     // (path, outer radius in px, wind_up, recovery)
     let want = [
-        ("B", 72, 10, 16),
-        ("AB", 90, 11, 18),
-        ("AAB", 108, 12, 20),
-        ("AAAB", 126, 13, 22),
-        ("AAAAB", 144, 14, 24),
-        ("AAAAAB", 168, 16, 28),
+        ("B", 72, 15, 24),
+        ("AB", 90, 17, 27),
+        ("AAB", 108, 18, 30),
+        ("AAAB", 126, 20, 33),
+        ("AAAAB", 144, 21, 36),
+        ("AAAAAB", 168, 24, 42),
     ];
     for (p, outer, wind, rec) in want {
         let ph = phases(step(&t, p));
@@ -262,7 +262,7 @@ fn the_six_smashes_are_growing_geo_rings_that_hit_each_enemy_once() {
         for (i, r) in rings.iter().enumerate() {
             assert_eq!(r["type"], "geo", "{p}");
             assert_eq!(r["damage"], 16000, "{p}");
-            assert_eq!(r["ticks"], 3, "{p}");
+            assert_eq!(r["ticks"], 5, "{p}");
             assert_eq!(r["hit_box"]["type"], "circle", "{p}");
             assert_eq!(
                 r["hit_box"]["offset"],
@@ -644,7 +644,7 @@ fn a_down_specialist_smash_knocks_a_living_regular_enemy_down_early() {
         let mut rec = RunRecorder::start_with(&setup, RunContent::bundled()).unwrap();
         let bot = PartyBot::building(1);
         let (mut downs, mut first) = (0u32, None);
-        for tick in 0..1500u32 {
+        for tick in 0..2250u32 {
             let alive: Vec<_> = rec
                 .engine()
                 .snapshot()
@@ -674,10 +674,10 @@ fn a_down_specialist_smash_knocks_a_living_regular_enemy_down_early() {
         }
         assert!(
             downs >= 8,
-            "world {seed}: {downs} knockdowns on a living regular enemy in 1500 ticks"
+            "world {seed}: {downs} knockdowns on a living regular enemy in 2250 ticks"
         );
         assert!(
-            first.is_some_and(|t| t <= 800),
+            first.is_some_and(|t| t <= 1200),
             "world {seed}: the first knockdown at {first:?}"
         );
         assert_eq!(rec.engine().outcome(), Outcome::Running, "world {seed}");

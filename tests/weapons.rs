@@ -554,6 +554,62 @@ fn the_bundled_hammers_smash_is_an_inline_step() {
     assert_eq!(seen, [(0, 18), (1, 6), (2, 30)]);
 }
 
+/// The phases `(index, ticks)` the first attack of a bundled weapon runs after `input` is pressed
+/// on tick 0, and whether it names a preset. The stage is of the newest `sim_version`: the
+/// scissors and the tuna are introduced there and the plain test stage (1) refuses them.
+fn phases_after(
+    weapon: &str,
+    input: Input,
+    ticks: u32,
+) -> (Vec<(u8, u32)>, Option<Option<String>>) {
+    let mut stage = armed(far(), preset(weapon));
+    stage.sim_version = stella_rain_core::version::SIM_VERSION;
+    let mut e = engine(&stage);
+    let mut seen: Vec<(u8, u32)> = Vec::new();
+    let mut named = None;
+    for t in 0..ticks {
+        let now = if t == 0 { input } else { Input::default() };
+        e.step(&[now, Default::default(), Default::default()]);
+        if let Some(a) = e.snapshot().players[0].attacks.first() {
+            named = Some(a.preset.clone().map(|p| p.to_string()));
+            if seen.last() != Some(&(a.phase, a.ticks)) {
+                seen.push((a.phase, a.ticks));
+            }
+        }
+    }
+    (seen, named)
+}
+
+#[test]
+fn the_bundled_scissors_and_tunas_first_a_and_smash_run_at_one_and_a_half_times() {
+    let main = pressing_main();
+    let smash = Input {
+        smash: true,
+        ..Input::default()
+    };
+    type Phases = &'static [(u8, u32)];
+    let cases: [(&str, Phases, Phases); 2] = [
+        (
+            "giant_scissors",
+            &[(0, 12), (1, 8), (2, 21)],
+            &[(0, 18), (1, 6), (2, 5), (3, 30)],
+        ),
+        (
+            "giant_tuna",
+            &[(0, 9), (1, 6), (2, 15)],
+            &[(0, 15), (1, 5), (2, 5), (3, 5), (4, 24)],
+        ),
+    ];
+    for (id, a, b) in cases {
+        let (seen, named) = phases_after(id, main, 80);
+        assert_eq!(seen, a, "{id} A");
+        assert_eq!(named, Some(None), "{id} A names no preset");
+        let (seen, named) = phases_after(id, smash, 100);
+        assert_eq!(seen, b, "{id} B");
+        assert_eq!(named, Some(None), "{id} B names no preset");
+    }
+}
+
 #[test]
 fn a_preset_and_its_inline_copy_run_the_same() {
     let preset_of = |id: &str| Weapons::bundled().tree(id, None).expect("a weapon preset");

@@ -230,8 +230,8 @@ fn twin_blades_repeat_lands_6_ticks_after_the_a_step_at_60_percent() {
     let repeats: Vec<_> = all.iter().filter(|h| h.2).collect();
     assert_eq!(step.len(), 1, "{all:?}");
     assert_eq!(repeats.len(), 1, "{all:?}");
-    // The step's 5 active ticks end 5 ticks after its hit; the repeat follows 6 later.
-    assert_eq!(repeats[0].0, step[0].0 + 5 + 6, "{all:?}");
+    // The step's 8 active ticks end 8 ticks after its hit; the repeat follows 6 later.
+    assert_eq!(repeats[0].0, step[0].0 + 8 + 6, "{all:?}");
     assert_eq!(repeats[0].1, step[0].1 * 60 / 100, "{all:?}");
 }
 
@@ -306,7 +306,7 @@ fn cross_cut_closes_on_what_the_snip_hit_and_the_poise_flinches_the_elite() {
     assert_eq!(repeats.len(), 1, "{on_elite:?}");
     let snip = steps[1];
     assert!(snip.1 > steps[0].1, "the snip is the larger hit");
-    assert_eq!(repeats[0].0, snip.0 + 3 + 30, "{on_elite:?}");
+    assert_eq!(repeats[0].0, snip.0 + 5 + 30, "{on_elite:?}");
     // 50 percent of the snip's damage, raised 20 percent by the vulnerable the snip itself put on.
     assert_eq!(repeats[0].1, snip.1 * 50 / 100 * 120 / 100, "{on_elite:?}");
     // The foe only the sweep reached is hit by the sweep and never by a closing hit.

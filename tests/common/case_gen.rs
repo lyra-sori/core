@@ -53,8 +53,8 @@ pub const STYLE_CASES: &[StyleCase] = &[
         style: "cutting_edge",
         ticks: crate::common::run::SCISSORS_TICKS,
         steer: Steer::Shared,
-        seed: 1,
-        bot_seed: 11,
+        seed: 2,
+        bot_seed: 4,
         effect: Some(crate::corpus_scissors::cutting_edge_effect),
     },
     StyleCase {
@@ -64,7 +64,7 @@ pub const STYLE_CASES: &[StyleCase] = &[
         ticks: crate::common::run::SCISSORS_TICKS,
         steer: Steer::Combo,
         seed: 1,
-        bot_seed: 3,
+        bot_seed: 1,
         effect: Some(crate::corpus_scissors::twin_blades_effect),
     },
     StyleCase {
@@ -74,7 +74,7 @@ pub const STYLE_CASES: &[StyleCase] = &[
         ticks: crate::common::run::SCISSORS_TICKS,
         steer: Steer::Shared,
         seed: 1,
-        bot_seed: 1,
+        bot_seed: 13,
         effect: Some(crate::corpus_scissors::cross_cut_effect),
     },
     StyleCase {
