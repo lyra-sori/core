@@ -843,7 +843,7 @@ fn ram_gauge(per_ram_hit: u32) -> Value {
 fn fill_after_first_pulse(kinds: Vec<Value>, foes: u32, px: i32, start: u32) -> (u32, Vec<u32>) {
     let mut r = ram_rig(foes, px, kinds);
     st(&mut r.e).players[ME].combat.weapon_gauge = start;
-    for _ in 0..20 {
+    for _ in 0..21 {
         r.tick(held());
     }
     assert_eq!(
@@ -921,4 +921,33 @@ fn a_ram_pulse_is_no_step_for_the_gauge() {
     }
     let c = &st(&mut r.e).players[ME].combat;
     assert_eq!((c.weapon_gauge, c.gauge_step_fill), (6, 0));
+}
+
+/// Only the ram fills by `per_ram_hit`: an ordinary area of the same owner, pulsing on foes with a
+/// gauge that names `per_ram_hit`, leaves the gauge as it was.
+#[test]
+fn an_ordinary_area_never_fills_the_gauge_by_per_ram_hit() {
+    let mut r = ram_rig(3, 0, vec![ram_gauge(2)]);
+    st(&mut r.e).lingers.push(Linger {
+        owner: 0,
+        anchor: LingerAnchor::Player,
+        ticks_left: 40,
+        ticks: 40,
+        next_pulse: 1,
+        rate_ticks: 1,
+        damage: 1_000,
+        damage_pct: 100,
+        shape: crate::attack::ZoneShape::Circle {
+            radius: crate::fixed::Fx::px(48),
+        },
+        pull: crate::fixed::Fx(0),
+        cuts_orbs: false,
+        proc_pct: None,
+        damage_type: None,
+    });
+    for _ in 0..30 {
+        r.tick(Input::default());
+    }
+    assert!(r.dealt > 0, "the area pulsed on the foes");
+    assert_eq!(st(&mut r.e).players[ME].combat.weapon_gauge, 0);
 }

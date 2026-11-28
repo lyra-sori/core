@@ -243,7 +243,10 @@ pub(super) fn deal_lingers(stage: &World, s: &mut State, events: &mut Vec<Domain
         l.next_pulse = l.next_pulse.saturating_sub(1);
         if l.next_pulse == 0 {
             l.next_pulse = l.rate_ticks;
-            let _foes = pulse(stage, s, me, l, events);
+            let foes = pulse(stage, s, me, l, events);
+            if l.anchor == LingerAnchor::Ride {
+                super::player::ram_fill(stage, s, me, foes, events);
+            }
         }
         l.ticks_left > 0
     });
