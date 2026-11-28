@@ -383,3 +383,293 @@ fn the_gauge_fill_is_held_inside_the_bar() {
     };
     assert_eq!(crate::sim::world::clamped(&g).per_reaction, 4);
 }
+
+// ---- Nothing moves ----
+
+struct Played {
+    log: Vec<(u32, DomainEvent)>,
+    hashes: Vec<u64>,
+    hash: u64,
+    rng: String,
+    parts: Vec<Vec<DomainEvent>>,
+    /// Player 0's weapon gauge after every tick.
+    gauges: Vec<u32>,
+    /// Player 0's `(hp, down_ticks, out)` after the case's trouble.
+    trouble: (u32, u32, bool),
+    /// Whether the world held the dormant numbers at player 0 (the grant, the spirit's fill and
+    /// the gauge's fill).
+    held: Option<(ReactionGrant, u32, u32)>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Case {
+    Plain,
+    Downed,
+    Revived,
+    Out,
+}
+
+/// A rig with the weapon gauge of player 0 recorded after every tick.
+struct Tape {
+    r: Rig,
+    gauges: Vec<u32>,
+}
+
+impl Tape {
+    fn tick(&mut self, who: &[u8], input: Input) {
+        self.r.tick_who(who, input);
+        self.gauges
+            .push(st(&mut self.r.e).players[ME].combat.weapon_gauge);
+    }
+
+    fn idle(&mut self, ticks: u32) {
+        for _ in 0..ticks {
+            self.tick(&[0], Input::default());
+        }
+    }
+
+    fn walk(&mut self, presses: &str, tail: u32) {
+        let base = self.r.depth();
+        for (i, p) in presses.chars().enumerate() {
+            let mut waited = 0;
+            self.tick(&[0], Input::default());
+            self.tick(&[0], press(p == 'B'));
+            while usize::from(self.r.depth()) < usize::from(base) + i + 1 {
+                self.tick(&[0], Input::default());
+                waited += 1;
+                assert!(waited < 300, "the press {p} at {i} is never taken");
+            }
+        }
+        self.idle(tail);
+    }
+
+    fn reset(&mut self) {
+        for _ in 0..600 {
+            if self.r.depth() == 0 {
+                return;
+            }
+            self.tick(&[0], Input::default());
+        }
+        panic!("the combo never resets");
+    }
+}
+
+/// What the world holds at player 0: the reaction grant, the spirit's fill at level 3 and the
+/// gauge's reaction fill.
+fn held(r: &mut Rig) -> Option<(ReactionGrant, u32, u32)> {
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let grant = world.reaction_of(state, ME)?.clone();
+    let fill = world.spirit_of(state, ME)?.fx(3)?.gauge_fill_pct;
+    let per_reaction = world.gauge_of(state, ME)?.per_reaction;
+    Some((grant, fill, per_reaction))
+}
+
+/// AA fills the gauge, a B spends it (the full-gauge attack), AAAAA, a hit taken, a dash and an
+/// idle stretch, the spirit held at level 3, with the case's player trouble in the middle.
+fn play(setup: &Setup, case: Case) -> Played {
+    let mut t = Tape {
+        r: rig_party(setup, 1, 2),
+        gauges: Vec::new(),
+    };
+    places(&mut t.r, 3);
+    for i in 0..st(&mut t.r.e).players.len() {
+        let me = slot(u8::try_from(i).unwrap());
+        // The spirit's level 3 holds for the run (a direct write, alike in both runs).
+        let c = &mut st(&mut t.r.e).players[me].combat;
+        c.spirit_level = 3;
+        c.spirit_decay = 1200;
+    }
+    let mut hashes = Vec::new();
+    let mut parts = Vec::new();
+    let mut trouble = (0, 0, false);
+    let mut seen = None;
+    for (i, (path, tail)) in [("AA", 30), ("B", 30), ("AAAAA", 60)]
+        .into_iter()
+        .enumerate()
+    {
+        let from = t.r.log.len();
+        t.walk(path, tail);
+        t.reset();
+        hashes.push(t.r.e.state_hash());
+        parts.push(t.r.log[from..].iter().map(|(_, e)| e.clone()).collect());
+        if i == 2 {
+            match case {
+                Case::Plain => {}
+                Case::Downed | Case::Revived => {
+                    st(&mut t.r.e).players[ME].hp = 0;
+                    t.tick(&[0], Input::default());
+                    if matches!(case, Case::Revived) {
+                        let hold = Input {
+                            interact: true,
+                            ..Input::default()
+                        };
+                        for _ in 0..=crate::sim::state::REVIVE_HOLD_TICKS {
+                            t.tick(&[1], hold);
+                        }
+                        t.idle(5);
+                    }
+                }
+                Case::Out => {
+                    st(&mut t.r.e).players[ME].hp = 0;
+                    st(&mut t.r.e).players[ME].out = true;
+                    t.tick(&[0], Input::default());
+                }
+            }
+            let p = &st(&mut t.r.e).players[ME];
+            trouble = (p.hp, p.down_ticks, p.out);
+            seen = held(&mut t.r);
+        }
+    }
+    let from = t.r.log.len();
+    t.tick(
+        &[0],
+        Input {
+            evade: true,
+            ..Input::default()
+        },
+    );
+    t.idle(90);
+    hashes.push(t.r.e.state_hash());
+    parts.push(t.r.log[from..].iter().map(|(_, e)| e.clone()).collect());
+    assert_eq!(held(&mut t.r), seen, "the numbers stand to the end");
+    Played {
+        trouble,
+        held: seen,
+        hash: t.r.e.state_hash(),
+        hashes,
+        parts,
+        gauges: t.gauges,
+        rng: format!("{:?}", st(&mut t.r.e).rng),
+        log: t.r.log,
+    }
+}
+
+/// A style naming all seven names plays as the same style naming none: the same events (every
+/// entry, in order), hashes after each part and at the end, weapon gauge on every tick and streams,
+/// in a plain run, with the player downed, revived and out. The named world holds the numbers and
+/// the script reaches hits, a full-gauge spend and a dash. Passes at once: nothing reads a grant.
+#[test]
+fn a_run_naming_the_reactions_plays_as_one_naming_none() {
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
+    for case in [Case::Plain, Case::Downed, Case::Revived, Case::Out] {
+        let base = play(&baseline_setup(), case);
+        let dormant = play(&named_setup(), case);
+        let count =
+            |p: &Played, f: fn(&DomainEvent) -> bool| p.log.iter().filter(|(_, e)| f(e)).count();
+        let hit: fn(&DomainEvent) -> bool = |e| matches!(e, DomainEvent::Hit { .. });
+        let spent: fn(&DomainEvent) -> bool = |e| matches!(e, DomainEvent::GaugeSpent { .. });
+        assert!(count(&base, hit) > 0, "{case:?}: the script lands hits");
+        assert!(
+            count(&base, spent) > 0,
+            "{case:?}: the full-gauge attack is spent"
+        );
+        assert_eq!(count(&dormant, hit), count(&base, hit), "{case:?}");
+        assert_eq!(count(&dormant, spent), count(&base, spent), "{case:?}");
+        assert_eq!(dormant.log, base.log, "{case:?}: the same events");
+        assert_eq!(
+            dormant.parts, base.parts,
+            "{case:?}: the same events per part"
+        );
+        assert_eq!(
+            dormant.hashes, base.hashes,
+            "{case:?}: the same hash per part"
+        );
+        assert_eq!(dormant.hash, base.hash, "{case:?}: the same final hash");
+        assert_eq!(dormant.rng, base.rng, "{case:?}: the same streams");
+        assert_eq!(
+            dormant.gauges, base.gauges,
+            "{case:?}: the same gauge every tick"
+        );
+        assert!(
+            dormant.gauges.iter().any(|g| *g > 0),
+            "{case:?}: the gauge moved"
+        );
+        // The dormant paths ran, at the downed player's slot too, and the trouble happened.
+        let Some((grant, fill, per_reaction)) = dormant.held.clone() else {
+            panic!("{case:?}: the dormant world holds the numbers");
+        };
+        assert_eq!(base.held, None, "{case:?}");
+        assert_eq!((fill, per_reaction), (200, 5), "{case:?}");
+        assert_eq!(
+            (grant.pct, grant.stagger_pct, grant.poise),
+            (Some(30), Some(300), Some(20)),
+            "{case:?}"
+        );
+        assert_eq!(
+            grant.aura_cooldown_pct,
+            [Some(50), None, None, None],
+            "{case:?}"
+        );
+        assert_eq!(
+            grant.force,
+            Some(ReactionForceGrant {
+                steps: None,
+                full_gauge: true,
+                min_spirit: 3,
+                min_presses: 0,
+            }),
+            "{case:?}"
+        );
+        assert_eq!(dormant.trouble, base.trouble, "{case:?}");
+        let (hp, down_ticks, out) = dormant.trouble;
+        match case {
+            Case::Plain => assert!(hp > 0 && down_ticks == 0 && !out),
+            Case::Downed => assert_eq!((hp, out, down_ticks), (0, false, 1), "downed"),
+            Case::Revived => assert!(hp > 0 && down_ticks == 0 && !out, "revived"),
+            Case::Out => assert_eq!((hp, out), (0, true), "out"),
+        }
+    }
+}
+
+/// A savepoint restores the named run: the same hash and the same next 120 ticks.
+#[test]
+fn a_savepoint_of_a_run_naming_the_reactions_restores_it() {
+    let setup = named_setup();
+    let mut a = rig(&setup, 1);
+    places(&mut a, 3);
+    // The savepoint holds the picks of the path: each pick's own option.
+    for i in 0..st(&mut a.e).players.len() {
+        let me = slot(u8::try_from(i).unwrap());
+        if let Some(g) = st(&mut a.e).players.career_mut(me).expertise.as_mut() {
+            g.path = vec![0; 3].into_iter().collect();
+        }
+    }
+    a.walk("AAB", 0);
+    let run = RunSetup {
+        mode: "time_limit".into(),
+        weapon: "giant_sword".into(),
+        seed: 20_261_123,
+        ..RunSetup::default()
+    };
+    let fresh = Engine::start_party_with(&run, &setup.content(), 1).expect("a run");
+    let bytes = crate::savepoint::encode_state(&a.e);
+    let (state, ledger, counted, stats) =
+        crate::savepoint::decode_state(&bytes, &fresh).expect("the state decodes");
+    let mut b = Rig {
+        e: fresh.with_saved(state, ledger, counted, stats),
+        at: a.at.clone(),
+        lead: 0,
+        foes: a.foes.clone(),
+        boss: a.boss,
+        flags: Vec::new(),
+        hurt: 0,
+        steps: Vec::new(),
+        dealt: 0,
+        log: Vec::new(),
+        ticks: 0,
+        hp_cap: None,
+        hps: Vec::new(),
+    };
+    assert_eq!(a.e.state_hash(), b.e.state_hash(), "restored");
+    assert!(
+        held(&mut b).is_some(),
+        "the restored world holds the numbers"
+    );
+    for tick in 0..120 {
+        a.tick(Input::default());
+        b.tick(Input::default());
+        assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
+    }
+}
