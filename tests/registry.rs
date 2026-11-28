@@ -90,16 +90,16 @@ fn the_upgrade_list_has_room_for_every_upgrade() {
 }
 
 #[test]
-fn every_registry_id_is_introduced_in_version_1_but_the_yo_yo_the_umbrella_the_tuna_and_the_scissors()
+fn every_registry_id_is_introduced_in_version_1_but_the_yo_yo_the_umbrella_the_tuna_the_scissors_and_the_scythe()
  {
     // Version 1 is the first version, so every ID is introduced in it, except the Yo-Yo, the
-    // Umbrella, the Tuna and the Scissors, which `sim_version` 2 brought (a pack of version 1 holds no entry for
+    // Umbrella, the Tuna, the Scissors and the Scythe, which `sim_version` 2 brought (a pack of version 1 holds no entry for
     // them).
     assert!(!ENTRIES.is_empty());
     for e in ENTRIES {
         let want = if matches!(
             e.id,
-            "giant_yo_yo" | "giant_umbrella" | "giant_tuna" | "giant_scissors"
+            "giant_yo_yo" | "giant_umbrella" | "giant_tuna" | "giant_scissors" | "giant_scythe"
         ) {
             2
         } else {

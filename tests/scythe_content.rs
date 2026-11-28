@@ -221,7 +221,9 @@ fn the_style_attacks_and_rewards_keep_their_speed() {
     let rel = hold["release"]["inline"].as_array().unwrap();
     let t: Vec<_> = rel.iter().map(|p| p["ticks"].as_u64().unwrap()).collect();
     assert_eq!(t, [10, 5, 24]);
-    let x = dt["kinds"][1]["spend"]["attack"]["inline"].as_array().unwrap();
+    let x = dt["kinds"][1]["spend"]["attack"]["inline"]
+        .as_array()
+        .unwrap();
     let t: Vec<_> = x.iter().map(|p| p["ticks"].as_u64().unwrap()).collect();
     assert_eq!(t, [14, 4, 22]);
     let stats = |id: &str| style(id)["stats"].clone();
@@ -309,7 +311,11 @@ fn death_trance_carries_the_planned_numbers() {
     assert_eq!(hold["grant"]["hold"]["move_pct"], 50);
     let g = &dt["kinds"][1];
     assert_eq!(
-        (g["max"].clone(), g["per_step"].clone(), g["per_soul"].clone()),
+        (
+            g["max"].clone(),
+            g["per_step"].clone(),
+            g["per_soul"].clone()
+        ),
         (json!(100), json!(2), json!(5))
     );
     assert_eq!(
@@ -331,7 +337,10 @@ fn death_trance_carries_the_planned_numbers() {
         )
     );
     assert!(dt["kinds"][2].get("start").is_none());
-    assert_eq!(trig(&option(&dt, "upgrade_1")["kinds"][0]), (json!(900), json!([])));
+    assert_eq!(
+        trig(&option(&dt, "upgrade_1")["kinds"][0]),
+        (json!(900), json!([]))
+    );
     assert_eq!(
         trig(&option(&dt, "upgrade_2")["kinds"][0]),
         (
@@ -370,19 +379,28 @@ fn veliona_and_contagion_carry_the_planned_numbers() {
     );
     let cap = option(&ve, "capstone");
     assert_eq!(cap["kinds"][0]["effects"], json!([{"type":"refund_evade"}]));
-    assert_eq!(cap["kinds"][1], json!({"type":"giant_trigger","ticks":480,"effects":[]}));
+    assert_eq!(
+        cap["kinds"][1],
+        json!({"type":"giant_trigger","ticks":480,"effects":[]})
+    );
     let co = style("contagion");
     assert_eq!(
         co["kinds"][0],
         json!({"type":"status_apply","row":"infection","on":"smash_hit","stacks":1})
     );
     let tune = |level: &str| option(&co, level)["kinds"][0].clone();
-    assert_eq!(tune("upgrade_1"), json!({"type":"status_tune","row":"infection","spread_count":3}));
+    assert_eq!(
+        tune("upgrade_1"),
+        json!({"type":"status_tune","row":"infection","spread_count":3})
+    );
     assert_eq!(
         tune("upgrade_2"),
         json!({"type":"status_tune","row":"infection","vulnerable_pct":true,"burst_soul":5})
     );
-    assert_eq!(tune("capstone"), json!({"type":"status_tune","row":"infection","pulse":true}));
+    assert_eq!(
+        tune("capstone"),
+        json!({"type":"status_tune","row":"infection","pulse":true})
+    );
 }
 
 #[test]
@@ -404,8 +422,8 @@ fn the_loaded_pack_folds_the_levels() {
             .filter(|k| !matches!(k, StyleKind::Cull(_)))
             .count()
     };
-    // Death Trance 3 (+ the cull), Veliona 5, Contagion 4.
-    assert_eq!(w.styles.iter().map(count).collect::<Vec<_>>(), [6, 5, 4]);
+    // Death Trance 4 + 1 + 1 + 1 less the cull = 6, Veliona 2 + 1 + 1 + 2 = 6, Contagion 4.
+    assert_eq!(w.styles.iter().map(count).collect::<Vec<_>>(), [6, 6, 4]);
 }
 
 #[test]
@@ -476,19 +494,33 @@ fn the_ids_have_text_in_both_languages_and_are_introduced_at_2() {
         let table: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
         for id in twelve_ids() {
             let e = &table[format!("expertise/{id}")];
-            let title = e["title"].as_str().unwrap_or_else(|| panic!("{locale} {id} title"));
+            let title = e["title"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{locale} {id} title"));
             let desc = e["description"]
                 .as_str()
                 .unwrap_or_else(|| panic!("{locale} {id} description"));
-            assert!(!title.is_empty() && title.chars().count() <= 32, "{locale} {id}");
-            assert!(!desc.is_empty() && desc.chars().count() <= 160, "{locale} {id}");
+            assert!(
+                !title.is_empty() && title.chars().count() <= 32,
+                "{locale} {id}"
+            );
+            assert!(
+                !desc.is_empty() && desc.chars().count() <= 160,
+                "{locale} {id}"
+            );
         }
         let w = &table["weapons/giant_scythe"];
-        assert!(w["title"].as_str().is_some_and(|t| !t.is_empty()), "{locale}");
+        assert!(
+            w["title"].as_str().is_some_and(|t| !t.is_empty()),
+            "{locale}"
+        );
         assert!(w.get("description").is_none(), "{locale}: title only");
         let s = &table["statuses/infection"];
         for key in ["title", "description"] {
-            assert!(s[key].as_str().is_some_and(|t| !t.is_empty()), "{locale} {key}");
+            assert!(
+                s[key].as_str().is_some_and(|t| !t.is_empty()),
+                "{locale} {key}"
+            );
         }
         assert!(s["title"].as_str().unwrap().chars().count() <= 32);
         assert!(s["description"].as_str().unwrap().chars().count() <= 160);
@@ -502,7 +534,11 @@ fn the_ids_have_text_in_both_languages_and_are_introduced_at_2() {
         .find(|w| w.weapon.as_str() == WEAPON)
         .expect("the weapon in the introduced table");
     for id in twelve_ids() {
-        let e = w.ids.iter().find(|e| e.id.as_str() == id).unwrap_or_else(|| panic!("{id}"));
+        let e = w
+            .ids
+            .iter()
+            .find(|e| e.id.as_str() == id)
+            .unwrap_or_else(|| panic!("{id}"));
         assert_eq!(e.sim_version, 2, "{id}");
     }
 }

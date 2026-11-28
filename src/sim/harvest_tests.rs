@@ -287,11 +287,13 @@ fn the_effect_comes_from_the_effective_weapon() {
 }
 
 #[test]
-fn the_bundled_content_names_no_harvest() {
+fn the_bundled_trial_names_no_harvest_but_the_rules_ship_the_soul_heal() {
     let world =
         crate::sim::World::for_test(crate::run_content::RunContent::bundled().trial().clone());
+    // The bundled trial plays the Sword: nothing in it names a harvest smash; the rules key is
+    // the pack's own (1), read by the Giant Scythe.
     assert!(!world.has_harvest);
-    assert_eq!(world.tuning.harvest_heal_pct, 0);
+    assert_eq!(world.tuning.harvest_heal_pct, 1);
 }
 
 #[test]

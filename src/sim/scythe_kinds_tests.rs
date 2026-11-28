@@ -367,10 +367,10 @@ fn a_style_naming_a_row_the_table_lacks_plays_as_one_naming_none() {
 }
 
 #[test]
-fn the_bundled_pack_names_no_content_row() {
+fn the_bundled_pack_holds_one_content_row_and_a_sword_world_gates_it_off() {
     assert_eq!(
         crate::statuses::Statuses::bundled().rows().len(),
-        crate::limits::MAX_BUILTIN_SLOTS
+        crate::limits::MAX_BUILTIN_SLOTS + 1
     );
     let r = rig(&Setup::new(vec![]), 1);
     let Run::V2 { world, .. } = r.e.run() else {
