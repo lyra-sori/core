@@ -198,9 +198,24 @@ pub(super) fn start_ride(stage: &World, s: &mut State, me: PlayerIdx) {
     let Some(g) = stage.ride() else {
         return;
     };
+    // The style's length bonus, read now and kept for the ride; with `on_beat` only a press on
+    // the beat takes it.
+    let pct = match stage.ride_bonus_of(s, me) {
+        Some(b) if !b.on_beat || super::beat_on(stage, s, me) => b.max_ticks_pct,
+        _ => 0,
+    };
+    let ticks = ride_length(g.ticks, pct);
     let c = &mut s.players[me].combat;
-    c.ride_left = g.ticks;
-    c.ride_total = g.ticks;
+    c.ride_left = ticks;
+    c.ride_total = ticks;
+}
+
+/// `ticks` lengthened by `pct` percent, rounded up so a bonus never vanishes on a short ride, held
+/// to `MAX_RIDE_TICKS`: the formula of `Ride::ticks_with` on the folded length.
+fn ride_length(ticks: u16, pct: u32) -> u16 {
+    let most = crate::limits::MAX_RIDE_TICKS;
+    let more = (u64::from(ticks) * u64::from(pct)).div_ceil(100);
+    u16::try_from((u64::from(ticks) + more).min(u64::from(most))).unwrap_or(most)
 }
 
 /// One tick of `me`'s ride, before the press and the combo read the tick: a tick off first; the

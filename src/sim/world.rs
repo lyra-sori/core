@@ -281,10 +281,8 @@ pub(crate) struct World {
     /// The base weapon's ride, folded; none for a base tree that names none.
     ride: Option<RideGrant>,
     /// The ride bonus each of those copies has (the `ride` kinds along the path, folded), at the
-    /// same index; empty when no style names one. Read by no rule yet.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    /// same index; empty when no style names one.
     grant_ride_bonuses: Vec<Option<RideBonusGrant>>,
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub has_ride_bonus: bool,
     /// The drag each of those copies has (the `drag` kinds along the path, folded), at the same
     /// index; empty when no style names one. Read by no rule yet.
@@ -557,7 +555,6 @@ impl World {
 
     /// The ride bonus player `me`'s style gives; none after one bool test for a run that names
     /// none.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub(crate) fn ride_bonus_of(
         &self,
         s: &super::state::State,

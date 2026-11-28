@@ -372,3 +372,74 @@ fn a_style_change_ends_the_ride() {
         .expect("the style pick");
     assert_eq!(left(&mut r), (0, 0));
 }
+
+// ---- The style `ride` ----
+
+/// A rig whose style names the beat (30 ticks, 4 in the window) and the ride kind `kind`.
+fn style_rig(kind: Value) -> Rig {
+    let beat = json!({ "type": "beat", "period_ticks": 30, "window_ticks": 4, "snap_ticks": 6,
+        "on_beat_pct": 20, "effects": [] });
+    let setup = Setup::new(vec![beat, kind])
+        .unchecked()
+        .ride(json!({ "ticks": 180,
+        "speed_pct": 75, "ram": { "radius_px": 48, "rate_ticks": 15, "damage_pct": 30 },
+        "ends_on": ["stun"] }));
+    let mut r = rig(&setup, 1);
+    r.at = vec![FAR];
+    st(&mut r.e).players[ME].evade_charges = 2;
+    places(&mut r, 0);
+    r
+}
+
+/// The ride's length when pressed `off` ticks after the beat (0 is on it; the press reads the
+/// tick after the one the rig starts from).
+fn length_at(kind: Value, off: u32) -> u16 {
+    let mut r = style_rig(kind);
+    // Far enough into the run that the anchor can lie `off` ticks back.
+    r.idle(40);
+    let tick = st(&mut r.e).tick;
+    st(&mut r.e).players[ME].combat.beat_anchor = tick + 1 - off;
+    r.tick(held());
+    left(&mut r).1
+}
+
+/// The style's length bonus: on the beat 180 + ceil(180 * 50 / 100) = 270, off the beat 180; with
+/// no `on_beat` it always applies; a bonus past the cap is held to 360.
+#[test]
+fn the_style_lengthens_the_ride() {
+    let on_beat = json!({ "type": "ride", "max_ticks_pct": 50, "on_beat": true });
+    assert_eq!(length_at(on_beat.clone(), 0), 270, "on the beat");
+    assert_eq!(length_at(on_beat.clone(), 4), 270, "the window's last tick");
+    assert_eq!(
+        length_at(on_beat.clone(), 5),
+        180,
+        "one tick past the window"
+    );
+    assert_eq!(length_at(on_beat, 15), 180, "off the beat");
+    let always = json!({ "type": "ride", "max_ticks_pct": 50 });
+    assert_eq!(
+        length_at(always.clone(), 15),
+        270,
+        "no on_beat: on every press"
+    );
+    let wild = json!({ "type": "ride", "max_ticks_pct": 200 });
+    assert_eq!(length_at(wild, 0), 360, "never 540");
+    let ram_only = json!({ "type": "ride", "ram_pct": 30 });
+    assert_eq!(
+        length_at(ram_only, 0),
+        180,
+        "a ram bonus alone keeps the length"
+    );
+}
+
+/// The longer ride runs its whole length: 270 ticks of counting down, then the end.
+#[test]
+fn a_lengthened_ride_runs_270_ticks() {
+    let mut r = style_rig(json!({ "type": "ride", "max_ticks_pct": 50 }));
+    for k in 0..270u16 {
+        r.tick(held());
+        assert_eq!(left(&mut r), (270 - k, 270), "P+{k}");
+    }
+    r.tick(held());
+    assert_eq!(left(&mut r), (0, 0), "P+270");
+}
