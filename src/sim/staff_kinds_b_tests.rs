@@ -211,6 +211,94 @@ fn any_other_kind_changes_nothing() {
     }
 }
 
+/// One sample of every kind but the five reaction kinds: the bundled pack's own where it names
+/// one, a written one for the rest.
+fn other_samples() -> Vec<(String, StyleKind)> {
+    let written = [
+        json!({ "type": "status_apply", "row": "r1", "on": "normal_hit", "stacks": 1 }),
+        json!({ "type": "status_tune", "row": "r1", "spread_count": 3 }),
+        json!({ "type": "beat", "period_ticks": 30, "window_ticks": 4,
+            "snap_ticks": 6, "on_beat_pct": 20, "effects": [] }),
+        json!({ "type": "accent", "every": 3, "counts": "on_beat", "range_pct": 0,
+            "stagger_pct": 100, "effects": [] }),
+        json!({ "type": "stored_finisher", "step": ["main", "main", "smash"], "slots": 2 }),
+        json!({ "type": "mark_cap", "cap": 2, "effects": [] }),
+        json!({ "type": "mark_spread", "count": 2, "radius": 48 }),
+        json!({ "type": "segment_burst", "segments": 4, "radius_px": 48, "damage_pct": 30,
+            "damage_type": "strike", "effects": [] }),
+        json!({ "type": "ride", "max_ticks_pct": 10, "ram_pct": 10 }),
+        json!({ "type": "drag", "cap": 2, "forms": ["ride"], "effects": [] }),
+        json!({ "type": "element_of", "source": "cycle", "full_gauge": true }),
+    ];
+    let mut by_tag: Vec<(String, Value)> = written
+        .into_iter()
+        .map(|v| (v["type"].as_str().unwrap().to_owned(), v))
+        .collect();
+    let pack: Value = serde_json::from_slice(crate::pack::Pack::BUNDLED).unwrap();
+    for w in pack["expertise"]["weapons"].as_array().unwrap() {
+        for style in w["styles"].as_array().unwrap() {
+            let mut levels = vec![style["kinds"].clone()];
+            for field in ["upgrade_1", "upgrade_2", "capstone"] {
+                for option in style[field].as_array().into_iter().flatten() {
+                    levels.push(option["kinds"].clone());
+                }
+            }
+            for k in levels
+                .iter()
+                .flat_map(|l| l.as_array().into_iter().flatten())
+            {
+                let tag = k["type"].as_str().unwrap();
+                if !by_tag.iter().any(|(t, _)| t == tag) {
+                    by_tag.push((tag.to_owned(), k.clone()));
+                }
+            }
+        }
+    }
+    by_tag
+        .into_iter()
+        .map(|(tag, v)| {
+            (
+                tag,
+                serde_json::from_value(v.clone()).unwrap_or_else(|e| panic!("{v}: {e}")),
+            )
+        })
+        .collect()
+}
+
+/// Every kind but the five folds nothing: none stays none and a set grant stays as it was.
+#[test]
+fn every_other_kind_changes_nothing() {
+    let samples = other_samples();
+    let new = [
+        "reaction_force",
+        "reaction_pct",
+        "aura_cooldown_pct",
+        "reaction_stagger_pct",
+        "reaction_poise",
+    ];
+    let want: Vec<&str> = crate::expertise::StyleKindName::ALL
+        .iter()
+        .map(|n| n.tag())
+        .filter(|t| !new.contains(t))
+        .collect();
+    let mut have: Vec<&str> = samples.iter().map(|(t, _)| t.as_str()).collect();
+    have.sort_unstable();
+    let mut want_sorted = want.clone();
+    want_sorted.sort_unstable();
+    assert_eq!(have, want_sorted, "one sample of each remaining tag");
+    assert_eq!(want.len(), 34);
+    let set = fold_all(&[reaction_pct(30), aura("rune", 20), beam(3)]);
+    for (tag, k) in &samples {
+        assert_eq!(k.name().tag(), tag);
+        let mut none = None;
+        reaction_fold(&mut none, k);
+        assert_eq!(none, None, "{tag}");
+        let mut g = set.clone();
+        reaction_fold(&mut g, k);
+        assert_eq!(g, set, "{tag}");
+    }
+}
+
 fn gauge() -> Value {
     json!({ "type": "gauge", "max": 10, "per_step": 5, "step_cap": 10, "per_reaction": 5,
         "spend": { "type": "full_smash",
@@ -404,6 +492,7 @@ struct Played {
 #[derive(Clone, Copy, Debug)]
 enum Case {
     Plain,
+    Hit,
     Downed,
     Revived,
     Out,
@@ -454,6 +543,34 @@ impl Tape {
     }
 }
 
+/// A foe's shot lands on player 0 (a hit taken, as the Bike's script does).
+fn take_a_hit(r: &mut Rig) {
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let shot = crate::sim::Shot {
+        at: state.players[ME].at,
+        owner: EntityId(99),
+        friendly: false,
+        damage: 100_000,
+        damage_type: None,
+        breaks_charge: false,
+        smash: None,
+        combo: false,
+        rune: None,
+        chain: false,
+        dot: false,
+    };
+    let by = crate::sim::Blame {
+        kind: crate::event::HitKind::Attack,
+        by: crate::sim::Culprit::Run(crate::sim::world::AttackIndex(0)),
+    };
+    let mut events = Vec::new();
+    crate::sim::hurt_player(world, state, ME, shot, by, &mut events);
+    let ticks = r.ticks;
+    r.log.extend(events.into_iter().map(|e| (ticks, e)));
+}
+
 /// What the world holds at player 0: the reaction grant, the spirit's fill at level 3 and the
 /// gauge's reaction fill.
 fn held(r: &mut Rig) -> Option<(ReactionGrant, u32, u32)> {
@@ -466,8 +583,8 @@ fn held(r: &mut Rig) -> Option<(ReactionGrant, u32, u32)> {
     Some((grant, fill, per_reaction))
 }
 
-/// AA fills the gauge, a B spends it (the full-gauge attack), AAAAA, a hit taken, a dash and an
-/// idle stretch, the spirit held at level 3, with the case's player trouble in the middle.
+/// AA fills the gauge, a B spends it (the full-gauge attack), AAAAA, AAAAAB, a hit taken (in the
+/// `Hit` case, where a foe's shot lands and the player stays up), a dash and an idle stretch, the spirit held at level 3, with the case's player trouble in the middle.
 fn play(setup: &Setup, case: Case) -> Played {
     let mut t = Tape {
         r: rig_party(setup, 1, 2),
@@ -485,7 +602,7 @@ fn play(setup: &Setup, case: Case) -> Played {
     let mut parts = Vec::new();
     let mut trouble = (0, 0, false);
     let mut seen = None;
-    for (i, (path, tail)) in [("AA", 30), ("B", 30), ("AAAAA", 60)]
+    for (i, (path, tail)) in [("AA", 30), ("B", 30), ("AAAAA", 60), ("AAAAAB", 60)]
         .into_iter()
         .enumerate()
     {
@@ -494,9 +611,11 @@ fn play(setup: &Setup, case: Case) -> Played {
         t.reset();
         hashes.push(t.r.e.state_hash());
         parts.push(t.r.log[from..].iter().map(|(_, e)| e.clone()).collect());
-        if i == 2 {
+        if i == 3 {
             match case {
                 Case::Plain => {}
+                // The rig refills hit points on its next tick: read them right after the hit.
+                Case::Hit => take_a_hit(&mut t.r),
                 Case::Downed | Case::Revived => {
                     st(&mut t.r.e).players[ME].hp = 0;
                     t.tick(&[0], Input::default());
@@ -533,7 +652,11 @@ fn play(setup: &Setup, case: Case) -> Played {
     t.idle(90);
     hashes.push(t.r.e.state_hash());
     parts.push(t.r.log[from..].iter().map(|(_, e)| e.clone()).collect());
-    assert_eq!(held(&mut t.r), seen, "the numbers stand to the end");
+    assert_eq!(
+        held(&mut t.r),
+        seen,
+        "{case:?}: the numbers stand to the end"
+    );
     Played {
         trouble,
         held: seen,
@@ -553,7 +676,13 @@ fn play(setup: &Setup, case: Case) -> Played {
 #[test]
 fn a_run_naming_the_reactions_plays_as_one_naming_none() {
     assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
-    for case in [Case::Plain, Case::Downed, Case::Revived, Case::Out] {
+    for case in [
+        Case::Plain,
+        Case::Hit,
+        Case::Downed,
+        Case::Revived,
+        Case::Out,
+    ] {
         let base = play(&baseline_setup(), case);
         let dormant = play(&named_setup(), case);
         let count =
@@ -616,6 +745,13 @@ fn a_run_naming_the_reactions_plays_as_one_naming_none() {
         let (hp, down_ticks, out) = dormant.trouble;
         match case {
             Case::Plain => assert!(hp > 0 && down_ticks == 0 && !out),
+            Case::Hit => {
+                let max = st(&mut rig_party(&named_setup(), 1, 2).e).players[ME].max_hp;
+                assert!(
+                    hp > 0 && hp < max && down_ticks == 0 && !out,
+                    "hit: {hp} of {max}"
+                );
+            }
             Case::Downed => assert_eq!((hp, out, down_ticks), (0, false, 1), "downed"),
             Case::Revived => assert!(hp > 0 && down_ticks == 0 && !out, "revived"),
             Case::Out => assert_eq!((hp, out), (0, true), "out"),
