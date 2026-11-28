@@ -679,3 +679,124 @@ fn the_aura_lands_after_the_rows_held_and_reorders_none() {
         .collect();
     assert_eq!(rows, vec![10, 9, 8]);
 }
+
+// ---- E. A rune's hit ----
+
+fn explosion(r: &mut Rig, element: Option<DamageType>) -> Vec<DomainEvent> {
+    hit_as(
+        r,
+        0,
+        None,
+        Who::Enemy(0),
+        element,
+        Src::Rune(Rune::Explosion),
+        1000,
+    )
+}
+
+#[test]
+fn an_on_hit_rune_lays_in_its_own_class_with_its_own_cooldown() {
+    let mut r = rig(&setup(), 1);
+    let ev = explosion(&mut r, Some(PYRO));
+    assert_eq!(applied(&ev).len(), 1);
+    assert_eq!(aura_of(&mut r, Who::Enemy(0))[0].variant, 3);
+    assert_eq!(
+        cells_of(&mut r, Who::Enemy(0)),
+        [[0, 0, 90, 0], [0; 4], [0; 4]],
+        "the explosion's cooldown_ticks, in the rune cell, the normals' left ready"
+    );
+}
+
+#[test]
+fn a_second_rune_is_held_by_the_class_cell_of_the_first() {
+    let mut r = rig(&setup(), 1);
+    explosion(&mut r, Some(PYRO));
+    idle(&mut r, 89);
+    assert_eq!(cells_of(&mut r, Who::Enemy(0))[0][2], 1);
+    let thunder = |r: &mut Rig| {
+        hit_as(
+            r,
+            0,
+            None,
+            Who::Enemy(0),
+            Some(DamageType::Electro),
+            Src::Rune(Rune::Thunder),
+            1000,
+        )
+    };
+    let ev = thunder(&mut r);
+    assert!(applied(&ev).is_empty());
+    let held = aura_of(&mut r, Who::Enemy(0));
+    assert_eq!((held[0].variant, held[0].ticks_left), (3, 211));
+    idle(&mut r, 1);
+    let ev = thunder(&mut r);
+    assert_eq!(applied(&ev).len(), 1);
+    assert_eq!(aura_of(&mut r, Who::Enemy(0))[0].variant, 5);
+    assert_eq!(
+        cells_of(&mut r, Who::Enemy(0))[0][2],
+        60,
+        "the thunder's own cooldown_ticks"
+    );
+}
+
+#[test]
+fn a_rune_file_cooldown_past_255_is_held_to_255() {
+    let mut file: Value =
+        serde_json::from_str(include_str!("../../content/runes.json")).expect("the runes file");
+    file["on_hit"][0]["cooldown_ticks"] = json!(400);
+    let long = crate::runes::Runes::parse(
+        file.to_string().as_bytes(),
+        crate::version::Versions::CURRENT,
+    )
+    .expect("a runes file");
+    let mut r = rig(&setup(), 1);
+    st(&mut r.e).runes = std::sync::Arc::new(long);
+    explosion(&mut r, Some(PYRO));
+    assert_eq!(cells_of(&mut r, Who::Enemy(0))[0][2], 255);
+}
+
+#[test]
+fn a_dot_rune_a_missile_and_a_no_element_rune_hit_lay_none() {
+    let mut r = rig(&setup(), 1);
+    for (rune, element) in [
+        (Rune::Poison, Some(DamageType::Dendro)),
+        (Rune::Burn, Some(PYRO)),
+        (Rune::Boomerang, None),
+        (Rune::HomingMissiles, None),
+    ] {
+        hit_as(
+            &mut r,
+            0,
+            None,
+            Who::Enemy(0),
+            element,
+            Src::Rune(rune),
+            1000,
+        );
+        assert!(aura_of(&mut r, Who::Enemy(0)).is_empty(), "{rune:?}");
+        assert_eq!(cells_of(&mut r, Who::Enemy(0)), [[0; 4]; 3], "{rune:?}");
+    }
+}
+
+#[test]
+fn a_played_combo_hit_fires_the_explosion_and_the_blast_lays_pyro_in_the_rune_class() {
+    let mut r = rig(&setup(), 1);
+    crate::sim::rune_fire_tests::held(st(&mut r.e), 0, &[(Rune::Explosion, 0)]);
+    let me = id_of(&mut r, 0);
+    r.walk("A", 30);
+    let held = aura_of(&mut r, Who::Enemy(0));
+    assert_eq!(held.len(), 1, "the blast laid one aura");
+    assert_eq!((held[0].variant, held[0].source), (3, me));
+    let age = 300 - held[0].ticks_left;
+    let cells = cells_of(&mut r, Who::Enemy(0));
+    assert_eq!(
+        cells[0][2],
+        u8::try_from(90 - age).expect("a cell"),
+        "set the tick it laid"
+    );
+    assert_eq!(
+        (cells[0][0], cells[0][1]),
+        (0, 0),
+        "the Slash swing laid nothing"
+    );
+}
