@@ -630,3 +630,147 @@ fn only_the_capstone_refunds_the_evade_and_runs_the_state_four_eighty() {
     assert_eq!(recovering(2), (1, vec![300]));
     assert_eq!(recovering(3), (0, vec![480]));
 }
+
+// ---- Contagion's burst, its spread, the tuned row and the elite pulse ----
+
+/// How many foes hold the `infection` row (a Contagion world's only content row).
+fn infected(r: &mut Rig) -> Vec<bool> {
+    st(&mut r.e)
+        .enemies
+        .iter()
+        .map(|e| !e.statuses.content.is_empty())
+        .collect()
+}
+
+/// Contagion with `taken` upgrades: foe 0 alone takes the smash (the rest stand far off), then
+/// `others` foes stand within the burst's 48 px of it, nearest first, and a normal hit kills foe 0.
+fn burst_scene(taken: usize, others: usize) -> Rig {
+    let s = bundled("contagion");
+    let mut r = crowd(&s, 1, &vec![permille(500); others + 1], 0);
+    r.at = std::iter::once(AT_X)
+        .chain(std::iter::repeat_n(FAR, others))
+        .collect();
+    places(&mut r, taken);
+    r.walk("B", 40);
+    assert_eq!(applied(&r), [(1, 300)], "only foe 0 was in reach");
+    r.at = (0..=others)
+        .map(|k| AT_X + 10 + 5 * i32::try_from(k).unwrap())
+        .collect();
+    r.at[0] = AT_X;
+    r.hps[0] = 1;
+    r.idle(2);
+    r.reset_combo();
+    r.walk("A", 40);
+    r
+}
+
+fn smash_damage(r: &Rig) -> u32 {
+    r.log
+        .iter()
+        .find_map(|(_, e)| match e {
+            DomainEvent::Hit { damage, .. } => Some(*damage),
+            _ => None,
+        })
+        .expect("the smash's hit")
+}
+
+#[test]
+fn the_burst_spreads_the_row_to_the_two_nearest_foes_and_to_three_with_the_first_upgrade() {
+    // Four foes stand within 48 px of the dead one and hold no row: the nearest ones take it.
+    assert_eq!(infected(&mut burst_scene(0, 4)), [true, true, false, false]);
+    assert_eq!(infected(&mut burst_scene(1, 4)), [true, true, true, false]);
+    let b = bursts(&burst_scene(0, 4));
+    assert_eq!(b, [(12_288, 2)]);
+    assert_eq!(bursts(&burst_scene(1, 4)), [(12_288, 3)]);
+}
+
+#[test]
+fn the_burst_deals_thirty_percent_of_the_smash_to_the_foes_around() {
+    let r = burst_scene(0, 4);
+    let dealt = r
+        .log
+        .iter()
+        .find_map(|(_, e)| match e {
+            DomainEvent::StatusBurst { damage, hit, .. } => Some((*damage, *hit)),
+            _ => None,
+        })
+        .expect("the burst");
+    assert_eq!(dealt, (smash_damage(&r) * 30 / 100, 4));
+}
+
+#[test]
+fn the_row_adds_twenty_percent_vulnerable_only_from_the_second_upgrade() {
+    let vulnerable = |taken: usize| {
+        let mut r = infect(taken, "B");
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        let held = state.enemies[0].statuses.content.len();
+        assert_eq!(held, 1, "the foe holds the row");
+        crate::sim::entity::vulnerable_of(world, state, crate::sim::entity::Who::Enemy(0))
+    };
+    assert_eq!(vulnerable(0), 0);
+    assert_eq!(vulnerable(1), 0);
+    assert_eq!(vulnerable(2), 20);
+    assert_eq!(vulnerable(3), 20);
+}
+
+#[test]
+fn a_burst_that_hurt_five_foes_raises_one_soul_and_one_that_hurt_four_does_not() {
+    // Foe 0 dies by a normal hit: no soul of its own, so a heal can only be the burst's.
+    assert_eq!(
+        bursts(&burst_scene(2, 5)),
+        [(12_288, 3)],
+        "up_1 stays in the path"
+    );
+    // The rig keeps the lead at full hit points, so the heal itself is 0: the event is the soul.
+    assert_eq!(soul_heals(&burst_scene(2, 5)).len(), 1, "five hurt");
+    assert!(soul_heals(&burst_scene(2, 4)).is_empty(), "four hurt");
+    assert!(soul_heals(&burst_scene(1, 5)).is_empty(), "no upgrade 2");
+}
+
+fn soul_heals(r: &Rig) -> Vec<u32> {
+    heal_amounts(r)
+}
+
+/// The Hit ticks on each of two foes after the smash: an elite and a regular enemy, both
+/// infected, nothing else swinging.
+fn pulses_of(taken: usize) -> (Vec<u32>, Vec<u32>) {
+    let s = bundled("contagion");
+    let mut r = crowd(&s, 1, &[permille(500), permille(500)], 0);
+    r.at = vec![AT_X, AT_X - 8];
+    make_elite(&mut r, 0);
+    places(&mut r, taken);
+    r.walk("B", 40);
+    assert_eq!(applied(&r).len(), 2, "both foes are infected");
+    let (elite, regular) = {
+        let foes = &st(&mut r.e).enemies;
+        (foes[0].id, foes[1].id)
+    };
+    let from = r.log.len();
+    r.idle(200);
+    let ticks = |id: EntityId| {
+        r.log[from..]
+            .iter()
+            .filter_map(|(t, e)| match e {
+                DomainEvent::Hit { target, .. } if *target == id => Some(*t),
+                _ => None,
+            })
+            .collect::<Vec<u32>>()
+    };
+    (ticks(elite), ticks(regular))
+}
+
+#[test]
+fn the_capstone_pulses_an_infected_elite_every_sixty_ticks_and_a_regular_foe_never() {
+    let (elite, regular) = pulses_of(3);
+    assert!(elite.len() >= 3, "{elite:?}");
+    assert!(elite.windows(2).all(|w| w[1] - w[0] == 60), "{elite:?}");
+    assert!(regular.is_empty(), "{regular:?}");
+    for taken in [0, 1, 2] {
+        assert!(
+            pulses_of(taken).0.is_empty(),
+            "before the capstone: {taken}"
+        );
+    }
+}
