@@ -479,3 +479,431 @@ fn a_lengthened_ride_runs_270_ticks() {
     r.tick(held());
     assert_eq!(left(&mut r), (0, 0), "P+270");
 }
+
+// ---- The ram and the gauge fill ----
+
+use crate::sim::state::{Linger, LingerAnchor};
+
+/// The weapon's A step's damage per hit, fixed as an attack starts (the Sword's test content).
+const A_DAMAGE: u32 = 0;
+
+/// The ram standing in the lead's state, if any: the entries anchored to a ride.
+fn rams(r: &mut Rig) -> Vec<Linger> {
+    st(&mut r.e)
+        .lingers
+        .iter()
+        .filter(|l| l.anchor == LingerAnchor::Ride)
+        .copied()
+        .collect()
+}
+
+/// A rig of `foes` foes all `px` ahead of the rider, riding the whole ride (`ends_on` stun).
+fn ram_rig(foes: u32, px: i32, kinds: Vec<Value>) -> Rig {
+    let setup = Setup::new(kinds)
+        .unchecked()
+        .ride(json!({ "ticks": 180, "speed_pct": 75,
+        "ram": { "radius_px": 48, "rate_ticks": 15, "damage_pct": 30 }, "ends_on": ["stun"] }));
+    let mut r = rig(&setup, foes);
+    r.at = vec![px; foes as usize];
+    st(&mut r.e).players[ME].evade_charges = 2;
+    places(&mut r, 0);
+    r
+}
+
+/// The hit points each foe lost to the tick that has just run (the rig refills them each tick).
+fn lost(r: &mut Rig) -> Vec<u32> {
+    let foes = r.foes.clone();
+    st(&mut r.e)
+        .enemies
+        .iter()
+        .filter(|f| foes.contains(&f.id))
+        .map(|f| BIG - f.hp.min(BIG))
+        .collect()
+}
+
+/// The ram opens on the tick the dash's last step runs, with the numbers of the ride's `ram`.
+#[test]
+fn the_ram_opens_when_the_dash_ends_with_the_rides_numbers() {
+    let mut r = ram_rig(0, FAR, vec![]);
+    for k in 0..7u16 {
+        r.tick(held());
+        assert!(rams(&mut r).is_empty(), "P+{k}: the dash still runs");
+    }
+    r.tick(held());
+    let ram = rams(&mut r);
+    assert_eq!(ram.len(), 1, "P+7: exactly one ram");
+    let l = ram[0];
+    let radius = crate::fixed::Fx::px(48);
+    assert_eq!(l.owner, 0);
+    assert_eq!(
+        (l.ticks_left, l.ticks),
+        (173, 173),
+        "the ride's remaining ticks"
+    );
+    assert_eq!(left(&mut r), (173, 180));
+    assert_eq!(
+        (l.rate_ticks, l.next_pulse),
+        (15, 14),
+        "the opening tick counts"
+    );
+    assert_eq!(l.damage_pct, 30);
+    assert_eq!(l.shape, crate::attack::ZoneShape::Circle { radius });
+    assert_eq!(
+        (l.pull, l.cuts_orbs, l.proc_pct),
+        (crate::fixed::Fx(0), false, None)
+    );
+    assert_eq!(
+        l.damage, A_DAMAGE,
+        "the weapon's A step, atk-up and type bonus fixed"
+    );
+}
+
+/// The ram's remaining ticks are the ride's on every tick it stands, and it is gone the tick the
+/// ride ends.
+#[test]
+fn the_rams_ticks_equal_the_rides_each_tick() {
+    let mut r = ram_rig(0, FAR, vec![]);
+    for _ in 0..8 {
+        r.tick(held());
+    }
+    for k in 8..180u16 {
+        r.tick(held());
+        let ram = rams(&mut r);
+        assert_eq!(ram.len(), 1, "P+{k}");
+        assert_eq!(ram[0].ticks_left, left(&mut r).0, "P+{k}");
+        assert_eq!(ram[0].ticks, 173, "P+{k}: the whole length is kept");
+    }
+    assert_eq!(rams(&mut r)[0].ticks_left, 1);
+    r.tick(held());
+    assert_eq!(left(&mut r), (0, 0));
+    assert!(st(&mut r.e).lingers.is_empty(), "P+180: gone with the ride");
+}
+
+/// Eleven pulses over the ram's life, on the 15th, 30th to 165th tick of it (P+21 to P+171), each
+/// taking `A_DAMAGE * 30 / 100` off every foe inside; not 10, not 12.
+#[test]
+fn the_ram_pulses_eleven_times_for_its_damage() {
+    let mut r = ram_rig(1, 0, vec![]);
+    let each = u64::from(A_DAMAGE) * 30 / 100;
+    let mut total = 0u64;
+    let mut at = Vec::new();
+    for k in 0..200u32 {
+        r.tick(held());
+        let now = r.dealt;
+        if now != total {
+            assert_eq!(now - total, each, "P+{k}");
+            at.push(k);
+        }
+        total = now;
+    }
+    let want: Vec<u32> = (0..11).map(|j| 21 + 15 * j).collect();
+    assert_eq!(at, want);
+}
+
+/// The reach is the ram's radius against the foe's own: one pixel inside hits, one outside does not.
+#[test]
+fn the_ram_reaches_exactly_its_radius_and_the_foes() {
+    let foe = |r: &mut Rig| {
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        world.defs.agent(state.enemies[0].def).radius.0 / crate::fixed::Fx::px(1).0
+    };
+    let probe = ram_rig(1, 0, vec![]);
+    let mut probe = probe;
+    let radius = foe(&mut probe);
+    for (px, hit) in [(48 + radius, true), (48 + radius + 1, false)] {
+        let mut r = ram_rig(1, px, vec![]);
+        for _ in 0..22 {
+            r.tick(held());
+        }
+        assert_eq!(r.dealt > 0, hit, "{px} px ahead (foe radius {radius})");
+    }
+}
+
+/// 33 foes inside: the lowest 32 numbers are hit, the highest is not.
+#[test]
+fn a_ram_pulse_hits_the_lowest_32_foes() {
+    let mut r = ram_rig(33, 0, vec![]);
+    for _ in 0..21 {
+        r.tick(held());
+    }
+    let each = A_DAMAGE * 30 / 100;
+    let lost = lost(&mut r);
+    assert_eq!(lost.len(), 33);
+    assert!(lost[..32].iter().all(|d| *d == each), "{lost:?}");
+    assert_eq!(lost[32], 0, "the 33rd is not hit");
+}
+
+/// Every end takes the ram with the ride: a release, a press of A or B, and a second press that
+/// leaves exactly one ram.
+#[test]
+fn the_ram_ends_with_the_ride_on_every_end() {
+    // A release.
+    let mut r = ram_rig(0, FAR, vec![]);
+    for _ in 0..60 {
+        r.tick(held());
+    }
+    assert_eq!(rams(&mut r).len(), 1);
+    r.tick(Input::default());
+    assert!(st(&mut r.e).lingers.is_empty(), "released");
+    // A and B.
+    for smash in [false, true] {
+        let mut r = ram_rig(0, FAR, vec![]);
+        for _ in 0..30 {
+            r.tick(held());
+        }
+        assert_eq!(rams(&mut r).len(), 1);
+        r.tick(Input {
+            main: !smash,
+            smash,
+            ..held()
+        });
+        assert_eq!(left(&mut r), (0, 0));
+        assert!(st(&mut r.e).lingers.is_empty(), "a press, smash {smash}");
+    }
+    // A second press with the other charge: one ram, and none until its dash is over.
+    let mut r = ram_rig(0, FAR, vec![]);
+    for _ in 0..40 {
+        r.tick(held());
+    }
+    r.tick(Input::default());
+    r.tick(held());
+    assert_eq!(left(&mut r), (180, 180));
+    assert!(
+        st(&mut r.e).lingers.is_empty(),
+        "the old ram went with the old ride"
+    );
+    for _ in 0..7 {
+        r.tick(held());
+    }
+    let ram = rams(&mut r);
+    assert_eq!(ram.len(), 1, "exactly one ram");
+    assert_eq!(ram[0].ticks_left, 173);
+}
+
+/// The caps: an area is dropped, the ride runs on without it, one arm at a time.
+#[test]
+fn a_cap_that_refuses_the_ram_leaves_the_ride_running() {
+    use crate::limits::{MAX_LINGERS_ALIVE, MAX_LINGERS_PER_OWNER};
+    let filler = |owner: u8| Linger {
+        owner,
+        anchor: LingerAnchor::Player,
+        ticks_left: 500,
+        ticks: 500,
+        next_pulse: 500,
+        rate_ticks: 500,
+        damage: 1,
+        damage_pct: 1,
+        shape: crate::attack::ZoneShape::Circle {
+            radius: crate::fixed::Fx(1),
+        },
+        pull: crate::fixed::Fx(0),
+        cuts_orbs: false,
+        proc_pct: None,
+        damage_type: None,
+    };
+    // Below every cap: a ram opens with the same fillers (3 of the owner's).
+    let mut r = ram_rig(0, FAR, vec![]);
+    for _ in 0..3 {
+        st(&mut r.e).lingers.push(filler(0));
+    }
+    for _ in 0..8 {
+        r.tick(held());
+    }
+    assert_eq!(rams(&mut r).len(), 1, "3 held: room for the ram");
+    // The owner holds MAX_LINGERS_PER_OWNER.
+    let mut r = ram_rig(0, FAR, vec![]);
+    for _ in 0..MAX_LINGERS_PER_OWNER {
+        st(&mut r.e).lingers.push(filler(0));
+    }
+    for _ in 0..8 {
+        r.tick(held());
+    }
+    assert!(rams(&mut r).is_empty(), "the owner's cap");
+    assert_eq!(left(&mut r), (173, 180), "the ride runs on");
+    // MAX_LINGERS_ALIVE held by another owner.
+    let mut r = ram_rig(0, FAR, vec![]);
+    for _ in 0..MAX_LINGERS_ALIVE {
+        st(&mut r.e).lingers.push(filler(1));
+    }
+    for _ in 0..8 {
+        r.tick(held());
+    }
+    assert!(rams(&mut r).is_empty(), "the alive cap");
+    assert_eq!(left(&mut r), (173, 180));
+    // The zone cap, counted over zones and areas together.
+    let mut r = ram_rig(0, FAR, vec![]);
+    for _ in 0..3 {
+        st(&mut r.e).lingers.push(filler(1));
+    }
+    let want = usize::try_from(crate::limits::MAX_ZONES_ALIVE).unwrap() - 3;
+    fill_zones(&mut r, want);
+    for _ in 0..8 {
+        r.tick(held());
+    }
+    assert!(rams(&mut r).is_empty(), "the zone cap");
+    assert_eq!(left(&mut r), (173, 180));
+}
+
+/// `n` long-lived zones standing, far from the rider.
+fn fill_zones(r: &mut Rig, n: usize) {
+    let s = st(&mut r.e);
+    s.zones.clear();
+    for _ in 0..n {
+        let mut z = crate::sim::linger_tests::zone(s);
+        z.active_left = 1_000;
+        z.active_ticks = 1_000;
+        z.at = crate::fixed::Point {
+            x: crate::fixed::Fx::px(3_000),
+            y: crate::fixed::Fx::px(3_000),
+        };
+        s.zones.push(z);
+    }
+}
+
+/// A downed co-op rider's ram goes with its ride while a second player's ride and ram go on, and
+/// each ram is its own player's.
+#[test]
+fn a_downed_riders_ram_stops_while_the_other_riders_goes_on() {
+    let mut r = ride_rig(json!(["stun"]), 2);
+    let both = [held(), held(), Input::default()];
+    for _ in 0..30 {
+        r.tick_all(both);
+    }
+    let owners: Vec<u8> = rams(&mut r).iter().map(|l| l.owner).collect();
+    assert_eq!(owners, vec![0, 1], "one ram each");
+    st(&mut r.e).players[ME].hp = 0;
+    r.tick_all(both);
+    let owners: Vec<u8> = rams(&mut r).iter().map(|l| l.owner).collect();
+    assert_eq!(owners, vec![1], "only the up player's ram stands");
+    assert_eq!(st(&mut r.e).players[slot(1)].combat.ride_left, 149);
+    assert_eq!(rams(&mut r)[0].ticks_left, 149);
+}
+
+/// The ram's kill credits the rider: the `Died` event names the rider's number as the killer.
+#[test]
+fn the_rider_is_credited_with_the_rams_kill() {
+    let mut r = ram_rig(1, 0, vec![]);
+    r.hp_cap = Some(1);
+    for _ in 0..22 {
+        r.tick(held());
+    }
+    let me = st(&mut r.e).players.id(ME);
+    let died: Vec<_> = r
+        .log
+        .iter()
+        .filter_map(|(t, e)| match e {
+            DomainEvent::Died { killer, .. } => Some((*t, *killer)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(died, vec![(22, Some(me))]);
+}
+
+/// The style's `ram_pct` 30 gives the ram 30 + ceil(30 * 30 / 100) = 39 percent; with none, 30.
+#[test]
+fn the_style_raises_the_rams_damage_percent() {
+    let mut r = ram_rig(0, FAR, vec![json!({ "type": "ride", "ram_pct": 30 })]);
+    for _ in 0..8 {
+        r.tick(held());
+    }
+    assert_eq!(rams(&mut r)[0].damage_pct, 39);
+    assert_eq!(left(&mut r).1, 180, "and the length is the ride's");
+}
+
+/// The gauge kind the fill tests name: `max` 100, `per_ram_hit` 1, `ram_cap` 5.
+fn ram_gauge(per_ram_hit: u32) -> Value {
+    let mut g = json!({ "type": "gauge", "max": 100, "per_step": 3, "step_cap": 5,
+        "spend": { "type": "full_smash", "attack": { "preset": { "id": "slash", "args": [] } } } });
+    if per_ram_hit != 0 {
+        g["per_ram_hit"] = json!(per_ram_hit);
+        g["ram_cap"] = json!(5);
+    }
+    g
+}
+
+/// The gauge after tick P+`k` of a ride of `foes` foes inside the ram, from `start`, and the
+/// `GaugeFilled` amounts the first pulse's tick (P+21) reported.
+fn fill_after_first_pulse(kinds: Vec<Value>, foes: u32, px: i32, start: u32) -> (u32, Vec<u32>) {
+    let mut r = ram_rig(foes, px, kinds);
+    st(&mut r.e).players[ME].combat.weapon_gauge = start;
+    for _ in 0..20 {
+        r.tick(held());
+    }
+    assert_eq!(
+        st(&mut r.e).players[ME].combat.weapon_gauge,
+        start,
+        "no pulse yet"
+    );
+    r.log.clear();
+    r.tick(held());
+    let amounts = r
+        .log
+        .iter()
+        .filter_map(|(_, e)| match e {
+            DomainEvent::GaugeFilled { amount, .. } => Some(*amount),
+            _ => None,
+        })
+        .collect();
+    (st(&mut r.e).players[ME].combat.weapon_gauge, amounts)
+}
+
+/// `per_ram_hit` for each foe a pulse damages, at most `ram_cap`, held to the gauge's max.
+#[test]
+fn a_ram_pulse_fills_the_gauge_per_foe_up_to_the_cap() {
+    let g = || vec![ram_gauge(1)];
+    assert_eq!(fill_after_first_pulse(g(), 3, 0, 0), (3, vec![3]), "3 foes");
+    assert_eq!(
+        fill_after_first_pulse(g(), 7, 0, 0),
+        (5, vec![5]),
+        "7 foes: the cap"
+    );
+    assert_eq!(
+        fill_after_first_pulse(g(), 5, 0, 0),
+        (5, vec![5]),
+        "5 foes: at the cap"
+    );
+    assert_eq!(
+        fill_after_first_pulse(g(), 0, FAR, 0),
+        (0, vec![]),
+        "no foe, no event"
+    );
+    assert_eq!(
+        fill_after_first_pulse(g(), 3, 0, 98),
+        (100, vec![2]),
+        "held to max: the event carries what was added"
+    );
+    assert_eq!(
+        fill_after_first_pulse(g(), 3, 0, 100),
+        (100, vec![]),
+        "a full gauge"
+    );
+}
+
+/// A gauge with no `per_ram_hit` is unchanged by the ram, and a ride with no gauge costs nothing.
+#[test]
+fn a_gauge_without_per_ram_hit_and_a_ride_without_a_gauge_are_unchanged() {
+    assert_eq!(
+        fill_after_first_pulse(vec![ram_gauge(0)], 3, 0, 40),
+        (40, vec![])
+    );
+    let mut r = ram_rig(3, 0, vec![]);
+    for _ in 0..25 {
+        r.tick(held());
+    }
+    assert!(r.dealt > 0, "the ram pulsed");
+    assert_eq!(st(&mut r.e).players[ME].combat.weapon_gauge, 0);
+}
+
+/// The pulse is no step: the ram fills the gauge by `per_ram_hit` alone, never `per_step` or
+/// `per_hit`, and the step's fill is untouched.
+#[test]
+fn a_ram_pulse_is_no_step_for_the_gauge() {
+    let mut r = ram_rig(3, 0, vec![ram_gauge(2)]);
+    for _ in 0..21 {
+        r.tick(held());
+    }
+    let c = &st(&mut r.e).players[ME].combat;
+    assert_eq!((c.weapon_gauge, c.gauge_step_fill), (6, 0));
+}
