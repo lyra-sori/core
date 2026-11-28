@@ -132,6 +132,13 @@ fn a_damage_over_time_status_holds_its_row_s_stacks_and_ticks() {
     assert_eq!(held(&s, StatusKind::Bleed).stacks, 3);
 }
 
+/// One application of `row`'s repeat bleed by `slot` on enemy 0, planned as the deal plans it.
+fn apply(s: &mut State, slot: super::state::PlayerIdx, row: &crate::weapon::RepeatBleed) {
+    let plan = runes::RepeatBleedPlan::new(s, slot, row);
+    let id = s.id_of(Who::Enemy(0));
+    runes::apply_repeat_bleed(s, Who::Enemy(0), id, &plan, &mut Vec::new());
+}
+
 #[test]
 fn the_repeat_bleed_holds_its_row_s_stacks_and_ticks() {
     let row = crate::weapon::RepeatBleed {
@@ -144,12 +151,12 @@ fn the_repeat_bleed_holds_its_row_s_stacks_and_ticks() {
     let (_, mut s) = rig();
     s.status_rows[REPEAT_BLEED].stack_cap = 2;
     for _ in 0..6 {
-        runes::apply_repeat_bleed(&mut s, slot, Who::Enemy(0), &row, &mut Vec::new());
+        apply(&mut s, slot, &row);
     }
     assert_eq!(held(&s, StatusKind::RepeatBleed).stacks, 2);
     let (_, mut s) = rig();
     s.status_rows[REPEAT_BLEED].ticks = 60;
-    runes::apply_repeat_bleed(&mut s, slot, Who::Enemy(0), &row, &mut Vec::new());
+    apply(&mut s, slot, &row);
     assert_eq!(held(&s, StatusKind::RepeatBleed).remaining, 60);
 }
 
