@@ -1036,18 +1036,72 @@ fn a_level_with_no_kinds_prints_no_key_of_the_new_names() {
     assert_eq!(along[0], json!([{ "type": "down_bonus_pct", "pct": 1 }]));
 }
 
+/// The first tree pick's kinds of the bundled Sword, as the public snapshot prints them.
+fn bundled_sword_ready(expertise: Expertise) -> Value {
+    let snap = engine_for("giant_sword", expertise).snapshot();
+    serde_json::to_value(
+        snap.players[0]
+            .tree_ready
+            .as_ref()
+            .expect("a pick is ready"),
+    )
+    .unwrap()
+}
+
+fn bundled_expertise_bytes() -> &'static [u8] {
+    crate::common::bundled_file("expertise")
+}
+
 #[test]
 fn the_bundled_gauges_print_as_they_did() {
-    let snap = crate::style_grants::build(hammer_expertise([
-        vec![gauge_with(0)],
-        vec![],
-        vec![],
-        vec![],
-    ]))
-    .snapshot();
-    let ready = snap.players[0].tree_ready.as_ref().unwrap();
-    let text = format!("{:?}", ready.kinds[0][0]);
-    assert_eq!(text, "Gauge { max: 100, spend: FullSmash, fills: [] }");
+    let expertise = Expertise::parse(bundled_expertise_bytes(), Versions::CURRENT).unwrap();
+    let snap = engine_for("giant_sword", expertise).snapshot();
+    let ready = snap.players[0]
+        .tree_ready
+        .as_ref()
+        .expect("a pick is ready");
+    // The text `gameplay_observables` pins: an empty fills list, no new field.
+    let gauges: Vec<String> = ready
+        .kinds
+        .iter()
+        .flatten()
+        .map(|k| format!("{k:?}"))
+        .filter(|k| k.starts_with("Gauge {"))
+        .collect();
+    assert!(!gauges.is_empty(), "the Sword's first style names a gauge");
+    assert!(
+        gauges
+            .iter()
+            .all(|g| g == "Gauge { max: 100, spend: FullSmash, fills: [] }"),
+        "{gauges:?}"
+    );
+}
+
+#[test]
+fn the_bundled_pack_prints_the_same_view_through_a_round_trip() {
+    // Reading the bundled expertise and writing it back prints the same bytes, and the snapshot
+    // built from either is byte for byte the same with none of the new keys in it.
+    let file: stella_rain_core::expertise::ExpertiseFile =
+        serde_json::from_slice(bundled_expertise_bytes()).unwrap();
+    let again = serde_json::to_vec(&file).unwrap();
+    let direct = Expertise::parse(bundled_expertise_bytes(), Versions::CURRENT).unwrap();
+    let round = Expertise::parse(&again, Versions::CURRENT).unwrap();
+    let (direct, round) = (bundled_sword_ready(direct), bundled_sword_ready(round));
+    assert_eq!(direct.to_string(), round.to_string());
+    let text = direct.to_string();
+    for key in [
+        "per_reaction",
+        "gauge_fill_pct",
+        "reaction_force",
+        "reaction_pct",
+        "aura_cooldown_pct",
+        "reaction_stagger_pct",
+        "reaction_poise",
+        "min_spirit",
+        "min_presses",
+    ] {
+        assert!(!text.contains(key), "{key} printed: {text}");
+    }
 }
 
 // ---- Allocations ----
@@ -1055,6 +1109,11 @@ fn the_bundled_gauges_print_as_they_did() {
 /// The Hammer run with the expertise given and one foe within reach of the first swing (so a
 /// swing lands and fills the gauge).
 fn alloc_engine(expertise: Expertise) -> stella_rain_core::engine::Engine {
+    engine_for("giant_hammer", expertise)
+}
+
+/// The same run for the weapon preset `weapon`.
+fn engine_for(weapon: &str, expertise: Expertise) -> stella_rain_core::engine::Engine {
     use crate::common::equip::{Parts, equipped_in};
     use crate::common::*;
     let near = START_Y - 4_000;
@@ -1069,7 +1128,7 @@ fn alloc_engine(expertise: Expertise) -> stella_rain_core::engine::Engine {
     w["expertise"] = json!({ "hit": 0, "kill": 10 });
     let mut stage = armed(
         stage_full(18_000, Some(far_boss()), vec![w], vec![]),
-        json!({ "preset": { "id": "giant_hammer" } }),
+        json!({ "preset": { "id": weapon } }),
     );
     stage.sim_version = 2;
     let parts = Parts {
@@ -1230,4 +1289,43 @@ fn a_run_naming_the_reactions_allocates_as_one_naming_none() {
         "an idle tick allocates nothing: {:?}",
         idle.iter().find(|c| *c != zero)
     );
+}
+
+// ---- The bundled pack ----
+
+#[test]
+fn the_bundled_pack_bytes_are_unchanged() {
+    // The pack is the file the pin follows: its SHA-256 is the one `tests/pack_pins.toml` holds.
+    let pins = include_str!("pack_pins.toml");
+    let want = pins
+        .lines()
+        .find_map(|l| l.strip_prefix("pack_sha256 = \""))
+        .and_then(|l| l.strip_suffix('"'))
+        .expect("the pack's pin");
+    let sha = stella_rain_core::content_hash::sha256(Pack::BUNDLED);
+    let got: String = sha.iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(got, want);
+    assert_eq!(Pack::BUNDLED, include_bytes!("../content/pack.json"));
+}
+
+// ---- reaction_force's reach, the accepting side ----
+
+#[test]
+fn a_forced_step_the_base_tree_has_meets_the_guard_alone() {
+    for steps in [
+        json!(["main", "main"]),
+        json!(["main", "smash"]),
+        json!("normals"),
+    ] {
+        let pack = hammer_pack([vec![force_steps(steps.clone())], vec![], vec![], vec![]]);
+        let base = format!("$.weapons[{}].styles[0]", hammer_at(&pack));
+        assert_eq!(
+            export_issues(&pack),
+            vec![(
+                format!("{base}.kinds[0]"),
+                "the kind reaction_force is not built yet".to_owned()
+            )],
+            "{steps}"
+        );
+    }
 }
