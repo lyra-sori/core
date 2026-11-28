@@ -219,7 +219,8 @@ fn the_schema_names_the_bounds() {
 #[test]
 fn there_are_thirty_four_kinds_and_the_newest_is_element_of() {
     let tags: Vec<&str> = StyleKindName::ALL.iter().map(|n| n.tag()).collect();
-    assert_eq!(tags.len(), 34);
+    // An intended pin of the closed list: the five reaction kinds follow `element_of`.
+    assert_eq!(tags.len(), 39);
     assert_eq!(tags[31], "ride");
     assert_eq!(tags[32], "drag");
     assert_eq!(tags[33], "element_of");
@@ -1118,11 +1119,13 @@ fn the_repeat_element_is_dormant_and_located_at_its_entry() {
         .collect();
     assert_eq!(found.len(), 1);
     assert!(!found[0].shipped(), "flip this when its rule ships");
-    assert_eq!(DormantName::ALL.len(), 34);
+    // An intended pin of the closed list: the reactions' seven names follow it.
+    assert_eq!(DormantName::ALL.len(), 41);
     assert_eq!(
-        DormantName::ALL.last().unwrap().tag(),
+        DormantName::ALL[DormantName::ALL.len() - 8].tag(),
         "smash_repeat.element"
     );
+    assert_eq!(DormantName::ALL.last().unwrap().tag(), "reaction_poise");
     let kind: StyleKind = serde_json::from_value(repeat_spirit(next_entry())).unwrap();
     assert_eq!(
         DormantName::located(&kind)

@@ -1,18 +1,18 @@
 //! The style-kind checks: each closed kind's numbers, and the per-path and per-step rules.
 
 use super::{
-    Accent, AccentEffect, AreaBonus, Beat, BeatEffect, Breaker, BreakerEffect, BurstEffect,
-    ComboTempo, CounterBonus, CounterEffect, Cull, CullEffect, CullThreshold, Drag, ElementOf,
-    ElementSource, Encore, Gauge, GaugeSpend, GiantTrigger, KnockdownSteps, MAX_ACCENT_EFFECTS,
-    MAX_BEAT_EFFECTS, MAX_BEAT_PERIOD, MAX_COUNTED_PRESSES, MAX_COUNTER_EFFECTS, MAX_CULL_EFFECTS,
-    MAX_CULL_PCT, MAX_CULL_VULNERABLE_TICKS, MAX_DRAG_EFFECTS, MAX_DRAG_FORMS, MAX_GAUGE_SEGMENTS,
-    MAX_HOLD_MOVE_PCT, MAX_KNOCKDOWN_STEPS, MAX_LEVEL_KINDS, MAX_MARK_EFFECTS, MAX_PROC_PCT,
-    MAX_RAM_CAP, MAX_REPEAT_AFTER_TICKS, MAX_RUNE_SURGE_STEPS, MAX_SEGMENT_EFFECTS,
-    MAX_SMASH_REPEATS, MAX_SPIRIT_BLEED_STACKS, MAX_TEMPO_EFFECTS, MAX_TRIGGER_EFFECTS,
-    MAX_VULNERABLE_AFTER_TICKS, MarkCap, MarkEffect, MarkSpread, RideBonus, SegmentBurst,
-    SegmentEffect, SmashRepeat, Spirit, SpiritEffect, StatusApply, StatusApplyOn, StatusTune,
-    StepGroup, StepRef, StoredFinisher, Style, StyleKind, TempoEffect, TriggerEffect, TriggerStart,
-    style_levels,
+    Accent, AccentEffect, AreaBonus, AuraClass, Beat, BeatEffect, Breaker, BreakerEffect,
+    BurstEffect, ComboTempo, CounterBonus, CounterEffect, Cull, CullEffect, CullThreshold, Drag,
+    ElementOf, ElementSource, Encore, Gauge, GaugeSpend, GiantTrigger, KnockdownSteps,
+    MAX_ACCENT_EFFECTS, MAX_BEAT_EFFECTS, MAX_BEAT_PERIOD, MAX_COUNTED_PRESSES,
+    MAX_COUNTER_EFFECTS, MAX_CULL_EFFECTS, MAX_CULL_PCT, MAX_CULL_VULNERABLE_TICKS,
+    MAX_DRAG_EFFECTS, MAX_DRAG_FORMS, MAX_GAUGE_SEGMENTS, MAX_HOLD_MOVE_PCT, MAX_KNOCKDOWN_STEPS,
+    MAX_LEVEL_KINDS, MAX_MARK_EFFECTS, MAX_PROC_PCT, MAX_RAM_CAP, MAX_REPEAT_AFTER_TICKS,
+    MAX_RUNE_SURGE_STEPS, MAX_SEGMENT_EFFECTS, MAX_SMASH_REPEATS, MAX_SPIRIT_BLEED_STACKS,
+    MAX_TEMPO_EFFECTS, MAX_TRIGGER_EFFECTS, MAX_VULNERABLE_AFTER_TICKS, MarkCap, MarkEffect,
+    MarkSpread, ReactionForce, RideBonus, SegmentBurst, SegmentEffect, SmashRepeat, Spirit,
+    SpiritEffect, StatusApply, StatusApplyOn, StatusTune, StepGroup, StepRef, StoredFinisher,
+    Style, StyleKind, TempoEffect, TriggerEffect, TriggerStart, style_levels,
 };
 use crate::event::Press;
 use crate::fixed::Fx;
@@ -55,6 +55,12 @@ pub(super) fn check_gauge(issue: &mut impl FnMut(String, String), at: &str, g: &
         issue(
             format!("{at}.per_song"),
             format!("0 to the gauge's max {most} (found {})", g.per_song),
+        );
+    }
+    if g.per_reaction > most {
+        issue(
+            format!("{at}.per_reaction"),
+            format!("0 to the gauge's max {most} (found {})", g.per_reaction),
         );
     }
     if g.per_rune > most {
@@ -141,7 +147,7 @@ pub(super) fn check_gauge(issue: &mut impl FnMut(String, String), at: &str, g: &
 }
 
 /// One slot per `SpiritEffect` variant (`name()` is the slot; a test keeps it equal to the schema's).
-pub(super) const SPIRIT_EFFECT_KINDS: usize = 11;
+pub(super) const SPIRIT_EFFECT_KINDS: usize = 12;
 
 /// One slot per `TriggerEffect` variant (`name()` is the slot; a test keeps it equal to the schema's).
 /// The per-list cap `MAX_TRIGGER_EFFECTS` is a design bound, not this count.
@@ -382,6 +388,39 @@ pub(super) fn check_element_of(issue: &mut impl FnMut(String, String), at: &str,
     }
 }
 
+/// A `reaction_force`: exactly one selector, a path of legal length, a spirit level in range, a
+/// press count that fits the path and needs `steps`. The gauge and spirit prerequisites are
+/// `check_step_once`'s.
+pub(super) fn check_reaction_force(
+    issue: &mut impl FnMut(String, String),
+    at: &str,
+    f: &ReactionForce,
+) {
+    match (&f.steps, f.full_gauge) {
+        (None, false) => issue(at.to_string(), "names one of steps and full_gauge".into()),
+        (Some(_), true) => issue(
+            at.to_string(),
+            "names one of steps and full_gauge, not both".into(),
+        ),
+        _ => {}
+    }
+    if let Some(step) = &f.steps {
+        check_step_len_at(issue, &format!("{at}.steps"), step);
+    }
+    if let Some(s) = f.min_spirit {
+        check_range(issue, at, "min_spirit", s, (1, u32::from(MAX_SPIRIT_LEVEL)));
+    }
+    if let Some(p) = f.min_presses {
+        check_range(issue, at, "min_presses", p, (1, MAX_COMBO_DEPTH - 1));
+        if f.full_gauge {
+            issue(
+                format!("{at}.min_presses"),
+                "needs steps: the full-gauge attack has no presses".into(),
+            );
+        }
+    }
+}
+
 /// The set a drag's forms name, one slot per `DragForm` variant.
 fn drag_form_set(d: &Drag) -> [bool; DRAG_FORM_KINDS] {
     let mut set = [false; DRAG_FORM_KINDS];
@@ -595,7 +634,9 @@ pub(super) fn check_spirit(issue: &mut impl FnMut(String, String), at: &str, s: 
                 | SpiritEffect::SizeStacksPerHit { stacks } => {
                     Some(("stacks", *stacks, u32::from(MAX_SIZE_STACKS)))
                 }
-                SpiritEffect::SizeStackTicksPct { pct } => Some(("pct", *pct, MAX_PCT)),
+                SpiritEffect::SizeStackTicksPct { pct } | SpiritEffect::GaugeFillPct { pct } => {
+                    Some(("pct", *pct, MAX_PCT))
+                }
                 SpiritEffect::RuneCooldownPct { pct } => Some(("pct", *pct, MAX_RUNE_HASTE_PCT)),
                 SpiritEffect::ExtraPresses { presses } => {
                     Some(("presses", *presses, MAX_COUNTED_PRESSES))
@@ -1307,6 +1348,22 @@ pub(super) fn check_down_bonus(issue: &mut impl FnMut(String, String), at: &str,
     check_range(issue, at, "pct", pct, (1, MAX_PCT));
 }
 
+/// A reaction kind's `pct`: the percent of the reaction's number, 1 to `MAX_PCT`.
+pub(super) fn check_reaction_pct(issue: &mut impl FnMut(String, String), at: &str, pct: u32) {
+    check_range(issue, at, "pct", pct, (1, MAX_PCT));
+}
+
+/// A `reaction_poise`'s `damage`: 1 to `MAX_POISE_DAMAGE`.
+pub(super) fn check_reaction_poise(issue: &mut impl FnMut(String, String), at: &str, damage: u32) {
+    check_range(
+        issue,
+        at,
+        "damage",
+        damage,
+        (1, validate::limits::MAX_POISE_DAMAGE),
+    );
+}
+
 /// A smash damage percent's `pct`.
 pub(super) fn check_smash_damage(issue: &mut impl FnMut(String, String), at: &str, pct: u32) {
     check_range(issue, at, "pct", pct, (1, MAX_PCT));
@@ -1354,6 +1411,8 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
     let mut proc_set = false;
     let mut stack_set = false;
     let mut gauge_set = false;
+    // Whether a spirit at or before the point was named.
+    let mut spirit_set = false;
     // The path's first gauge naming: a later level names it again to restate the ram fill.
     let mut first_gauge: Option<&Gauge> = None;
     // The `segments` of the path's first segment burst: every later naming repeats it.
@@ -1399,6 +1458,11 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
         let mut area_here = false;
         let mut cull_here = false;
         let mut element_here = false;
+        let mut reaction_force_here = false;
+        let mut reaction_pct_here = false;
+        let mut aura_here = [false; AuraClass::ALL.len()];
+        let mut reaction_stagger_here = false;
+        let mut reaction_poise_here = false;
         let mut gauge_here = false;
         let mut segment_here = false;
         let mut ride_here = false;
@@ -1554,6 +1618,7 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                         );
                     }
                     spirit_here = true;
+                    spirit_set = true;
                 }
                 StyleKind::CounterBonus(_) => {
                     if counter_here {
@@ -1909,6 +1974,66 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                         );
                     }
                 }
+                StyleKind::ReactionForce(f) => {
+                    if reaction_force_here {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the level already names a reaction_force".into(),
+                        );
+                    }
+                    reaction_force_here = true;
+                    if f.full_gauge && !gauge_set {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the kind reads the weapon gauge: the style names a gauge at or \
+                             before the level"
+                                .into(),
+                        );
+                    }
+                    if f.min_spirit.is_some() && !spirit_set {
+                        issue(
+                            format!("{path}[{k}].min_spirit"),
+                            "the kind needs a spirit at or before the level".into(),
+                        );
+                    }
+                }
+                StyleKind::ReactionPct { .. } => {
+                    if reaction_pct_here {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the level already names a reaction_pct".into(),
+                        );
+                    }
+                    reaction_pct_here = true;
+                }
+                StyleKind::AuraCooldownPct { class, .. } => {
+                    let slot = &mut aura_here[class.index()];
+                    if *slot {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the level already names a cooldown for this class".into(),
+                        );
+                    }
+                    *slot = true;
+                }
+                StyleKind::ReactionStaggerPct { .. } => {
+                    if reaction_stagger_here {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the level already names a reaction_stagger_pct".into(),
+                        );
+                    }
+                    reaction_stagger_here = true;
+                }
+                StyleKind::ReactionPoise { .. } => {
+                    if reaction_poise_here {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the level already names a reaction_poise".into(),
+                        );
+                    }
+                    reaction_poise_here = true;
+                }
                 StyleKind::Cull(c) => {
                     if cull_here {
                         issue(
@@ -1951,6 +2076,7 @@ fn check_gauge_restate(issue: &mut impl FnMut(String, String), at: &str, first: 
         smash_cap,
         per_ram_hit,
         ram_cap: _,
+        per_reaction,
     } = g;
     if *max != first.max {
         issue(
@@ -1972,6 +2098,7 @@ fn check_gauge_restate(issue: &mut impl FnMut(String, String), at: &str, first: 
         ("per_rune", *per_rune, first.per_rune),
         ("per_soul", *per_soul, first.per_soul),
         ("per_song", *per_song, first.per_song),
+        ("per_reaction", *per_reaction, first.per_reaction),
         ("outer_half_pct", *outer_half_pct, first.outer_half_pct),
         ("per_smash_hit", *per_smash_hit, first.per_smash_hit),
         ("smash_cap", *smash_cap, first.smash_cap),
@@ -2077,11 +2204,18 @@ pub enum DormantName {
     WeaponElementCycle,
     ElementOf,
     SmashRepeatElement,
+    GaugePerReaction,
+    SpiritGaugeFillPct,
+    ReactionForce,
+    ReactionPct,
+    AuraCooldownPct,
+    ReactionStaggerPct,
+    ReactionPoise,
 }
 
 impl DormantName {
     /// Every name, in the order of `tag`.
-    pub const ALL: [DormantName; 34] = [
+    pub const ALL: [DormantName; 41] = [
         DormantName::StatusApply,
         DormantName::StatusTune,
         DormantName::Beat,
@@ -2116,6 +2250,13 @@ impl DormantName {
         DormantName::WeaponElementCycle,
         DormantName::ElementOf,
         DormantName::SmashRepeatElement,
+        DormantName::GaugePerReaction,
+        DormantName::SpiritGaugeFillPct,
+        DormantName::ReactionForce,
+        DormantName::ReactionPct,
+        DormantName::AuraCooldownPct,
+        DormantName::ReactionStaggerPct,
+        DormantName::ReactionPoise,
     ];
 
     /// The name as a guard test lists it: the kind, then `.` and the effect or field.
@@ -2155,6 +2296,13 @@ impl DormantName {
             DormantName::WeaponElementCycle => "weapon.element_cycle",
             DormantName::ElementOf => "element_of",
             DormantName::SmashRepeatElement => "smash_repeat.element",
+            DormantName::GaugePerReaction => "gauge.per_reaction",
+            DormantName::SpiritGaugeFillPct => "spirit.gauge_fill_pct",
+            DormantName::ReactionForce => "reaction_force",
+            DormantName::ReactionPct => "reaction_pct",
+            DormantName::AuraCooldownPct => "aura_cooldown_pct",
+            DormantName::ReactionStaggerPct => "reaction_stagger_pct",
+            DormantName::ReactionPoise => "reaction_poise",
         }
     }
 
@@ -2205,6 +2353,13 @@ impl DormantName {
             DormantName::WeaponElementCycle => false,
             DormantName::ElementOf => false,
             DormantName::SmashRepeatElement => false,
+            DormantName::GaugePerReaction => false,
+            DormantName::SpiritGaugeFillPct => false,
+            DormantName::ReactionForce => false,
+            DormantName::ReactionPct => false,
+            DormantName::AuraCooldownPct => false,
+            DormantName::ReactionStaggerPct => false,
+            DormantName::ReactionPoise => false,
         }
     }
 
@@ -2245,6 +2400,13 @@ impl DormantName {
             DormantName::WeaponElementCycle => "the field element_cycle is not built yet",
             DormantName::ElementOf => "the kind element_of is not built yet",
             DormantName::SmashRepeatElement => "the field element is not built yet",
+            DormantName::GaugePerReaction => "the field per_reaction is not built yet",
+            DormantName::SpiritGaugeFillPct => "the effect gauge_fill_pct is not built yet",
+            DormantName::ReactionForce => "the kind reaction_force is not built yet",
+            DormantName::ReactionPct => "the kind reaction_pct is not built yet",
+            DormantName::AuraCooldownPct => "the kind aura_cooldown_pct is not built yet",
+            DormantName::ReactionStaggerPct => "the kind reaction_stagger_pct is not built yet",
+            DormantName::ReactionPoise => "the kind reaction_poise is not built yet",
         }
     }
 
@@ -2338,6 +2500,9 @@ impl DormantName {
                 if g.per_ram_hit != 0 {
                     found.push((DormantName::GaugePerRamHit, ".per_ram_hit".into()));
                 }
+                if g.per_reaction != 0 {
+                    found.push((DormantName::GaugePerReaction, ".per_reaction".into()));
+                }
             }
             StyleKind::MarkCap(_) => found.push((DormantName::MarkCap, String::new())),
             StyleKind::MarkSpread(_) => found.push((DormantName::MarkSpread, String::new())),
@@ -2347,19 +2512,38 @@ impl DormantName {
             // The effect `drop_down` ships with the kind: one name.
             StyleKind::Drag(_) => found.push((DormantName::Drag, String::new())),
             StyleKind::ElementOf(_) => found.push((DormantName::ElementOf, String::new())),
+            StyleKind::ReactionForce(_) => {
+                found.push((DormantName::ReactionForce, String::new()));
+            }
+            StyleKind::ReactionPct { .. } => found.push((DormantName::ReactionPct, String::new())),
+            StyleKind::AuraCooldownPct { .. } => {
+                found.push((DormantName::AuraCooldownPct, String::new()));
+            }
+            StyleKind::ReactionStaggerPct { .. } => {
+                found.push((DormantName::ReactionStaggerPct, String::new()));
+            }
+            StyleKind::ReactionPoise { .. } => {
+                found.push((DormantName::ReactionPoise, String::new()));
+            }
             StyleKind::Spirit(sp) => {
                 for (l, level) in sp.levels.iter().enumerate() {
                     for (e, effect) in level.iter().enumerate() {
-                        let SpiritEffect::SmashRepeat { repeats } = effect else {
-                            continue;
-                        };
-                        for (r, repeat) in repeats.iter().enumerate() {
-                            if repeat.element.is_some() {
-                                found.push((
-                                    DormantName::SmashRepeatElement,
-                                    format!(".levels[{l}][{e}].repeats[{r}].element"),
-                                ));
+                        match effect {
+                            SpiritEffect::SmashRepeat { repeats } => {
+                                for (r, repeat) in repeats.iter().enumerate() {
+                                    if repeat.element.is_some() {
+                                        found.push((
+                                            DormantName::SmashRepeatElement,
+                                            format!(".levels[{l}][{e}].repeats[{r}].element"),
+                                        ));
+                                    }
+                                }
                             }
+                            SpiritEffect::GaugeFillPct { .. } => found.push((
+                                DormantName::SpiritGaugeFillPct,
+                                format!(".levels[{l}][{e}]"),
+                            )),
+                            _ => {}
                         }
                     }
                 }
