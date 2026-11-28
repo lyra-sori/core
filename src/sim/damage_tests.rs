@@ -997,4 +997,55 @@ mod dot_pass {
         entity::tick_dots(&w, &mut s, &mut ev);
         assert_eq!(s.boss.as_ref().unwrap().hp, 9_992);
     }
+
+    #[test]
+    fn add_dot_and_add_dot_known_leave_the_same_status_and_event() {
+        let (_, base) = bare(2);
+        let target = Who::Enemy(0);
+        let dot = DotState {
+            damage: 7,
+            damage_type: None,
+            atk_up_pct: 0,
+            type_bonus_pct: 0,
+            interval: 20,
+            next_in: 20,
+        };
+        // A present player's number gives `Some(it)`; a number that is no present player, `None`.
+        let present = base.players.id(slot(1));
+        for source in [present, EntityId(base.enemies[3].id.0)] {
+            let mut by_add = base.clone();
+            let mut by_known = base.clone();
+            let (mut a, mut b) = (Vec::new(), Vec::new());
+            for _ in 0..3 {
+                by_add.add_dot(target, StatusKind::Bleed, source, dot, 90, 2, &mut a);
+                let id = by_known.id_of(target);
+                let ev_source = by_known
+                    .players
+                    .of_id(source)
+                    .map(|i| by_known.players.id(i));
+                by_known.add_dot_known(
+                    target,
+                    id,
+                    StatusKind::Bleed,
+                    source,
+                    ev_source,
+                    dot,
+                    90,
+                    2,
+                    &mut b,
+                );
+            }
+            assert_eq!(a, b);
+            assert_eq!(a.len(), 3);
+            let held = |s: &State| s.enemies[0].statuses.iter().copied().collect::<Vec<_>>();
+            assert_eq!(held(&by_add), held(&by_known));
+            let want = (source == present).then_some(present);
+            for e in &a {
+                let DomainEvent::StatusApplied { source, .. } = e else {
+                    panic!("an event")
+                };
+                assert_eq!(*source, want);
+            }
+        }
+    }
 }

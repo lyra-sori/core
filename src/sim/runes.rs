@@ -310,44 +310,72 @@ pub(super) fn apply_smash_bleed(
     apply_dot(s, me, target, Rune::Bleed, events);
 }
 
-/// A repeat's hit that leaves `target` standing puts `row.stacks` stacks of the repeat bleed on
-/// it, with the row's own damage, duration and cap (not the runes file's), one `StatusApplied`
-/// for each. The status is its own: the runes' bleed, `reap` and the spirit's stacks do not see
-/// it. Its damage is slash, with the owner's attack-up and slash bonus as of now; the interval is
-/// `REPEAT_BLEED_INTERVAL_TICKS`.
+/// What one repeat entry's bleed has the same for every foe it hits, read once when the entry is
+/// dealt (`combat::deal_repeat`): the row's clamped numbers, the owner and the ID its events name.
+#[derive(Clone, Copy)]
+pub(super) struct RepeatBleedPlan {
+    me: PlayerIdx,
+    damage: u32,
+    duration: u32,
+    max_stacks: u16,
+    stacks: u8,
+    /// The ceiling of the owner's slash bonus (`max_type_bonus_pct`, held to the rules' cap).
+    limit: u32,
+    source: EntityId,
+    event_source: Option<EntityId>,
+}
+
+impl RepeatBleedPlan {
+    pub(super) fn new(s: &State, me: PlayerIdx, row: &crate::weapon::RepeatBleed) -> Self {
+        let status = s.status_rows[StatusKind::RepeatBleed as usize];
+        let source = s.id_of(Who::Player(me));
+        RepeatBleedPlan {
+            me,
+            damage: row.damage.min(MAX_DAMAGE),
+            duration: u32::from(row.duration_ticks).clamp(1, status.ticks),
+            max_stacks: u16::from(row.max_stacks).clamp(1, u16::from(status.stack_cap)),
+            stacks: row
+                .stacks
+                .min(u8::try_from(crate::expertise::MAX_REPEAT_BLEED_STACKS).unwrap_or(u8::MAX)),
+            limit: s.match_ups.max_type_bonus_pct().min(MAX_TYPE_BONUS_PCT),
+            source,
+            event_source: s.players.of_id(source).map(|i| s.players.id(i)),
+        }
+    }
+}
+
+/// A repeat's hit that leaves `target` (whose ID is `target_id`) standing puts the plan's stacks
+/// of the repeat bleed on it, with the row's own damage, duration and cap (not the runes file's),
+/// one `StatusApplied` for each. The status is its own: the runes' bleed, `reap` and the spirit's
+/// stacks do not see it. Its damage is slash, with the owner's attack-up and slash bonus as of
+/// now; the interval is `REPEAT_BLEED_INTERVAL_TICKS`.
 pub(super) fn apply_repeat_bleed(
     s: &mut State,
-    me: PlayerIdx,
     target: Who,
-    row: &crate::weapon::RepeatBleed,
+    target_id: EntityId,
+    plan: &RepeatBleedPlan,
     events: &mut Vec<DomainEvent>,
 ) {
-    let limit = s.match_ups.max_type_bonus_pct().min(MAX_TYPE_BONUS_PCT);
     let interval = crate::expertise::REPEAT_BLEED_INTERVAL_TICKS;
     let dot = DotState {
-        damage: row.damage.min(MAX_DAMAGE),
+        damage: plan.damage,
         damage_type: Some(crate::attack::DamageType::Slash),
-        atk_up_pct: status_pct(&s.players[me].statuses, StatusKind::AtkUp),
-        type_bonus_pct: s.players[me].type_bonus_pct[crate::attack::DamageType::Slash.index()]
-            .min(limit),
+        atk_up_pct: status_pct(&s.players[plan.me].statuses, StatusKind::AtkUp),
+        type_bonus_pct: s.players[plan.me].type_bonus_pct[crate::attack::DamageType::Slash.index()]
+            .min(plan.limit),
         interval,
         next_in: interval,
     };
-    let status = s.status_rows[StatusKind::RepeatBleed as usize];
-    let duration = u32::from(row.duration_ticks).clamp(1, status.ticks);
-    let max_stacks = u16::from(row.max_stacks).clamp(1, u16::from(status.stack_cap));
-    let source = s.id_of(Who::Player(me));
-    for _ in 0..row
-        .stacks
-        .min(u8::try_from(crate::expertise::MAX_REPEAT_BLEED_STACKS).unwrap_or(u8::MAX))
-    {
-        s.add_dot(
+    for _ in 0..plan.stacks {
+        s.add_dot_known(
             target,
+            target_id,
             StatusKind::RepeatBleed,
-            source,
+            plan.source,
+            plan.event_source,
             dot,
-            duration,
-            max_stacks,
+            plan.duration,
+            plan.max_stacks,
             events,
         );
     }

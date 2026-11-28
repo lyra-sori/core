@@ -325,6 +325,37 @@ impl State {
         target: Who,
         kind: StatusKind,
         source: EntityId,
+        dot: DotState,
+        duration: u32,
+        max_stacks: u16,
+        events: &mut Vec<DomainEvent>,
+    ) {
+        let target_id = self.id_of(target);
+        let event_source = self.players.of_id(source).map(|i| self.players.id(i));
+        self.add_dot_known(
+            target,
+            target_id,
+            kind,
+            source,
+            event_source,
+            dot,
+            duration,
+            max_stacks,
+            events,
+        );
+    }
+
+    /// `add_dot` for a caller that already holds `target`'s ID and the event's `source` (the
+    /// present player's number `source` stands for, none when it is no present player): the same
+    /// status and the same one `StatusApplied`, without the two lookups.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn add_dot_known(
+        &mut self,
+        target: Who,
+        target_id: EntityId,
+        kind: StatusKind,
+        source: EntityId,
+        event_source: Option<EntityId>,
         mut dot: DotState,
         duration: u32,
         max_stacks: u16,
@@ -357,11 +388,11 @@ impl State {
             }
         };
         events.push(DomainEvent::StatusApplied {
-            target: self.id_of(target),
+            target: target_id,
             status: kind.id(),
             stacks,
             duration_ticks: duration,
-            source: self.players.of_id(source).map(|i| self.players.id(i)),
+            source: event_source,
         });
     }
 }
