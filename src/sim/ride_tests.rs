@@ -342,7 +342,11 @@ fn a_hit_ends_only_a_ride_that_lists_it() {
     hit(&mut r, 100);
     assert_eq!(st(&mut r.e).players[ME].hp, hp, "the shield took it all");
     assert!(st(&mut r.e).players[ME].shield.is_none());
-    assert_eq!(left(&mut r), (161, 180), "no hit points lost, the ride goes on");
+    assert_eq!(
+        left(&mut r),
+        (161, 180),
+        "no hit points lost, the ride goes on"
+    );
 }
 
 /// The stun end has no caller yet: the hook ends a ride that lists `stun` and leaves a `hit` one.
