@@ -9,6 +9,7 @@ use std::sync::OnceLock;
 use stella_rain_core::engine::Engine;
 use stella_rain_core::fixed::Point;
 use stella_rain_core::input::Input;
+use stella_rain_core::rune::Rune;
 use stella_rain_core::snapshot::EntityKind;
 
 /// The shared bot with orb, zone and swing avoidance kept for the whole run (a `brave_from` no
@@ -112,9 +113,30 @@ pub fn spin_has_a_survivor(engine: &Engine) -> bool {
     survivor(s.players[0].at, &foes, spin, blast)
 }
 
-/// The shared bot (`run_input`) with Rune Bloom's spin held. Stub: the shared bot.
+/// The shared bot (`run_input`) with Rune Bloom's spin held. While the weapon gauge is full the
+/// spin (`smash`) is pressed only when the explosion is on cooldown and `spin_has_a_survivor`:
+/// the spin kills what it reaches in the tick it opens, and the rune fire the opening owes then
+/// finds a spot with nothing alive, or a ready explosion that the spin's own hit already fired.
+/// On that press `main` is off. With a gauge not full it is the shared bot unchanged.
 pub fn rune_bloom_input(engine: &Engine, tick: u32) -> Input {
-    run_input(engine, tick)
+    let mut input = run_input(engine, tick);
+    let me = &engine.snapshot().players[0];
+    let full = me
+        .gauge
+        .as_ref()
+        .is_some_and(|g| g.max > 0 && g.value >= g.max);
+    if !full {
+        return input;
+    }
+    let cooling = me
+        .runes
+        .iter()
+        .any(|v| v.rune == Rune::Explosion && v.cooldown_left > 0);
+    input.smash = cooling && spin_has_a_survivor(engine);
+    if input.smash {
+        input.main = false;
+    }
+    input
 }
 
 #[cfg(test)]
