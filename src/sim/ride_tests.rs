@@ -485,7 +485,7 @@ fn a_lengthened_ride_runs_270_ticks() {
 use crate::sim::state::{Linger, LingerAnchor};
 
 /// The weapon's A step's damage per hit, fixed as an attack starts (the Sword's test content).
-const A_DAMAGE: u32 = 0;
+const A_DAMAGE: u32 = 1_160;
 
 /// The ram standing in the lead's state, if any: the entries anchored to a ride.
 fn rams(r: &mut Rig) -> Vec<Linger> {
@@ -499,11 +499,16 @@ fn rams(r: &mut Rig) -> Vec<Linger> {
 
 /// A rig of `foes` foes all `px` ahead of the rider, riding the whole ride (`ends_on` stun).
 fn ram_rig(foes: u32, px: i32, kinds: Vec<Value>) -> Rig {
+    ram_rig_party(foes, px, kinds, 1)
+}
+
+/// As `ram_rig`, with `players` in the party (every player's evade charges set).
+fn ram_rig_party(foes: u32, px: i32, kinds: Vec<Value>, players: u8) -> Rig {
     let setup = Setup::new(kinds)
         .unchecked()
         .ride(json!({ "ticks": 180, "speed_pct": 75,
         "ram": { "radius_px": 48, "rate_ticks": 15, "damage_pct": 30 }, "ends_on": ["stun"] }));
-    let mut r = rig(&setup, foes);
+    let mut r = rig_party(&setup, foes, players);
     r.at = vec![px; foes as usize];
     st(&mut r.e).players[ME].evade_charges = 2;
     places(&mut r, 0);
@@ -519,6 +524,12 @@ fn lost(r: &mut Rig) -> Vec<u32> {
         .filter(|f| foes.contains(&f.id))
         .map(|f| BIG - f.hp.min(BIG))
         .collect()
+}
+
+/// What one ram pulse takes off a foe in the rig: `A_DAMAGE * 30 / 100` = 348, through the Sword
+/// slash's match-up against the test foe (120 percent), 417; one player's party percent is 100.
+fn ram_hit(_: &mut Rig) -> u64 {
+    417
 }
 
 /// The ram opens on the tick the dash's last step runs, with the numbers of the ride's `ram`.
@@ -584,7 +595,7 @@ fn the_rams_ticks_equal_the_rides_each_tick() {
 #[test]
 fn the_ram_pulses_eleven_times_for_its_damage() {
     let mut r = ram_rig(1, 0, vec![]);
-    let each = u64::from(A_DAMAGE) * 30 / 100;
+    let each = ram_hit(&mut r);
     let mut total = 0u64;
     let mut at = Vec::new();
     for k in 0..200u32 {
@@ -600,7 +611,7 @@ fn the_ram_pulses_eleven_times_for_its_damage() {
     assert_eq!(at, want);
 }
 
-/// The reach is the ram's radius against the foe's own: one pixel inside hits, one outside does not.
+/// The reach is the ram's radius plus the foe's own, read after the tick's ride step.
 #[test]
 fn the_ram_reaches_exactly_its_radius_and_the_foes() {
     let foe = |r: &mut Rig| {
@@ -612,7 +623,11 @@ fn the_ram_reaches_exactly_its_radius_and_the_foes() {
     let probe = ram_rig(1, 0, vec![]);
     let mut probe = probe;
     let radius = foe(&mut probe);
-    for (px, hit) in [(48 + radius, true), (48 + radius + 1, false)] {
+    // The reach is 48 + the foe's 8 px = 56; the rig places the foe before the tick and the pair
+    // closes in by 10 px (the rider's 4.5 px step and the foe's own) before the pulse reads it,
+    // so the last standing place is 66 px, measured: a radius of 49 would move it to 67.
+    assert_eq!(radius, 8);
+    for (px, hit) in [(66, true), (67, false)] {
         let mut r = ram_rig(1, px, vec![]);
         for _ in 0..22 {
             r.tick(held());
@@ -625,10 +640,10 @@ fn the_ram_reaches_exactly_its_radius_and_the_foes() {
 #[test]
 fn a_ram_pulse_hits_the_lowest_32_foes() {
     let mut r = ram_rig(33, 0, vec![]);
-    for _ in 0..21 {
+    for _ in 0..22 {
         r.tick(held());
     }
-    let each = A_DAMAGE * 30 / 100;
+    let each = u32::try_from(ram_hit(&mut r)).unwrap();
     let lost = lost(&mut r);
     assert_eq!(lost.len(), 33);
     assert!(lost[..32].iter().all(|d| *d == each), "{lost:?}");
@@ -704,7 +719,7 @@ fn a_cap_that_refuses_the_ram_leaves_the_ride_running() {
         damage_type: None,
     };
     // Below every cap: a ram opens with the same fillers (3 of the owner's).
-    let mut r = ram_rig(0, FAR, vec![]);
+    let mut r = ram_rig_party(0, FAR, vec![], 2);
     for _ in 0..3 {
         st(&mut r.e).lingers.push(filler(0));
     }
@@ -713,7 +728,7 @@ fn a_cap_that_refuses_the_ram_leaves_the_ride_running() {
     }
     assert_eq!(rams(&mut r).len(), 1, "3 held: room for the ram");
     // The owner holds MAX_LINGERS_PER_OWNER.
-    let mut r = ram_rig(0, FAR, vec![]);
+    let mut r = ram_rig_party(0, FAR, vec![], 2);
     for _ in 0..MAX_LINGERS_PER_OWNER {
         st(&mut r.e).lingers.push(filler(0));
     }
@@ -723,7 +738,7 @@ fn a_cap_that_refuses_the_ram_leaves_the_ride_running() {
     assert!(rams(&mut r).is_empty(), "the owner's cap");
     assert_eq!(left(&mut r), (173, 180), "the ride runs on");
     // MAX_LINGERS_ALIVE held by another owner.
-    let mut r = ram_rig(0, FAR, vec![]);
+    let mut r = ram_rig_party(0, FAR, vec![], 2);
     for _ in 0..MAX_LINGERS_ALIVE {
         st(&mut r.e).lingers.push(filler(1));
     }
@@ -733,7 +748,7 @@ fn a_cap_that_refuses_the_ram_leaves_the_ride_running() {
     assert!(rams(&mut r).is_empty(), "the alive cap");
     assert_eq!(left(&mut r), (173, 180));
     // The zone cap, counted over zones and areas together.
-    let mut r = ram_rig(0, FAR, vec![]);
+    let mut r = ram_rig_party(0, FAR, vec![], 2);
     for _ in 0..3 {
         st(&mut r.e).lingers.push(filler(1));
     }
@@ -777,8 +792,8 @@ fn a_downed_riders_ram_stops_while_the_other_riders_goes_on() {
     r.tick_all(both);
     let owners: Vec<u8> = rams(&mut r).iter().map(|l| l.owner).collect();
     assert_eq!(owners, vec![1], "only the up player's ram stands");
-    assert_eq!(st(&mut r.e).players[slot(1)].combat.ride_left, 149);
-    assert_eq!(rams(&mut r)[0].ticks_left, 149);
+    assert_eq!(st(&mut r.e).players[slot(1)].combat.ride_left, 150);
+    assert_eq!(rams(&mut r)[0].ticks_left, 150);
 }
 
 /// The ram's kill credits the rider: the `Died` event names the rider's number as the killer.
@@ -824,7 +839,7 @@ fn ram_gauge(per_ram_hit: u32) -> Value {
 }
 
 /// The gauge after tick P+`k` of a ride of `foes` foes inside the ram, from `start`, and the
-/// `GaugeFilled` amounts the first pulse's tick (P+21) reported.
+/// `GaugeFilled` amounts the first pulse's tick (P+21, the 22nd tick) reported.
 fn fill_after_first_pulse(kinds: Vec<Value>, foes: u32, px: i32, start: u32) -> (u32, Vec<u32>) {
     let mut r = ram_rig(foes, px, kinds);
     st(&mut r.e).players[ME].combat.weapon_gauge = start;
@@ -901,7 +916,7 @@ fn a_gauge_without_per_ram_hit_and_a_ride_without_a_gauge_are_unchanged() {
 #[test]
 fn a_ram_pulse_is_no_step_for_the_gauge() {
     let mut r = ram_rig(3, 0, vec![ram_gauge(2)]);
-    for _ in 0..21 {
+    for _ in 0..22 {
         r.tick(held());
     }
     let c = &st(&mut r.e).players[ME].combat;

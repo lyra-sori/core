@@ -348,6 +348,10 @@ pub(super) fn update(
     rune_fire_tick(s, me);
     if s.players[me].dash.is_some() {
         dash(stage, &mut s.players[me]);
+        // The dash's last step has run with the button still held: the ride's ram opens.
+        if s.players[me].dash.is_none() && s.players[me].combat.ride_left > 0 && input.evade {
+            super::zones::open_ride_ram(stage, s, me);
+        }
     } else if s.players[me].combat.ride_left > 0 {
         let speed = stage.ride().map_or(0, |g| g.speed_pct);
         ride_move(stage, &mut s.players[me], speed);
