@@ -390,6 +390,13 @@ pub(super) fn deal_repeats(stage: &World, s: &mut State, events: &mut Vec<Domain
     s.repeats = queue;
 }
 
+/// What one due entry deals to each foe: the base damage of a hit and the bleed it puts on a foe
+/// left standing (none when the entry has no row).
+struct Deal {
+    base: u32,
+    bleed: Option<super::runes::RepeatBleedPlan>,
+}
+
 /// Deals one due entry; true when it gave its throw's size stack: the owner's style names
 /// `repeat_size_stack`, the throw has not given one (`stack_given`), and a `place` entry hit a foe
 /// standing in the outer half of its reach (a hit list stores no origin: it never adds one).
@@ -402,6 +409,13 @@ fn deal_repeat(
 ) -> bool {
     let base = u32::try_from(u64::from(e.damage) * u64::from(e.percent) / 100).unwrap_or(u32::MAX);
     let base = if e.damage > 0 { base.max(1) } else { 0 };
+    // The entry's bleed, read once for all its hits (`.get()`: a bad row applies nothing, and a
+    // load refuses one).
+    let bleed = (e.bleed != 0)
+        .then(|| stage.repeat_bleeds.get(usize::from(e.bleed) - 1))
+        .flatten()
+        .map(|row| super::runes::RepeatBleedPlan::new(s, me, row));
+    let deal = Deal { base, bleed };
     // The guards in the order of their cost: no orb, no walk; then the flag; then one lookup.
     if !s.orbs.is_empty() && stage.has_repeat_break {
         if let Some(grant) = stage.repeat_break_of(s, me).copied() {
@@ -412,7 +426,7 @@ fn deal_repeat(
         RepeatAnchor::HitList(ids) => {
             for id in ids.iter() {
                 if let Some(target) = s.find(*id) {
-                    repeat_hit(stage, s, me, e, base, target, events);
+                    repeat_hit(stage, s, me, e, &deal, target, events);
                 }
             }
             false
@@ -429,7 +443,8 @@ fn deal_repeat(
                 stage.has_repeat_size_stack && e.stack_given == 0 && stage.repeat_stack_of(s, me);
             let mut outer = false;
             if s.boss.is_some() {
-                outer |= repeat_hit_boss_side(stage, s, me, e, base, &area, events, want, (&h, at));
+                outer |=
+                    repeat_hit_boss_side(stage, s, me, e, &deal, &area, events, want, (&h, at));
             }
             for i in 0..s.enemies.len() {
                 let en = &s.enemies[i];
@@ -439,7 +454,7 @@ fn deal_repeat(
                     && !hidden
                     && !shrine
                     && area.covers(foe_at, stage.defs.agent(def).radius.0)
-                    && repeat_hit(stage, s, me, e, base, Who::Enemy(i), events)
+                    && repeat_hit(stage, s, me, e, &deal, Who::Enemy(i), events)
                 {
                     outer |= want && super::hit_boxes::outer_half(&h, at, foe_at);
                 }
@@ -510,7 +525,7 @@ fn repeat_hit_boss_side(
     s: &mut State,
     me: PlayerIdx,
     e: &Repeat,
-    base: u32,
+    deal: &Deal,
     area: &super::hit_boxes::Area,
     events: &mut Vec<DomainEvent>,
     want: bool,
@@ -524,7 +539,7 @@ fn repeat_hit_boss_side(
     }
     let mut outer = false;
     let (hp, at, radius) = (boss.hp, boss.at, def.radius.0);
-    if hp > 0 && area.covers(at, radius) && repeat_hit(stage, s, me, e, base, Who::Boss, events) {
+    if hp > 0 && area.covers(at, radius) && repeat_hit(stage, s, me, e, deal, Who::Boss, events) {
         outer |= want && super::hit_boxes::outer_half(reach.0, reach.1, at);
     }
     let parts = s.boss.as_ref().map_or(0, |b| b.parts.len());
@@ -536,7 +551,7 @@ fn repeat_hit_boss_side(
         let part_at = s.at(Who::BossPart(i));
         if hp > 0
             && area.covers(part_at, radius)
-            && repeat_hit(stage, s, me, e, base, Who::BossPart(i), events)
+            && repeat_hit(stage, s, me, e, deal, Who::BossPart(i), events)
         {
             outer |= want && super::hit_boxes::outer_half(reach.0, reach.1, part_at);
         }
@@ -551,7 +566,7 @@ fn repeat_hit(
     s: &mut State,
     me: PlayerIdx,
     e: &Repeat,
-    base: u32,
+    deal: &Deal,
     target: Who,
     events: &mut Vec<DomainEvent>,
 ) -> bool {
@@ -567,7 +582,7 @@ fn repeat_hit(
         super::profile(stage, s, target).map_or(MatchUp::None, |p| p.match_up(damage_type));
     let id = s.id_of(target);
     let dealt = super::entity::scale_damage(
-        base,
+        deal.base,
         0,
         0,
         vulnerable,
@@ -591,10 +606,8 @@ fn repeat_hit(
     let landed = super::damage::land(stage, s, me, target, dealt, how, events);
     // The repeat bleed, read from the table by the entry's own row: what the step had when the
     // repeat was queued (`.get()`: a bad row applies nothing, and a load refuses one).
-    if e.bleed != 0 && !landed.dead {
-        if let Some(row) = stage.repeat_bleeds.get(usize::from(e.bleed) - 1) {
-            super::runes::apply_repeat_bleed(s, me, target, row, events);
-        }
+    if let (Some(plan), false) = (&deal.bleed, landed.dead) {
+        super::runes::apply_repeat_bleed(s, target, id, plan, events);
     }
     // The owner's `repeat_poise`: a flat poise damage (no breaker factor) to an enemy or an elite
     // the repeat left standing, through the one flinch (C02). The boss and its parts have no poise.
