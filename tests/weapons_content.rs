@@ -878,19 +878,6 @@ const UMBRELLA_STEPS: [TempoStep; 13] = [
 ];
 
 #[test]
-fn the_umbrella_steps_are_the_old_ticks() {
-    let tree = weapon_tree("giant_umbrella");
-    for (name, path, before, _) in UMBRELLA_STEPS {
-        let step = tree_step(&tree, path);
-        assert!(
-            step.get("preset").is_none(),
-            "giant_umbrella {name} names a preset"
-        );
-        assert_eq!(all_ticks(&step), *before, "giant_umbrella {name}");
-    }
-}
-
-#[test]
 fn the_umbrella_steps_are_the_tempo_table() {
     let tree = weapon_tree("giant_umbrella");
     for (name, path, before, after) in UMBRELLA_STEPS {
