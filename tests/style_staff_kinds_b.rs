@@ -281,9 +281,9 @@ fn the_schema_names_the_bounds() {
 fn there_are_thirty_nine_kinds_and_the_newest_five_are_the_reactions() {
     let tags: Vec<&str> = StyleKindName::ALL.iter().map(|n| n.tag()).collect();
     // An intended pin of the closed list: the five reaction kinds follow `element_of`.
-    assert_eq!(tags.len(), 39);
+    assert_eq!(tags.len(), 41);
     assert_eq!(tags[33], "element_of");
-    assert_eq!(tags[34..], NEW_TAGS);
+    assert_eq!(tags[34..39], NEW_TAGS);
     let e = expertise_schema();
     let schema: Vec<String> = def_list(&e, "StyleKind")
         .iter()
@@ -294,7 +294,7 @@ fn there_are_thirty_nine_kinds_and_the_newest_five_are_the_reactions() {
                 .to_owned()
         })
         .collect();
-    assert_eq!(schema[34..], NEW_TAGS);
+    assert_eq!(schema[34..39], NEW_TAGS);
 }
 
 // ---- Bounds ----
@@ -761,10 +761,13 @@ fn the_seven_names_are_dormant_and_listed_once_at_the_end() {
         );
     }
     let n = DormantName::ALL.len();
-    let tail: Vec<&str> = DormantName::ALL[n - 7..].iter().map(|d| d.tag()).collect();
+    let tail: Vec<&str> = DormantName::ALL[n - 9..n - 2]
+        .iter()
+        .map(|d| d.tag())
+        .collect();
     assert_eq!(tail, SEVEN_TAGS);
-    assert_eq!(n, 41);
-    assert_eq!(DormantName::ALL[n - 8].tag(), "smash_repeat.element");
+    assert_eq!(n, 43);
+    assert_eq!(DormantName::ALL[n - 10].tag(), "smash_repeat.element");
 }
 
 #[test]

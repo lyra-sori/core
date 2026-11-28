@@ -933,6 +933,18 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                 StyleKindView::ReactionStaggerPct { pct: *pct }
             }
             StyleKind::ReactionPoise { damage } => StyleKindView::ReactionPoise { damage: *damage },
+            StyleKind::Crescendo(c) => StyleKindView::Crescendo {
+                burst_pct: c.burst_pct,
+                aura_pct: c.aura_pct,
+                stagger_pct: c.stagger_pct,
+                hit_stop_ticks: c.hit_stop_ticks,
+            },
+            StyleKind::SmashLinger(l) => StyleKindView::SmashLinger {
+                steps: l.steps.clone(),
+                ticks: l.ticks,
+                rate_ticks: l.rate_ticks,
+                damage_pct: l.damage_pct,
+            },
             StyleKind::DownBonusPct { pct } => StyleKindView::DownBonusPct { pct: *pct },
             StyleKind::SmashDamagePct { pct } => StyleKindView::SmashDamagePct { pct: *pct },
             StyleKind::AreaBonus(a) => StyleKindView::AreaBonus {

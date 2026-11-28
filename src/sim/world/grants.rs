@@ -2096,6 +2096,107 @@ pub(in crate::sim) fn reaction_fold(g: &mut Option<ReactionGrant>, kind: &StyleK
     }
 }
 
+/// A style's `crescendo` resolved once along its path: the per-press numbers, each held again to
+/// its range. Read by no rule yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CrescendoGrant {
+    pub burst_pct: u32,
+    pub aura_pct: u32,
+    pub stagger_pct: u32,
+    /// Presentation only: no simulation outcome reads it.
+    pub hit_stop_ticks: u32,
+}
+
+impl CrescendoGrant {
+    /// The totals for `presses` A presses: the presses held to `MAX_COUNTED_PRESSES`, each number
+    /// times them and held to its own cap. The one place the press bound is written down.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    pub(crate) fn held_at(&self, presses: u32) -> CrescendoGrant {
+        use crate::expertise::{MAX_COUNTED_PRESSES, MAX_HIT_STOP_TICKS};
+        let n = presses.min(MAX_COUNTED_PRESSES);
+        let held = |per_press: u32, most: u32| per_press.saturating_mul(n).min(most);
+        CrescendoGrant {
+            burst_pct: held(self.burst_pct, crate::rewards::MAX_RANGE_PCT),
+            aura_pct: held(self.aura_pct, MAX_PCT),
+            stagger_pct: held(self.stagger_pct, MAX_PCT),
+            hit_stop_ticks: held(self.hit_stop_ticks, MAX_HIT_STOP_TICKS),
+        }
+    }
+}
+
+/// A style's `smash_linger` resolved once along its path, every number held again to its range.
+/// Read by no rule yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LingerGrant {
+    pub steps: Vec<crate::expertise::StepRef>,
+    pub ticks: u32,
+    pub rate_ticks: u32,
+    pub damage_pct: u32,
+}
+
+/// A style's Starfall kinds resolved once along its path, read by no rule yet.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct StarfallGrant {
+    pub crescendo: Option<CrescendoGrant>,
+    pub linger: Option<LingerGrant>,
+}
+
+/// `kind` laid over the Starfall grant `g`: a naming replaces the earlier one of its own kind
+/// wholesale, every number held again to its range. A naming the validator would refuse (a
+/// `crescendo` of four zeros; a `smash_linger` with no step, more than `MAX_LINGERS_PER_OWNER`
+/// members, a step that is not a smash or one listed twice) changes nothing, and any other kind
+/// changes nothing.
+pub(in crate::sim) fn starfall_fold(g: &mut Option<StarfallGrant>, kind: &StyleKind) {
+    use crate::event::Press;
+    use crate::expertise::MAX_HIT_STOP_TICKS;
+    use crate::limits::{MAX_LINGER_TICKS, MAX_LINGERS_PER_OWNER};
+    match kind {
+        StyleKind::Crescendo(c) => {
+            if c.burst_pct == 0 && c.aura_pct == 0 && c.stagger_pct == 0 && c.hit_stop_ticks == 0 {
+                return;
+            }
+            g.get_or_insert_with(StarfallGrant::default).crescendo = Some(CrescendoGrant {
+                burst_pct: c.burst_pct.min(crate::rewards::MAX_RANGE_PCT),
+                aura_pct: c.aura_pct.min(MAX_PCT),
+                stagger_pct: c.stagger_pct.min(MAX_PCT),
+                hit_stop_ticks: c.hit_stop_ticks.min(MAX_HIT_STOP_TICKS),
+            });
+        }
+        StyleKind::SmashLinger(l) => {
+            let mut members: Vec<Vec<Press>> = Vec::new();
+            for step in &l.steps {
+                let smash = crate::expertise::is_smash_step(step);
+                let listed = step.members();
+                if !smash || listed.iter().any(|m| members.contains(m)) {
+                    return;
+                }
+                members.extend(listed);
+            }
+            if l.steps.is_empty() || members.len() > MAX_LINGERS_PER_OWNER {
+                return;
+            }
+            let most = u32::from(MAX_LINGER_TICKS);
+            let ticks = l.ticks.clamp(1, most);
+            g.get_or_insert_with(StarfallGrant::default).linger = Some(LingerGrant {
+                steps: l.steps.clone(),
+                ticks,
+                rate_ticks: l.rate_ticks.clamp(1, ticks),
+                damage_pct: l.damage_pct.clamp(1, MAX_PCT),
+            });
+        }
+        _ => {}
+    }
+}
+
+/// The Starfall grant of each style and place of its path (see `grant_along`).
+pub(super) fn grant_starfalls(
+    main: &WeaponRef<Weapon>,
+    base: Option<&Weapon>,
+    content: &RunContent,
+) -> Vec<Option<StarfallGrant>> {
+    grant_along(main, base, content, starfall_fold)
+}
+
 /// The reaction grant of each style and place of its path (see `grant_along`).
 pub(super) fn grant_reactions(
     main: &WeaponRef<Weapon>,
