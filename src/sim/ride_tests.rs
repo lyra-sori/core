@@ -976,3 +976,133 @@ fn a_short_ride_opens_a_ram_that_can_be_saved() {
     let back: Linger = crate::savepoint::testing::from_bytes(&bytes).expect("it decodes");
     assert_eq!(back, ram[0]);
 }
+
+// ---- Dormancy: no ride, no ram, no fill ----
+
+/// One script: a tap every 60 ticks, the evade held over ticks 100 to 139, A on every 17th tick
+/// from the 3rd and B on every 23rd from the 5th; foes stand in reach all the while.
+fn dormancy_input(t: u32) -> Input {
+    Input {
+        evade: t % 60 == 0 || (100..140).contains(&t),
+        main: t % 17 == 3,
+        smash: t % 23 == 5,
+        ..Input::default()
+    }
+}
+
+/// A script of taps only: the evade pressed for one tick every 45 ticks.
+fn taps_input(t: u32) -> Input {
+    Input {
+        evade: t % 45 == 0,
+        ..Input::default()
+    }
+}
+
+/// The two rigs play `script` for `ticks` in lockstep: the same events in each tick (a gauge event's
+/// `style` field holds the style's kinds, which the two setups name differently, so it is dropped
+/// before comparing) and the same state hash after every tick.
+///
+/// With `ride_state_differs` the first rig's ride counters may be non-zero (a tap on a ride weapon
+/// counts the ride down over the dash's 8 ticks before the release is read, as
+/// `a_tap_is_the_plain_dash` pins): the hash is then compared only on the ticks they are zero, and
+/// the events, the positions and the absence of any area on every tick.
+fn same_play(
+    a: &mut Rig,
+    b: &mut Rig,
+    ticks: u32,
+    script: fn(u32) -> Input,
+    ride_state_differs: bool,
+) {
+    fn plain(log: &[(u32, DomainEvent)]) -> Vec<(u32, DomainEvent)> {
+        log.iter()
+            .cloned()
+            .map(|(t, e)| match e {
+                DomainEvent::GaugeFilled {
+                    player,
+                    amount,
+                    value,
+                    full,
+                    ..
+                } => (
+                    t,
+                    DomainEvent::GaugeFilled {
+                        player,
+                        amount,
+                        value,
+                        full,
+                        style: None,
+                    },
+                ),
+                other => (t, other),
+            })
+            .collect()
+    }
+    let mut ride_ticks = 0;
+    for t in 0..ticks {
+        a.tick(script(t));
+        b.tick(script(t));
+        let riding = left(a) != (0, 0);
+        if ride_state_differs {
+            assert_eq!(pos(a), pos(b), "position after tick {t}");
+            assert!(st(&mut a.e).lingers.is_empty(), "no area after tick {t}");
+            ride_ticks += u32::from(riding);
+        } else {
+            assert!(!riding, "no ride on tick {t}");
+        }
+        if !riding {
+            assert_eq!(
+                a.e.state_hash(),
+                b.e.state_hash(),
+                "state hash after tick {t}"
+            );
+        }
+        assert_eq!(plain(&a.log), plain(&b.log), "events through tick {t}");
+    }
+    assert!(!a.log.is_empty(), "the script produced events");
+    assert_eq!(
+        ride_ticks > 0,
+        ride_state_differs,
+        "the exemption is used exactly when asked"
+    );
+}
+
+/// A weapon with no ride plays the same whether its gauge names `per_ram_hit` 2 and `ram_cap` 5 or
+/// not: every event and the hash after every tick. The script holds taps, A and B and a held evade
+/// over foes in reach, with the gauge filling by steps. Red when `per_ram_hit` leaks into the
+/// ordinary fill (a mutation that adds it to `per_hit` in `normal_fill`, which I ran: it fails here).
+#[test]
+fn a_gauge_naming_per_ram_hit_is_dormant_without_a_ride() {
+    let with = Setup::new(vec![ram_gauge(2)]).unchecked();
+    let without = Setup::new(vec![ram_gauge(0)]).unchecked();
+    let (mut a, mut b) = (rig(&with, 3), rig(&without, 3));
+    for r in [&mut a, &mut b] {
+        r.at = vec![REACH; 3];
+        st(&mut r.e).players[ME].evade_charges = 2;
+        places(r, 0);
+    }
+    same_play(&mut a, &mut b, 300, dormancy_input, false);
+    assert!(
+        st(&mut a.e).players[ME].combat.weapon_gauge > 0,
+        "the script filled the gauge by steps"
+    );
+}
+
+/// A tap-only script plays the same on a weapon naming a ride as on one naming none: a tap is the
+/// plain dash, so no ram opens and the position, every event and (outside the dash's 8 ticks, where the
+/// ride counters run) the hash are equal. Red when a tap opens the ram (a mutation that
+/// drops the `input.evade` test where the ram opens, which I ran: it fails here).
+#[test]
+fn a_tap_only_script_plays_the_same_with_and_without_a_ride() {
+    let ride = Setup::new(vec![])
+        .unchecked()
+        .ride(json!({ "ticks": 180, "speed_pct": 75,
+        "ram": { "radius_px": 48, "rate_ticks": 15, "damage_pct": 30 }, "ends_on": ["stun"] }));
+    let plain = Setup::new(vec![]).unchecked();
+    let (mut a, mut b) = (rig(&ride, 3), rig(&plain, 3));
+    for r in [&mut a, &mut b] {
+        r.at = vec![REACH; 3];
+        st(&mut r.e).players[ME].evade_charges = 2;
+        places(r, 0);
+    }
+    same_play(&mut a, &mut b, 300, taps_input, true);
+}
