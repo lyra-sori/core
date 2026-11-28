@@ -258,3 +258,43 @@ fn the_death_of_an_infected_enemy_bursts_and_spreads() {
     assert_eq!(b.len(), 1, "{b:?}");
     assert_eq!(b[0].0, 12_288, "48 px in Fx");
 }
+
+/// The world of a bundled `trial` run of `weapon` with `styles` unlocked (`None`: the default).
+fn trial_world(weapon: &str, styles: Option<&[&str]>) -> std::sync::Arc<crate::sim::World> {
+    let run = crate::run_setup::RunSetup {
+        mode: "trial".into(),
+        weapon: weapon.into(),
+        sim_version: 2,
+        unlocked_styles: styles.map(|s| s.iter().map(|s| (*s).into()).collect()),
+        ..crate::run_setup::RunSetup::default()
+    };
+    let e = crate::engine::Engine::start(&run).expect("a trial run");
+    let Run::V2 { world, .. } = e.run() else {
+        panic!("the live rules");
+    };
+    world.clone()
+}
+
+#[test]
+fn the_status_row_gate_is_per_weapon() {
+    let sword = trial_world("giant_sword", None);
+    assert!(!sword.has_status_table);
+    assert!(!sword.has_status_row);
+    assert!(!sword.has_harvest);
+    // The gate reads the weapon's whole expertise, not the picked style: every Scythe world has
+    // it on, with each style unlocked and with none.
+    for styles in [
+        Some(&["death_trance"][..]),
+        Some(&["veliona"][..]),
+        Some(&["contagion"][..]),
+        Some(&[][..]),
+        None,
+    ] {
+        let w = trial_world("giant_scythe", styles);
+        assert!(w.has_status_table, "{styles:?}");
+        assert!(w.has_status_row, "{styles:?}");
+        assert!(w.has_harvest, "{styles:?}");
+        assert_eq!(w.tuning.harvest_heal_pct, 1, "{styles:?}");
+    }
+    assert_eq!(sword.tuning.harvest_heal_pct, 1);
+}
