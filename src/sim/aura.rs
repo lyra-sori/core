@@ -1,12 +1,16 @@
 //! The enemy aura (ADR-SIM-5 point 2, ADR-SIM-9 points 3 and 5): a friendly hit of a listed
 //! element lays, refreshes or replaces the one aura slot of the foe it hits, at most once per
-//! attacker, per source class and per cooldown.
+//! attacker, per source class and per cooldown. The state is the foe's content slot and its
+//! `aura_cooldown` cells (`state/status.rs`); the row is `StatusTable::aura`. A run whose table has
+//! no aura row never gets here: one bool test a hit and one a tick.
 
 use super::Shot;
 use super::entity::Who;
-use super::state::{PlayerIdx, State};
+use super::state::{ContentStatus, PlayerIdx, State, StatusStore};
 use super::world::World;
+use super::world::status_table::{BOSS, ELITE, REGULAR};
 use crate::event::DomainEvent;
+use crate::expertise::AuraClass;
 
 /// What a lay did to the foe's aura slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,16 +25,131 @@ pub(super) enum Laid {
     Dropped,
 }
 
+/// The store a foe's aura lives in: an enemy's, or the boss's for the boss and its parts.
+fn store_of(s: &mut State, holder: Who) -> Option<&mut StatusStore> {
+    match holder {
+        Who::Enemy(i) => Some(&mut s.enemies[i].statuses),
+        Who::Boss | Who::BossPart(_) => s.boss.as_mut().map(|b| &mut b.statuses),
+        Who::Player(_) | Who::Companion(_) => None,
+    }
+}
+
+/// The class of a hit, none for one that never lays (an orb, a zone, a skill).
+fn class_of(s: &State, me: PlayerIdx, b: &Shot) -> Option<AuraClass> {
+    if !b.combo {
+        return None;
+    }
+    if super::player::last_press_smash(&s.players[me].combo) {
+        Some(AuraClass::Smashes)
+    } else {
+        Some(AuraClass::Normals)
+    }
+}
+
+/// A friendly hit `b` of player `me` that dealt `dealt` on `target`: lays, refreshes or replaces
+/// the aura of the foe it hit, unless a check fails (a plain hit, fail closed) or the owner's
+/// cooldown for the hit's class is running. Returns what it did to the slot.
 pub(super) fn hit(
-    _stage: &World,
-    _s: &mut State,
-    _me: PlayerIdx,
-    _b: &Shot,
-    _target: Who,
-    _dealt: u32,
-    _events: &mut Vec<DomainEvent>,
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    b: &Shot,
+    target: Who,
+    dealt: u32,
+    events: &mut Vec<DomainEvent>,
 ) -> Option<Laid> {
-    None
+    let rt = *stage.status_table.aura()?;
+    if !b.friendly || b.dot || b.chain {
+        return None;
+    }
+    // A companion's shot lays none: the owner is a present player.
+    let owner = s.players.of_id(b.owner)?;
+    let (holder, kind, standing) = match target {
+        Who::Enemy(i) => (
+            target,
+            if s.enemies[i].elite.is_some() {
+                ELITE
+            } else {
+                REGULAR
+            },
+            s.is_alive(target),
+        ),
+        // A boss part's hit lands on the boss, which must stand.
+        Who::Boss | Who::BossPart(_) => (
+            Who::Boss,
+            BOSS,
+            s.boss.as_ref().is_some_and(|boss| boss.hp > 0),
+        ),
+        Who::Player(_) | Who::Companion(_) => return None,
+    };
+    if !standing || !super::kills::damageable(s, target) || rt.targets & kind == 0 {
+        return None;
+    }
+    let element = b.damage_type.filter(|e| rt.lays(*e))?;
+    let class = class_of(s, me, b)?;
+    let base = match class {
+        AuraClass::Normals => rt.normals,
+        AuraClass::Smashes => rt.smashes,
+        AuraClass::Area => rt.area,
+        AuraClass::Rune => return None,
+    };
+    let cell = base.max(1);
+    let id = stage.status_table.get(rt.row)?.id.clone();
+    let variant = u8::try_from(element.index()).ok()?;
+    let target_id = s.id_of(holder);
+    let owner_id = s.players.id(owner);
+    let store = store_of(s, holder)?;
+    if store.aura_cooldown[owner.get()][class.index()] != 0 {
+        return None;
+    }
+    let laid = match store.content.iter_mut().find(|c| c.row == rt.row) {
+        Some(c) => {
+            let held = c.variant;
+            c.stacks = 1;
+            c.variant = variant;
+            c.ticks_left = rt.ticks;
+            c.total = rt.ticks;
+            c.source = b.owner;
+            c.power = dealt;
+            if held == variant {
+                Laid::Refreshed
+            } else {
+                Laid::Replaced { held }
+            }
+        }
+        None => {
+            let fresh = ContentStatus {
+                row: rt.row,
+                stacks: 1,
+                variant,
+                source: b.owner,
+                ticks_left: rt.ticks,
+                total: rt.ticks,
+                value_pct: 0,
+                next_pulse: 0,
+                power: dealt,
+            };
+            if store.content.try_push(fresh) {
+                Laid::Pushed
+            } else {
+                Laid::Dropped
+            }
+        }
+    };
+    if laid == Laid::Dropped {
+        // Counted in the run's one shared drop counter, as a row that finds no place is.
+        s.status_drops = s.status_drops.saturating_add(1);
+        return Some(laid);
+    }
+    store.aura_cooldown[owner.get()][class.index()] = cell;
+    events.push(DomainEvent::StatusApplied {
+        target: target_id,
+        status: id,
+        stacks: 1,
+        duration_ticks: rt.ticks,
+        source: Some(owner_id),
+    });
+    Some(laid)
 }
 
 pub(super) fn tick(_s: &mut State) {}
