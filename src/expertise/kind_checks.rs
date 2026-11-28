@@ -1315,6 +1315,22 @@ pub(super) fn check_down_bonus(issue: &mut impl FnMut(String, String), at: &str,
     check_range(issue, at, "pct", pct, (1, MAX_PCT));
 }
 
+/// A reaction kind's `pct`: the percent of the reaction's number, 1 to `MAX_PCT`.
+pub(super) fn check_reaction_pct(issue: &mut impl FnMut(String, String), at: &str, pct: u32) {
+    check_range(issue, at, "pct", pct, (1, MAX_PCT));
+}
+
+/// A `reaction_poise`'s `damage`: 1 to `MAX_POISE_DAMAGE`.
+pub(super) fn check_reaction_poise(issue: &mut impl FnMut(String, String), at: &str, damage: u32) {
+    check_range(
+        issue,
+        at,
+        "damage",
+        damage,
+        (1, validate::limits::MAX_POISE_DAMAGE),
+    );
+}
+
 /// A smash damage percent's `pct`.
 pub(super) fn check_smash_damage(issue: &mut impl FnMut(String, String), at: &str, pct: u32) {
     check_range(issue, at, "pct", pct, (1, MAX_PCT));
@@ -1407,6 +1423,9 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
         let mut area_here = false;
         let mut cull_here = false;
         let mut element_here = false;
+        let mut reaction_pct_here = false;
+        let mut reaction_stagger_here = false;
+        let mut reaction_poise_here = false;
         let mut gauge_here = false;
         let mut segment_here = false;
         let mut ride_here = false;
@@ -1917,6 +1936,33 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                         );
                     }
                 }
+                StyleKind::ReactionPct { .. } => {
+                    if reaction_pct_here {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the level already names a reaction_pct".into(),
+                        );
+                    }
+                    reaction_pct_here = true;
+                }
+                StyleKind::ReactionStaggerPct { .. } => {
+                    if reaction_stagger_here {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the level already names a reaction_stagger_pct".into(),
+                        );
+                    }
+                    reaction_stagger_here = true;
+                }
+                StyleKind::ReactionPoise { .. } => {
+                    if reaction_poise_here {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the level already names a reaction_poise".into(),
+                        );
+                    }
+                    reaction_poise_here = true;
+                }
                 StyleKind::Cull(c) => {
                     if cull_here {
                         issue(
@@ -2089,11 +2135,14 @@ pub enum DormantName {
     SmashRepeatElement,
     GaugePerReaction,
     SpiritGaugeFillPct,
+    ReactionPct,
+    ReactionStaggerPct,
+    ReactionPoise,
 }
 
 impl DormantName {
     /// Every name, in the order of `tag`.
-    pub const ALL: [DormantName; 36] = [
+    pub const ALL: [DormantName; 39] = [
         DormantName::StatusApply,
         DormantName::StatusTune,
         DormantName::Beat,
@@ -2130,6 +2179,9 @@ impl DormantName {
         DormantName::SmashRepeatElement,
         DormantName::GaugePerReaction,
         DormantName::SpiritGaugeFillPct,
+        DormantName::ReactionPct,
+        DormantName::ReactionStaggerPct,
+        DormantName::ReactionPoise,
     ];
 
     /// The name as a guard test lists it: the kind, then `.` and the effect or field.
@@ -2171,6 +2223,9 @@ impl DormantName {
             DormantName::SmashRepeatElement => "smash_repeat.element",
             DormantName::GaugePerReaction => "gauge.per_reaction",
             DormantName::SpiritGaugeFillPct => "spirit.gauge_fill_pct",
+            DormantName::ReactionPct => "reaction_pct",
+            DormantName::ReactionStaggerPct => "reaction_stagger_pct",
+            DormantName::ReactionPoise => "reaction_poise",
         }
     }
 
@@ -2223,6 +2278,9 @@ impl DormantName {
             DormantName::SmashRepeatElement => false,
             DormantName::GaugePerReaction => false,
             DormantName::SpiritGaugeFillPct => false,
+            DormantName::ReactionPct => false,
+            DormantName::ReactionStaggerPct => false,
+            DormantName::ReactionPoise => false,
         }
     }
 
@@ -2265,6 +2323,9 @@ impl DormantName {
             DormantName::SmashRepeatElement => "the field element is not built yet",
             DormantName::GaugePerReaction => "the field per_reaction is not built yet",
             DormantName::SpiritGaugeFillPct => "the effect gauge_fill_pct is not built yet",
+            DormantName::ReactionPct => "the kind reaction_pct is not built yet",
+            DormantName::ReactionStaggerPct => "the kind reaction_stagger_pct is not built yet",
+            DormantName::ReactionPoise => "the kind reaction_poise is not built yet",
         }
     }
 
@@ -2370,6 +2431,13 @@ impl DormantName {
             // The effect `drop_down` ships with the kind: one name.
             StyleKind::Drag(_) => found.push((DormantName::Drag, String::new())),
             StyleKind::ElementOf(_) => found.push((DormantName::ElementOf, String::new())),
+            StyleKind::ReactionPct { .. } => found.push((DormantName::ReactionPct, String::new())),
+            StyleKind::ReactionStaggerPct { .. } => {
+                found.push((DormantName::ReactionStaggerPct, String::new()));
+            }
+            StyleKind::ReactionPoise { .. } => {
+                found.push((DormantName::ReactionPoise, String::new()));
+            }
             StyleKind::Spirit(sp) => {
                 for (l, level) in sp.levels.iter().enumerate() {
                     for (e, effect) in level.iter().enumerate() {

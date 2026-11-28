@@ -466,6 +466,28 @@ pub enum StyleKind {
     /// `last_smash` source reads the base tree's `element_cycle`.
     /// Dormant until its rule ships. `sim_version` 2 only.
     ElementOf(ElementOf),
+    /// The player's reactions deal `pct` percent more damage (30 is x1.3). 1 to `MAX_PCT`. May
+    /// be named at every level of a path (a level only once); a later naming replaces the
+    /// earlier. Dormant until its rule ships. `sim_version` 2 only.
+    ReactionPct {
+        #[schemars(range(min = 1, max = MAX_PCT))]
+        pct: u32,
+    },
+    /// A reaction's stagger on an elite or the boss is `pct` percent of what it would be (100
+    /// changes nothing, 300 is triple). 1 to `MAX_PCT`. May be named at every level of a path (a
+    /// level only once); a later naming replaces the earlier. Dormant until its rule ships.
+    /// `sim_version` 2 only.
+    ReactionStaggerPct {
+        #[schemars(range(min = 1, max = MAX_PCT))]
+        pct: u32,
+    },
+    /// A reaction deals `damage` poise to a regular enemy, a short flinch. 1 to
+    /// `MAX_POISE_DAMAGE`. May be named at every level of a path (a level only once); a later
+    /// naming replaces the earlier. Dormant until its rule ships. `sim_version` 2 only.
+    ReactionPoise {
+        #[schemars(range(min = 1, max = crate::validate::limits::MAX_POISE_DAMAGE))]
+        damage: u32,
+    },
 }
 
 /// An `element_of`'s source and selector, each bounded by the validator and clamped again when the
@@ -1070,11 +1092,14 @@ pub enum StyleKindName {
     Ride,
     Drag,
     ElementOf,
+    ReactionPct,
+    ReactionStaggerPct,
+    ReactionPoise,
 }
 
 impl StyleKindName {
     /// Every kind, in `StyleKind`'s declaration order (a test keeps it equal to the schema's).
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 37] = [
         Self::ReplaceStep,
         Self::SmashEffect,
         Self::Repeat,
@@ -1109,6 +1134,9 @@ impl StyleKindName {
         Self::Ride,
         Self::Drag,
         Self::ElementOf,
+        Self::ReactionPct,
+        Self::ReactionStaggerPct,
+        Self::ReactionPoise,
     ];
 
     /// The kind's `type` tag in the JSON.
@@ -1148,6 +1176,9 @@ impl StyleKindName {
             Self::Ride => "ride",
             Self::Drag => "drag",
             Self::ElementOf => "element_of",
+            Self::ReactionPct => "reaction_pct",
+            Self::ReactionStaggerPct => "reaction_stagger_pct",
+            Self::ReactionPoise => "reaction_poise",
         }
     }
 }
@@ -1190,6 +1221,9 @@ impl StyleKind {
             Self::Ride(_) => StyleKindName::Ride,
             Self::Drag(_) => StyleKindName::Drag,
             Self::ElementOf(_) => StyleKindName::ElementOf,
+            Self::ReactionPct { .. } => StyleKindName::ReactionPct,
+            Self::ReactionStaggerPct { .. } => StyleKindName::ReactionStaggerPct,
+            Self::ReactionPoise { .. } => StyleKindName::ReactionPoise,
         }
     }
 }

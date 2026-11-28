@@ -365,7 +365,7 @@ fn a_spirit_fill_is_one_to_the_most_percent() {
 
 #[test]
 fn the_cull_and_the_counter_keep_their_own_fill_bound() {
-    let cull = json!({ "type": "cull", "threshold": { "pct_of_max_hp": 10 },
+    let cull = json!({ "type": "cull", "threshold": { "pct": 10 }, "steps": "smashes",
         "effects": [{ "type": "gauge_fill_pct", "pct": 150 }] });
     let issues = issues_of(&alone(vec![gauge(), cull]), 2);
     assert!(

@@ -601,6 +601,12 @@ pub enum StyleKindView {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         full_gauge: bool,
     },
+    /// The player's reactions deal `pct` percent more.
+    ReactionPct { pct: u32 },
+    /// A reaction's stagger on an elite or the boss is `pct` percent of what it would be.
+    ReactionStaggerPct { pct: u32 },
+    /// A reaction deals `damage` poise to a regular enemy.
+    ReactionPoise { damage: u32 },
     /// Each hit of the step fires a ready on-hit rune only at `proc_pct` percent.
     ProcFactor {
         step: crate::expertise::StepRef,

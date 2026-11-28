@@ -918,6 +918,11 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                 steps: e.steps.clone(),
                 full_gauge: e.full_gauge,
             },
+            StyleKind::ReactionPct { pct } => StyleKindView::ReactionPct { pct: *pct },
+            StyleKind::ReactionStaggerPct { pct } => {
+                StyleKindView::ReactionStaggerPct { pct: *pct }
+            }
+            StyleKind::ReactionPoise { damage } => StyleKindView::ReactionPoise { damage: *damage },
             StyleKind::DownBonusPct { pct } => StyleKindView::DownBonusPct { pct: *pct },
             StyleKind::SmashDamagePct { pct } => StyleKindView::SmashDamagePct { pct: *pct },
             StyleKind::AreaBonus(a) => StyleKindView::AreaBonus {

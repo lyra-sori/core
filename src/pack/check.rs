@@ -775,6 +775,10 @@ pub(super) fn check_style_grants(
                         StyleKind::SegmentBurst(_) => continue,
                         // Nor do the ride bonus and the drag.
                         StyleKind::Ride(_) | StyleKind::Drag(_) => continue,
+                        // Nor do the reactions' numbers.
+                        StyleKind::ReactionPct { .. }
+                        | StyleKind::ReactionStaggerPct { .. }
+                        | StyleKind::ReactionPoise { .. } => continue,
                         // Each step an element_of selects must reach a step of the tree.
                         StyleKind::ElementOf(e) => {
                             if let Some(step) = &e.steps {

@@ -1120,7 +1120,7 @@ fn the_repeat_element_is_dormant_and_located_at_its_entry() {
     assert_eq!(found.len(), 1);
     assert!(!found[0].shipped(), "flip this when its rule ships");
     // An intended pin of the closed list: the reactions' seven names follow it.
-    assert_eq!(DormantName::ALL.len(), 36);
+    assert_eq!(DormantName::ALL.len(), 41);
     assert_eq!(
         DormantName::ALL[DormantName::ALL.len() - 8].tag(),
         "smash_repeat.element"
