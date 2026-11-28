@@ -713,3 +713,169 @@ fn the_views_show_each_levels_own_naming() {
         json!({ "type": "crescendo", "stagger_pct": 9 })
     );
 }
+
+// ---- Allocations ----
+
+/// The Hammer run with the expertise given and one foe within reach of the first swing (so a
+/// swing lands and fills the gauge).
+fn alloc_engine(expertise: Expertise) -> stella_rain_core::engine::Engine {
+    engine_for("giant_hammer", expertise)
+}
+
+/// The same run for the weapon preset `weapon`.
+fn engine_for(weapon: &str, expertise: Expertise) -> stella_rain_core::engine::Engine {
+    use crate::common::equip::{Parts, equipped_in};
+    use crate::common::*;
+    let near = START_Y - 4_000;
+    let mut w = wave(
+        1,
+        1,
+        0,
+        enemy(1_000_000, hold(START_X, near), json!([])),
+        START_X,
+        near,
+    );
+    w["expertise"] = json!({ "hit": 0, "kill": 10 });
+    let mut stage = armed(
+        stage_full(18_000, Some(far_boss()), vec![w], vec![]),
+        json!({ "preset": { "id": weapon } }),
+    );
+    stage.sim_version = 2;
+    let parts = Parts {
+        expertise: Some(expertise),
+        expertise_points: 550,
+        ..Parts::default()
+    };
+    let file = json!({ "rarities": crate::common::rarities(), "rewards": [
+        { "id": "reach", "rarity": "common", "effect": "range_pct", "amount": 30, "limit": 2 }
+    ] });
+    let mut e = equipped_in(&stage, file, parts, &[], 1);
+    e.step(&[
+        crate::common::idle(),
+        Default::default(),
+        Default::default(),
+    ]);
+    e
+}
+
+struct Played {
+    /// The allocation counts of every tick.
+    seen: Vec<String>,
+    hashes: Vec<u64>,
+    events: Vec<stella_rain_core::event::DomainEvent>,
+    levels: Vec<Value>,
+    path_len: usize,
+}
+
+/// Takes the four tree points, then plays AA, B, AAAAB and AAAAAB, each press 40 ticks apart, and
+/// idles 120 ticks.
+fn play_script(levels: [Vec<Value>; 4]) -> Played {
+    use stella_rain_core::id::PlayerIdx;
+    use stella_rain_core::input::{EquipAction, Input};
+    let mut e = alloc_engine(hammer_expertise(levels));
+    let mut seen = Vec::new();
+    let mut hashes = Vec::new();
+    let mut views = Vec::new();
+    for _ in 0..4 {
+        let snap = e.snapshot();
+        let ready = serde_json::to_value(snap.players[0].tree_ready.as_ref().unwrap()).unwrap();
+        views.push(ready["kinds"][0].clone());
+        e.act(PlayerIdx::SOLO, EquipAction::TreePick { option: 0 })
+            .expect("a pick");
+    }
+    let events = std::cell::RefCell::new(Vec::new());
+    let mut tick = |e: &mut stella_rain_core::engine::Engine, input: Input| {
+        let counts = crate::alloc::counted3(|| {
+            e.step(&[input, Input::default(), Input::default()]);
+        });
+        seen.push(format!("{counts:?}"));
+        hashes.push(e.state_hash());
+        events.borrow_mut().extend(e.events().iter().cloned());
+    };
+    for _ in 0..80 {
+        tick(&mut e, Input::default());
+    }
+    events.borrow_mut().clear();
+    for presses in ["AA", "B", "AAAAB", "AAAAAB"] {
+        for p in presses.chars() {
+            tick(
+                &mut e,
+                Input {
+                    main: p == 'A',
+                    smash: p == 'B',
+                    ..Input::default()
+                },
+            );
+            for _ in 0..40 {
+                tick(&mut e, Input::default());
+            }
+        }
+        for _ in 0..120 {
+            tick(&mut e, Input::default());
+        }
+    }
+    let snap = e.snapshot();
+    let view = snap.expertise.clone().expect("an expertise");
+    Played {
+        seen,
+        hashes,
+        events: events.into_inner(),
+        levels: views,
+        path_len: view.path.len(),
+    }
+}
+
+/// A tick after load of a run whose style names both kinds allocates and frees as the same run
+/// naming neither on every tick, and an idle tick nothing (T1b): no fold is read per tick. Both
+/// runs take all four tree points and play the same script, which lands hits on AAAAB and AAAAAB.
+/// Passes at once: nothing reads a grant.
+#[test]
+fn a_run_naming_the_starfall_kinds_allocates_as_one_naming_neither() {
+    use stella_rain_core::event::DomainEvent;
+    let area = json!({ "type": "area_bonus", "ticks_pct": 10 });
+    // A first run warms what a first run allocates once (lazy tables), as the reactions' twin does.
+    let _ = play_script([
+        vec![json!({ "type": "down_bonus_pct", "pct": 1 })],
+        vec![],
+        vec![],
+        vec![],
+    ]);
+    let none = play_script([
+        vec![json!({ "type": "down_bonus_pct", "pct": 1 })],
+        vec![area.clone()],
+        vec![area.clone()],
+        vec![],
+    ]);
+    let named = play_script([
+        vec![values_crescendo()],
+        vec![crescendo(12, 40, 40, 2)],
+        vec![values_linger()],
+        vec![],
+    ]);
+    for run in [&none, &named] {
+        assert_eq!(run.path_len, 3, "the places were taken");
+        let hits = run
+            .events
+            .iter()
+            .filter(|e| matches!(e, DomainEvent::Hit { .. }))
+            .count();
+        assert!(hits > 0, "the script lands hits");
+    }
+    assert_eq!(named.levels[2][0]["type"], "smash_linger");
+    assert_eq!(named.events, none.events, "the same events");
+    assert_eq!(named.hashes, none.hashes, "the same hash every tick");
+    let first = named.seen.iter().zip(&none.seen).position(|(a, b)| a != b);
+    assert_eq!(
+        first.map(|i| (i, &named.seen[i], &none.seen[i])),
+        None,
+        "the same allocations every tick"
+    );
+    assert_eq!(named.seen.len(), none.seen.len());
+    let zero = "Allocs { allocs: 0, reallocs: 0, frees: 0 }";
+    let idle = &named.seen[named.seen.len() - 120..];
+    assert!(
+        idle.iter().all(|c| c == zero),
+        "an idle tick allocates nothing: {:?}",
+        idle.iter().find(|c| *c != zero)
+    );
+}
