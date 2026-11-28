@@ -88,6 +88,17 @@ fn a_mutated_input_delivered_late_makes_the_sync_test_fail() {
     let s = script(2, STOP, DELAY, None);
     let oracle = straight(&s, 2);
     let flips = 280u32..300;
+    let mut flipped = s.clone();
+    for row in &mut flipped.eff[flips.start as usize..flips.end as usize] {
+        row[1].main = !row[1].main;
+    }
+    let straight_flipped = straight(&flipped, 2);
+    for k in 600..=STOP as usize {
+        assert_ne!(
+            straight_flipped[k], oracle[k],
+            "the flipped window still changes the run at the confirmed tick {k}"
+        );
+    }
     let mut mesh = Mesh::new(&s, 2, DELAY, WINDOW, STOP, Box::new(|_, _, _| DELAY + 2));
     mesh.tamper = Some(Box::new(move |from, _to, frame| {
         if from == 1 {

@@ -155,18 +155,20 @@ fn a_session_saves_once_per_stepped_tick_and_never_loads_without_a_peer() {
     assert!(log.max_held <= 5);
 }
 
-fn first_action(s: &Script, who: usize) -> usize {
-    s.eff
-        .iter()
-        .position(|row| row[who].action.is_some())
-        .expect("the script holds an action")
+fn first_action(s: &Script, who: usize) -> Option<usize> {
+    s.eff.iter().position(|row| row[who].action.is_some())
 }
 
 #[test]
 fn a_predicted_remote_input_repeats_without_its_action_and_is_corrected_in_one_rollback() {
     let s = script(2, 400, 2, None);
     let oracle = straight(&s, 2);
-    let m = first_action(&s, 1);
+    let Some(m) = first_action(&s, 1) else {
+        panic!(
+            "slot 1 holds a scripted action inside the script (no action in {} ticks)",
+            s.eff.len()
+        );
+    };
     assert!(m + 10 < 400);
     let m32 = u32::try_from(m).unwrap();
     let mut a = Session::new(engine(2), Config::new(slot(0))).unwrap();
