@@ -2096,6 +2096,63 @@ pub(in crate::sim) fn reaction_fold(g: &mut Option<ReactionGrant>, kind: &StyleK
     }
 }
 
+/// A style's `crescendo` resolved once along its path: the per-press numbers, each held again to
+/// its range. Read by no rule yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CrescendoGrant {
+    pub burst_pct: u32,
+    pub aura_pct: u32,
+    pub stagger_pct: u32,
+    /// Presentation only: no simulation outcome reads it.
+    pub hit_stop_ticks: u32,
+}
+
+impl CrescendoGrant {
+    /// The totals for `presses` A presses: the presses held to `MAX_COUNTED_PRESSES`, each number
+    /// times them and held to its own cap. The one place the press bound is written down.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    pub(crate) fn held_at(&self, presses: u32) -> CrescendoGrant {
+        let _ = presses;
+        CrescendoGrant {
+            burst_pct: 0,
+            aura_pct: 0,
+            stagger_pct: 0,
+            hit_stop_ticks: 0,
+        }
+    }
+}
+
+/// A style's `smash_linger` resolved once along its path, every number held again to its range.
+/// Read by no rule yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LingerGrant {
+    pub steps: Vec<crate::expertise::StepRef>,
+    pub ticks: u32,
+    pub rate_ticks: u32,
+    pub damage_pct: u32,
+}
+
+/// A style's Starfall kinds resolved once along its path, read by no rule yet.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct StarfallGrant {
+    pub crescendo: Option<CrescendoGrant>,
+    pub linger: Option<LingerGrant>,
+}
+
+/// `kind` laid over the Starfall grant `g`.
+pub(in crate::sim) fn starfall_fold(g: &mut Option<StarfallGrant>, kind: &StyleKind) {
+    let _ = (g, kind);
+}
+
+/// The Starfall grant of each style and place of its path (see `grant_along`).
+pub(super) fn grant_starfalls(
+    main: &WeaponRef<Weapon>,
+    base: Option<&Weapon>,
+    content: &RunContent,
+) -> Vec<Option<StarfallGrant>> {
+    grant_along(main, base, content, starfall_fold)
+}
+
 /// The reaction grant of each style and place of its path (see `grant_along`).
 pub(super) fn grant_reactions(
     main: &WeaponRef<Weapon>,
