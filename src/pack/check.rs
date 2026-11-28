@@ -775,6 +775,23 @@ pub(super) fn check_style_grants(
                         StyleKind::SegmentBurst(_) => continue,
                         // Nor do the ride bonus and the drag.
                         StyleKind::Ride(_) | StyleKind::Drag(_) => continue,
+                        // Each step a reaction_force selects must reach a step of the tree.
+                        StyleKind::ReactionForce(f) => {
+                            if let Some(step) = &f.steps {
+                                if step.members_in(&tree.combo).is_empty() {
+                                    issues.push(validate::Issue {
+                                        path: format!("{at}.steps"),
+                                        message: "no such step in the weapon's base tree".into(),
+                                    });
+                                }
+                            }
+                            continue;
+                        }
+                        // Nor do the reactions' numbers.
+                        StyleKind::ReactionPct { .. }
+                        | StyleKind::AuraCooldownPct { .. }
+                        | StyleKind::ReactionStaggerPct { .. }
+                        | StyleKind::ReactionPoise { .. } => continue,
                         // Each step an element_of selects must reach a step of the tree.
                         StyleKind::ElementOf(e) => {
                             if let Some(step) = &e.steps {

@@ -620,6 +620,11 @@ fn gauge_fills(g: &crate::expertise::Gauge) -> Vec<GaugeFillView> {
             cap: g.ram_cap,
         });
     }
+    if g.per_reaction != 0 {
+        fills.push(GaugeFillView::PerReaction {
+            amount: g.per_reaction,
+        });
+    }
     fills
 }
 
@@ -668,6 +673,9 @@ fn level_effects(effects: &[crate::expertise::SpiritEffect]) -> Vec<SpiritEffect
             }
             crate::expertise::SpiritEffect::ExtraPresses { presses } => {
                 Some(SpiritEffectView::ExtraPresses { presses: *presses })
+            }
+            crate::expertise::SpiritEffect::GaugeFillPct { pct } => {
+                Some(SpiritEffectView::GaugeFillPct { pct: *pct })
             }
             crate::expertise::SpiritEffect::SmashRepeat { repeats } => {
                 Some(SpiritEffectView::SmashRepeat {
@@ -910,6 +918,21 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                 steps: e.steps.clone(),
                 full_gauge: e.full_gauge,
             },
+            StyleKind::ReactionForce(f) => StyleKindView::ReactionForce {
+                steps: f.steps.clone(),
+                full_gauge: f.full_gauge,
+                min_spirit: f.min_spirit,
+                min_presses: f.min_presses,
+            },
+            StyleKind::ReactionPct { pct } => StyleKindView::ReactionPct { pct: *pct },
+            StyleKind::AuraCooldownPct { class, pct } => StyleKindView::AuraCooldownPct {
+                class: *class,
+                pct: *pct,
+            },
+            StyleKind::ReactionStaggerPct { pct } => {
+                StyleKindView::ReactionStaggerPct { pct: *pct }
+            }
+            StyleKind::ReactionPoise { damage } => StyleKindView::ReactionPoise { damage: *damage },
             StyleKind::DownBonusPct { pct } => StyleKindView::DownBonusPct { pct: *pct },
             StyleKind::SmashDamagePct { pct } => StyleKindView::SmashDamagePct { pct: *pct },
             StyleKind::AreaBonus(a) => StyleKindView::AreaBonus {

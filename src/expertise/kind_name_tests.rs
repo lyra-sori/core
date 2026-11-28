@@ -128,10 +128,10 @@ fn the_drag_slots_cover_every_form_and_effect() {
     );
 }
 
-/// 34 kinds, the newest `element_of` last (the order is the declaration's).
+/// 39 kinds, the newest five the reactions' (the order is the declaration's).
 #[test]
-fn there_are_thirty_four_kinds_and_the_newest_are_ride_drag_and_element_of() {
-    assert_eq!(StyleKindName::ALL.len(), 34);
+fn there_are_thirty_nine_kinds_and_the_newest_are_element_of_and_the_reactions() {
+    assert_eq!(StyleKindName::ALL.len(), 39);
     let tail: Vec<&str> = StyleKindName::ALL[25..].iter().map(|n| n.tag()).collect();
     assert_eq!(
         tail,
@@ -144,7 +144,12 @@ fn there_are_thirty_four_kinds_and_the_newest_are_ride_drag_and_element_of() {
             "segment_burst",
             "ride",
             "drag",
-            "element_of"
+            "element_of",
+            "reaction_force",
+            "reaction_pct",
+            "aura_cooldown_pct",
+            "reaction_stagger_pct",
+            "reaction_poise"
         ]
     );
     assert_eq!(StyleKindName::ALL[24].tag(), "status_tune");

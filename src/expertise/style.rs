@@ -193,7 +193,13 @@ pub(crate) fn weapon_with_style(base: &Weapon, style: &Style, taken: usize) -> W
                 // Nor the drag: the grant beside the weapon (`World::drag_of`).
                 | StyleKind::Drag(_)
                 // Nor the element: the grant beside the weapon (`World::element_of`).
-                | StyleKind::ElementOf(_) => {}
+                | StyleKind::ElementOf(_)
+                // Nor the reactions' numbers: the grant beside the weapon (`World::reaction_of`).
+                | StyleKind::ReactionForce(_)
+                | StyleKind::ReactionPct { .. }
+                | StyleKind::AuraCooldownPct { .. }
+                | StyleKind::ReactionStaggerPct { .. }
+                | StyleKind::ReactionPoise { .. } => {}
                 // Nor does the orb-breaking kind change a step: `World::repeat_break_of`; nor the
                 // repeats' poise: `World::repeat_poise_of`.
                 StyleKind::RepeatBreaksOrbs { .. } | StyleKind::RepeatPoise { .. } => {}

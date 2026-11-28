@@ -466,6 +466,98 @@ pub enum StyleKind {
     /// `last_smash` source reads the base tree's `element_cycle`.
     /// Dormant until its rule ships. `sim_version` 2 only.
     ElementOf(ElementOf),
+    /// The selected hits set off a reaction: the `steps` (a path of presses or a group) or the
+    /// full-gauge attack, exactly one of the two, optionally only at spirit level `min_spirit` or
+    /// above, or (with `steps`) only after `min_presses` presses. May be named at every level of a
+    /// path (a level only once); a later naming replaces the earlier wholesale. Dormant until its
+    /// rule ships. `sim_version` 2 only.
+    ReactionForce(ReactionForce),
+    /// The player's reactions deal `pct` percent more damage (30 is x1.3). 1 to `MAX_PCT`. May
+    /// be named at every level of a path (a level only once); a later naming replaces the
+    /// earlier. Dormant until its rule ships. `sim_version` 2 only.
+    ReactionPct {
+        #[schemars(range(min = 1, max = MAX_PCT))]
+        pct: u32,
+    },
+    /// One source class's application cooldown is `pct` percent of what it would be (100 changes
+    /// nothing, 50 halves it, above 100 lengthens it). 1 to `MAX_PCT`. May be named at every level
+    /// of a path (a class once a level); a later naming of the same class replaces it, another
+    /// class stays. Dormant until its rule ships. `sim_version` 2 only.
+    AuraCooldownPct {
+        class: AuraClass,
+        #[schemars(range(min = 1, max = MAX_PCT))]
+        pct: u32,
+    },
+    /// A reaction's stagger on an elite or the boss is `pct` percent of what it would be (100
+    /// changes nothing, 300 is triple). 1 to `MAX_PCT`. May be named at every level of a path (a
+    /// level only once); a later naming replaces the earlier. Dormant until its rule ships.
+    /// `sim_version` 2 only.
+    ReactionStaggerPct {
+        #[schemars(range(min = 1, max = MAX_PCT))]
+        pct: u32,
+    },
+    /// A reaction deals `damage` poise to a regular enemy, a short flinch. 1 to
+    /// `MAX_POISE_DAMAGE`. May be named at every level of a path (a level only once); a later
+    /// naming replaces the earlier. Dormant until its rule ships. `sim_version` 2 only.
+    ReactionPoise {
+        #[schemars(range(min = 1, max = crate::validate::limits::MAX_POISE_DAMAGE))]
+        damage: u32,
+    },
+}
+
+/// A `reaction_force`'s selector and conditions, each bounded by the validator and clamped again
+/// when the world is built (ADR-SVC-1).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReactionForce {
+    /// The combo steps whose hits set off a reaction (a path of 1 to `MAX_COMBO_DEPTH` presses or
+    /// a group). Exactly one of `steps` and `full_gauge`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steps: Option<StepRef>,
+    /// Whether the full-gauge attack's hits set one off; the key is absent when false. Needs a
+    /// gauge.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub full_gauge: bool,
+    /// Only while the spirit is at this level or above: 1 to `MAX_SPIRIT_LEVEL`. Needs a spirit at
+    /// or before the level.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = MAX_SPIRIT_LEVEL))]
+    pub min_spirit: Option<u32>,
+    /// Only after this many presses of the combo, the presses a path of `MAX_COMBO_DEPTH` holds
+    /// before its last: 1 to `MAX_COMBO_DEPTH` minus 1. Needs `steps`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = crate::validate::limits::MAX_COMBO_DEPTH - 1))]
+    pub min_presses: Option<u32>,
+}
+
+/// The source classes the aura's application cooldown is kept for: a closed list built into
+/// `core`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AuraClass {
+    /// The combo's normal steps.
+    Normals,
+    /// The combo's smash steps.
+    Smashes,
+    /// The runes.
+    Rune,
+    /// The lingering areas.
+    Area,
+}
+
+impl AuraClass {
+    /// Every class, in the order the grants index them.
+    pub const ALL: [AuraClass; 4] = [Self::Normals, Self::Smashes, Self::Rune, Self::Area];
+
+    /// The class's place in `ALL`.
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Normals => 0,
+            Self::Smashes => 1,
+            Self::Rune => 2,
+            Self::Area => 3,
+        }
+    }
 }
 
 /// An `element_of`'s source and selector, each bounded by the validator and clamped again when the
@@ -1070,11 +1162,16 @@ pub enum StyleKindName {
     Ride,
     Drag,
     ElementOf,
+    ReactionForce,
+    ReactionPct,
+    AuraCooldownPct,
+    ReactionStaggerPct,
+    ReactionPoise,
 }
 
 impl StyleKindName {
     /// Every kind, in `StyleKind`'s declaration order (a test keeps it equal to the schema's).
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 39] = [
         Self::ReplaceStep,
         Self::SmashEffect,
         Self::Repeat,
@@ -1109,6 +1206,11 @@ impl StyleKindName {
         Self::Ride,
         Self::Drag,
         Self::ElementOf,
+        Self::ReactionForce,
+        Self::ReactionPct,
+        Self::AuraCooldownPct,
+        Self::ReactionStaggerPct,
+        Self::ReactionPoise,
     ];
 
     /// The kind's `type` tag in the JSON.
@@ -1148,6 +1250,11 @@ impl StyleKindName {
             Self::Ride => "ride",
             Self::Drag => "drag",
             Self::ElementOf => "element_of",
+            Self::ReactionForce => "reaction_force",
+            Self::ReactionPct => "reaction_pct",
+            Self::AuraCooldownPct => "aura_cooldown_pct",
+            Self::ReactionStaggerPct => "reaction_stagger_pct",
+            Self::ReactionPoise => "reaction_poise",
         }
     }
 }
@@ -1190,6 +1297,11 @@ impl StyleKind {
             Self::Ride(_) => StyleKindName::Ride,
             Self::Drag(_) => StyleKindName::Drag,
             Self::ElementOf(_) => StyleKindName::ElementOf,
+            Self::ReactionForce(_) => StyleKindName::ReactionForce,
+            Self::ReactionPct { .. } => StyleKindName::ReactionPct,
+            Self::AuraCooldownPct { .. } => StyleKindName::AuraCooldownPct,
+            Self::ReactionStaggerPct { .. } => StyleKindName::ReactionStaggerPct,
+            Self::ReactionPoise { .. } => StyleKindName::ReactionPoise,
         }
     }
 }
@@ -1652,6 +1764,13 @@ pub enum SpiritEffect {
         #[schemars(length(min = 1, max = MAX_SMASH_REPEATS))]
         repeats: Vec<SmashRepeat>,
     },
+    /// The gauge's fills are this percent of what they would be at this level: 100 changes
+    /// nothing, 200 is twice as fast. 1 to `MAX_PCT`. Not the percent-of-the-bar effect of the
+    /// cull and the counter (1 to 100). Dormant until its rule ships.
+    GaugeFillPct {
+        #[schemars(range(min = 1, max = MAX_PCT))]
+        pct: u32,
+    },
 }
 
 /// One repeat a spirit's smash queues, always on the `place` anchor.
@@ -1699,6 +1818,7 @@ impl SpiritEffect {
             SpiritEffect::RuneSurge { .. } => 8,
             SpiritEffect::ExtraPresses { .. } => 9,
             SpiritEffect::SmashRepeat { .. } => 10,
+            SpiritEffect::GaugeFillPct { .. } => 11,
         }
     }
 }
@@ -1768,6 +1888,11 @@ pub struct Gauge {
     #[serde(default, skip_serializing_if = "is_zero")]
     #[schemars(range(min = 0, max = MAX_RAM_CAP))]
     pub ram_cap: u32,
+    /// Each reaction the player sets off adds this to the gauge, inside the bar; absent (0): no
+    /// rule. At most `max`. A later level naming the gauge again repeats it. Dormant until its
+    /// rule ships.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub per_reaction: u32,
 }
 
 /// What a full gauge is spent on: a closed list, one variant now.

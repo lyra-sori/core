@@ -827,6 +827,31 @@
       ],
       "type": "object"
     },
+    "AuraClass": {
+      "description": "The source classes the aura's application cooldown is kept for: a closed list built into\n`core`.",
+      "oneOf": [
+        {
+          "const": "normals",
+          "description": "The combo's normal steps.",
+          "type": "string"
+        },
+        {
+          "const": "smashes",
+          "description": "The combo's smash steps.",
+          "type": "string"
+        },
+        {
+          "const": "rune",
+          "description": "The runes.",
+          "type": "string"
+        },
+        {
+          "const": "area",
+          "description": "The lingering areas.",
+          "type": "string"
+        }
+      ]
+    },
     "AuraRow": {
       "additionalProperties": false,
       "description": "The row that holds an element: at most one in the table.",
@@ -6659,6 +6684,26 @@
             "type",
             "amount",
             "cap"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Each reaction the player sets off adds `amount`.",
+          "properties": {
+            "amount": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "per_reaction",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "amount"
           ],
           "type": "object"
         }
@@ -12621,6 +12666,27 @@
             "repeats"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The gauge's fills are this percent of what they would be at this level: 100 changes\nnothing, 200 is twice as fast. 1 to `MAX_PCT`. Not the percent-of-the-bar effect of the\ncull and the counter (1 to 100). Dormant until its rule ships.",
+          "properties": {
+            "pct": {
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "gauge_fill_pct",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "pct"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -12805,6 +12871,26 @@
           "required": [
             "type",
             "repeats"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The gauge's fills are `pct` percent of what they would be (200 is twice as fast).",
+          "properties": {
+            "pct": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "gauge_fill_pct",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "pct"
           ],
           "type": "object"
         }
@@ -14426,6 +14512,12 @@
               "minimum": 0,
               "type": "integer"
             },
+            "per_reaction": {
+              "description": "Each reaction the player sets off adds this to the gauge, inside the bar; absent (0): no\nrule. At most `max`. A later level naming the gauge again repeats it. Dormant until its\nrule ships.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
             "per_rune": {
               "description": "Each on-hit rune of the player that fires from its combo hit adds this, inside the step's\ncap, after `per_step` and `per_hit`; absent (0): no rule. At most `max`. A rune a repeat, a\nrune's own run or a smash step fires adds nothing.",
               "format": "uint32",
@@ -15443,6 +15535,143 @@
             "source"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The selected hits set off a reaction: the `steps` (a path of presses or a group) or the\nfull-gauge attack, exactly one of the two, optionally only at spirit level `min_spirit` or\nabove, or (with `steps`) only after `min_presses` presses. May be named at every level of a\npath (a level only once); a later naming replaces the earlier wholesale. Dormant until its\nrule ships. `sim_version` 2 only.",
+          "properties": {
+            "full_gauge": {
+              "description": "Whether the full-gauge attack's hits set one off; the key is absent when false. Needs a\ngauge.",
+              "type": "boolean"
+            },
+            "min_presses": {
+              "description": "Only after this many presses of the combo, the presses a path of `MAX_COMBO_DEPTH` holds\nbefore its last: 1 to `MAX_COMBO_DEPTH` minus 1. Needs `steps`.",
+              "format": "uint32",
+              "maximum": 5,
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "min_spirit": {
+              "description": "Only while the spirit is at this level or above: 1 to `MAX_SPIRIT_LEVEL`. Needs a spirit at\nor before the level.",
+              "format": "uint32",
+              "maximum": 3,
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "steps": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/StepRef"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The combo steps whose hits set off a reaction (a path of 1 to `MAX_COMBO_DEPTH` presses or\na group). Exactly one of `steps` and `full_gauge`."
+            },
+            "type": {
+              "const": "reaction_force",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The player's reactions deal `pct` percent more damage (30 is x1.3). 1 to `MAX_PCT`. May\nbe named at every level of a path (a level only once); a later naming replaces the\nearlier. Dormant until its rule ships. `sim_version` 2 only.",
+          "properties": {
+            "pct": {
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "reaction_pct",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "pct"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One source class's application cooldown is `pct` percent of what it would be (100 changes\nnothing, 50 halves it, above 100 lengthens it). 1 to `MAX_PCT`. May be named at every level\nof a path (a class once a level); a later naming of the same class replaces it, another\nclass stays. Dormant until its rule ships. `sim_version` 2 only.",
+          "properties": {
+            "class": {
+              "$ref": "#/$defs/AuraClass"
+            },
+            "pct": {
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "aura_cooldown_pct",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "class",
+            "pct"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A reaction's stagger on an elite or the boss is `pct` percent of what it would be (100\nchanges nothing, 300 is triple). 1 to `MAX_PCT`. May be named at every level of a path (a\nlevel only once); a later naming replaces the earlier. Dormant until its rule ships.\n`sim_version` 2 only.",
+          "properties": {
+            "pct": {
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "reaction_stagger_pct",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "pct"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A reaction deals `damage` poise to a regular enemy, a short flinch. 1 to\n`MAX_POISE_DAMAGE`. May be named at every level of a path (a level only once); a later\nnaming replaces the earlier. Dormant until its rule ships. `sim_version` 2 only.",
+          "properties": {
+            "damage": {
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "reaction_poise",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "damage"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -16326,6 +16555,133 @@
           "required": [
             "type",
             "source"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The selected hits set off a reaction (`steps` or `full_gauge`, one of the two; the absent\nkeys print nothing).",
+          "properties": {
+            "full_gauge": {
+              "type": "boolean"
+            },
+            "min_presses": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "min_spirit": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "steps": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/StepRef"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "const": "reaction_force",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The player's reactions deal `pct` percent more.",
+          "properties": {
+            "pct": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "reaction_pct",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "pct"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The `class` source's application cooldown is `pct` percent of what it would be.",
+          "properties": {
+            "class": {
+              "$ref": "#/$defs/AuraClass"
+            },
+            "pct": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "aura_cooldown_pct",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "class",
+            "pct"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A reaction's stagger on an elite or the boss is `pct` percent of what it would be.",
+          "properties": {
+            "pct": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "reaction_stagger_pct",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "pct"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A reaction deals `damage` poise to a regular enemy.",
+          "properties": {
+            "damage": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "reaction_poise",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "damage"
           ],
           "type": "object"
         },

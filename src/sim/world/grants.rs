@@ -293,6 +293,8 @@ pub(crate) struct SpiritFx {
     pub rune_surge: Option<Vec<crate::expertise::StepRef>>,
     /// The repeats a smash step queues at its last active phase's end, none where unnamed.
     pub smash_repeat: Vec<crate::expertise::SmashRepeat>,
+    /// The percent the gauge's fills are at this level (200 is twice as fast), 0 where unnamed.
+    pub gauge_fill_pct: u32,
 }
 
 impl SpiritGrant {
@@ -1511,6 +1513,7 @@ pub(in crate::sim) fn spirit_fold(g: &mut SpiritGrant, sp: &crate::expertise::Sp
                 }
                 SpiritEffect::RuneSurge { steps } => fx.rune_surge = Some(steps.clone()),
                 SpiritEffect::SmashRepeat { repeats } => fx.smash_repeat = repeats.clone(),
+                SpiritEffect::GaugeFillPct { pct } => fx.gauge_fill_pct = (*pct).min(MAX_PCT),
             }
         }
     }
@@ -1913,6 +1916,7 @@ pub(in crate::sim) fn clamped(g: &Gauge) -> Gauge {
         per_rune: g.per_rune.min(max),
         per_soul: g.per_soul.min(max),
         per_song: g.per_song.min(max),
+        per_reaction: g.per_reaction.min(max),
         outer_half_pct: g.outer_half_pct.min(MAX_PCT),
         per_smash_hit: g.per_smash_hit.min(max),
         smash_cap: g.smash_cap.min(max),
@@ -2018,6 +2022,87 @@ pub(in crate::sim) fn element_of_fold(g: &mut Option<ElementOfGrant>, kind: &Sty
         steps: e.steps.clone(),
         full_gauge: e.full_gauge,
     });
+}
+
+/// A style's `reaction_force` resolved once along its path, every number held again to its range.
+/// Read by no rule yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ReactionForceGrant {
+    pub steps: Option<crate::expertise::StepRef>,
+    pub full_gauge: bool,
+    /// The spirit level the force needs, 0 where it names none.
+    pub min_spirit: u8,
+    /// The presses the force needs, 0 where it names none.
+    pub min_presses: u8,
+}
+
+/// A style's reaction kinds resolved once along its path, read by no rule yet: the forced
+/// reaction, the percent more reaction damage, the stagger and poise numbers and each source
+/// class's application cooldown (in `AuraClass` order).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ReactionGrant {
+    pub force: Option<ReactionForceGrant>,
+    pub pct: Option<u32>,
+    pub stagger_pct: Option<u32>,
+    pub poise: Option<u32>,
+    pub aura_cooldown_pct: [Option<u32>; crate::expertise::AuraClass::ALL.len()],
+}
+
+/// `kind` laid over the reaction grant `g`: a naming replaces the earlier one of its own number
+/// (a cooldown the earlier one of its class), a `reaction_force` the validator would refuse
+/// changes nothing, any other kind changes nothing.
+pub(in crate::sim) fn reaction_fold(g: &mut Option<ReactionGrant>, kind: &StyleKind) {
+    use crate::expertise::ReactionForce;
+    use crate::limits::MAX_SPIRIT_LEVEL;
+    use crate::validate::limits::{MAX_COMBO_DEPTH, MAX_POISE_DAMAGE};
+    match kind {
+        StyleKind::ReactionForce(ReactionForce {
+            steps,
+            full_gauge,
+            min_spirit,
+            min_presses,
+        }) => {
+            // Exactly one selector, and presses only with steps: anything else is the
+            // validator's refusal.
+            if steps.is_some() == *full_gauge || (*full_gauge && min_presses.is_some()) {
+                return;
+            }
+            let held = |v: Option<u32>, most: u32| {
+                v.map_or(0, |v| u8::try_from(v.clamp(1, most)).unwrap_or(u8::MAX))
+            };
+            g.get_or_insert_with(ReactionGrant::default).force = Some(ReactionForceGrant {
+                steps: steps.clone(),
+                full_gauge: *full_gauge,
+                min_spirit: held(*min_spirit, u32::from(MAX_SPIRIT_LEVEL)),
+                min_presses: held(*min_presses, MAX_COMBO_DEPTH - 1),
+            });
+        }
+        StyleKind::ReactionPct { pct } => {
+            g.get_or_insert_with(ReactionGrant::default).pct = Some((*pct).clamp(1, MAX_PCT));
+        }
+        StyleKind::ReactionStaggerPct { pct } => {
+            g.get_or_insert_with(ReactionGrant::default).stagger_pct =
+                Some((*pct).clamp(1, MAX_PCT));
+        }
+        StyleKind::ReactionPoise { damage } => {
+            g.get_or_insert_with(ReactionGrant::default).poise =
+                Some((*damage).clamp(1, MAX_POISE_DAMAGE));
+        }
+        StyleKind::AuraCooldownPct { class, pct } => {
+            g.get_or_insert_with(ReactionGrant::default)
+                .aura_cooldown_pct[class.index()] = Some((*pct).clamp(1, MAX_PCT));
+        }
+        _ => {}
+    }
+}
+
+/// The reaction grant of each style and place of its path (see `grant_along`).
+pub(super) fn grant_reactions(
+    main: &WeaponRef<Weapon>,
+    base: Option<&Weapon>,
+    content: &RunContent,
+) -> Vec<Option<ReactionGrant>> {
+    grant_along(main, base, content, reaction_fold)
 }
 
 /// The element grant of each style and place of its path (see `grant_along`).
