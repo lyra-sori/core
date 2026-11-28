@@ -3,7 +3,7 @@
 //! `tests/corpus/current/runs/`.
 
 use crate::common::case_gen::{STYLE_CASES, Steer, StyleCase, generate, style_case_miss};
-use crate::common::run::SCISSORS_TICKS;
+use crate::common::run::{SCISSORS_TICKS, SCYTHE_TICKS};
 use crate::corpus::runs_dir;
 use crate::corpus_seeds::write_candidate;
 use std::fs;
@@ -59,7 +59,7 @@ fn the_style_table_names_each_blessed_scissors_case_once() {
     let mut dirs: Vec<String> = fs::read_dir(runs_dir())
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
-        .filter(|n| n.starts_with("scissors_"))
+        .filter(|n| n.starts_with("scissors_") || n.starts_with("scythe_"))
         .collect();
     dirs.sort();
     assert_eq!(names, dirs);
@@ -82,7 +82,12 @@ fn the_style_table_names_each_blessed_scissors_case_once() {
             row.weapon,
             row.style
         );
-        assert_eq!(row.ticks, SCISSORS_TICKS, "{}", row.name);
+        let want = if row.weapon == "giant_scythe" {
+            SCYTHE_TICKS
+        } else {
+            SCISSORS_TICKS
+        };
+        assert_eq!(row.ticks, want, "{}", row.name);
     }
 }
 
@@ -104,4 +109,19 @@ fn a_hand_setup_difference_is_a_byte_difference() {
     for (what, row) in [("bot seed", other_bot), ("steering", shared)] {
         assert!(!same_as_blessed(&tree, &row, "run.replay"), "{what}");
     }
+}
+
+#[test]
+fn a_counter_row_differs_from_a_shared_row() {
+    let tree = scratch("counter");
+    let veliona = STYLE_CASES
+        .iter()
+        .find(|r| r.name == "scythe_veliona")
+        .unwrap();
+    let shared = StyleCase {
+        steer: Steer::Shared,
+        ..*veliona
+    };
+    assert!(same_as_blessed(&tree, veliona, "run.replay"));
+    assert!(!same_as_blessed(&tree, &shared, "run.replay"));
 }
