@@ -110,6 +110,9 @@ pub const MAX_STEP_REPEATS: usize = 4;
 /// The most presses a spirit's `extra_presses` adds to the combo's count (a tuning placeholder:
 /// the five of the base, the spirit's and an encore's, with room).
 pub const MAX_COUNTED_PRESSES: u32 = 16;
+/// The most ticks of hit stop one `crescendo` press adds, and the most its held total reaches (a
+/// tuning placeholder: a presentation bound, half a second at 60 ticks a second).
+pub const MAX_HIT_STOP_TICKS: u32 = 30;
 /// The most entries one spirit `smash_repeat` effect names (a tuning placeholder).
 pub const MAX_SMASH_REPEATS: usize = 4;
 /// The most steps one spirit `rune_surge` effect lists (a tuning placeholder).
