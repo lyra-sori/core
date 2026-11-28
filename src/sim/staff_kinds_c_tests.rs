@@ -549,10 +549,6 @@ fn a_savepoint_of_a_run_naming_the_starfall_kinds_restores_it() {
     let mut a = rig(&setup, 1);
     places(&mut a, 3);
     // The savepoint holds the picks of the path: each pick's own option.
-    assert_eq!(
-        crate::savepoint::SAVEPOINT_FORMAT,
-        crate::savepoint::SAVEPOINT_FORMAT
-    );
     for i in 0..st(&mut a.e).players.len() {
         let me = slot(u8::try_from(i).unwrap());
         if let Some(g) = st(&mut a.e).players.career_mut(me).expertise.as_mut() {
@@ -586,6 +582,21 @@ fn a_savepoint_of_a_run_naming_the_starfall_kinds_restores_it() {
         hps: Vec::new(),
     };
     assert_eq!(a.e.state_hash(), b.e.state_hash(), "restored");
+    // The file of the run: its header names the format this build writes and the saved hash.
+    let file = crate::savepoint::save(
+        &a.e,
+        &crate::run_replay::RunRecorder::start_with(&run, &setup.content())
+            .expect("a recorder")
+            .replay(),
+    );
+    assert_eq!(
+        &file[4..8],
+        &crate::savepoint::SAVEPOINT_FORMAT.to_le_bytes()
+    );
+    let head = crate::savepoint::Savepoint::from_bytes(&file).expect("the file parses");
+    assert_eq!(head.header().format, crate::savepoint::SAVEPOINT_FORMAT);
+    assert_eq!(head.header().state_hash, a.e.state_hash(), "saved hash");
+    assert_eq!(head.header().state_hash, b.e.state_hash(), "restored hash");
     assert!(
         held(&mut b).is_some(),
         "the restored world holds the numbers"
