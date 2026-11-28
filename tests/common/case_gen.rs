@@ -53,8 +53,8 @@ pub const STYLE_CASES: &[StyleCase] = &[
         style: "cutting_edge",
         ticks: crate::common::run::SCISSORS_TICKS,
         steer: Steer::Shared,
-        seed: 1,
-        bot_seed: 11,
+        seed: 2,
+        bot_seed: 4,
         effect: Some(crate::corpus_scissors::cutting_edge_effect),
     },
     StyleCase {
