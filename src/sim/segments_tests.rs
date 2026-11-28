@@ -1247,3 +1247,69 @@ fn a_savepoint_taken_after_a_spend_inside_the_swing_restores() {
         );
     }
 }
+
+/// A smash pressed at 40 of 100 with one foe in reach, `tamper` run on the state the tick after the
+/// press (the run exists, the wind-up has not ended): the log position of the press, and whether
+/// the step's bit was ever set.
+fn tampered_smash(tamper: impl FnOnce(&mut Rig)) -> (Rig, usize, bool) {
+    let mut r = rig(&setup(5, vec![]), 1);
+    r.foes_at(&[16]);
+    r.idle(60);
+    r.reset_combo();
+    r.idle(1);
+    r.set_gauge(40);
+    let from = r.log.len();
+    let before = r.flags.len();
+    r.tick(press(true));
+    tamper(&mut r);
+    r.idle(40);
+    let bit = r.flags[before..]
+        .iter()
+        .any(|f| f & STEP_FLAG_SEGMENTS_DONE != 0);
+    (r, from, bit)
+}
+
+/// The control of the guard tests below: the same smash, left alone, spends and sets the bit.
+#[test]
+fn an_untouched_smash_spends_and_sets_the_bit() {
+    let (mut r, from, bit) = tampered_smash(|_| {});
+    assert_eq!(r.spent(from), vec![40]);
+    assert!(bit);
+    assert_eq!(r.gauge(), 0);
+}
+
+/// A swing that is not the combo's (here the combo run moved to the skill's slot) spends nothing
+/// and sets no bit, though it lands and a smash was the last press.
+#[test]
+fn a_swing_outside_the_combo_spends_nothing() {
+    let (mut r, from, bit) = tampered_smash(|r| {
+        st(&mut r.e).runs[0].slot = crate::sim::skill::SKILL_SLOT;
+    });
+    assert!(!r.hits_on(from, 0).is_empty(), "the swing landed");
+    assert!(r.spent(from).is_empty());
+    assert!(!bit);
+    assert_eq!(r.gauge(), 40);
+}
+
+/// A swing of no damage spends nothing and sets no bit.
+#[test]
+fn a_swing_of_no_damage_spends_nothing() {
+    let (mut r, from, bit) = tampered_smash(|r| {
+        st(&mut r.e).runs[0].damage_pct = 0;
+    });
+    assert!(r.spent(from).is_empty());
+    assert!(!bit);
+    assert_eq!(r.gauge(), 40);
+}
+
+/// A player who is out when the swing lands spends nothing and sets no bit, though it lands.
+#[test]
+fn a_downed_owner_spends_nothing() {
+    let (mut r, from, bit) = tampered_smash(|r| {
+        st(&mut r.e).players[ME].out = true;
+    });
+    assert!(!r.hits_on(from, 0).is_empty(), "the swing landed");
+    assert!(r.spent(from).is_empty());
+    assert!(!bit);
+    assert_eq!(r.gauge(), 40);
+}
