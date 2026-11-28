@@ -223,9 +223,37 @@ pub(super) fn ride_tick(s: &mut State, me: PlayerIdx, held: bool) {
 
 /// Ends `me`'s ride whatever the cause: the counter and its total are cleared.
 pub(in crate::sim) fn stop_ride(s: &mut State, me: PlayerIdx) {
-    let c = &mut s.players[me].combat;
-    c.ride_left = 0;
-    c.ride_total = 0;
+    stop_ride_of(&mut s.players[me]);
+}
+
+/// As `stop_ride`, for a player already borrowed.
+pub(in crate::sim) fn stop_ride_of(p: &mut PlayerState) {
+    p.combat.ride_left = 0;
+    p.combat.ride_total = 0;
+}
+
+/// Ends `me`'s ride for `cause` when the ride's `ends_on` lists it (a hit that costs hit points, a
+/// stun that reaches the player); an unlisted cause changes nothing. One compare with no ride.
+pub(in crate::sim) fn end_ride(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    cause: crate::weapon::RideEnd,
+) {
+    use crate::weapon::RideEnd;
+    if s.players[me].combat.ride_left == 0 {
+        return;
+    }
+    let Some(g) = stage.ride() else {
+        return;
+    };
+    let listed = match cause {
+        RideEnd::Stun => g.stun_ends,
+        RideEnd::Hit => g.hit_ends,
+    };
+    if listed {
+        stop_ride(s, me);
+    }
 }
 
 /// One tick of the ride after the dash: `distance × speed_pct / (ticks × 100)` along the facing,

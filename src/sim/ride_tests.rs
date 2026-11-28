@@ -54,7 +54,7 @@ fn tick_step(r: &mut Rig, input: Input) -> (i32, i32) {
 fn a_held_press_rides_180_ticks() {
     let mut r = ride_rig(json!(["stun"]), 1);
     let (x0, y0) = pos(&mut r);
-    for k in 0..200u32 {
+    for k in 0..200u16 {
         let step = tick_step(&mut r, held());
         let want = match k {
             0..=7 => (0, -1_536),
@@ -63,7 +63,7 @@ fn a_held_press_rides_180_ticks() {
         };
         assert_eq!(step, want, "tick P+{k}");
         let ride = match k {
-            0..=179 => (180 - k as u16, 180),
+            0..=179 => (180 - k, 180),
             _ => (0, 0),
         };
         assert_eq!(left(&mut r), ride, "after P+{k}");
@@ -235,7 +235,7 @@ fn auto_mode_never_rides_and_a_hand_ride_stops_it() {
     for _ in 0..60 {
         r.tick(auto);
     }
-    assert!(r.steps.len() > 0, "auto fights on its own");
+    assert!(!r.steps.is_empty(), "auto fights on its own");
     assert_eq!(left(&mut r), (0, 0));
     let before = r.steps.len();
     r.tick(Input {
@@ -275,4 +275,100 @@ fn a_rooted_or_downed_rider_ends_its_ride() {
     st(&mut r.e).players[ME].hp = 0;
     r.tick(held());
     assert_eq!(left(&mut r), (0, 0), "downed");
+}
+
+/// A foe's shot lands on player 0 for `damage`.
+fn hit(r: &mut Rig, damage: u32) {
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let shot = crate::sim::Shot {
+        at: state.players[ME].at,
+        owner: EntityId(99),
+        friendly: false,
+        damage,
+        damage_type: None,
+        breaks_charge: false,
+        smash: None,
+        combo: false,
+        rune: None,
+        chain: false,
+        dot: false,
+    };
+    let by = crate::sim::Blame {
+        kind: crate::event::HitKind::Attack,
+        by: crate::sim::Culprit::Run(crate::sim::world::AttackIndex(0)),
+    };
+    crate::sim::hurt_player(world, state, ME, shot, by, &mut Vec::new());
+}
+
+/// A hit that costs hit points ends a ride that lists `hit`; `stun` and an empty list ride on.
+#[test]
+fn a_hit_ends_only_a_ride_that_lists_it() {
+    for (ends, ends_the_ride) in [
+        (json!(["hit"]), true),
+        (json!(["stun", "hit"]), true),
+        (json!(["stun"]), false),
+        (json!([]), false),
+    ] {
+        let mut r = ride_rig(ends.clone(), 1);
+        for _ in 0..20 {
+            r.tick(held());
+        }
+        assert_eq!(left(&mut r), (161, 180));
+        let hp = st(&mut r.e).players[ME].hp;
+        hit(&mut r, 100);
+        assert_eq!(
+            st(&mut r.e).players[ME].hp,
+            hp - 100,
+            "{ends}: the hit costs hit points"
+        );
+        let want = if ends_the_ride { (0, 0) } else { (161, 180) };
+        assert_eq!(left(&mut r), want, "{ends}");
+    }
+}
+
+/// The stun end has no caller yet: the hook ends a ride that lists `stun` and leaves a `hit` one.
+#[test]
+fn the_stun_hook_ends_only_a_ride_that_lists_stun() {
+    for (ends, ends_the_ride) in [
+        (json!(["stun"]), true),
+        (json!(["hit", "stun"]), true),
+        (json!(["hit"]), false),
+        (json!([]), false),
+    ] {
+        let mut r = ride_rig(ends.clone(), 1);
+        for _ in 0..20 {
+            r.tick(held());
+        }
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules");
+        };
+        crate::sim::player::end_ride(world, state, ME, crate::weapon::RideEnd::Stun);
+        let want = if ends_the_ride { (0, 0) } else { (161, 180) };
+        assert_eq!(left(&mut r), want, "{ends}");
+    }
+}
+
+/// A style change mid-ride ends it: the pick clears the ride with the other step state.
+#[test]
+fn a_style_change_ends_the_ride() {
+    let mut r = ride_rig(json!(["stun"]), 1);
+    for _ in 0..20 {
+        r.tick(held());
+    }
+    assert_eq!(left(&mut r), (161, 180));
+    {
+        let g = st(&mut r.e)
+            .players
+            .career_mut(ME)
+            .expertise
+            .as_mut()
+            .unwrap();
+        g.style = None;
+        g.level = 10;
+    }
+    r.e.act(ME, crate::input::EquipAction::TreePick { option: 0 })
+        .expect("the style pick");
+    assert_eq!(left(&mut r), (0, 0));
 }

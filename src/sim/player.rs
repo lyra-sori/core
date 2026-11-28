@@ -127,7 +127,8 @@ use movement::{magnetism, move_player};
 pub(super) use movement::{move_by, tether};
 mod evade;
 pub(super) use evade::{add_evade_charges, near_miss, perfect_slow, slowed};
-use evade::{dash, ride_move, ride_tick, start_evade, start_ride};
+use evade::{dash, ride_move, ride_tick, start_evade, start_ride, stop_ride};
+pub(in crate::sim) use evade::{end_ride, stop_ride_of};
 mod songs;
 pub(in crate::sim) use songs::{attack_pct, song_check};
 use songs::{songs_clear, songs_tick, speed_pct};
@@ -270,6 +271,8 @@ pub(super) fn update(
         rally_tick(s, me, events);
     }
     if !s.players[me].is_up() {
+        // A ride does not wait for the revive.
+        stop_ride(s, me);
         // The beat counts from the stand: held at this tick for as long as the player is down.
         if stage.has_beat {
             beat_restart(s, me);
