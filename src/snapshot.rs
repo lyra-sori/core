@@ -330,13 +330,30 @@ pub enum SpiritEffectView {
 }
 
 /// One repeat of a spirit's smash.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SmashRepeatView {
     pub after_ticks: u32,
     pub repeat_pct: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_charge_level: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub element: Option<crate::expertise::RepeatElement>,
+}
+
+/// The observables digests read `Debug` text: a repeat naming no element prints the three fields it
+/// always printed, and `element` only when named.
+impl std::fmt::Debug for SmashRepeatView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut d = f.debug_struct("SmashRepeatView");
+        d.field("after_ticks", &self.after_ticks)
+            .field("repeat_pct", &self.repeat_pct)
+            .field("min_charge_level", &self.min_charge_level);
+        if let Some(element) = &self.element {
+            d.field("element", element);
+        }
+        d.finish()
+    }
 }
 
 /// An accent's ring, in the compact form a snapshot carries.

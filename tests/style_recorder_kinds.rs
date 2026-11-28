@@ -540,7 +540,7 @@ fn hammer_at(pack: &Value) -> usize {
 }
 
 #[test]
-fn the_beat_names_and_the_spin_ship_and_the_song_names_do_not() {
+fn the_beat_names_the_spin_and_the_song_names_ship() {
     for (tag, ships) in [
         ("beat", true),
         ("accent", true),
@@ -548,8 +548,8 @@ fn the_beat_names_and_the_spin_ship_and_the_song_names_do_not() {
         ("stored_finisher", true),
         ("stored_finisher.counter_lull", false),
         ("stored_finisher.with_full_gauge", false),
-        ("beat.song_ticks", false),
-        ("beat.song_below", false),
+        ("beat.song_ticks", true),
+        ("beat.song_below", true),
         ("accent.spin", true),
     ] {
         let found: Vec<_> = DormantName::ALL.iter().filter(|n| n.tag() == tag).collect();
@@ -597,20 +597,14 @@ fn a_pack_naming_an_unbuilt_effect_or_kind_is_refused_at_its_path() {
     }
 }
 
-/// The guard's own names for the song effects, whatever else the pack check says; the spin ships.
+/// The guard names no song effect any more, nor the spin: they ship.
 #[test]
-fn the_guard_names_the_song_effects_at_their_effects() {
+fn the_guard_names_no_song_effect_now_they_ship() {
     let kind = |v: Value| -> stella_rain_core::expertise::StyleKind {
         serde_json::from_value(v).expect("a style kind")
     };
     let located = |v: Value| -> Vec<(DormantName, String)> { DormantName::located(&kind(v)) };
-    assert_eq!(
-        located(beat()),
-        [
-            (DormantName::BeatSongTicks, ".effects[0]".to_owned()),
-            (DormantName::BeatSongBelow, ".effects[1]".to_owned()),
-        ]
-    );
+    assert!(located(beat()).is_empty(), "the song effects ship");
     assert!(located(accent()).is_empty(), "the spin ships");
     let named = |tag: &str| *DormantName::ALL.iter().find(|n| n.tag() == tag).unwrap();
     assert_eq!(

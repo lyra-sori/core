@@ -581,7 +581,7 @@ fn smash_effect(effect: Value) -> Value {
 
 #[test]
 fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
-    assert_eq!(DormantName::ALL.len(), 33);
+    assert_eq!(DormantName::ALL.len(), 34);
     for (i, a) in DormantName::ALL.iter().enumerate() {
         // The harvest soul, the status row engine with its death bursts, the reaper form and the
         // shared beat and the stored finisher have shipped.
@@ -607,6 +607,10 @@ fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
                 | "segment_burst"
                 | "mark_cap"
                 | "mark_spread"
+                | "weapon.songs"
+                | "gauge.per_song"
+                | "beat.song_ticks"
+                | "beat.song_below"
         );
         assert_eq!(
             a.shipped(),
@@ -655,6 +659,7 @@ fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
             "repeat.min_carried",
             "weapon.element_cycle",
             "element_of",
+            "smash_repeat.element",
         ]
     );
 }

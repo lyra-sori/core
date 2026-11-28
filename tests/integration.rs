@@ -207,6 +207,7 @@ mod style_recorder_kinds_b;
 mod style_repeat_poise;
 mod style_scythe_kinds;
 mod style_smash_damage;
+mod style_songs;
 mod style_spirit_effects;
 mod style_staff_kinds;
 mod style_step_groups;

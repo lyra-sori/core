@@ -72,18 +72,26 @@ pub(super) fn hitter(s: &State, owner: EntityId) -> PlayerIdx {
     s.players.of_id(owner).unwrap_or(PlayerIdx::SOLO)
 }
 
-/// The other player whose attack-up is on `me` and still running, if any: the one that applied
-/// it last (`StatusState::source`). Read when a hit lands, from the hashed state alone, so a
-/// replay gives the same answer (ADR-SIM-7).
+/// The other player that buffs `me`'s hits: first the one whose attack-up is on `me` and still
+/// running (the one that applied it last, `StatusState::source`), else the singer of the attack
+/// song `me` hears, when that player is present and is not `me` (a song a player sang for itself
+/// credits no one). Read when a hit lands, from the hashed state alone, so a replay gives the
+/// same answer (ADR-SIM-7).
 pub(super) fn buffer_of(s: &State, me: PlayerIdx) -> Option<EntityId> {
-    let up = s
+    let from_status = s
         .statuses(Who::Player(me))
         .iter()
-        .find(|st| st.kind == state::StatusKind::AtkUp && st.remaining > 0)?;
-    s.players
-        .of_id(up.source)
-        .filter(|b| *b != me)
-        .map(|b| s.players.id(b))
+        .find(|st| st.kind == state::StatusKind::AtkUp && st.remaining > 0)
+        .and_then(|up| s.players.of_id(up.source))
+        .filter(|b| *b != me);
+    let buffer = from_status.or_else(|| {
+        let c = &s.players[me].combat;
+        if c.song_attack_ticks == 0 {
+            return None;
+        }
+        PlayerIdx::new(c.song_attack_source).filter(|b| *b != me && s.players.is_present(*b))
+    });
+    buffer.map(|b| s.players.id(b))
 }
 
 /// Whether anything can damage `target`: a shrine and a mimic in disguise are objects.

@@ -248,7 +248,9 @@ fn launch(
     } = launch;
     let id = s.id_of(owner);
     // A bonus (a perfect release's) adds to the atk-up, for every hit of the attack.
-    let atk_up_pct = status_pct(s.statuses(owner), StatusKind::AtkUp).saturating_add(bonus_pct);
+    let atk_up_pct = status_pct(s.statuses(owner), StatusKind::AtkUp)
+        .saturating_add(bonus_pct)
+        .saturating_add(crate::sim::player::attack_pct(world, s, owner, me));
     // The main character's type bonuses, held to the content's limit.
     let held = &s.players[me].type_bonus_pct;
     let type_bonus_pct = (owner == Who::Player(me) && held.iter().any(|pct| *pct > 0))
