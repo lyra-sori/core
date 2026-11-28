@@ -242,12 +242,14 @@ fn auto_mode_never_rides_and_a_hand_ride_stops_it() {
         evade: true,
         ..auto
     });
+    assert_eq!(left(&mut r), (180, 180), "the hand press starts the ride");
     for _ in 0..100 {
         r.tick(Input {
             evade: true,
             ..auto
         });
     }
+    assert_eq!(left(&mut r), (80, 180), "the ride ran the whole time");
     assert_eq!(r.steps.len(), before, "no step while the ride runs");
 }
 
