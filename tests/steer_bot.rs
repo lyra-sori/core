@@ -70,7 +70,10 @@ pub const SURVIVOR_MARGIN: i64 = 2_560;
 /// opens): the explosion then has a target after the spin.
 pub fn survivor(me: Point, foes: &[Point], reach: i64, blast: i64) -> bool {
     let d2 = |a: Point, b: Point| {
-        let (x, y) = (i64::from(a.x.0 - b.x.0), i64::from(a.y.0 - b.y.0));
+        let (x, y) = (
+            i64::from(a.x.0) - i64::from(b.x.0),
+            i64::from(a.y.0) - i64::from(b.y.0),
+        );
         x * x + y * y
     };
     let (safe, hit) = (reach + SURVIVOR_MARGIN, reach);
@@ -148,7 +151,6 @@ mod tests {
     use stella_rain_core::run_content::RunContent;
     use stella_rain_core::run_replay::RunRecorder;
     use stella_rain_core::run_setup::RunSetup;
-    use stella_rain_core::rune::Rune;
 
     fn setup(world: u64, style: &str) -> RunSetup {
         RunSetup {
@@ -539,13 +541,7 @@ mod tests {
     #[test]
     fn a_survivor_stands_beyond_the_reach_and_within_the_blast_of_a_foe_inside() {
         use stella_rain_core::fixed::Fx;
-        let numbers = crate::corpus_umbrella::bundled_numbers();
-        let reach = i64::from(numbers.radius);
-        let runes: serde_json::Value =
-            serde_json::from_slice(crate::common::bundled_file("runes")).unwrap();
-        let blast = runes["on_hit"][0]["attack"][0]["hit_box"]["radius"]
-            .as_i64()
-            .unwrap();
+        let (reach, blast) = spin_and_blast();
         let at = |d: i64| Point {
             x: Fx(i32::try_from(d).unwrap()),
             y: Fx(0),
