@@ -244,10 +244,6 @@ fn neutral() -> Value {
     json!({ "type": "down_bonus_pct", "pct": 1 })
 }
 
-fn smash_damage() -> Value {
-    json!({ "type": "smash_damage_pct", "pct": 1 })
-}
-
 fn area() -> Value {
     json!({ "type": "area_bonus", "ticks_pct": 10 })
 }
@@ -257,7 +253,7 @@ fn area() -> Value {
 fn baseline_setup() -> Setup {
     Setup::new(vec![neutral()])
         .level(0, vec![area()])
-        .level(1, vec![smash_damage()])
+        .level(1, vec![area()])
         .unchecked()
 }
 
@@ -500,7 +496,7 @@ fn a_run_naming_the_starfall_kinds_plays_as_one_naming_neither() {
     for case in [Case::Plain, Case::Hit, Case::Downed, Case::Revived] {
         let base = play(&baseline_setup(), case);
         let dormant = play(&named_setup(), case);
-        assert_eq!(dormant.log, base.log, "{case:?}: the same events");
+        assert!(dormant.log == base.log, "{case:?}: the same events");
         assert_eq!(
             dormant.parts, base.parts,
             "{case:?}: the same events per part"
