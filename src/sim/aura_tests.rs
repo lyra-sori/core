@@ -1053,19 +1053,6 @@ fn a_savepoint_of_a_run_holding_auras_and_cells_round_trips() {
         };
         store.aura_cooldown[0][n % 3] = cell;
     }
-    let mut b = restored_rig(&a, &setup);
-    assert_eq!(a.e.state_hash(), b.e.state_hash(), "restored hashes alike");
-    for who in holders {
-        assert_eq!(aura_of(&mut a, who), aura_of(&mut b, who), "{who:?}");
-        assert_eq!(cells_of(&mut a, who), cells_of(&mut b, who), "{who:?}");
-    }
-    for tick in 0..120 {
-        a.tick(Input::default());
-        b.tick(Input::default());
-        assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
-        assert_eq!(tick_events(&a), tick_events(&b), "tick {tick}");
-    }
-}
     // The save carries the format word the build writes (bytes 4..8).
     let replay = {
         let run = RunSetup {
@@ -1083,3 +1070,16 @@ fn a_savepoint_of_a_run_holding_auras_and_cells_round_trips() {
     assert_eq!(&bytes[4..8], &format.to_le_bytes());
     let file = crate::savepoint::Savepoint::from_bytes(&bytes).expect("the file parses");
     assert_eq!(file.header().format, format);
+    let mut b = restored_rig(&a, &setup);
+    assert_eq!(a.e.state_hash(), b.e.state_hash(), "restored hashes alike");
+    for who in holders {
+        assert_eq!(aura_of(&mut a, who), aura_of(&mut b, who), "{who:?}");
+        assert_eq!(cells_of(&mut a, who), cells_of(&mut b, who), "{who:?}");
+    }
+    for tick in 0..120 {
+        a.tick(Input::default());
+        b.tick(Input::default());
+        assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
+        assert_eq!(tick_events(&a), tick_events(&b), "tick {tick}");
+    }
+}
