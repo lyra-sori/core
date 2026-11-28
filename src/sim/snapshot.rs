@@ -23,8 +23,8 @@ use crate::snapshot::{
 
 use super::equipment::{Held, SlotKind};
 use super::state::{
-    AgentState, AttackRun, LingerAnchor, OUT_TIMER_TICKS, REVIVE_HOLD_TICKS, REVIVE_RANGE,
-    ShrineState, State, StatusState,
+    AgentState, AttackRun, ContentStatus, LingerAnchor, OUT_TIMER_TICKS, REVIVE_HOLD_TICKS,
+    REVIVE_RANGE, ShrineState, State, StatusState,
 };
 use super::{
     World, announced_patterns, aura_percent, aura_sources, auto_charge_view, beam_to, charge_view,
@@ -131,6 +131,8 @@ pub(crate) fn build(world: &World, content: &RunContent, s: &State) -> Snapshot 
                 damage_over_time: dot_views(&b.statuses),
                 statuses: status_views(
                     &b.statuses,
+                    &b.statuses.content,
+                    world,
                     false,
                     (0, 0),
                     (
@@ -181,6 +183,8 @@ pub(crate) fn build(world: &World, content: &RunContent, s: &State) -> Snapshot 
                 damage_over_time: dot_views(&a.statuses),
                 statuses: status_views(
                     &a.statuses,
+                    &a.statuses.content,
+                    world,
                     reached,
                     (a.control.flinch, world.tuning.flinch_ticks),
                     (
@@ -232,7 +236,15 @@ pub(crate) fn build(world: &World, content: &RunContent, s: &State) -> Snapshot 
                     elite: false,
                     aura_radius: None,
                     damage_over_time: dot_views(&part.statuses),
-                    statuses: status_views(&part.statuses, false, (0, 0), (0, 0), (0, 0)),
+                    statuses: status_views(
+                        &part.statuses,
+                        &[],
+                        world,
+                        false,
+                        (0, 0),
+                        (0, 0),
+                        (0, 0),
+                    ),
                     fight: None,
                     stagger: None,
                     stagger_max: None,
@@ -461,7 +473,15 @@ pub(crate) fn build(world: &World, content: &RunContent, s: &State) -> Snapshot 
             runs.sort_by_key(|r| r.slot);
             runs.into_iter().map(view).collect()
         },
-        statuses: status_views(&s.players[me].statuses, false, (0, 0), (0, 0), (0, 0)),
+        statuses: status_views(
+            &s.players[me].statuses,
+            &[],
+            world,
+            false,
+            (0, 0),
+            (0, 0),
+            (0, 0),
+        ),
         down: if !s.players.is_solo() && s.players[me].is_downed() {
             Some(DownView {
                 ticks_left: OUT_TIMER_TICKS.saturating_sub(s.players[me].down_ticks),
@@ -687,11 +707,13 @@ pub(super) static KNOCKED_DOWN_ID: LazyLock<ContentId> =
 pub(super) static STAGGERED_ID: LazyLock<ContentId> =
     LazyLock::new(|| ContentId::from("staggered"));
 
-/// The statuses of `statuses` for the snapshot, sorted by ID: each with
-/// what is left of it and the ticks it was applied for. `aura` adds a pack leader's aura,
+/// The statuses of `statuses` and the content rows `content` for the snapshot, sorted by ID: each
+/// with what is left of it and the ticks it was applied for. `aura` adds a pack leader's aura,
 /// which has no timer: it lasts while its entity is in reach.
-fn status_views(
+pub(super) fn status_views(
     statuses: &[StatusState],
+    content: &[ContentStatus],
+    world: &World,
     aura: bool,
     flinch: (u16, u16),
     staggered: (u16, u16),
@@ -705,6 +727,15 @@ fn status_views(
             total: st.total,
         })
         .collect();
+    // The rows an enemy or the boss holds from the statuses table, in the order applied; a row
+    // the table lacks shows nothing (fail closed).
+    views.extend(content.iter().filter_map(|c| {
+        Some(StatusView {
+            id: world.status_table.get(c.row)?.id.clone(),
+            remaining: c.ticks_left,
+            total: c.total,
+        })
+    }));
     // An enemy's flinch, with what is left of it and the ticks the rules give one.
     if flinch.0 > 0 {
         views.push(StatusView {

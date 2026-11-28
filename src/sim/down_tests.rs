@@ -204,6 +204,8 @@ mod songs_tests;
 mod spin_tests;
 #[path = "status_bursts_tests.rs"]
 mod status_bursts_tests;
+#[path = "status_views_tests.rs"]
+mod status_views_tests;
 #[path = "stored_tests.rs"]
 mod stored_tests;
 
