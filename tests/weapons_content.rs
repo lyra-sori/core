@@ -819,6 +819,196 @@ const YO_YO_STEPS: [TempoStep; 13] = [
     ("dash smash", &["dash", "smash"], &[6, 6, 16], &[9, 9, 24]),
 ];
 
+/// The giant umbrella's 13 player steps (the A chain, the six smashes, the dash main and smash).
+/// `AAAAB` is a thrust with two active phases.
+const UMBRELLA_STEPS: [TempoStep; 13] = [
+    ("A", &["combo", "main"], &[6, 4, 10], &[9, 6, 15]),
+    ("AA", &["combo", "main", "main"], &[6, 4, 12], &[9, 6, 18]),
+    (
+        "AAA",
+        &["combo", "main", "main", "main"],
+        &[8, 5, 14],
+        &[12, 8, 21],
+    ),
+    (
+        "AAAA",
+        &["combo", "main", "main", "main", "main"],
+        &[8, 4, 14],
+        &[12, 6, 21],
+    ),
+    (
+        "AAAAA",
+        &["combo", "main", "main", "main", "main", "main"],
+        &[10, 6, 18],
+        &[15, 9, 27],
+    ),
+    ("B", &["combo", "smash"], &[10, 4, 16], &[15, 6, 24]),
+    (
+        "AB",
+        &["combo", "main", "smash"],
+        &[10, 6, 18],
+        &[15, 9, 27],
+    ),
+    (
+        "AAB",
+        &["combo", "main", "main", "smash"],
+        &[12, 4, 20],
+        &[18, 6, 30],
+    ),
+    (
+        "AAAB",
+        &["combo", "main", "main", "main", "smash"],
+        &[14, 6, 22],
+        &[21, 9, 33],
+    ),
+    (
+        "AAAAB",
+        &["combo", "main", "main", "main", "main", "smash"],
+        &[14, 4, 4, 24],
+        &[21, 6, 6, 36],
+    ),
+    (
+        "AAAAAB",
+        &["combo", "main", "main", "main", "main", "main", "smash"],
+        &[16, 6, 28],
+        &[24, 9, 42],
+    ),
+    ("dash main", &["dash", "main"], &[4, 6, 12], &[6, 9, 18]),
+    ("dash smash", &["dash", "smash"], &[6, 6, 16], &[9, 9, 24]),
+];
+
+#[test]
+fn the_umbrella_steps_are_the_tempo_table() {
+    let tree = weapon_tree("giant_umbrella");
+    for (name, path, before, after) in UMBRELLA_STEPS {
+        let step = tree_step(&tree, path);
+        assert!(
+            step.get("preset").is_none(),
+            "giant_umbrella {name} names a preset"
+        );
+        assert_eq!(all_ticks(&step), *after, "giant_umbrella {name}");
+        let scaled: Vec<u64> = before.iter().map(|t| (3 * t).div_ceil(2)).collect(); // (3t + 1) / 2
+        assert_eq!(
+            *after, scaled,
+            "giant_umbrella {name} is 1.5 times its old ticks"
+        );
+    }
+}
+
+#[test]
+fn the_umbrella_tree_keeps_what_the_retune_leaves_alone() {
+    let tree = weapon_tree("giant_umbrella");
+    assert_eq!(tree["window_ticks"], json!(36));
+    assert_eq!(tree["dash_strike_ticks"], json!(10));
+    assert_eq!(tree["assist_range"], json!(40960));
+    let mut keys: Vec<&str> = tree
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "assist_range",
+            "combo",
+            "dash",
+            "dash_strike_ticks",
+            "window_ticks"
+        ]
+    );
+    for (name, path, _, _) in UMBRELLA_STEPS {
+        let step = tree_step(&tree, path);
+        let moves = step["inline"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|p| p.get("move_pct").is_some())
+            .count();
+        assert_eq!(moves, 0, "{name} has a move_pct");
+    }
+    // Nothing but phase ticks moved: the entry with every inline phase's ticks zeroed.
+    let mut entry = weapon_entry("giant_umbrella");
+    fn zero(v: &mut Value) {
+        match v {
+            Value::Object(map) => {
+                if let Some(Value::Array(phases)) = map.get_mut("inline") {
+                    for p in phases {
+                        p["ticks"] = json!(0);
+                    }
+                }
+                map.values_mut().for_each(zero);
+            }
+            Value::Array(items) => items.iter_mut().for_each(zero),
+            _ => {}
+        }
+    }
+    zero(&mut entry);
+    assert_eq!(digest16(&entry), "bff101b7eb60fa7b");
+}
+
+#[test]
+fn the_umbrella_styles_keep_their_attacks_and_rewards_at_their_speed() {
+    let file: Value = serde_json::from_slice(
+        &std::fs::read(crate::data_root::data_root().join("content/expertise.json")).unwrap(),
+    )
+    .unwrap();
+    let weapon = file["weapons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["weapon"] == "giant_umbrella")
+        .expect("the umbrella's styles");
+    let ids: Vec<&str> = weapon["styles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["rune_bloom", "parry_plunge", "rain_dance"]);
+    let charge = "kinds/0/grant/charge/levels";
+    let mut found = Vec::new();
+    for style in weapon["styles"].as_array().unwrap() {
+        inline_attacks(style, style["id"].as_str().unwrap(), &mut found);
+    }
+    found.sort();
+    let mut want: Vec<(String, Vec<u64>)> = vec![
+        (format!("rune_bloom/{charge}/0/attack"), vec![10, 5, 18]),
+        (format!("rune_bloom/{charge}/1/attack"), vec![15, 5, 5, 25]),
+        ("rune_bloom/kinds/1/spend/attack".into(), vec![12, 4, 20]),
+    ];
+    want.sort();
+    assert_eq!(found, want, "the umbrella's style attacks");
+    let slow: Vec<u64> = (1..=10).map(|n| n * 30).collect();
+    let fast: Vec<u64> = (1..=10).map(|n| n * 100).collect();
+    let rewards = [
+        ("rune_bloom", slow.clone()),
+        ("parry_plunge", fast),
+        ("rain_dance", slow),
+    ];
+    for (style_id, reward) in rewards {
+        let style = weapon["styles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == style_id)
+            .unwrap();
+        let by_level: Vec<u64> = style["stats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["effect"] == "attack_speed_pct")
+            .unwrap_or_else(|| panic!("{style_id} has an attack-speed reward"))["by_level"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap())
+            .collect();
+        assert_eq!(by_level, reward, "{style_id}");
+    }
+}
+
 /// The first 16 hex digits of the SHA-256 of a JSON value's serialization.
 fn digest16(value: &Value) -> String {
     let sum = stella_rain_core::content_hash::sha256(&serde_json::to_vec(value).unwrap());
@@ -909,7 +1099,7 @@ fn the_other_six_weapons_are_byte_identical() {
         ("giant_scissors", "0232ed33df6cc11b"),
         ("giant_tuna", "a4ae0f829c59b770"),
         ("giant_scythe", "fdfed4bd2e0b6262"),
-        ("giant_umbrella", "e0aec7eb310fc873"),
+        ("giant_umbrella", "7f5461ae909393c3"),
     ];
     for (id, pin) in pins {
         assert_eq!(digest16(&weapon_entry(id)), pin, "{id}");

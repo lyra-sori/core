@@ -1677,9 +1677,10 @@ pub(crate) fn equipment_run_definition(name: &str, seed: u64, bot_seed: u64) -> 
                 starting_rune: (style == "rune_bloom").then(|| "explosion".into()),
                 ..limited
             });
-            // Rain Dance and Parry Plunge are steered (`tests/steer_bot.rs`): the shared bot never
-            // reaches the fifth step of a combo and takes no counter after tick 2,400, so none
-            // after the capstone. The spin is the gauge's full press the bot makes.
+            // Rain Dance, Parry Plunge and Rune Bloom are steered (`tests/steer_bot.rs`): the shared
+            // bot never reaches the fifth step of a combo and takes no counter after tick 2,400, so
+            // none after the capstone, and its spin kills every foe in reach before the opening's
+            // rune fire has a target. The spin is the gauge's full press the bot makes.
             let commands = match style {
                 "rain_dance" => {
                     let input = crate::steer_bot::combo_input;
@@ -1687,6 +1688,10 @@ pub(crate) fn equipment_run_definition(name: &str, seed: u64, bot_seed: u64) -> 
                 }
                 "parry_plunge" => {
                     let input = crate::steer_bot::counter_input;
+                    play_equipment_run_with(&setup, bundled, UMBRELLA_TICKS, input, &bot)
+                }
+                "rune_bloom" => {
+                    let input = crate::steer_bot::rune_bloom_input;
                     play_equipment_run_with(&setup, bundled, UMBRELLA_TICKS, input, &bot)
                 }
                 _ => play_equipment_run_from(&setup, UMBRELLA_TICKS, &bot),
