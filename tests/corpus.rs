@@ -1389,7 +1389,8 @@ pub(crate) fn definitions() -> Vec<Definition> {
 /// `hammer_breaker`) and the Yo-Yo's three (`yo_yo_big_top`, `yo_yo_counter_snap`,
 /// `yo_yo_echo_string`) and the Umbrella's three (`umbrella_rune_bloom`, `umbrella_parry_plunge`,
 /// `umbrella_rain_dance`) and the Tuna's three (`tuna_spring_tide`, `tuna_encore`, `tuna_down_specialist`) and the Scissors' three (`scissors_cutting_edge`, `scissors_twin_blades`,
-/// `scissors_cross_cut`, built from `STYLE_CASES`).
+/// `scissors_cross_cut`) and the Scythe's three (`scythe_death_trance`, `scythe_veliona`,
+/// `scythe_contagion`), built from `STYLE_CASES`).
 /// A run case: its name, setup, the derived pack it plays on (the bundled pack for `None`) and its commands.
 pub(crate) type RunDefinition = (&'static str, RunSetup, Option<Vec<u8>>, Vec<Command>);
 

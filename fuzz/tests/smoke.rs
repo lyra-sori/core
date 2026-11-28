@@ -240,7 +240,7 @@ fn the_smoke_corpus_has_every_case() {
             .count()
     };
     assert_eq!(count("stages"), 16);
-    assert_eq!(count("runs"), 26);
+    assert_eq!(count("runs"), 29);
     assert_eq!(corpus().len(), 16);
     assert_eq!(run_replays().len(), 22);
 }
