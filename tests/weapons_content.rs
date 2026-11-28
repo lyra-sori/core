@@ -891,6 +891,24 @@ fn the_umbrella_steps_are_the_old_ticks() {
 }
 
 #[test]
+fn the_umbrella_steps_are_the_tempo_table() {
+    let tree = weapon_tree("giant_umbrella");
+    for (name, path, before, after) in UMBRELLA_STEPS {
+        let step = tree_step(&tree, path);
+        assert!(
+            step.get("preset").is_none(),
+            "giant_umbrella {name} names a preset"
+        );
+        assert_eq!(all_ticks(&step), *after, "giant_umbrella {name}");
+        let scaled: Vec<u64> = before.iter().map(|t| (3 * t).div_ceil(2)).collect(); // (3t + 1) / 2
+        assert_eq!(
+            *after, scaled,
+            "giant_umbrella {name} is 1.5 times its old ticks"
+        );
+    }
+}
+
+#[test]
 fn the_umbrella_tree_keeps_what_the_retune_leaves_alone() {
     let tree = weapon_tree("giant_umbrella");
     assert_eq!(tree["window_ticks"], json!(36));
@@ -1094,7 +1112,7 @@ fn the_other_six_weapons_are_byte_identical() {
         ("giant_scissors", "0232ed33df6cc11b"),
         ("giant_tuna", "a4ae0f829c59b770"),
         ("giant_scythe", "fdfed4bd2e0b6262"),
-        ("giant_umbrella", "e0aec7eb310fc873"),
+        ("giant_umbrella", "7f5461ae909393c3"),
     ];
     for (id, pin) in pins {
         assert_eq!(digest16(&weapon_entry(id)), pin, "{id}");
