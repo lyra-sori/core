@@ -743,3 +743,258 @@ fn damage_over_time_hits_land_in_the_order_applied_while_the_target_lives() {
         assert_eq!(kinds, vec![(first, 9), (second, 9)]);
     }
 }
+
+// The dot pass: the loop `tick_builtin_dots` ran before its one-pass countdown, kept as the
+// oracle the proptest and the boss tests compare against.
+mod dot_pass {
+    use super::*;
+    use crate::rune::Rune;
+    use crate::sim::entity::{self, scale_damage};
+    use crate::sim::state::{DotState, StatusKind, StatusState};
+    use proptest::prelude::*;
+
+    /// `tick_builtin_dots` as it was before the countdown pass, for one holder.
+    fn reference_dot_loop(stage: &World, s: &mut State, who: Who, events: &mut Vec<DomainEvent>) {
+        if s.statuses(who).iter().all(|st| st.dot.is_none()) {
+            return;
+        }
+        let absorbed = matches!(who, Who::Boss | Who::BossPart(_))
+            && s.boss.as_ref().is_some_and(|b| b.invulnerable > 0);
+        let mut i = 0;
+        while i < s.statuses(who).len() && s.is_alive(who) {
+            let st = s.statuses(who)[i];
+            let Some(mut dot) = st.dot else {
+                i += 1;
+                continue;
+            };
+            dot.next_in = dot.next_in.saturating_sub(1);
+            let due = dot.next_in == 0;
+            if due {
+                dot.next_in = dot.interval.max(1);
+            }
+            let remaining = st.remaining.saturating_sub(1);
+            let list = s.statuses_mut(who);
+            list[i].dot = Some(dot);
+            list[i].remaining = remaining;
+            if due && !absorbed {
+                let base = dot.damage.saturating_mul(u32::from(st.stacks));
+                let shot = Shot {
+                    at: s.at(who),
+                    owner: st.source,
+                    friendly: true,
+                    damage: scale_damage(
+                        base,
+                        dot.atk_up_pct,
+                        dot.type_bonus_pct,
+                        0,
+                        0,
+                        0,
+                        stage.tuning.defence_k,
+                    ),
+                    damage_type: dot.damage_type,
+                    breaks_charge: false,
+                    smash: None,
+                    combo: false,
+                    rune: Rune::of_dot(st.kind),
+                    chain: false,
+                    dot: true,
+                };
+                let me = super::super::hitter(s, st.source);
+                super::super::damage(stage, s, me, shot, who, events);
+            }
+            if remaining == 0 {
+                s.statuses_mut(who).remove(i);
+            } else {
+                i += 1;
+            }
+        }
+        if !s.is_alive(who) {
+            s.statuses_mut(who).retain(|st| st.dot.is_none());
+        }
+    }
+
+    /// One status of a distinct kind: its dot (or none), its time left and its stacks.
+    type Spec = (Option<(u32, u32, u32)>, u32, u16);
+
+    fn status_of(s: &State, kind: StatusKind, spec: Spec) -> StatusState {
+        let (dot, remaining, stacks) = spec;
+        StatusState {
+            kind,
+            source: s.players.id(slot(0)),
+            remaining,
+            total: remaining.max(1),
+            stacks,
+            value_pct: 0,
+            dot: dot.map(|(next_in, interval, damage)| DotState {
+                damage,
+                damage_type: Some(crate::attack::DamageType::Slash),
+                atk_up_pct: 0,
+                type_bonus_pct: 0,
+                interval,
+                next_in,
+            }),
+        }
+    }
+
+    /// A state whose enemy 0 holds `specs` (up to 6 of the 8 kinds) and `hp`, every other foe and
+    /// the boss holding nothing.
+    fn holder(specs: &[(StatusKind, Spec)], hp: u32) -> (World, State) {
+        let (w, mut s) = bare(1);
+        s.boss = None;
+        for e in &mut s.enemies {
+            e.statuses = Default::default();
+        }
+        s.enemies[0].hp = hp;
+        s.enemies[0].defence = 0;
+        for (kind, spec) in specs {
+            let st = status_of(&s, *kind, *spec);
+            s.enemies[0].statuses.push(st);
+        }
+        (w, s)
+    }
+
+    fn spec() -> impl Strategy<Value = Spec> {
+        (
+            proptest::option::of((0u32..4, 1u32..5, 1u32..50)),
+            0u32..4,
+            1u16..4,
+        )
+    }
+
+    proptest! {
+        #[test]
+        fn the_dot_pass_equals_the_loop_it_replaced(
+            specs in proptest::collection::vec(proptest::option::of(spec()), 8),
+            hp in prop::sample::select(vec![0u32, 1, 5, 1000]),
+        ) {
+            let held: Vec<_> = StatusKind::ALL
+                .into_iter()
+                .zip(specs)
+                .filter_map(|(k, sp)| sp.map(|sp| (k, sp)))
+                .take(6)
+                .collect();
+            let (w, mut now) = holder(&held, hp);
+            let mut then = now.clone();
+            for tick in 0..6 {
+                let (mut a, mut b) = (Vec::new(), Vec::new());
+                entity::tick_dots(&w, &mut now, &mut a);
+                reference_dot_loop(&w, &mut then, Who::Enemy(0), &mut b);
+                let list = |s: &State| s.enemies[0].statuses.iter().copied().collect::<Vec<_>>();
+                prop_assert_eq!(list(&now), list(&then), "statuses, tick {}", tick);
+                prop_assert_eq!(now.enemies[0].hp, then.enemies[0].hp, "hp, tick {}", tick);
+                prop_assert_eq!(a, b, "events, tick {}", tick);
+            }
+        }
+    }
+
+    // The arms the proptest must reach, as plain cases with their exact outcome.
+
+    fn run(specs: &[(StatusKind, Spec)], hp: u32, ticks: usize) -> (Vec<StatusState>, u32, usize) {
+        let (w, mut s) = holder(specs, hp);
+        let mut ev = Vec::new();
+        for _ in 0..ticks {
+            entity::tick_dots(&w, &mut s, &mut ev);
+        }
+        let list = s.enemies[0].statuses.iter().copied().collect();
+        (list, s.enemies[0].hp, ev.len())
+    }
+
+    #[test]
+    fn quiet_dots_count_down_and_a_status_with_no_dot_is_left_alone() {
+        let bleed = (Some((3, 5, 10)), 4, 1);
+        let slow = (None, 4, 1);
+        let (list, hp, events) = run(
+            &[(StatusKind::Slow, slow), (StatusKind::Bleed, bleed)],
+            1000,
+            1,
+        );
+        assert_eq!((hp, events), (1000, 0));
+        assert_eq!(list[0].remaining, 4, "no dot, no countdown");
+        assert_eq!(list[1].remaining, 3);
+        assert_eq!(list[1].dot.unwrap().next_in, 2);
+    }
+
+    #[test]
+    fn a_due_dot_hits_and_an_ending_dot_goes() {
+        let due = (Some((1, 5, 10)), 4, 2);
+        let (list, hp, _) = run(&[(StatusKind::Bleed, due)], 1000, 1);
+        assert_eq!(hp, 980);
+        assert_eq!(list[0].dot.unwrap().next_in, 5);
+        let ending = (Some((3, 5, 10)), 1, 1);
+        let (list, hp, events) = run(&[(StatusKind::Bleed, ending)], 1000, 1);
+        assert!(list.is_empty());
+        assert_eq!((hp, events), (1000, 0));
+        let spent = (Some((3, 5, 10)), 0, 1);
+        let (list, _, _) = run(&[(StatusKind::Bleed, spent)], 1000, 1);
+        assert!(list.is_empty(), "remaining 0 ends at the next tick");
+    }
+
+    #[test]
+    fn a_dead_holder_loses_its_dots_and_keeps_the_rest() {
+        let bleed = (Some((3, 5, 10)), 4, 1);
+        let slow = (None, 4, 1);
+        let (list, hp, events) = run(
+            &[(StatusKind::Slow, slow), (StatusKind::Bleed, bleed)],
+            0,
+            1,
+        );
+        assert_eq!((hp, events), (0, 0));
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].kind, StatusKind::Slow);
+        assert_eq!(list[0].remaining, 4);
+    }
+
+    #[test]
+    fn an_empty_list_stays_empty() {
+        assert_eq!(run(&[], 1000, 3), (Vec::new(), 1000, 0));
+    }
+
+    fn boss_with(spec: Spec, invulnerable: u32) -> (World, State) {
+        let e: Engine = time_limit_case::warmed_up();
+        let (w, s) = match e.run() {
+            Run::V2 { world, state, .. } => (world, state),
+            Run::V1 { .. } => panic!("the live rules"),
+        };
+        let (w, mut s) = (World::clone(w), s.clone());
+        for e in &mut s.enemies {
+            e.statuses = Default::default();
+        }
+        let st = status_of(&s, StatusKind::Bleed, spec);
+        let b = s.boss.as_mut().expect("the trial has a boss");
+        b.hp = 10_000;
+        b.defence = 0;
+        b.invulnerable = invulnerable;
+        b.statuses = Default::default();
+        b.statuses.push(st);
+        for p in &mut b.parts {
+            p.statuses = Default::default();
+        }
+        (w, s)
+    }
+
+    #[test]
+    fn an_invulnerable_boss_absorbs_a_due_dot_and_a_quiet_one_counts_down() {
+        let (w, mut s) = boss_with((Some((1, 5, 10)), 4, 1), 50);
+        let mut ev = Vec::new();
+        entity::tick_dots(&w, &mut s, &mut ev);
+        let b = s.boss.as_ref().unwrap();
+        assert_eq!(b.hp, 10_000);
+        assert!(ev.is_empty());
+        assert_eq!(
+            (b.statuses[0].remaining, b.statuses[0].dot.unwrap().next_in),
+            (3, 5)
+        );
+        let (w, mut s) = boss_with((Some((3, 5, 10)), 4, 1), 50);
+        entity::tick_dots(&w, &mut s, &mut ev);
+        let b = s.boss.as_ref().unwrap();
+        assert_eq!(
+            (b.statuses[0].remaining, b.statuses[0].dot.unwrap().next_in),
+            (3, 2)
+        );
+        // The same dot on a boss that is not invulnerable hurts it: 8 of the dot's 10, the
+        // boss's own scaling of a damage-over-time hit (the reading of the base loop).
+        let (w, mut s) = boss_with((Some((1, 5, 10)), 4, 1), 0);
+        entity::tick_dots(&w, &mut s, &mut ev);
+        assert_eq!(s.boss.as_ref().unwrap().hp, 9_992);
+    }
+}
