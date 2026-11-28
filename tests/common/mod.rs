@@ -310,15 +310,17 @@ pub const COMBAT_RULE_KEYS: [&str; 25] = [
     "orb_clear_radius",
 ];
 
-/// The bundled rules without any of `COMBAT_RULE_KEYS` and without `sweep_min_enemies`: the base
-/// a test sets its own combat preconditions on, so it reads no shipped combat number and does
-/// not depend on whether the bundled rules name the crowd sweep.
+/// The bundled rules without any of `COMBAT_RULE_KEYS` and without `sweep_min_enemies` and
+/// `harvest_heal_pct`: the base a test sets its own combat preconditions on, so it reads no shipped
+/// combat number and does not depend on whether the bundled rules name the crowd sweep or the
+/// soul's heal.
 pub fn dormant_rules_value() -> Value {
     let mut v: Value = serde_json::from_slice(bundled_file("rules")).unwrap();
     for key in COMBAT_RULE_KEYS {
         v.as_object_mut().unwrap().remove(key);
     }
     v.as_object_mut().unwrap().remove("sweep_min_enemies");
+    v.as_object_mut().unwrap().remove("harvest_heal_pct");
     v
 }
 

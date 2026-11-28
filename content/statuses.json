@@ -79,6 +79,36 @@
       ],
       "stack_cap": 10,
       "ticks": 3600
+    },
+    {
+      "id": "infection",
+      "targets": [
+        "regular",
+        "elite",
+        "boss"
+      ],
+      "stack_cap": 1,
+      "ticks": 300,
+      "on_death": {
+        "burst": {
+          "radius": 48,
+          "damage_pct": 30
+        },
+        "spread": {
+          "count": 2,
+          "radius": 48,
+          "stacks": 1
+        }
+      },
+      "pulse": {
+        "every_ticks": 60,
+        "damage_pct": 30,
+        "targets": [
+          "elite",
+          "boss"
+        ]
+      },
+      "vulnerable_pct": 20
     }
   ],
   "reactions": []
