@@ -428,7 +428,9 @@ fn check_level(
             StyleKind::Ride(r) => check_ride_bonus(issue, &at, r),
             StyleKind::Drag(d) => check_drag(issue, &at, d),
             StyleKind::ElementOf(e) => check_element_of(issue, &at, e),
-            StyleKind::ReactionPct { pct } | StyleKind::ReactionStaggerPct { pct } => {
+            StyleKind::ReactionPct { pct }
+            | StyleKind::ReactionStaggerPct { pct }
+            | StyleKind::AuraCooldownPct { pct, .. } => {
                 check_reaction_pct(issue, &at, *pct);
             }
             StyleKind::ReactionPoise { damage } => check_reaction_poise(issue, &at, *damage),

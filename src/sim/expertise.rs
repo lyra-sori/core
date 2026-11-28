@@ -919,6 +919,10 @@ fn kind_views(kinds: &[StyleKind]) -> Vec<StyleKindView> {
                 full_gauge: e.full_gauge,
             },
             StyleKind::ReactionPct { pct } => StyleKindView::ReactionPct { pct: *pct },
+            StyleKind::AuraCooldownPct { class, pct } => StyleKindView::AuraCooldownPct {
+                class: *class,
+                pct: *pct,
+            },
             StyleKind::ReactionStaggerPct { pct } => {
                 StyleKindView::ReactionStaggerPct { pct: *pct }
             }

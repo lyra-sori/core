@@ -777,6 +777,7 @@ pub(super) fn check_style_grants(
                         StyleKind::Ride(_) | StyleKind::Drag(_) => continue,
                         // Nor do the reactions' numbers.
                         StyleKind::ReactionPct { .. }
+                        | StyleKind::AuraCooldownPct { .. }
                         | StyleKind::ReactionStaggerPct { .. }
                         | StyleKind::ReactionPoise { .. } => continue,
                         // Each step an element_of selects must reach a step of the tree.

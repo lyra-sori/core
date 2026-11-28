@@ -473,6 +473,15 @@ pub enum StyleKind {
         #[schemars(range(min = 1, max = MAX_PCT))]
         pct: u32,
     },
+    /// One source class's application cooldown is `pct` percent of what it would be (100 changes
+    /// nothing, 50 halves it, above 100 lengthens it). 1 to `MAX_PCT`. May be named at every level
+    /// of a path (a class once a level); a later naming of the same class replaces it, another
+    /// class stays. Dormant until its rule ships. `sim_version` 2 only.
+    AuraCooldownPct {
+        class: AuraClass,
+        #[schemars(range(min = 1, max = MAX_PCT))]
+        pct: u32,
+    },
     /// A reaction's stagger on an elite or the boss is `pct` percent of what it would be (100
     /// changes nothing, 300 is triple). 1 to `MAX_PCT`. May be named at every level of a path (a
     /// level only once); a later naming replaces the earlier. Dormant until its rule ships.
@@ -488,6 +497,36 @@ pub enum StyleKind {
         #[schemars(range(min = 1, max = crate::validate::limits::MAX_POISE_DAMAGE))]
         damage: u32,
     },
+}
+
+/// The source classes the aura's application cooldown is kept for: a closed list built into
+/// `core`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AuraClass {
+    /// The combo's normal steps.
+    Normals,
+    /// The combo's smash steps.
+    Smashes,
+    /// The runes.
+    Rune,
+    /// The lingering areas.
+    Area,
+}
+
+impl AuraClass {
+    /// Every class, in the order the grants index them.
+    pub const ALL: [AuraClass; 4] = [Self::Normals, Self::Smashes, Self::Rune, Self::Area];
+
+    /// The class's place in `ALL`.
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Normals => 0,
+            Self::Smashes => 1,
+            Self::Rune => 2,
+            Self::Area => 3,
+        }
+    }
 }
 
 /// An `element_of`'s source and selector, each bounded by the validator and clamped again when the
@@ -1093,13 +1132,14 @@ pub enum StyleKindName {
     Drag,
     ElementOf,
     ReactionPct,
+    AuraCooldownPct,
     ReactionStaggerPct,
     ReactionPoise,
 }
 
 impl StyleKindName {
     /// Every kind, in `StyleKind`'s declaration order (a test keeps it equal to the schema's).
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 38] = [
         Self::ReplaceStep,
         Self::SmashEffect,
         Self::Repeat,
@@ -1135,6 +1175,7 @@ impl StyleKindName {
         Self::Drag,
         Self::ElementOf,
         Self::ReactionPct,
+        Self::AuraCooldownPct,
         Self::ReactionStaggerPct,
         Self::ReactionPoise,
     ];
@@ -1177,6 +1218,7 @@ impl StyleKindName {
             Self::Drag => "drag",
             Self::ElementOf => "element_of",
             Self::ReactionPct => "reaction_pct",
+            Self::AuraCooldownPct => "aura_cooldown_pct",
             Self::ReactionStaggerPct => "reaction_stagger_pct",
             Self::ReactionPoise => "reaction_poise",
         }
@@ -1222,6 +1264,7 @@ impl StyleKind {
             Self::Drag(_) => StyleKindName::Drag,
             Self::ElementOf(_) => StyleKindName::ElementOf,
             Self::ReactionPct { .. } => StyleKindName::ReactionPct,
+            Self::AuraCooldownPct { .. } => StyleKindName::AuraCooldownPct,
             Self::ReactionStaggerPct { .. } => StyleKindName::ReactionStaggerPct,
             Self::ReactionPoise { .. } => StyleKindName::ReactionPoise,
         }

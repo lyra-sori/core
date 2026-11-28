@@ -158,12 +158,12 @@ mod step_names_tests;
 #[cfg(test)]
 pub(crate) use style::{sooner_at, step_ref};
 pub use types::{
-    Accent, AccentCounts, AccentEffect, AreaBonus, Beat, BeatEffect, Breaker, BreakerEffect,
-    BurstEffect, ComboTempo, CounterBonus, CounterEffect, Cull, CullEffect, CullThreshold, Drag,
-    DragEffect, DragForm, ElementOf, ElementSource, Encore, ExpertiseEffect, ExpertiseFile,
-    ExpertiseOption, Gauge, GaugeSpend, GiantTrigger, KnockdownSteps, MarkCap, MarkEffect,
-    MarkSpread, RepeatElement, RideBonus, SecondHit, SegmentBurst, SegmentEffect, SetStat,
-    SmashRepeat, Spirit, SpiritEffect, StatusApply, StatusApplyOn, StatusTune, StepGrant,
+    Accent, AccentCounts, AccentEffect, AreaBonus, AuraClass, Beat, BeatEffect, Breaker,
+    BreakerEffect, BurstEffect, ComboTempo, CounterBonus, CounterEffect, Cull, CullEffect,
+    CullThreshold, Drag, DragEffect, DragForm, ElementOf, ElementSource, Encore, ExpertiseEffect,
+    ExpertiseFile, ExpertiseOption, Gauge, GaugeSpend, GiantTrigger, KnockdownSteps, MarkCap,
+    MarkEffect, MarkSpread, RepeatElement, RideBonus, SecondHit, SegmentBurst, SegmentEffect,
+    SetStat, SmashRepeat, Spirit, SpiritEffect, StatusApply, StatusApplyOn, StatusTune, StepGrant,
     StepGroup, StepRef, StoredFinisher, Style, StyleKind, StyleKindName, TempoEffect,
     TriggerEffect, TriggerStart, WeaponExpertise,
 };

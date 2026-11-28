@@ -603,6 +603,11 @@ pub enum StyleKindView {
     },
     /// The player's reactions deal `pct` percent more.
     ReactionPct { pct: u32 },
+    /// The `class` source's application cooldown is `pct` percent of what it would be.
+    AuraCooldownPct {
+        class: crate::expertise::AuraClass,
+        pct: u32,
+    },
     /// A reaction's stagger on an elite or the boss is `pct` percent of what it would be.
     ReactionStaggerPct { pct: u32 },
     /// A reaction deals `damage` poise to a regular enemy.

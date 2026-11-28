@@ -196,6 +196,7 @@ pub(crate) fn weapon_with_style(base: &Weapon, style: &Style, taken: usize) -> W
                 | StyleKind::ElementOf(_)
                 // Nor the reactions' numbers: the grant beside the weapon (`World::reaction_of`).
                 | StyleKind::ReactionPct { .. }
+                | StyleKind::AuraCooldownPct { .. }
                 | StyleKind::ReactionStaggerPct { .. }
                 | StyleKind::ReactionPoise { .. } => {}
                 // Nor does the orb-breaking kind change a step: `World::repeat_break_of`; nor the

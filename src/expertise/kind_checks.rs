@@ -1,18 +1,18 @@
 //! The style-kind checks: each closed kind's numbers, and the per-path and per-step rules.
 
 use super::{
-    Accent, AccentEffect, AreaBonus, Beat, BeatEffect, Breaker, BreakerEffect, BurstEffect,
-    ComboTempo, CounterBonus, CounterEffect, Cull, CullEffect, CullThreshold, Drag, ElementOf,
-    ElementSource, Encore, Gauge, GaugeSpend, GiantTrigger, KnockdownSteps, MAX_ACCENT_EFFECTS,
-    MAX_BEAT_EFFECTS, MAX_BEAT_PERIOD, MAX_COUNTED_PRESSES, MAX_COUNTER_EFFECTS, MAX_CULL_EFFECTS,
-    MAX_CULL_PCT, MAX_CULL_VULNERABLE_TICKS, MAX_DRAG_EFFECTS, MAX_DRAG_FORMS, MAX_GAUGE_SEGMENTS,
-    MAX_HOLD_MOVE_PCT, MAX_KNOCKDOWN_STEPS, MAX_LEVEL_KINDS, MAX_MARK_EFFECTS, MAX_PROC_PCT,
-    MAX_RAM_CAP, MAX_REPEAT_AFTER_TICKS, MAX_RUNE_SURGE_STEPS, MAX_SEGMENT_EFFECTS,
-    MAX_SMASH_REPEATS, MAX_SPIRIT_BLEED_STACKS, MAX_TEMPO_EFFECTS, MAX_TRIGGER_EFFECTS,
-    MAX_VULNERABLE_AFTER_TICKS, MarkCap, MarkEffect, MarkSpread, RideBonus, SegmentBurst,
-    SegmentEffect, SmashRepeat, Spirit, SpiritEffect, StatusApply, StatusApplyOn, StatusTune,
-    StepGroup, StepRef, StoredFinisher, Style, StyleKind, TempoEffect, TriggerEffect, TriggerStart,
-    style_levels,
+    Accent, AccentEffect, AreaBonus, AuraClass, Beat, BeatEffect, Breaker, BreakerEffect,
+    BurstEffect, ComboTempo, CounterBonus, CounterEffect, Cull, CullEffect, CullThreshold, Drag,
+    ElementOf, ElementSource, Encore, Gauge, GaugeSpend, GiantTrigger, KnockdownSteps,
+    MAX_ACCENT_EFFECTS, MAX_BEAT_EFFECTS, MAX_BEAT_PERIOD, MAX_COUNTED_PRESSES,
+    MAX_COUNTER_EFFECTS, MAX_CULL_EFFECTS, MAX_CULL_PCT, MAX_CULL_VULNERABLE_TICKS,
+    MAX_DRAG_EFFECTS, MAX_DRAG_FORMS, MAX_GAUGE_SEGMENTS, MAX_HOLD_MOVE_PCT, MAX_KNOCKDOWN_STEPS,
+    MAX_LEVEL_KINDS, MAX_MARK_EFFECTS, MAX_PROC_PCT, MAX_RAM_CAP, MAX_REPEAT_AFTER_TICKS,
+    MAX_RUNE_SURGE_STEPS, MAX_SEGMENT_EFFECTS, MAX_SMASH_REPEATS, MAX_SPIRIT_BLEED_STACKS,
+    MAX_TEMPO_EFFECTS, MAX_TRIGGER_EFFECTS, MAX_VULNERABLE_AFTER_TICKS, MarkCap, MarkEffect,
+    MarkSpread, RideBonus, SegmentBurst, SegmentEffect, SmashRepeat, Spirit, SpiritEffect,
+    StatusApply, StatusApplyOn, StatusTune, StepGroup, StepRef, StoredFinisher, Style, StyleKind,
+    TempoEffect, TriggerEffect, TriggerStart, style_levels,
 };
 use crate::event::Press;
 use crate::fixed::Fx;
@@ -1424,6 +1424,7 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
         let mut cull_here = false;
         let mut element_here = false;
         let mut reaction_pct_here = false;
+        let mut aura_here = [false; AuraClass::ALL.len()];
         let mut reaction_stagger_here = false;
         let mut reaction_poise_here = false;
         let mut gauge_here = false;
@@ -1945,6 +1946,16 @@ pub(super) fn check_step_once(issue: &mut impl FnMut(String, String), base: &str
                     }
                     reaction_pct_here = true;
                 }
+                StyleKind::AuraCooldownPct { class, .. } => {
+                    let slot = &mut aura_here[class.index()];
+                    if *slot {
+                        issue(
+                            format!("{path}[{k}]"),
+                            "the level already names a cooldown for this class".into(),
+                        );
+                    }
+                    *slot = true;
+                }
                 StyleKind::ReactionStaggerPct { .. } => {
                     if reaction_stagger_here {
                         issue(
@@ -2136,13 +2147,14 @@ pub enum DormantName {
     GaugePerReaction,
     SpiritGaugeFillPct,
     ReactionPct,
+    AuraCooldownPct,
     ReactionStaggerPct,
     ReactionPoise,
 }
 
 impl DormantName {
     /// Every name, in the order of `tag`.
-    pub const ALL: [DormantName; 39] = [
+    pub const ALL: [DormantName; 40] = [
         DormantName::StatusApply,
         DormantName::StatusTune,
         DormantName::Beat,
@@ -2180,6 +2192,7 @@ impl DormantName {
         DormantName::GaugePerReaction,
         DormantName::SpiritGaugeFillPct,
         DormantName::ReactionPct,
+        DormantName::AuraCooldownPct,
         DormantName::ReactionStaggerPct,
         DormantName::ReactionPoise,
     ];
@@ -2224,6 +2237,7 @@ impl DormantName {
             DormantName::GaugePerReaction => "gauge.per_reaction",
             DormantName::SpiritGaugeFillPct => "spirit.gauge_fill_pct",
             DormantName::ReactionPct => "reaction_pct",
+            DormantName::AuraCooldownPct => "aura_cooldown_pct",
             DormantName::ReactionStaggerPct => "reaction_stagger_pct",
             DormantName::ReactionPoise => "reaction_poise",
         }
@@ -2279,6 +2293,7 @@ impl DormantName {
             DormantName::GaugePerReaction => false,
             DormantName::SpiritGaugeFillPct => false,
             DormantName::ReactionPct => false,
+            DormantName::AuraCooldownPct => false,
             DormantName::ReactionStaggerPct => false,
             DormantName::ReactionPoise => false,
         }
@@ -2324,6 +2339,7 @@ impl DormantName {
             DormantName::GaugePerReaction => "the field per_reaction is not built yet",
             DormantName::SpiritGaugeFillPct => "the effect gauge_fill_pct is not built yet",
             DormantName::ReactionPct => "the kind reaction_pct is not built yet",
+            DormantName::AuraCooldownPct => "the kind aura_cooldown_pct is not built yet",
             DormantName::ReactionStaggerPct => "the kind reaction_stagger_pct is not built yet",
             DormantName::ReactionPoise => "the kind reaction_poise is not built yet",
         }
@@ -2432,6 +2448,9 @@ impl DormantName {
             StyleKind::Drag(_) => found.push((DormantName::Drag, String::new())),
             StyleKind::ElementOf(_) => found.push((DormantName::ElementOf, String::new())),
             StyleKind::ReactionPct { .. } => found.push((DormantName::ReactionPct, String::new())),
+            StyleKind::AuraCooldownPct { .. } => {
+                found.push((DormantName::AuraCooldownPct, String::new()));
+            }
             StyleKind::ReactionStaggerPct { .. } => {
                 found.push((DormantName::ReactionStaggerPct, String::new()));
             }
