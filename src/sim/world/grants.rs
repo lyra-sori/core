@@ -2024,6 +2024,46 @@ pub(in crate::sim) fn element_of_fold(g: &mut Option<ElementOfGrant>, kind: &Sty
     });
 }
 
+/// A style's `reaction_force` resolved once along its path, every number held again to its range.
+/// Read by no rule yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ReactionForceGrant {
+    pub steps: Option<crate::expertise::StepRef>,
+    pub full_gauge: bool,
+    /// The spirit level the force needs, 0 where it names none.
+    pub min_spirit: u8,
+    /// The presses the force needs, 0 where it names none.
+    pub min_presses: u8,
+}
+
+/// A style's reaction kinds resolved once along its path, read by no rule yet: the forced
+/// reaction, the percent more reaction damage, the stagger and poise numbers and each source
+/// class's application cooldown (in `AuraClass` order).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ReactionGrant {
+    pub force: Option<ReactionForceGrant>,
+    pub pct: Option<u32>,
+    pub stagger_pct: Option<u32>,
+    pub poise: Option<u32>,
+    pub aura_cooldown_pct: [Option<u32>; crate::expertise::AuraClass::ALL.len()],
+}
+
+/// `kind` laid over the reaction grant `g`: a naming replaces the earlier one of its own number
+/// (a cooldown the earlier one of its class), a `reaction_force` the validator would refuse
+/// changes nothing, any other kind changes nothing.
+pub(in crate::sim) fn reaction_fold(g: &mut Option<ReactionGrant>, kind: &StyleKind) {
+    let _ = (g, kind);
+}
+
+/// The reaction grant of each style and place of its path (see `grant_along`).
+pub(super) fn grant_reactions(
+    main: &WeaponRef<Weapon>,
+    base: Option<&Weapon>,
+    content: &RunContent,
+) -> Vec<Option<ReactionGrant>> {
+    grant_along(main, base, content, reaction_fold)
+}
+
 /// The element grant of each style and place of its path (see `grant_along`).
 pub(super) fn grant_element_ofs(
     main: &WeaponRef<Weapon>,
