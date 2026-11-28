@@ -583,7 +583,7 @@ fn the_tick_that_opens_the_first_area_allocates_nothing() {
         .weapon("giant_yo_yo")
         .styles(&["big_top"])
         .steer(Steer::Zone)
-        .seed(2)
+        .seed(1)
         .bot_seed(2)
         .ticks(3000)
         .case("first_area")
