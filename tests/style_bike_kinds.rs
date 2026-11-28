@@ -577,12 +577,13 @@ fn expect_issue(pack: &Value, path: &str, message: &str) {
 }
 
 #[test]
-fn this_tasks_two_names_are_dormant_and_listed_once() {
-    for tag in ["gauge.per_ram_hit", "segment_burst"] {
+fn the_segment_burst_has_shipped_and_the_ram_fill_has_not() {
+    for (tag, shipped) in [("gauge.per_ram_hit", false), ("segment_burst", true)] {
         let found: Vec<_> = DormantName::ALL.iter().filter(|n| n.tag() == tag).collect();
-        assert_eq!(found.len(), 1, "{tag}");
-        assert!(!found[0].shipped(), "{tag}: flip this when its rule ships");
+        assert_eq!(found.len(), 1, "{tag}: listed once");
+        assert_eq!(found[0].shipped(), shipped, "{tag}");
     }
+    assert_eq!(DormantName::ALL.len(), 34, "no name was added");
 }
 
 #[test]
@@ -607,22 +608,25 @@ fn a_pack_naming_one_of_them_is_refused_at_its_path() {
             ".per_ram_hit".to_owned()
         )]
     );
-    // The kind's own prerequisite refusal would hide the guard at kinds[0]: name a gauge first.
+    // A shipped kind is no longer refused: the same pack, naming the burst and its effects, loads.
     let pack = hammer_pack(vec![gauge(0, 0), burst(5, vec![refund(1), full_burst()])]);
-    let at = hammer_at(&pack);
-    expect_issue(
-        &pack,
-        &format!("$.weapons[{at}].styles[0].kinds[1]"),
-        "the kind segment_burst is not built yet",
-    );
+    assert_eq!(pack_issues(&pack), Vec::<(String, String)>::new());
 }
 
 #[test]
 fn the_effects_raise_no_name_of_their_own_and_a_plain_gauge_is_not_held() {
     let kind: StyleKind =
         serde_json::from_value(burst(5, vec![refund(1), full_burst()])).expect("a kind");
-    assert_eq!(DormantName::named(&kind).len(), 1);
-    assert_eq!(DormantName::named(&kind)[0].tag(), "segment_burst");
+    // Shipped, the burst and its effects hold no dormant name; the name itself is still the one
+    // the closed list reports for the kind (`found` before the shipped ones are dropped).
+    assert!(DormantName::named(&kind).is_empty());
+    assert_eq!(
+        DormantName::ALL
+            .iter()
+            .filter(|n| n.tag() == "segment_burst")
+            .count(),
+        1
+    );
     let g: StyleKind = serde_json::from_value(gauge(1, 5)).expect("a gauge");
     assert_eq!(
         DormantName::located(&g)
@@ -635,42 +639,23 @@ fn the_effects_raise_no_name_of_their_own_and_a_plain_gauge_is_not_held() {
     assert!(DormantName::located(&plain).is_empty());
 }
 
-/// The pack check passes a `segment_burst` over (it changes no step): the only issue a pack naming
-/// one at every level gets is the guard's, at each kind, and nothing from the step grants.
+/// The pack check passes a `segment_burst` over (it changes no step) and, its rule shipped, the
+/// guard no longer refuses it: a pack naming one at every level, with each effect, loads clean.
 #[test]
-fn the_pack_check_reads_a_segment_burst_as_a_kind_that_changes_no_step() {
+fn a_pack_naming_a_segment_burst_at_every_level_loads() {
     let mut pack = hammer_pack(vec![gauge(0, 0), burst(5, vec![])]);
     let at = hammer_at(&pack);
     for (field, kinds) in [
         ("upgrade_1", vec![burst(5, vec![refund(1)])]),
         ("upgrade_2", vec![burst(5, vec![full_burst()])]),
+        ("capstone", vec![burst(5, vec![refund(2), full_burst()])]),
     ] {
         let level = &mut pack["expertise"]["weapons"][at]["styles"][0][field][0];
         level["effect"] = json!("none");
         level.as_object_mut().unwrap().remove("amount");
         level["kinds"] = json!(kinds);
     }
-    let mut issues = pack_issues(&pack);
-    issues.sort();
-    let base = format!("$.weapons[{at}].styles[0]");
-    let want = [
-        (
-            format!("{base}.kinds[1]"),
-            "the kind segment_burst is not built yet",
-        ),
-        (
-            format!("{base}.upgrade_1[0].kinds[0]"),
-            "the kind segment_burst is not built yet",
-        ),
-        (
-            format!("{base}.upgrade_2[0].kinds[0]"),
-            "the kind segment_burst is not built yet",
-        ),
-    ];
-    let mut want: Vec<(String, String)> =
-        want.into_iter().map(|(p, m)| (p, m.to_owned())).collect();
-    want.sort();
-    assert_eq!(issues, want);
+    assert_eq!(pack_issues(&pack), Vec::<(String, String)>::new());
 }
 
 #[test]
@@ -985,7 +970,7 @@ fn play_script(levels: [Vec<Value>; 4]) -> Run {
     }
 }
 
-/// A tick after load of a run whose style names the Bike's gauge half at every level allocates and
+/// A tick after load of a run whose style names the Bike's gauge half at two levels allocates and
 /// frees as the same run naming none on every tick, and an idle tick nothing (T1b): no fold is
 /// read per tick. Both runs take all four tree points, reach the same places and play the script
 /// that reaches the dormant paths: AA fills 40, B below full spends nothing, AAAAA fills the bar,
@@ -997,23 +982,22 @@ fn a_run_naming_the_bikes_gauge_half_allocates_as_one_naming_none() {
     // neither measured run pays for it.
     let _ = play_script([vec![part_gauge(None)], vec![], vec![], vec![]]);
     let none = play_script([vec![part_gauge(None)], vec![], vec![], vec![]]);
+    // The segment burst is read now: its allocation is `a_run_playing_the_segment_burst_...`; this
+    // run names the gauge half alone.
     let named = play_script([
-        vec![part_gauge(Some((1, 5))), burst(5, vec![])],
+        vec![part_gauge(Some((1, 5)))],
         vec![with(part_gauge(Some((2, 5))), "per_rune", json!(0))],
-        vec![burst(5, vec![refund(1)])],
-        vec![burst(5, vec![full_burst()])],
+        vec![],
+        vec![],
     ]);
     // Both runs took the style and the three places of its path.
     for run in [&none, &named] {
         assert!(run.style_taken);
         assert_eq!(run.path_len, 3, "the places were taken");
     }
-    // The named run's levels carry the dormant kinds (the grants the world folds from them).
+    // The named run's levels carry the dormant kind (the grant the world folds from it).
     assert_eq!(named.levels[0][0]["fills"][0]["type"], "per_ram_hit");
-    assert_eq!(named.levels[0][1]["type"], "segment_burst");
     assert_eq!(named.levels[1][0]["fills"][0]["amount"], 2);
-    assert_eq!(named.levels[2][0]["sweep_refund"], 1);
-    assert_eq!(named.levels[3][0]["full_burst"]["radius_px"], 120);
     assert_eq!(none.levels[0].as_array().map(Vec::len), Some(1));
     // The script reached the dormant paths: the gauge after each part, the below-full B, the
     // full-gauge attack.
@@ -1105,5 +1089,63 @@ fn a_run_naming_the_bikes_gauge_half_allocates_as_one_naming_none() {
         idle.iter().all(|c| c == zero),
         "an idle tick allocates nothing: {:?}",
         idle.iter().find(|c| *c != zero)
+    );
+}
+
+/// A run whose style names the segment burst with both effects allocates and frees as the same run
+/// naming none on every tick before the first landed B (no fold is read per tick), an idle tick
+/// nothing (T1b), and the script reaches the rule: the B below full spends its segments.
+#[test]
+fn a_run_playing_the_segment_burst_allocates_nothing_when_idle() {
+    use stella_rain_core::event::DomainEvent;
+    let _ = play_script([vec![part_gauge(None)], vec![], vec![], vec![]]);
+    let none = play_script([vec![part_gauge(None)], vec![], vec![], vec![]]);
+    let live = play_script([
+        vec![part_gauge(None), burst(5, vec![refund(1), full_burst()])],
+        vec![],
+        vec![],
+        vec![],
+    ]);
+    assert_eq!(live.seen.len(), none.seen.len());
+    let spent = |run: &Run, part: usize| -> Vec<u32> {
+        run.parts[part]
+            .iter()
+            .filter_map(|e| match e {
+                DomainEvent::GaugeSpent { amount, .. } => Some(*amount),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(spent(&none, 1), Vec::<u32>::new());
+    assert_eq!(
+        spent(&live, 1),
+        [40],
+        "the B below full spends its two segments"
+    );
+    // 80 idle ticks, then AA and its tail: 2 * 41 + 120 ticks, before the first B is pressed.
+    let before = 80 + 2 * 41 + 120;
+    assert_eq!(
+        (0..before).find(|&i| live.seen[i] != none.seen[i]),
+        None,
+        "the same allocations on every tick before the first B"
+    );
+    assert_eq!(live.hashes[..before], none.hashes[..before]);
+    let zero = "Allocs { allocs: 0, reallocs: 0, frees: 0 }";
+    let idle = &live.seen[live.seen.len() - 120..];
+    assert!(
+        idle.iter().all(|c| c == zero),
+        "an idle tick allocates nothing: {:?}",
+        idle.iter().find(|c| *c != zero)
+    );
+    let busy: Vec<(usize, &String)> = live
+        .seen
+        .iter()
+        .enumerate()
+        .skip(before)
+        .filter(|(_, c)| *c != zero)
+        .collect();
+    assert!(
+        busy.is_empty(),
+        "no tick allocates, the spend's and the bursts' included: {busy:?}"
     );
 }

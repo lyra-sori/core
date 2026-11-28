@@ -247,6 +247,9 @@ fn sweep_from_hits(stage: &World, s: &mut State, w: &Swing, events: &mut Vec<Dom
             player: me,
             count: after,
         });
+        if stage.has_segments {
+            super::player::sweep_refund(stage, s, me, events);
+        }
     }
 }
 

@@ -463,10 +463,9 @@ fn area() -> Value {
 }
 
 /// A style naming the Bike's gauge half at all four levels plays as the same gauge naming no ram
-/// fill and no burst: the same events, the same state hash after each part and at the end, the
-/// same streams, and the same gauge after the below-full B (a rule-shaped read of the burst would
-/// spend two segments there). The named world does hold the grants and the script does reach
-/// the dormant paths: a B below full at 40, a full gauge spent, a hit taken.
+/// fill: the same events, the same state hash after each part and at the end, the same streams.
+/// The named world does hold the grant and the script does reach the dormant path: a B below
+/// full at 40, a full gauge spent, a hit taken. The burst's own rules are `segments_tests.rs`.
 #[test]
 fn a_run_naming_the_bikes_gauge_half_plays_as_one_naming_none() {
     assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
@@ -476,7 +475,15 @@ fn a_run_naming_the_bikes_gauge_half_plays_as_one_naming_none() {
         .level(1, vec![area()])
         .level(2, vec![area()])
         .unchecked();
-    let named = Setup::new(vec![part_gauge(Some((1, 5))), burst_json(5, vec![])])
+    // The segment burst is read now (`segments_tests.rs` plays its rules), so the comparison
+    // names the gauge half alone; the burst's grants are read off a world of their own below.
+    let named = Setup::new(vec![part_gauge(Some((1, 5)))])
+        .smash_effect(Value::Null)
+        .level(0, vec![part_gauge(Some((2, 5)))])
+        .level(1, vec![area()])
+        .level(2, vec![area()])
+        .unchecked();
+    let bursts = Setup::new(vec![part_gauge(Some((1, 5))), burst_json(5, vec![])])
         .smash_effect(Value::Null)
         .level(0, vec![part_gauge(Some((2, 5)))])
         .level(1, vec![burst_json(5, vec![refund(1)])])
@@ -549,7 +556,7 @@ fn a_run_naming_the_bikes_gauge_half_plays_as_one_naming_none() {
     assert_eq!(dormant.hashes, base.hashes, "the same hash after each part");
     assert_eq!(dormant.hash, base.hash, "the same final hash");
     assert_eq!(dormant.rng, base.rng, "the same streams");
-    // The named world holds every grant.
+    // The named world holds the gauge half's grant; the bursts' world holds the burst's.
     let mut r = rig(&named, 1);
     places(&mut r, 3);
     let Run::V2 { world, state } = r.e.run_mut() else {
@@ -557,6 +564,12 @@ fn a_run_naming_the_bikes_gauge_half_plays_as_one_naming_none() {
     };
     let g = world.gauge_of(state, ME).expect("the gauge");
     assert_eq!((g.per_ram_hit, g.ram_cap), (2, 5));
+    assert!(!world.has_segments);
+    let mut r = rig(&bursts, 1);
+    places(&mut r, 3);
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
     assert!(world.has_segments);
     let s = world.segment_of(state, ME).expect("the burst");
     assert_eq!(s.sweep_refund, Some(1));

@@ -489,6 +489,193 @@ pub(super) fn spend_gauge(
     true
 }
 
+/// A smash step's first landed hit, with the weapon gauge below full: every whole segment the
+/// gauge holds (`floor(gauge * segments / max)`, never the whole bar) is spent as one burst round
+/// `at`, the impact. The spend is `ceil(owed * max / segments)`, so it is never more than the gauge
+/// and always leaves less than one segment; `GaugeSpent` says the amount. The caller has checked
+/// the player, the swing and the step's bit; this sets the bit whether or not anything is spent,
+/// so a step decides once. A burst is `hit_damage` (the landing swing's own damage) times the
+/// grant's percent, at least 1. Cold: the caller has checked `World::has_segments`.
+pub(in crate::sim) fn segments_land(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    at: crate::fixed::Point,
+    hit_damage: u32,
+    events: &mut Vec<DomainEvent>,
+) {
+    let Some(grant) = stage.segment_of(s, me).copied() else {
+        return;
+    };
+    s.players[me].combat.step_flags |= crate::limits::STEP_FLAG_SEGMENTS_DONE;
+    let Some(gauge) = stage.gauge_of(s, me) else {
+        return;
+    };
+    let (max, live) = (
+        u64::from(gauge.max),
+        u64::from(s.players[me].combat.weapon_gauge),
+    );
+    let parts = u64::from(grant.segments);
+    if max == 0 || live >= max || parts == 0 {
+        return;
+    }
+    let owed = (live * parts / max).min(parts - 1);
+    if owed == 0 {
+        return;
+    }
+    let spend = u32::try_from((owed * max).div_ceil(parts))
+        .unwrap_or(u32::MAX)
+        .min(s.players[me].combat.weapon_gauge);
+    s.players[me].combat.weapon_gauge -= spend;
+    gauge_spent(events, stage, s, me, spend);
+    for _ in 0..owed {
+        burst(
+            stage,
+            s,
+            me,
+            (at, grant.radius_px, grant.damage_type),
+            (hit_damage, grant.damage_pct),
+            events,
+        );
+    }
+}
+
+/// The burnout's first landed hit (the full-gauge attack of a style that names `segment_burst`):
+/// sets the step's bit and, when the grant names `full_burst`, adds one burst round the player of
+/// that percent of the landing swing's damage, in the grant's damage type. A burnout never spends
+/// segments (the press zeroed the gauge). Cold: the caller has checked `World::has_segments`.
+pub(in crate::sim) fn full_burst_land(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    hit_damage: u32,
+    events: &mut Vec<DomainEvent>,
+) {
+    let Some(grant) = stage.segment_of(s, me).copied() else {
+        return;
+    };
+    s.players[me].combat.step_flags |= crate::limits::STEP_FLAG_SEGMENTS_DONE;
+    let Some(fb) = grant.full_burst else {
+        return;
+    };
+    let at = s.players[me].at;
+    burst(
+        stage,
+        s,
+        me,
+        (at, fb.radius_px, grant.damage_type),
+        (hit_damage, fb.damage_pct),
+        events,
+    );
+}
+
+/// The crowd sweep was set this tick by player `me`'s combo swing (the caller has kept out the
+/// full-gauge attack and a downed player): a smash step or a dash-branch step (the evade attack)
+/// gives back the grant's `sweep_refund` segments, `ceil(segments * max / grant segments)` of the
+/// gauge held to the room, once a swing. A normal step that sweeps refunds nothing. The ceiling
+/// keeps the derived count rising (a floor can fail to raise it). Cold: the caller has checked
+/// `World::has_segments`.
+pub(in crate::sim) fn sweep_refund(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    events: &mut Vec<DomainEvent>,
+) {
+    let Some(grant) = stage.segment_of(s, me).copied() else {
+        return;
+    };
+    let Some(back) = grant.sweep_refund else {
+        return;
+    };
+    let combo = &s.players[me].combo;
+    if !(last_press_smash(combo) || combo.dash) {
+        return;
+    }
+    let Some(gauge) = stage.gauge_of(s, me) else {
+        return;
+    };
+    let parts = u64::from(grant.segments).max(1);
+    let share = (u64::from(back) * u64::from(gauge.max)).div_ceil(parts);
+    let room = gauge.max.saturating_sub(s.players[me].combat.weapon_gauge);
+    let added = u32::try_from(share).unwrap_or(u32::MAX).min(room);
+    if added == 0 {
+        return;
+    }
+    s.players[me].combat.weapon_gauge += added;
+    gauge_filled(events, stage, s, me, added);
+}
+
+/// One burst round `at`: every foe inside `radius_px` takes `hit_damage * pct / 100` (at least 1,
+/// one number for all) in `damage_type`. The boss, then its parts by index, then the enemies in
+/// entity-ID order; an invulnerable boss shields its parts, a shrine and a hidden mimic take
+/// nothing and a foe at 0 hit points is skipped (so a foe an earlier burst killed is not hit
+/// again). The shot is the player's own non-combo damage, as the spin ring's is: it neither crits
+/// nor echoes and fills no stagger gauge, tempo stack, gauge or sweep. No draw, no allocation.
+fn burst(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    (centre, radius_px, damage_type): (crate::fixed::Point, u16, crate::attack::DamageType),
+    (hit_damage, pct): (u32, u32),
+    events: &mut Vec<DomainEvent>,
+) {
+    use crate::sim::entity::Who;
+    let radius = i64::from(radius_px) * i64::from(crate::fixed::Fx::px(1).0);
+    let radius = i32::try_from(radius).unwrap_or(i32::MAX);
+    let amount = u32::try_from(u64::from(hit_damage) * u64::from(pct) / 100)
+        .unwrap_or(u32::MAX)
+        .max(1);
+    let shot = crate::sim::Shot {
+        at: centre,
+        owner: s.players.id(me),
+        friendly: true,
+        damage: amount,
+        damage_type: Some(damage_type),
+        breaks_charge: false,
+        smash: None,
+        combo: false,
+        rune: None,
+        chain: true,
+        dot: false,
+    };
+    if let Some((def, boss)) = s.boss_pair(stage) {
+        if boss.invulnerable == 0 {
+            let (hp, at, body) = (boss.hp, boss.at, def.radius.0);
+            if hp > 0 && crate::sim::collide::overlaps(centre, radius, at, body) {
+                crate::sim::damage(stage, s, me, shot, Who::Boss, events);
+            }
+            let parts = s.boss.as_ref().map_or(0, |b| b.parts.len());
+            for i in 0..parts {
+                let Some(part) = s.boss.as_ref().map(|b| &b.parts[i]) else {
+                    break;
+                };
+                let (hp, size) = (part.hp, part.radius);
+                if hp > 0
+                    && crate::sim::collide::overlaps(centre, radius, s.at(Who::BossPart(i)), size)
+                {
+                    crate::sim::damage(stage, s, me, shot, Who::BossPart(i), events);
+                }
+            }
+        }
+    }
+    for i in 0..s.enemies.len() {
+        let e = &s.enemies[i];
+        if e.hp == 0
+            || e.shrine.is_some()
+            || e.hidden()
+            || !crate::sim::collide::overlaps(
+                centre,
+                radius,
+                e.at,
+                stage.defs.agent(e.def).radius.0,
+            )
+        {
+            continue;
+        }
+        crate::sim::damage(stage, s, me, shot, Who::Enemy(i), events);
+    }
+}
+
 /// What the cull decided about one enemy before the hit that reaches it lands.
 #[derive(Clone, Copy)]
 pub(in crate::sim) struct CullPlan {
