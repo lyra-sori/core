@@ -326,6 +326,21 @@ fn a_hit_ends_only_a_ride_that_lists_it() {
         let want = if ends_the_ride { (0, 0) } else { (161, 180) };
         assert_eq!(left(&mut r), want, "{ends}");
     }
+    // A hit a shield takes whole costs no hit points: even a `hit` ride keeps going.
+    let mut r = ride_rig(json!(["hit"]), 1);
+    for _ in 0..20 {
+        r.tick(held());
+    }
+    assert_eq!(left(&mut r), (161, 180));
+    let hp = st(&mut r.e).players[ME].hp;
+    st(&mut r.e).players[ME].shield = Some(crate::sim::state::ShieldState {
+        amount: 100,
+        ticks_left: 600,
+    });
+    hit(&mut r, 100);
+    assert_eq!(st(&mut r.e).players[ME].hp, hp, "the shield took it all");
+    assert!(st(&mut r.e).players[ME].shield.is_none());
+    assert_eq!(left(&mut r), (161, 180), "no hit points lost, the ride goes on");
 }
 
 /// The stun end has no caller yet: the hook ends a ride that lists `stun` and leaves a `hit` one.
