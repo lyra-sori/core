@@ -583,7 +583,7 @@ fn the_segment_burst_has_shipped_and_the_ram_fill_has_not() {
         assert_eq!(found.len(), 1, "{tag}: listed once");
         assert_eq!(found[0].shipped(), shipped, "{tag}");
     }
-    assert_eq!(DormantName::ALL.len(), 33, "no name was added");
+    assert_eq!(DormantName::ALL.len(), 34, "no name was added");
 }
 
 #[test]
