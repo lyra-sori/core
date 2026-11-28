@@ -5,13 +5,18 @@
 
 use crate::common;
 use serde_json::{Value, json};
-use stella_rain_core::engine::Engine;
-use stella_rain_core::expertise::{Expertise, StyleKind};
+use std::collections::BTreeSet;
+use stella_rain_core::engine::{Engine, Outcome};
+use stella_rain_core::event::DomainEvent;
+use stella_rain_core::expertise::{DormantName, Expertise, StyleKind};
+use stella_rain_core::id::PlayerIdx;
+use stella_rain_core::input::EquipAction;
 use stella_rain_core::input::Input;
 use stella_rain_core::pack::{self, Pack};
 use stella_rain_core::registry::{ENTRIES, Kind, find};
 use stella_rain_core::run_setup::RunSetup;
 use stella_rain_core::statuses::Statuses;
+use stella_rain_core::text::{TextSet, TextTable};
 
 const WEAPON: &str = "giant_scythe";
 const STYLES: [&str; 3] = ["death_trance", "veliona", "contagion"];
@@ -567,16 +572,154 @@ fn setup(mode: &str) -> RunSetup {
 
 #[test]
 fn a_solo_run_a_trial_and_a_party_with_the_scythe_step() {
+    let idle = || [Input::default(), Input::default(), Input::default()];
     for mode in ["time_limit", "trial"] {
         let mut e = Engine::start(&setup(mode)).unwrap_or_else(|err| panic!("{mode}: {err:?}"));
         for _ in 0..600 {
-            e.step(&[Input::default(), Input::default(), Input::default()]);
+            e.step(&idle());
         }
         assert_eq!(e.tick(), 600, "{mode}");
+        assert_eq!(e.outcome(), Outcome::Running, "{mode}");
+        for style in STYLES {
+            let mut s = setup(mode);
+            s.unlocked_styles = Some(vec![style.into()]);
+            let mut e = Engine::start(&s).unwrap_or_else(|err| panic!("{mode} {style}: {err:?}"));
+            for _ in 0..600 {
+                e.step(&idle());
+            }
+            assert_eq!(e.tick(), 600, "{mode} {style}");
+            assert_eq!(e.outcome(), Outcome::Running, "{mode} {style}");
+        }
     }
     let mut e = Engine::start_party(&setup("time_limit"), 3).expect("a party of three");
     for _ in 0..300 {
-        e.step(&[Input::default(), Input::default(), Input::default()]);
+        e.step(&idle());
     }
     assert_eq!(e.tick(), 300);
+    assert_eq!(e.outcome(), Outcome::Running);
+}
+
+/// A trial run with `style` the only one unlocked and picked at the first offer (`None`: no style
+/// unlocked, none picked); `main` pressed three times, the third held for 200 ticks. Returns the
+/// events of every tick.
+fn three_presses_with(style: Option<&str>) -> Vec<DomainEvent> {
+    let mut s = setup("trial");
+    s.unlocked_styles = Some(style.iter().map(|s| (*s).into()).collect());
+    let mut e = Engine::start(&s).expect("a trial");
+    let me = PlayerIdx::new(0).unwrap();
+    // 550 points reach the first tree point on the next tick (the level rises by the rules' own
+    // path); the tick is spent idle.
+    e.script_expertise(me, 550).expect("points");
+    e.step(&[Input::default(); 3]);
+    if style.is_some() {
+        e.act(me, EquipAction::TreePick { option: 0 })
+            .expect("the style is picked at the first offer");
+    }
+    let mut events = Vec::new();
+    for t in 2..=401u32 {
+        // Presses at ticks 1, 60 and 120 (a step is at most 66 ticks, the window is 40); the
+        // third is held to the end.
+        let main = matches!(t, 2..=4 | 60..=62) || t >= 120;
+        e.step(&[
+            Input {
+                main,
+                ..Input::default()
+            },
+            Input::default(),
+            Input::default(),
+        ]);
+        events.extend(e.events().iter().cloned());
+    }
+    events
+}
+
+#[test]
+fn only_death_trance_names_a_hold_in_play() {
+    for style in [
+        Some("death_trance"),
+        Some("veliona"),
+        Some("contagion"),
+        None,
+    ] {
+        let events = three_presses_with(style);
+        let released = events
+            .iter()
+            .filter(|e| matches!(e, DomainEvent::HoldReleased { .. }))
+            .count();
+        let third = events
+            .iter()
+            .any(|e| matches!(e, DomainEvent::ComboStep { depth: 3, .. }));
+        assert!(third, "{style:?} plays a third step");
+        if style == Some("death_trance") {
+            assert!(released >= 1, "Death Trance releases its hold: {style:?}");
+        } else {
+            assert_eq!(released, 0, "{style:?} holds nothing");
+        }
+    }
+}
+
+/// Every object key and string value in `v`.
+fn words(v: &Value, out: &mut BTreeSet<String>) {
+    match v {
+        Value::Object(m) => {
+            for (k, v) in m {
+                out.insert(k.clone());
+                words(v, out);
+            }
+        }
+        Value::Array(a) => a.iter().for_each(|v| words(v, out)),
+        Value::String(s) => {
+            out.insert(s.clone());
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn the_scythe_names_no_unshipped_dormant_name() {
+    let mut named = BTreeSet::new();
+    words(&tree(), &mut named);
+    words(&expertise(), &mut named);
+    words(&bundled("statuses")["rows"][8], &mut named);
+    let mut checked = 0;
+    for name in DormantName::ALL.into_iter().filter(|n| !n.shipped()) {
+        // `kind.field` is named by its field; a bare tag is the kind or effect itself.
+        let word = name.tag().rsplit('.').next().unwrap();
+        assert!(!named.contains(word), "the Scythe names `{}`", name.tag());
+        checked += 1;
+    }
+    assert!(checked >= 10, "the unshipped names are checked: {checked}");
+}
+
+#[test]
+fn the_infection_row_has_no_reactions_and_the_text_keys_equal_the_shown_keys() {
+    assert!(Statuses::bundled().reactions().is_empty());
+    let want: BTreeSet<String> = TextTable::shown_keys(Pack::bundled()).into_iter().collect();
+    assert_eq!(want.len(), 264);
+    for locale in ["en", "ko"] {
+        let table = TextSet::bundled().table(locale).expect(locale);
+        let got: BTreeSet<String> = table.entries().keys().cloned().collect();
+        assert_eq!(
+            got.difference(&want).collect::<Vec<_>>(),
+            Vec::<&String>::new(),
+            "{locale}: keys nothing shows"
+        );
+        assert_eq!(
+            want.difference(&got).collect::<Vec<_>>(),
+            Vec::<&String>::new(),
+            "{locale}: shown keys without text"
+        );
+    }
+}
+
+#[test]
+fn the_chart_has_twenty_one_style_rows_across_seven_weapons() {
+    let chart = bundled("star_chart");
+    let rows = chart["styles"].as_array().unwrap();
+    assert_eq!(rows.len(), 7);
+    let styles: usize = rows
+        .iter()
+        .map(|r| r["styles"].as_array().unwrap().len())
+        .sum();
+    assert_eq!(styles, 21);
 }
