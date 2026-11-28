@@ -712,6 +712,27 @@ fn a_linger_step_must_reach_the_base_tree() {
 
 // ---- Views ----
 
+/// A level naming neither kind shows the views it showed before the kinds existed: a hammer path
+/// naming only a kind of the older list gives the same JSON whether or not the pack could name the
+/// new ones, and none of the new names appears in it.
+#[test]
+fn a_level_with_neither_kind_shows_the_views_of_before() {
+    let area = json!({ "type": "area_bonus", "ticks_pct": 10 });
+    let plain = views_along([vec![area.clone()], vec![], vec![], vec![]]);
+    assert_eq!(plain[0][0], area, "the older kind's view");
+    for later in &plain[1..] {
+        assert!(later.is_null(), "an empty level shows no kind: {later}");
+    }
+    let text = serde_json::to_string(&plain).unwrap();
+    for word in ["crescendo", "smash_linger"] {
+        assert!(!text.contains(word), "{word} in {text}");
+    }
+    // The same pack again, with the new kinds at the capstone alone: the levels before it
+    // read exactly the same.
+    let with_new = views_along([vec![area], vec![], vec![], vec![crescendo(0, 0, 9, 0)]]);
+    assert_eq!(plain[..3], with_new[..3]);
+}
+
 #[test]
 fn the_views_show_each_levels_own_naming() {
     let along = views_along([
