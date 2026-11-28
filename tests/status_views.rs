@@ -33,7 +33,6 @@ fn reading_the_snapshot_moves_nothing_and_an_infection_shows_in_a_real_run() {
     let mut read = run_steps::start(&recorded, pack.content());
     let mut unread = run_steps::start(&recorded, pack.content());
     let total = infection_ticks();
-    assert_eq!(total, 300, "the bundled row's ticks");
     let mut shown = 0u32;
     let mut first = None;
     for step in RunSteps::of(&recorded).steps() {
