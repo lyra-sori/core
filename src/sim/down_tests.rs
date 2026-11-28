@@ -184,6 +184,8 @@ mod staff_kinds_a_tests;
 #[path = "staff_kinds_b_tests.rs"]
 mod staff_kinds_b_tests;
 
+#[path = "aura_tests.rs"]
+mod aura_tests;
 #[path = "beat_tests.rs"]
 mod beat_tests;
 #[path = "marks_tests.rs"]

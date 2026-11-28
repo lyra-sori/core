@@ -119,6 +119,9 @@ pub(super) mod steps {
             entity::ControlTick::of(&c.world.tuning),
             c.events,
         );
+        if c.world.status_table.has_aura() {
+            crate::sim::aura::tick(c.s);
+        }
         if c.world.has_stagger {
             stun::stagger_tick(c.world, c.s, c.events);
         }
