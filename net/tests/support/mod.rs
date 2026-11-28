@@ -80,6 +80,43 @@ impl Script {
     pub fn ticks(&self) -> u32 {
         u32::try_from(self.eff.len()).expect("a short script")
     }
+
+    /// The tick of the first scripted equipment action of slot `who`, if the script holds one.
+    pub fn first_action(&self, who: usize) -> Option<usize> {
+        let _ = who;
+        todo!()
+    }
+
+    /// The first `ticks` rows of the script, with the same setup, party size and leaves.
+    pub fn prefix(&self, ticks: usize) -> Script {
+        let _ = ticks;
+        todo!()
+    }
+}
+
+/// How many ticks [`script_through_action`] plays while it looks for the first action.
+pub const ACTION_SEARCH_TICKS: u32 = 1500;
+
+/// A script for `n` players that ends `tail` ticks after the first action of slot `who`, so the
+/// tick of that action is derived from the content, not picked by hand. Panics when slot `who`
+/// holds no action in [`ACTION_SEARCH_TICKS`] ticks.
+pub fn script_through_action(n: u8, who: usize, delay: u32, tail: usize) -> Script {
+    let _ = (n, who, delay, tail);
+    todo!()
+}
+
+/// The first window of `len` ticks (starting at `from`, then every `len` ticks, ending by `last`)
+/// in which inverting `main` of slot `who` makes the straight run differ from the script's own at
+/// every tick from the window's end to the script's end. Panics when no window does.
+pub fn persistent_flip(
+    s: &Script,
+    who: usize,
+    from: u32,
+    len: u32,
+    last: u32,
+) -> std::ops::Range<u32> {
+    let _ = (s, who, from, len, last);
+    todo!()
 }
 
 /// Applies one tick the way a recorder does: the leaves stamped at `tick` (slot order), the
