@@ -1119,7 +1119,8 @@ fn the_repeat_element_is_dormant_and_located_at_its_entry() {
         .collect();
     assert_eq!(found.len(), 1);
     assert!(!found[0].shipped(), "flip this when its rule ships");
-    // An intended pin of the closed list: the reactions' seven names and the Starfall kinds' two follow it.
+    // An intended pin of the closed list: the reactions' seven names and the Starfall kinds'
+    // two follow it.
     assert_eq!(DormantName::ALL.len(), 43);
     assert_eq!(
         DormantName::ALL[DormantName::ALL.len() - 10].tag(),
