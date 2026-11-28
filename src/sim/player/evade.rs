@@ -190,6 +190,101 @@ pub(super) fn dash(stage: &World, p: &mut PlayerState) {
     });
 }
 
+/// The press that has just dashed starts the weapon's ride, if it names one: `ride_left` and
+/// `ride_total` are its length, and a new press while a ride runs starts it again. The dash's
+/// own charge is the only one spent; the ride costs nothing a tick. A weapon with no ride, and a
+/// button held after any other end, never rides: only a press comes here.
+pub(super) fn start_ride(stage: &World, s: &mut State, me: PlayerIdx) {
+    let Some(g) = stage.ride() else {
+        return;
+    };
+    // The style's length bonus, read now and kept for the ride; with `on_beat` only a press on
+    // the beat takes it.
+    let pct = match stage.ride_bonus_of(s, me) {
+        Some(b) if !b.on_beat || super::beat_on(stage, s, me) => b.max_ticks_pct,
+        _ => 0,
+    };
+    let ticks = ride_length(g.ticks, pct);
+    let c = &mut s.players[me].combat;
+    c.ride_left = ticks;
+    c.ride_total = ticks;
+}
+
+/// `ticks` lengthened by `pct` percent, rounded up so a bonus never vanishes on a short ride, held
+/// to `MAX_RIDE_TICKS`: the formula of `Ride::ticks_with` on the folded length.
+fn ride_length(ticks: u16, pct: u32) -> u16 {
+    let most = crate::limits::MAX_RIDE_TICKS;
+    let more = (u64::from(ticks) * u64::from(pct)).div_ceil(100);
+    u16::try_from((u64::from(ticks) + more).min(u64::from(most))).unwrap_or(most)
+}
+
+/// One tick of `me`'s ride, before the press and the combo read the tick: a tick off first; the
+/// ride ends when it reaches 0, or on the first tick the dash is over and `evade` reads as let go
+/// (a release inside the dash is not read, so a tap is the plain dash). A ride tick keeps the
+/// dash branch open, so a press of A or B takes the evade attack. One compare for a run with no
+/// ride.
+pub(super) fn ride_tick(s: &mut State, me: PlayerIdx, held: bool) {
+    let p = &mut s.players[me];
+    if p.combat.ride_left == 0 {
+        return;
+    }
+    p.combat.ride_left -= 1;
+    if p.combat.ride_left == 0 || (p.dash.is_none() && !held) {
+        stop_ride(s, me);
+        return;
+    }
+    p.combo.dash_strike_left = p.combo.dash_strike_left.max(1);
+}
+
+/// Ends `me`'s ride whatever the cause: the counter and its total are cleared.
+pub(in crate::sim) fn stop_ride(s: &mut State, me: PlayerIdx) {
+    stop_ride_of(&mut s.players[me]);
+}
+
+/// As `stop_ride`, for a player already borrowed.
+pub(in crate::sim) fn stop_ride_of(p: &mut PlayerState) {
+    p.combat.ride_left = 0;
+    p.combat.ride_total = 0;
+}
+
+/// Ends `me`'s ride for `cause` when the ride's `ends_on` lists it (a hit that costs hit points, a
+/// stun that reaches the player); an unlisted cause changes nothing. One compare with no ride.
+pub(in crate::sim) fn end_ride(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    cause: crate::weapon::RideEnd,
+) {
+    use crate::weapon::RideEnd;
+    if s.players[me].combat.ride_left == 0 {
+        return;
+    }
+    let Some(g) = stage.ride() else {
+        return;
+    };
+    let listed = match cause {
+        RideEnd::Stun => g.stun_ends,
+        RideEnd::Hit => g.hit_ends,
+    };
+    if listed {
+        stop_ride(s, me);
+    }
+}
+
+/// One tick of the ride after the dash: `distance × speed_pct / (ticks × 100)` along the facing,
+/// the dash's step at the ride's percent (integer, floor), held to the map.
+pub(super) fn ride_move(stage: &World, p: &mut PlayerState, speed_pct: u16) {
+    let evade = &stage.player.evade;
+    let step = i64::from(evade.distance.0) * i64::from(speed_pct) / (i64::from(evade.ticks) * 100);
+    let scale = i64::from(SCALE);
+    move_by(
+        stage,
+        p,
+        i64::from(p.facing.x) * step / scale,
+        i64::from(p.facing.y) * step / scale,
+    );
+}
+
 /// `me`'s near miss was a perfect evade. Cold, as `gauge_filled`.
 #[cold]
 #[inline(never)]

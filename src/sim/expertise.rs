@@ -481,6 +481,8 @@ pub(super) fn tree_pick(
                 player.combat.beat_anchor = tick;
                 player.combat.accent_count = 0;
             }
+            // A ride started under the old style ends.
+            super::player::stop_ride_of(player);
             // The stored steps were the old style's.
             if stage.has_stored {
                 super::player::stored_clear(player);

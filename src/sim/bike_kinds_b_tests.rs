@@ -263,7 +263,7 @@ fn ride_probe(world: &crate::sim::world::World, state: &State) -> (bool, bool) {
 }
 
 /// AA, a B, AAAAA, a hit taken, a dash and an idle stretch, with the case's player trouble in
-/// the middle; `ride_left` and `dragged` stay empty on every tick (no rule writes them).
+/// the middle; ``dragged` stays empty on every tick (no rule writes it), `ride_left` too for a tap.
 fn play(setup: &Setup, case: Case, probe: Probe) -> Played {
     let mut r = rig_party(setup, 1, 2);
     places(&mut r, 3);

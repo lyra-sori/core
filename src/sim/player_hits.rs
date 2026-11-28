@@ -58,6 +58,10 @@ pub(super) fn hurt_player(
     // carry's timer with them; only the tempo's own armour (full stacks in a hold) shelters them
     // (ADR-SIM-9).
     player::tempo_hit(stage, s, me, events);
+    // A hit that costs hit points ends a ride that lists `hit`.
+    if before_hp > s.players[me].hp {
+        player::end_ride(stage, s, me, crate::weapon::RideEnd::Hit);
+    }
     let p = &mut s.players[me];
     if before_hp > 0 && p.hp == 0 && !p.out && party_len > 1 {
         p.down_ticks = 0;
