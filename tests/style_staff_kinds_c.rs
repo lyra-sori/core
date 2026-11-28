@@ -508,6 +508,33 @@ fn a_step_is_listed_once() {
         &at,
         "the step is already listed",
     );
+    // A path and a group holding it: both groups are over the 4-member cap alone (5 and 6
+    // members), so the cap is refused at `steps` too; the duplicate is its own issue at the
+    // later entry, whichever comes first.
+    let at0 = format!("{K0}[0].steps");
+    refused(
+        &alone(vec![linger_at(json!([AAAAB, "smashes"]))]),
+        &at,
+        "the step is already listed",
+    );
+    refused(
+        &alone(vec![linger_at(json!(["smashes", AAAAB]))]),
+        &at,
+        "the step is already listed",
+    );
+    let issues = issues_of(&alone(vec![linger_at(json!([AAAAB, "smashes"]))]), 2);
+    assert!(
+        issues
+            .iter()
+            .any(|(p, m)| p == &at0 && m.starts_with("at most 4 steps in all")),
+        "{issues:?}"
+    );
+    // Without the group the same list has no duplicate issue: the arm alone makes it.
+    let issues = issues_of(&alone(vec![linger_at(json!([AAAAB, AAAAAB]))]), 2);
+    assert!(
+        issues.iter().all(|(p, _)| p != &at0),
+        "no cap issue: {issues:?}"
+    );
 }
 
 #[test]
