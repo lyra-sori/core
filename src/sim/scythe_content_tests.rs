@@ -515,3 +515,118 @@ fn the_form_carries_its_own_rally_and_no_rally_outside_it() {
         "none outside"
     );
 }
+
+fn veliona_take(taken: usize, window_on: bool, smash: bool, d: i32) -> Rig {
+    let mut r = rig(&bundled("veliona"), 1);
+    r.at = vec![d];
+    places(&mut r, taken);
+    let c = &mut st(&mut r.e).players[ME];
+    c.combat.counter_window = if window_on { 30 } else { 0 };
+    c.combo.dash_strike_left = 1_000;
+    r.tick(press(smash));
+    r.idle(120);
+    r
+}
+
+fn counter_kill(taken: usize) -> Rig {
+    let mut r = harvest_tests::arena(&bundled("veliona"), 1, &[1], 1);
+    places(&mut r, taken);
+    let c = &mut st(&mut r.e).players[ME];
+    c.combat.counter_window = 30;
+    c.combo.dash_strike_left = 1_000;
+    r.tick_keep(&[0], press(false));
+    for _ in 0..60 {
+        r.tick_keep(&[0], Input::default());
+    }
+    r
+}
+
+/// Whether a dash-branch press `k` ticks after the evade opened the window (`window` ticks, counting
+/// down each tick) takes the counter.
+fn takes_after(taken: usize, window: u16, k: u32) -> bool {
+    let mut r = rig(&bundled("veliona"), 1);
+    places(&mut r, taken);
+    let c = &mut st(&mut r.e).players[ME];
+    c.combat.counter_window = window;
+    c.combo.dash_strike_left = 1_000;
+    r.idle(k);
+    r.tick_keep(&[0], press(false));
+    r.log
+        .iter()
+        .any(|(_, e)| matches!(e, DomainEvent::CounterBonusTaken { .. }))
+}
+
+fn window_of(level: &str) -> u16 {
+    let kinds = if level == "kinds" {
+        style("veliona")["kinds"].clone()
+    } else {
+        style("veliona")[level][0]["kinds"].clone()
+    };
+    let k = kinds
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["type"] == "counter_bonus")
+        .unwrap()
+        .clone();
+    u16::try_from(k["window_ticks"].as_u64().unwrap()).unwrap()
+}
+
+#[test]
+fn the_counter_window_is_thirty_ticks_and_thirty_four_after_the_first_upgrade() {
+    assert_eq!((window_of("kinds"), window_of("upgrade_1")), (30, 34));
+    assert!(takes_after(0, 30, 29), "29 ticks after");
+    assert!(!takes_after(0, 30, 31), "31 ticks after");
+    assert!(takes_after(1, 34, 33), "33 with the first upgrade");
+    assert!(!takes_after(1, 34, 35), "35 with the first upgrade");
+}
+
+#[test]
+fn the_counter_deals_double_and_stuns_forty_five_ticks_and_the_state_adds_twenty_percent() {
+    let with = veliona_take(0, true, true, 40);
+    let without = veliona_take(0, false, true, 40);
+    // +100 percent from the counter and +20 from the state it starts, on the same swing.
+    assert_eq!(with.dealt, without.dealt * 220 / 100);
+    let tick_of =
+        |r: &Rig, f: fn(&DomainEvent) -> bool| r.log.iter().find(|(_, e)| f(e)).map(|(t, _)| *t);
+    let hit = tick_of(&with, |e| matches!(e, DomainEvent::Hit { .. })).expect("the hit");
+    let ended = tick_of(&with, |e| matches!(e, DomainEvent::StunEnded { .. })).expect("the stun");
+    assert_eq!(ended - hit, 45);
+    assert!(tick_of(&without, |e| matches!(e, DomainEvent::StunEnded { .. })).is_none());
+    // The state alone (no counter) adds the 20 percent to a smash.
+    let mut r = rig(&bundled("veliona"), 1);
+    r.at = vec![40];
+    st(&mut r.e).players[ME].combat.giant_trigger = 300;
+    r.tick(press(true));
+    r.idle(120);
+    assert_eq!(r.dealt, without.dealt * 120 / 100);
+}
+
+#[test]
+fn only_the_second_upgrade_makes_a_counter_kill_raise_a_soul() {
+    assert!(heal_amounts(&counter_kill(1)).is_empty());
+    assert_eq!(
+        heal_amounts(&counter_kill(2)),
+        [15],
+        "150 percent of 1 percent of 1,000"
+    );
+}
+
+#[test]
+fn only_the_capstone_refunds_the_evade_and_runs_the_state_four_eighty() {
+    let recovering = |taken: usize| {
+        let mut r = harvest_tests::arena(&bundled("veliona"), 1, &[10_000_000], 1);
+        places(&mut r, taken);
+        let c = &mut st(&mut r.e).players[ME];
+        c.evade_recovering = vec![400];
+        c.combat.counter_window = 30;
+        c.combo.dash_strike_left = 1_000;
+        r.tick_keep(&[0], press(false));
+        for _ in 0..40 {
+            r.tick_keep(&[0], Input::default());
+        }
+        (st(&mut r.e).players[ME].evade_recovering.len(), started(&r))
+    };
+    assert_eq!(recovering(2), (1, vec![300]));
+    assert_eq!(recovering(3), (0, vec![480]));
+}
