@@ -613,6 +613,7 @@ fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
                 | "gauge.per_song"
                 | "beat.song_ticks"
                 | "beat.song_below"
+                | "aura_cooldown_pct"
         );
         assert_eq!(
             a.shipped(),

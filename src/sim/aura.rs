@@ -1,0 +1,186 @@
+//! The enemy aura (ADR-SIM-5 point 2, ADR-SIM-9 points 3 and 5): a friendly hit of a listed
+//! element lays, refreshes or replaces the one aura slot of the foe it hits, at most once per
+//! attacker, per source class and per cooldown. The state is the foe's content slot and its
+//! `aura_cooldown` cells (`state/status.rs`); the row is `StatusTable::aura`. A run whose table has
+//! no aura row never gets here: one bool test a hit and one a tick.
+
+use super::Shot;
+use super::entity::Who;
+use super::state::{ContentStatus, PlayerIdx, State, StatusStore};
+use super::world::World;
+use super::world::status_table::{BOSS, ELITE, REGULAR};
+use crate::event::DomainEvent;
+use crate::expertise::AuraClass;
+use crate::rune::RuneKind;
+
+/// What a lay did to the foe's aura slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Laid {
+    Pushed,
+    Refreshed,
+    /// The held aura had another element (`held` is its variant code).
+    Replaced {
+        held: u8,
+    },
+    /// The six content places were full: nothing was laid and no cooldown set.
+    Dropped,
+}
+
+/// The store a foe's aura lives in: an enemy's, or the boss's for the boss and its parts.
+fn store_of(s: &mut State, holder: Who) -> Option<&mut StatusStore> {
+    match holder {
+        Who::Enemy(i) => Some(&mut s.enemies[i].statuses),
+        Who::Boss | Who::BossPart(_) => s.boss.as_mut().map(|b| &mut b.statuses),
+        Who::Player(_) | Who::Companion(_) => None,
+    }
+}
+
+/// The class of a hit, none for one that never lays (an orb, a zone, a skill).
+fn class_of(s: &State, me: PlayerIdx, b: &Shot) -> Option<AuraClass> {
+    // An on-hit rune's own attack; a damage-over-time rune's hit (the reap burst) is none.
+    if b.rune.is_some_and(|r| r.kind() == RuneKind::OnHit) {
+        return Some(AuraClass::Rune);
+    }
+    if !b.combo {
+        return None;
+    }
+    if super::player::last_press_smash(&s.players[me].combo) {
+        Some(AuraClass::Smashes)
+    } else {
+        Some(AuraClass::Normals)
+    }
+}
+
+/// A friendly hit `b` of player `me` that dealt `dealt` on `target`: lays, refreshes or replaces
+/// the aura of the foe it hit, unless a check fails (a plain hit, fail closed) or the owner's
+/// cooldown for the hit's class is running. Returns what it did to the slot.
+pub(super) fn hit(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    b: &Shot,
+    target: Who,
+    dealt: u32,
+    events: &mut Vec<DomainEvent>,
+) -> Option<Laid> {
+    let rt = *stage.status_table.aura()?;
+    if !b.friendly || b.dot || b.chain {
+        return None;
+    }
+    // A companion's shot lays none: the owner is a present player.
+    let owner = s.players.of_id(b.owner)?;
+    let (holder, kind, standing) = match target {
+        Who::Enemy(i) => (
+            target,
+            if s.enemies[i].elite.is_some() {
+                ELITE
+            } else {
+                REGULAR
+            },
+            s.is_alive(target),
+        ),
+        // A boss part's hit lands on the boss, which must stand.
+        Who::Boss | Who::BossPart(_) => (
+            Who::Boss,
+            BOSS,
+            s.boss.as_ref().is_some_and(|boss| boss.hp > 0),
+        ),
+        Who::Player(_) | Who::Companion(_) => return None,
+    };
+    if !standing || !super::kills::damageable(s, target) || rt.targets & kind == 0 {
+        return None;
+    }
+    let element = b.damage_type.filter(|e| rt.lays(*e))?;
+    let class = class_of(s, me, b)?;
+    let base = match class {
+        AuraClass::Normals => rt.normals,
+        AuraClass::Smashes => rt.smashes,
+        AuraClass::Area => rt.area,
+        // The firing rune's own cooldown, not shortened by Rune Haste, held to a cell's 255.
+        AuraClass::Rune => {
+            let entry = s.runes.on_hit(b.rune?)?;
+            u8::try_from(entry.cooldown_ticks).unwrap_or(u8::MAX)
+        }
+    };
+    // The owner's style may scale this class's cooldown: scaled before the clamp, truncated.
+    let cell = match stage
+        .reaction_of(s, owner)
+        .and_then(|g| g.aura_cooldown_pct[class.index()])
+    {
+        Some(pct) => {
+            u8::try_from((u64::from(base) * u64::from(pct) / 100).clamp(1, 255)).unwrap_or(u8::MAX)
+        }
+        None => base.max(1),
+    };
+    let id = stage.status_table.get(rt.row)?.id.clone();
+    let variant = u8::try_from(element.index()).ok()?;
+    let target_id = s.id_of(holder);
+    let owner_id = s.players.id(owner);
+    let store = store_of(s, holder)?;
+    if store.aura_cooldown[owner.get()][class.index()] != 0 {
+        return None;
+    }
+    let laid = match store.content.iter_mut().find(|c| c.row == rt.row) {
+        Some(c) => {
+            let held = c.variant;
+            c.stacks = 1;
+            c.variant = variant;
+            c.ticks_left = rt.ticks;
+            c.total = rt.ticks;
+            c.source = b.owner;
+            c.power = dealt;
+            if held == variant {
+                Laid::Refreshed
+            } else {
+                Laid::Replaced { held }
+            }
+        }
+        None => {
+            let fresh = ContentStatus {
+                row: rt.row,
+                stacks: 1,
+                variant,
+                source: b.owner,
+                ticks_left: rt.ticks,
+                total: rt.ticks,
+                value_pct: 0,
+                next_pulse: 0,
+                power: dealt,
+            };
+            if store.content.try_push(fresh) {
+                Laid::Pushed
+            } else {
+                Laid::Dropped
+            }
+        }
+    };
+    if laid == Laid::Dropped {
+        // Counted in the run's one shared drop counter, as a row that finds no place is.
+        s.status_drops = s.status_drops.saturating_add(1);
+        return Some(laid);
+    }
+    store.aura_cooldown[owner.get()][class.index()] = cell;
+    events.push(DomainEvent::StatusApplied {
+        target: target_id,
+        status: id,
+        stacks: 1,
+        duration_ticks: rt.ticks,
+        source: Some(owner_id),
+    });
+    Some(laid)
+}
+
+/// Every cooldown cell of every enemy and the boss loses a tick, down to ready (0).
+pub(super) fn tick(s: &mut State) {
+    let count = |store: &mut StatusStore| {
+        for cell in store.aura_cooldown.iter_mut().flatten() {
+            *cell = cell.saturating_sub(1);
+        }
+    };
+    for e in &mut s.enemies {
+        count(&mut e.statuses);
+    }
+    if let Some(boss) = s.boss.as_mut() {
+        count(&mut boss.statuses);
+    }
+}
