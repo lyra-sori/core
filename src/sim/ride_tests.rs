@@ -204,6 +204,17 @@ fn a_new_press_restarts_the_ride_only_with_a_charge() {
     );
 }
 
+/// A button still held after the ride ended is no new press: for 8 more ticks the ride stays at
+/// `(0, 0)` and the player does not move.
+fn stays_ended(r: &mut Rig, what: &str) {
+    let at = pos(r);
+    for k in 0..8 {
+        r.tick(held());
+        assert_eq!(left(r), (0, 0), "{what}: tick {k} after the end");
+        assert_eq!(pos(r), at, "{what}: tick {k} after the end");
+    }
+}
+
 /// A press of A or B in the dash branch ends the ride that tick, and the step is the evade's.
 #[test]
 fn a_press_of_a_or_b_takes_the_dash_branch_and_ends_the_ride() {
@@ -220,6 +231,7 @@ fn a_press_of_a_or_b_takes_the_dash_branch_and_ends_the_ride() {
         });
         assert_eq!(left(&mut r), (0, 0), "smash {smash}");
         assert!(st(&mut r.e).players[ME].combo.dash, "smash {smash}");
+        stays_ended(&mut r, &format!("smash {smash}"));
     }
 }
 
@@ -327,6 +339,9 @@ fn a_hit_ends_only_a_ride_that_lists_it() {
         );
         let want = if ends_the_ride { (0, 0) } else { (161, 180) };
         assert_eq!(left(&mut r), want, "{ends}");
+        if ends_the_ride {
+            stays_ended(&mut r, &ends.to_string());
+        }
     }
     // A hit a shield takes whole costs no hit points: even a `hit` ride keeps going.
     let mut r = ride_rig(json!(["hit"]), 1);
