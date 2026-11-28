@@ -51,7 +51,7 @@ fn every_generated_case_keeps_its_promise() {
 }
 
 #[test]
-fn the_style_table_names_each_blessed_scissors_case_once() {
+fn the_style_table_names_each_blessed_style_case_once() {
     let mut names: Vec<&str> = STYLE_CASES.iter().map(|r| r.name).collect();
     names.sort();
     names.dedup();
