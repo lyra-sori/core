@@ -42,14 +42,15 @@ pub(crate) use grants::{
     AccentGrant, AreaGrant, BeatGrant, BreakerGrant, BurstGrant, CounterGrant, CullGrant,
     DownGrant, DragGrant, ElementCycleGrant, ElementOfGrant, EncoreGrant, MarkGrant, OrbBreakGrant,
     RallyGrant, ReactionGrant, RideBonusGrant, RideGrant, SegmentGrant, SongsGrant, SpiritGrant,
-    StatusGrant, StatusTuneGrant, StoredGrant, TempoGrant, TriggerGrant,
+    StarfallGrant, StatusGrant, StatusTuneGrant, StoredGrant, TempoGrant, TriggerGrant,
 };
 #[cfg(test)]
 pub(super) use grants::{
-    FullBurstGrant, ReactionForceGrant, RideRamGrant, accent_fold, area_fold, beat_fold, clamped,
-    counter_fold, cull_fold, down_fold, drag_fold, element_cycle_fold, element_of_fold,
-    encore_fold, gauge_fold, mark_fold, reaction_fold, ride_bonus_fold, ride_fold, segment_fold,
-    songs_fold, spirit_fold, status_fold, stored_fold, tempo_fold, trigger_fold,
+    CrescendoGrant, FullBurstGrant, LingerGrant, ReactionForceGrant, RideRamGrant, accent_fold,
+    area_fold, beat_fold, clamped, counter_fold, cull_fold, down_fold, drag_fold,
+    element_cycle_fold, element_of_fold, encore_fold, gauge_fold, mark_fold, reaction_fold,
+    ride_bonus_fold, ride_fold, segment_fold, songs_fold, spirit_fold, starfall_fold, status_fold,
+    stored_fold, tempo_fold, trigger_fold,
 };
 pub(crate) use tuning::Tuning;
 
@@ -301,6 +302,14 @@ pub(crate) struct World {
     /// The reaction grant each of those copies has (the reaction kinds along the path, folded), at
     /// the same index; empty when no style names one. Read by no rule yet.
     grant_reactions: Vec<Option<ReactionGrant>>,
+    /// The Starfall grant each of those copies has (the `crescendo` and `smash_linger` kinds
+    /// along the path, folded), at the same index; empty when no style names one. Read by no rule
+    /// yet.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    grant_starfalls: Vec<Option<StarfallGrant>>,
+    /// Some style folds to a Starfall grant: one bool test before the lookup.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    pub has_starfall: bool,
     /// Some style folds to a reaction grant: one bool test before the lookup.
     pub has_reactions: bool,
     /// Some style folds to an element grant: one bool test before the lookup.
@@ -599,6 +608,20 @@ impl World {
             return None;
         }
         self.grant_reactions.get(self.grant_slot(s, me)?)?.as_ref()
+    }
+
+    /// The Starfall grant player `me`'s style gives; none after one bool test for a run that names
+    /// none.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    pub(crate) fn starfall_of(
+        &self,
+        s: &super::state::State,
+        me: PlayerIdx,
+    ) -> Option<&StarfallGrant> {
+        if !self.has_starfall {
+            return None;
+        }
+        self.grant_starfalls.get(self.grant_slot(s, me)?)?.as_ref()
     }
 
     /// The drag player `me`'s style gives; none after one bool test for a run that names none.

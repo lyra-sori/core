@@ -15672,6 +15672,94 @@
             "damage"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The Staff's crescendo: each A press before the B makes the smash's burst wider, its\nelement's aura longer, its stagger bigger and its hit stop heavier. The presses are counted\nfrom the combo path (held to `MAX_COUNTED_PRESSES`) and every number is per press. At\nleast one of the four is named. May be named at every level of a path (a level only\nonce); a later naming replaces the earlier wholesale. Dormant until its rule ships.\n`sim_version` 2 only.",
+          "properties": {
+            "aura_pct": {
+              "description": "Percent more aura time per press: 0 to `MAX_PCT`.",
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "burst_pct": {
+              "description": "Percent wider the burst grows per press: 0 to `MAX_RANGE_PCT`.",
+              "format": "uint32",
+              "maximum": 100,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "hit_stop_ticks": {
+              "description": "Ticks of hit stop per press: 0 to `MAX_HIT_STOP_TICKS`. Presentation only: no simulation\noutcome reads it, the view surfaces it for the frontend.",
+              "format": "uint32",
+              "maximum": 30,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "stagger_pct": {
+              "description": "Percent more stagger per press: 0 to `MAX_PCT`.",
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "crescendo",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The listed smash steps leave a lingering area on the ground (the stars a smash leaves):\nat most `MAX_LINGERS_PER_OWNER` steps in all, a group counted by its members. May be named\nat every level of a path (a level only once); a later naming replaces the earlier\nwholesale. Dormant until its rule ships. `sim_version` 2 only.",
+          "properties": {
+            "damage_pct": {
+              "description": "Percent of the swing's damage one pulse deals: 1 to `MAX_PCT`.",
+              "format": "uint32",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "rate_ticks": {
+              "description": "Ticks between pulses: 1 to `ticks`.",
+              "format": "uint32",
+              "maximum": 1800,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "steps": {
+              "description": "The smash steps that leave an area: at most `MAX_LINGERS_PER_OWNER` steps in all, a group\ncounted by its members; each a smash step, none listed twice.",
+              "items": {
+                "$ref": "#/$defs/StepRef"
+              },
+              "type": "array"
+            },
+            "ticks": {
+              "description": "How many ticks an area lasts: 1 to `MAX_LINGER_TICKS`.",
+              "format": "uint32",
+              "maximum": 1800,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "smash_linger",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "steps",
+            "ticks",
+            "rate_ticks",
+            "damage_pct"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -16682,6 +16770,79 @@
           "required": [
             "type",
             "damage"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The Staff's crescendo: the per-press numbers (a field of 0 prints nothing).",
+          "properties": {
+            "aura_pct": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "burst_pct": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "hit_stop_ticks": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "stagger_pct": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "crescendo",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The listed smash steps leave a lingering area.",
+          "properties": {
+            "damage_pct": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "rate_ticks": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "steps": {
+              "items": {
+                "$ref": "#/$defs/StepRef"
+              },
+              "type": "array"
+            },
+            "ticks": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "smash_linger",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "steps",
+            "ticks",
+            "rate_ticks",
+            "damage_pct"
           ],
           "type": "object"
         },

@@ -128,10 +128,10 @@ fn the_drag_slots_cover_every_form_and_effect() {
     );
 }
 
-/// 39 kinds, the newest five the reactions' (the order is the declaration's).
+/// 41 kinds, the newest two the Staff's Starfall kinds (the order is the declaration's).
 #[test]
-fn there_are_thirty_nine_kinds_and_the_newest_are_element_of_and_the_reactions() {
-    assert_eq!(StyleKindName::ALL.len(), 39);
+fn there_are_forty_one_kinds_and_the_newest_are_the_reactions_and_the_starfall_kinds() {
+    assert_eq!(StyleKindName::ALL.len(), 41);
     let tail: Vec<&str> = StyleKindName::ALL[25..].iter().map(|n| n.tag()).collect();
     assert_eq!(
         tail,
@@ -149,7 +149,9 @@ fn there_are_thirty_nine_kinds_and_the_newest_are_element_of_and_the_reactions()
             "reaction_pct",
             "aura_cooldown_pct",
             "reaction_stagger_pct",
-            "reaction_poise"
+            "reaction_poise",
+            "crescendo",
+            "smash_linger"
         ]
     );
     assert_eq!(StyleKindName::ALL[24].tag(), "status_tune");

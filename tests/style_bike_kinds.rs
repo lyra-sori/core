@@ -584,7 +584,7 @@ fn the_segment_burst_has_shipped_and_the_ram_fill_has_not() {
         assert_eq!(found[0].shipped(), shipped, "{tag}");
     }
     // An intended pin of the closed list: the Staff's reactions add names after the Bike's.
-    assert_eq!(DormantName::ALL.len(), 41, "the count of the closed list");
+    assert_eq!(DormantName::ALL.len(), 43, "the count of the closed list");
 }
 
 #[test]

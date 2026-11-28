@@ -183,6 +183,8 @@ mod ride_tests;
 mod staff_kinds_a_tests;
 #[path = "staff_kinds_b_tests.rs"]
 mod staff_kinds_b_tests;
+#[path = "staff_kinds_c_tests.rs"]
+mod staff_kinds_c_tests;
 
 #[path = "aura_tests.rs"]
 mod aura_tests;
