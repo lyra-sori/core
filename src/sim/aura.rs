@@ -152,4 +152,17 @@ pub(super) fn hit(
     Some(laid)
 }
 
-pub(super) fn tick(_s: &mut State) {}
+/// Every cooldown cell of every enemy and the boss loses a tick, down to ready (0).
+pub(super) fn tick(s: &mut State) {
+    let count = |store: &mut StatusStore| {
+        for cell in store.aura_cooldown.iter_mut().flatten() {
+            *cell = cell.saturating_sub(1);
+        }
+    };
+    for e in &mut s.enemies {
+        count(&mut e.statuses);
+    }
+    if let Some(boss) = s.boss.as_mut() {
+        count(&mut boss.statuses);
+    }
+}
