@@ -1422,7 +1422,7 @@ fn a_fight_on_the_live_table_marks_bursts_and_dooms_where_the_other_two_play_ali
 
 #[test]
 fn a_run_holding_marks_a_spread_and_a_doom_entry_survives_a_savepoint() {
-    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 21);
     let setup = setup(marks_style());
     let mut a = rig(&setup, 3);
     with_run(&mut a);

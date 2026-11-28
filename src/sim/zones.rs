@@ -28,12 +28,12 @@ use crate::event::DomainEvent;
 use crate::fixed::{Fx, Point};
 use crate::id::EntityId;
 use crate::limits::{MAX_LINGER_TARGETS, MAX_LINGERS_ALIVE, MAX_LINGERS_PER_OWNER};
-use crate::sim::state::{Dir, Linger, LingerAnchor, PlayerIdx, State, ZoneState};
+use crate::sim::state::{Dir, Linger, LingerAnchor, PlayerIdx, State, StatusKind, ZoneState};
 
 use super::damage::{Landing, land};
-use super::entity::Who;
+use super::entity::{Who, status_pct};
 use super::scratch::Scratch;
-use super::{MAX_ZONES_ALIVE, World, count};
+use super::{MAX_ZONES_ALIVE, World, attacks, count, levels};
 
 /// Opens the lingering area that the active phase run `i` has just begun names (ADR-SIM-9 points
 /// 3 and 4). Every number is the node's, the phase's or the run's, resolved here and kept: the
@@ -126,13 +126,103 @@ pub(super) fn open_linger(world: &World, s: &mut State, i: usize) {
     }
 }
 
+/// Opens the ram of `me`'s ride, on the tick the dash's last step has run with the ride still on:
+/// a circle of the ride's `radius_px` that follows the rider (`LingerAnchor::Ride`), pulsing every
+/// `rate_ticks` for `damage_pct` of the weapon's A-step damage (raised by the style's `ram_pct`),
+/// with no pull, no orb cut and no proc. Its length is the ride's remaining ticks and it keeps
+/// them in step with the ride (`deal_lingers`), with `ticks` at least its `rate_ticks`. It counts inside `MAX_LINGERS_ALIVE`,
+/// `MAX_LINGERS_PER_OWNER` and the zone cap; one a cap refuses is dropped, and the ride goes on
+/// without it. Nothing opens for a ride no weapon names or an A step that deals nothing.
+pub(super) fn open_ride_ram(world: &World, s: &mut State, me: PlayerIdx) {
+    let (Some(g), Ok(owner)) = (world.ride(), u8::try_from(me.get())) else {
+        return;
+    };
+    let left = s.players[me].combat.ride_left;
+    let held = s.lingers.iter().filter(|l| l.owner == owner).count();
+    if left == 0
+        || s.lingers.len() >= MAX_LINGERS_ALIVE
+        || held >= MAX_LINGERS_PER_OWNER
+        || count(&s.zones) + count(&s.lingers) >= MAX_ZONES_ALIVE
+    {
+        return;
+    }
+    let Some((damage, damage_type)) = ride_ram_damage(world, s, me) else {
+        return;
+    };
+    // The style's ram bonus, read as the ram opens and kept in the entry.
+    let pct = world.ride_bonus_of(s, me).map_or(0, |b| b.ram_pct);
+    let damage_pct = world
+        .weapon()
+        .and_then(|w| w.ride.as_ref())
+        .map_or(g.ram.damage_pct, |r| r.ram.damage_with(pct))
+        .clamp(1, crate::limits::MAX_PCT);
+    let narrow = |v: u32| u16::try_from(v).unwrap_or(u16::MAX);
+    s.lingers.push(Linger {
+        owner,
+        anchor: LingerAnchor::Ride,
+        ticks_left: left,
+        // At least one pulse's rate, as a decoded area must hold: a ride that has fewer ticks
+        // left than the ram's rate keeps `ticks_left` at the ride's, below `ticks`.
+        ticks: left.max(g.ram.rate_ticks),
+        next_pulse: g.ram.rate_ticks,
+        rate_ticks: g.ram.rate_ticks,
+        damage,
+        damage_pct: narrow(damage_pct),
+        shape: crate::attack::ZoneShape::Circle {
+            radius: Fx::px(i32::from(g.ram.radius_px)),
+        },
+        pull: Fx(0),
+        cuts_orbs: false,
+        proc_pct: None,
+        damage_type,
+    });
+}
+
+/// The damage `me`'s weapon's A step deals per hit, and its damage type, as a run of it would fix
+/// them as it starts: the first active phase's own damage or the attack's base, at 100 percent,
+/// raised by the atk-up and by the type bonus held for the phase's type. None when the weapon has
+/// no A step, the step no phase, or the damage is 0.
+fn ride_ram_damage(
+    world: &World,
+    s: &State,
+    me: PlayerIdx,
+) -> Option<(u32, Option<crate::attack::DamageType>)> {
+    let step = world.weapon_of(s, me)?.combo.get(false)?;
+    let index = world.attack_index(&step.attack, None);
+    let phases = &world.attacks[usize::from(index.0)].phases;
+    let phase = phases
+        .iter()
+        .find(|p| p.kind == crate::attack::PhaseKind::Active)
+        .or(phases.first())?;
+    let owner = Who::Player(me);
+    let atk_up = status_pct(s.statuses(owner), StatusKind::AtkUp)
+        .saturating_add(super::player::attack_pct(world, s, owner, me));
+    let held = &s.players[me].type_bonus_pct;
+    let types = held
+        .iter()
+        .any(|pct| *pct > 0)
+        .then(|| attacks::capped_type_bonus(&s.match_ups, held));
+    let damage = attacks::swing_damage(
+        phase,
+        levels::attack(s, me, world.player.atk),
+        100,
+        atk_up,
+        types.as_ref(),
+        world.tuning.defence_k,
+    );
+    (damage > 0).then_some((damage, phase.damage_type))
+}
+
 /// Every lingering area goes on by a tick, after the repeats and before the hit boxes land: its
 /// owner is checked (an entry is dropped, with no pulse, when the owner is absent or out, and a
 /// `player` entry also when the owner is downed; a `place` entry keeps pulsing for a downed
 /// owner, as a queued repeat does), `ticks_left` and `next_pulse` run down, the area pulses when
 /// `next_pulse` reaches 0 and is gone after that tick's pulse when `ticks_left` does. So an area
 /// of 60 ticks at a rate of 15 pulses on the 15th, 30th, 45th and 60th tick of its life, the
-/// opening tick counted. Called only when an area stands.
+/// opening tick counted. A ride-anchored area (a ram) does not count down on its own: it is dropped,
+/// with no pulse, when its owner's `ride_left` is 0, and else its `ticks_left` is set to
+/// `ride_left`; after a pulse it adds `per_ram_hit` to the owner's gauge for the foes it damaged
+/// (`player::ram_fill`). Called only when an area stands.
 pub(super) fn deal_lingers(stage: &World, s: &mut State, events: &mut Vec<DomainEvent>) {
     // The list is copied out (16 x 60 bytes) so that a pulse can change the rest of the state.
     let mut queue = s.lingers;
@@ -145,11 +235,23 @@ pub(super) fn deal_lingers(stage: &World, s: &mut State, events: &mut Vec<Domain
         if l.anchor == LingerAnchor::Player && s.players[me].is_downed() {
             return false;
         }
-        l.ticks_left = l.ticks_left.saturating_sub(1);
+        if l.anchor == LingerAnchor::Ride {
+            // A ram stands only while its owner's ride runs, and its ticks are the ride's.
+            let left = s.players[me].combat.ride_left;
+            if left == 0 {
+                return false;
+            }
+            l.ticks_left = left;
+        } else {
+            l.ticks_left = l.ticks_left.saturating_sub(1);
+        }
         l.next_pulse = l.next_pulse.saturating_sub(1);
         if l.next_pulse == 0 {
             l.next_pulse = l.rate_ticks;
-            pulse(stage, s, me, l, events);
+            let foes = pulse(stage, s, me, l, events);
+            if l.anchor == LingerAnchor::Ride {
+                super::player::ram_fill(stage, s, me, foes, events);
+            }
         }
         l.ticks_left > 0
     });
@@ -194,14 +296,21 @@ impl Targets {
 /// found first, the lowest IDs up to `MAX_LINGER_TARGETS`, and each in ID order takes
 /// `max(1, damage * damage_pct / 100)` through the vulnerability, the match-up of the entry's type
 /// and the defence, then `damage::land` (so the party damage percent, the kill credit and the
-/// aggro are any hit's). A pulse gives no combo credit: no gauge, tempo, rally, spirit, crit,
+/// aggro are any hit's). A pulse gives no combo credit: no gauge (a ram's fill is `deal_lingers`'s,
+/// from the count this returns), tempo, rally, spirit, crit,
 /// echo, flinch or stagger. A target left standing is pulled `pull` px toward the centre when it
 /// is a regular enemy (an elite, a part and the boss resist), then fires the owner's ready runes
-/// when the area has a `proc_pct`.
-fn pulse(stage: &World, s: &mut State, me: PlayerIdx, l: &Linger, events: &mut Vec<DomainEvent>) {
+/// when the area has a `proc_pct`. Returns how many foes it damaged.
+fn pulse(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    l: &Linger,
+    events: &mut Vec<DomainEvent>,
+) -> u32 {
     let (centre, facing) = match l.anchor {
         LingerAnchor::Place { at, facing } => (at, facing),
-        LingerAnchor::Player => (s.at(Who::Player(me)), Dir::UP),
+        LingerAnchor::Player | LingerAnchor::Ride => (s.at(Who::Player(me)), Dir::UP),
     };
     let area = super::hit_boxes::zone_area(&l.shape, centre, facing);
     if l.cuts_orbs && !s.orbs.is_empty() {
@@ -245,6 +354,8 @@ fn pulse(stage: &World, s: &mut State, me: PlayerIdx, l: &Linger, events: &mut V
         u32::try_from(u64::from(l.damage) * u64::from(l.damage_pct) / 100).unwrap_or(u32::MAX);
     let base = if l.damage > 0 { base.max(1) } else { 0 };
     let source = s.players.id(me);
+    // The foes this pulse damages (a ram's gauge fill counts them).
+    let mut damaged = 0u32;
     for &(id, who) in &targets.items[..targets.len] {
         if s.hp(who) == 0 || !super::damageable(s, who) {
             continue;
@@ -273,6 +384,7 @@ fn pulse(stage: &World, s: &mut State, me: PlayerIdx, l: &Linger, events: &mut V
             repeat: false,
             buffed_by: None,
         };
+        damaged += 1;
         if land(stage, s, me, who, dealt, how, events).dead {
             continue;
         }
@@ -288,6 +400,7 @@ fn pulse(stage: &World, s: &mut State, me: PlayerIdx, l: &Linger, events: &mut V
             }
         }
     }
+    damaged
 }
 
 /// Moves enemy `i` `pull` toward `centre`, never past it, held to the map (the move of the stage

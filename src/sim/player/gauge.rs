@@ -57,6 +57,30 @@ pub(in crate::sim) fn gauge_from_hits(
     gauge_filled(events, stage, s, me, added);
 }
 
+/// A ram pulse of `me`'s ride damaged `foes` foes: the weapon gauge gains `per_ram_hit` for each,
+/// at most `ram_cap` of them, held to `max` (a `GaugeFilled` with what was added). The pulse is no
+/// step, so the step's own fill and caps are not read or changed. Nothing for no foe, a style with
+/// no gauge or no `per_ram_hit`, or a full gauge.
+pub(in crate::sim) fn ram_fill(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    foes: u32,
+    events: &mut Vec<DomainEvent>,
+) {
+    let Some(g) = stage.gauge_of(s, me) else {
+        return;
+    };
+    let room = g.max.saturating_sub(s.players[me].combat.weapon_gauge);
+    let want = u64::from(foes.min(g.ram_cap)) * u64::from(g.per_ram_hit);
+    let added = u32::try_from(want.min(u64::from(room))).unwrap_or(room);
+    if added == 0 {
+        return;
+    }
+    s.players[me].combat.weapon_gauge += added;
+    gauge_filled(events, stage, s, me, added);
+}
+
 /// What a normal step's hits add this tick, inside the step's cap and the gauge's `max`.
 fn normal_fill(g: &Gauge, c: &mut PlayerCombat, hits: Hits) -> u32 {
     let (fill, have) = (c.gauge_step_fill, c.weapon_gauge);

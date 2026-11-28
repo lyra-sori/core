@@ -453,11 +453,15 @@ impl Default for Linger {
     }
 }
 
-/// Where a lingering area stands: on a place, or on its owner.
+/// Where a lingering area stands: on a place, or on its owner. `Ride` follows its owner as
+/// `Player` does and is bound to the owner's held-evade ride: its `ticks_left` is the ride's
+/// `ride_left` on every tick it stands, it ends with the ride, and only its pulses fill the
+/// gauge by `per_ram_hit`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum LingerAnchor {
     Place { at: Point, facing: Dir },
     Player,
+    Ride,
 }
 
 /// Where a repeat lands: on the enemies the step hit, or on a place.

@@ -184,7 +184,9 @@ impl Perturb for LingerAnchor {
     fn perturb(&mut self) {
         match self {
             LingerAnchor::Place { at, .. } => at.perturb(),
-            LingerAnchor::Player => panic!("the base state must hold the linger on a place"),
+            LingerAnchor::Player | LingerAnchor::Ride => {
+                panic!("the base state must hold the linger on a place")
+            }
         }
     }
 }

@@ -78,9 +78,10 @@ use super::{decode_state, encode_state};
 /// their singers, the beat's anchor, the element cycle, the harvest extension), widens the step
 /// flags to 16 bits (mask 511), adds `Repeat.from_burst`, and moves the knockdown's window
 /// `exposed` into the status store; format 20 adds the run's `status_drops`, the count of content
-/// rows and queued bursts dropped for want of room, after `status_bursts`; formats 1 to 19 are
-/// refused.
-pub const SAVEPOINT_FORMAT: u32 = 20;
+/// rows and queued bursts dropped for want of room, after `status_bursts`; format 21 adds
+/// `LingerAnchor::Ride`, the anchor tag 2 of a lingering area bound to its owner's ride; formats
+/// 1 to 20 are refused.
+pub const SAVEPOINT_FORMAT: u32 = 21;
 /// The length of the header, in bytes.
 pub const HEADER_LEN: usize = 128;
 /// The most bytes a savepoint file may have; a larger one is `Damaged` without being read.
@@ -433,7 +434,7 @@ mod tests {
         let bytes = sample().to_bytes();
         assert_eq!(bytes.len(), HEADER_LEN + 3);
         assert_eq!(&bytes[0..4], b"SRSV");
-        assert_eq!(&bytes[4..8], &20u32.to_le_bytes());
+        assert_eq!(&bytes[4..8], &21u32.to_le_bytes());
         assert_eq!(&bytes[8..12], &SIM_VERSION.to_le_bytes());
         assert_eq!(&bytes[12..16], &SCHEMA_VERSION.to_le_bytes());
         assert_eq!(&bytes[16..48], &[0xA1; 32]);

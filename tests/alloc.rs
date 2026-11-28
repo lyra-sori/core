@@ -2930,3 +2930,82 @@ fn spin_ring_run() -> (Vec<Allocs>, usize, usize) {
     }
     (ticks, rings, ring_ticks)
 }
+
+/// A held evade rides and its ram pulses over the crowd: 200 ticks of a ride, its press and the
+/// pulses of a ram that finds up to 32 foes, call the allocator never. The pack names the ride on
+/// the Sword's base tree. A first ride goes before the counted one so every list has grown.
+/// Ticks of crowd before the first ride, and between rides (the swarm kills a player left idle much
+/// longer), kept short on purpose.
+const WARM: u32 = 240;
+const GAP: u32 = 30;
+
+fn ride_run() -> (Vec<Allocs>, usize, usize) {
+    use serde_json::{Value, json};
+    use stella_rain_core::pack::Pack;
+    use stella_rain_core::run_setup::RunSetup;
+
+    let mut v: Value = serde_json::from_slice(crate::before::pack_bytes()).unwrap();
+    let w = v["weapons"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|w| w["id"] == "giant_sword")
+        .expect("the Sword");
+    w["trees"][0]["weapon"]["ride"] = json!({ "ticks": 180, "speed_pct": 75,
+        "ram": { "radius_px": 240, "rate_ticks": 15, "damage_pct": 30 },
+        "ends_on": ["stun"] });
+    let pack = Pack::from_bytes(&serde_json::to_vec(&v).unwrap()).expect("the pack loads");
+    let setup = RunSetup {
+        mode: "time_limit".into(),
+        weapon: "giant_sword".into(),
+        seed: 20_261_123,
+        ..RunSetup::default()
+    };
+    let mut e = Engine::start_party_with(&setup, pack.content(), 1).expect("a run");
+    for _ in 0..WARM {
+        e.step(&[Input::default(); 3]);
+    }
+    let held = Input {
+        evade: true,
+        ..Input::default()
+    };
+    let (mut ticks, mut ride_ticks, mut hits) = (Vec::new(), 0, 0);
+    for round in 0..2 {
+        for _ in 0..200u32 {
+            let c = counted3(|| e.step(&[held, Input::default(), Input::default()]));
+            let riding = e.snapshot().players[0].ride.is_some();
+            if round == 1 {
+                ticks.push(c);
+                ride_ticks += usize::from(riding);
+                hits += e
+                    .events()
+                    .iter()
+                    .filter(|ev| matches!(ev, DomainEvent::Hit { source, .. } if source.0 == 0))
+                    .count();
+            }
+        }
+        for _ in 0..GAP {
+            e.step(&[Input::default(); 3]);
+        }
+    }
+    (ticks, ride_ticks, hits)
+}
+
+#[test]
+fn a_ride_and_its_ram_add_no_allocation_after_load() {
+    drop(ride_run());
+    let (ticks, ride_ticks, hits) = ride_run();
+    let grew: Vec<_> = ticks
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| **c != pin(0, 0, 0))
+        .map(|(i, c)| (i + 1, *c))
+        .collect();
+    assert_eq!(
+        grew,
+        vec![],
+        "ticks that called the allocator, (tick, counts)"
+    );
+    assert_eq!(ride_ticks, 180, "the ride ran its whole length");
+    assert!(hits >= 20, "only {hits} of the rider's hits landed");
+}

@@ -330,6 +330,60 @@ fn the_wave_three_views_are_absent_at_zero_and_built_from_the_state() {
     assert_eq!(l[1]["at"], serde_json::to_value(owner_at).unwrap());
 }
 
+/// A ride-anchored area follows its owner in the snapshot as a `player` one does: the entry is the
+/// same JSON as the same area anchored `Player`, with `follows_owner` true and the owner's position.
+#[test]
+fn a_ride_anchored_linger_follows_its_owner_in_the_snapshot() {
+    use crate::id::PlayerIdx;
+    use crate::sim::state::{Linger, LingerAnchor};
+    let mut e = super::live_support::live_bundled_run("normal", 1);
+    e.join(PlayerIdx::new(1).unwrap()).unwrap();
+    let owner_at = e.run.live().players[PlayerIdx::new(1).unwrap()].at;
+    let owner_facing = e.run.live().players[PlayerIdx::new(1).unwrap()].facing;
+    let linger = |anchor: LingerAnchor| Linger {
+        owner: 1,
+        anchor,
+        ticks_left: 40,
+        ticks: 100,
+        next_pulse: 5,
+        rate_ticks: 10,
+        damage: 7,
+        damage_pct: 50,
+        shape: crate::attack::ZoneShape::Circle {
+            radius: crate::fixed::Fx(256),
+        },
+        pull: crate::fixed::Fx(0),
+        cuts_orbs: false,
+        proc_pct: None,
+        damage_type: None,
+    };
+    let view = |e: &mut crate::engine::Engine, anchor: LingerAnchor| {
+        e.run.live_mut().lingers = [linger(anchor)].into_iter().collect();
+        serde_json::to_value(e.snapshot()).unwrap()["lingers"][0].clone()
+    };
+    let ride = view(&mut e, LingerAnchor::Ride);
+    assert_eq!(
+        ride,
+        serde_json::json!({
+            "owner": "second",
+            "shape": serde_json::to_value(crate::attack::ZoneShape::Circle {
+                radius: crate::fixed::Fx(256),
+            })
+            .unwrap(),
+            "at": serde_json::to_value(owner_at).unwrap(),
+            "direction": { "x": owner_facing.x, "y": owner_facing.y },
+            "follows_owner": true,
+            "ticks_left": 40,
+            "ticks": 100,
+        })
+    );
+    assert_eq!(
+        ride,
+        view(&mut e, LingerAnchor::Player),
+        "as a following area"
+    );
+}
+
 /// The player's mode-state views (derived each frame, never hashed): with every row zero the
 /// first player's view holds none of their keys; each is built from its rows while they are
 /// non-zero and gone again at zero. The beat's anchor, the harvest extension and the repeat's flag

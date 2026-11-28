@@ -384,7 +384,7 @@ fn play(setup: &Setup, case: Case, probe: Probe) -> Played {
 /// revived and out. The named world holds the grants and the script reaches hits and a dash.
 #[test]
 fn a_run_naming_the_ride_plays_as_one_naming_none() {
-    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 21);
     for case in [Case::Plain, Case::Downed, Case::Revived, Case::Out] {
         let base = play(&baseline_setup(), case, ride_probe);
         let dormant = play(&path_setup(), case, ride_probe);
@@ -731,7 +731,7 @@ fn drag_probe(world: &crate::sim::world::World, state: &State) -> (bool, bool) {
 /// out; the repeat still fires, the carried list stays empty, and nobody is put down.
 #[test]
 fn a_run_naming_the_drag_plays_as_one_naming_none() {
-    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 20);
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 21);
     for case in [Case::Plain, Case::Downed, Case::Revived, Case::Out] {
         let base = play(&drag_baseline_setup(), case, drag_probe);
         let dormant = play(&drag_setup(), case, drag_probe);

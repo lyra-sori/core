@@ -662,6 +662,7 @@ impl StableHash for LingerAnchor {
                 facing.stable_hash(h);
             }
             LingerAnchor::Player => h.write_u8(1),
+            LingerAnchor::Ride => h.write_u8(2),
         }
     }
 }
