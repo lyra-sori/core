@@ -205,7 +205,7 @@ fn applied(r: &Rig) -> Vec<(u16, u32)> {
                 stacks,
                 duration_ticks,
                 ..
-            } if status.as_str() == "infection" => Some((u16::from(*stacks), *duration_ticks)),
+            } if status.as_str() == "infection" => Some((*stacks, *duration_ticks)),
             _ => None,
         })
         .collect()
@@ -215,10 +215,9 @@ fn bursts(r: &Rig) -> Vec<(u32, u32)> {
     r.log
         .iter()
         .filter_map(|(_, e)| match e {
-            DomainEvent::StatusBurst { radius, spread, .. } => Some((
-                u32::try_from(*radius).unwrap(),
-                u32::try_from(*spread).unwrap(),
-            )),
+            DomainEvent::StatusBurst { radius, spread, .. } => {
+                Some((u32::try_from(*radius).unwrap(), u32::from(*spread)))
+            }
             _ => None,
         })
         .collect()

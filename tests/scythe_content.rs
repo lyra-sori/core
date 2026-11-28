@@ -184,7 +184,7 @@ fn the_steps_are_the_shipped_tempo_table_and_are_three_halves_of_the_placeholder
         let s = step(&t, path);
         assert_eq!(ticks_of(s), shipped, "{path}");
         assert_eq!(
-            placeholder.map(|n| (3 * n + 1) / 2),
+            placeholder.map(|n| (3 * n).div_ceil(2)),
             shipped,
             "{path} is (3t+1)/2 of the placeholder"
         );
