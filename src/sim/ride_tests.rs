@@ -951,3 +951,28 @@ fn an_ordinary_area_never_fills_the_gauge_by_per_ram_hit() {
     assert!(r.dealt > 0, "the area pulsed on the foes");
     assert_eq!(st(&mut r.e).players[ME].combat.weapon_gauge, 0);
 }
+
+/// A ride with fewer ticks left than the ram's rate at the dash's end: the ram keeps `ticks` at its
+/// rate (a decodable area: `rate_ticks <= ticks`) and `ticks_left` at the ride's 5.
+#[test]
+fn a_short_ride_opens_a_ram_that_can_be_saved() {
+    let setup = Setup::new(vec![])
+        .unchecked()
+        .ride(json!({ "ticks": 12, "speed_pct": 75,
+        "ram": { "radius_px": 48, "rate_ticks": 10, "damage_pct": 30 }, "ends_on": ["stun"] }));
+    let mut r = rig(&setup, 0);
+    st(&mut r.e).players[ME].evade_charges = 2;
+    for _ in 0..8 {
+        r.tick(held());
+    }
+    assert_eq!(left(&mut r), (5, 12));
+    let ram = rams(&mut r);
+    assert_eq!(ram.len(), 1);
+    assert_eq!(
+        (ram[0].ticks_left, ram[0].ticks, ram[0].rate_ticks),
+        (5, 10, 10)
+    );
+    let bytes = crate::savepoint::testing::to_bytes(&ram[0]);
+    let back: Linger = crate::savepoint::testing::from_bytes(&bytes).expect("it decodes");
+    assert_eq!(back, ram[0]);
+}

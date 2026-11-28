@@ -130,7 +130,7 @@ pub(super) fn open_linger(world: &World, s: &mut State, i: usize) {
 /// a circle of the ride's `radius_px` that follows the rider (`LingerAnchor::Ride`), pulsing every
 /// `rate_ticks` for `damage_pct` of the weapon's A-step damage (raised by the style's `ram_pct`),
 /// with no pull, no orb cut and no proc. Its length is the ride's remaining ticks and it keeps
-/// them in step with the ride (`deal_lingers`). It counts inside `MAX_LINGERS_ALIVE`,
+/// them in step with the ride (`deal_lingers`), with `ticks` at least its `rate_ticks`. It counts inside `MAX_LINGERS_ALIVE`,
 /// `MAX_LINGERS_PER_OWNER` and the zone cap; one a cap refuses is dropped, and the ride goes on
 /// without it. Nothing opens for a ride no weapon names or an A step that deals nothing.
 pub(super) fn open_ride_ram(world: &World, s: &mut State, me: PlayerIdx) {
@@ -161,7 +161,9 @@ pub(super) fn open_ride_ram(world: &World, s: &mut State, me: PlayerIdx) {
         owner,
         anchor: LingerAnchor::Ride,
         ticks_left: left,
-        ticks: left,
+        // At least one pulse's rate, as a decoded area must hold: a ride that has fewer ticks
+        // left than the ram's rate keeps `ticks_left` at the ride's, below `ticks`.
+        ticks: left.max(g.ram.rate_ticks),
         next_pulse: g.ram.rate_ticks,
         rate_ticks: g.ram.rate_ticks,
         damage,
@@ -217,7 +219,10 @@ fn ride_ram_damage(
 /// owner, as a queued repeat does), `ticks_left` and `next_pulse` run down, the area pulses when
 /// `next_pulse` reaches 0 and is gone after that tick's pulse when `ticks_left` does. So an area
 /// of 60 ticks at a rate of 15 pulses on the 15th, 30th, 45th and 60th tick of its life, the
-/// opening tick counted. Called only when an area stands.
+/// opening tick counted. A ride-anchored area (a ram) does not count down on its own: it is dropped,
+/// with no pulse, when its owner's `ride_left` is 0, and else its `ticks_left` is set to
+/// `ride_left`; after a pulse it adds `per_ram_hit` to the owner's gauge for the foes it damaged
+/// (`player::ram_fill`). Called only when an area stands.
 pub(super) fn deal_lingers(stage: &World, s: &mut State, events: &mut Vec<DomainEvent>) {
     // The list is copied out (16 x 60 bytes) so that a pulse can change the rest of the state.
     let mut queue = s.lingers;
@@ -291,7 +296,8 @@ impl Targets {
 /// found first, the lowest IDs up to `MAX_LINGER_TARGETS`, and each in ID order takes
 /// `max(1, damage * damage_pct / 100)` through the vulnerability, the match-up of the entry's type
 /// and the defence, then `damage::land` (so the party damage percent, the kill credit and the
-/// aggro are any hit's). A pulse gives no combo credit: no gauge, tempo, rally, spirit, crit,
+/// aggro are any hit's). A pulse gives no combo credit: no gauge (a ram's fill is `deal_lingers`'s,
+/// from the count this returns), tempo, rally, spirit, crit,
 /// echo, flinch or stagger. A target left standing is pulled `pull` px toward the centre when it
 /// is a regular enemy (an elite, a part and the boss resist), then fires the owner's ready runes
 /// when the area has a `proc_pct`. Returns how many foes it damaged.

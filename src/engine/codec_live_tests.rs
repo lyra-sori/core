@@ -1443,7 +1443,15 @@ fn a_ride_anchored_linger_round_trips_and_needs_its_owners_ride() {
         ),
         "no ride: refused"
     );
-    s.players[PlayerIdx::SOLO].combat.ride_left = 1;
+    s.players[PlayerIdx::SOLO].combat.ride_left = 9;
+    assert!(
+        matches!(
+            decoded(&bytes_of(&s), fresh.run.live()),
+            Err(DecodeError::Invalid(_))
+        ),
+        "the ram's ticks_left 10 is not the ride's 9"
+    );
+    s.players[PlayerIdx::SOLO].combat.ride_left = 10;
     let back = decoded(&bytes_of(&s), fresh.run.live()).expect("a ride runs");
     assert_eq!(back.lingers[0].anchor, LingerAnchor::Ride);
 }

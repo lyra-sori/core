@@ -695,10 +695,14 @@ impl State {
         // A ride-bound area stands only while its owner's ride runs.
         for l in &state.lingers {
             if l.anchor == LingerAnchor::Ride {
-                let rides = crate::sim::state::PlayerIdx::new(l.owner)
-                    .is_some_and(|me| state.players[me].combat.ride_left > 0);
+                let rides = crate::sim::state::PlayerIdx::new(l.owner).is_some_and(|me| {
+                    let left = state.players[me].combat.ride_left;
+                    left > 0 && l.ticks_left == left
+                });
                 if !rides {
-                    return Err(DecodeError::Invalid("a ride area without its owner's ride"));
+                    return Err(DecodeError::Invalid(
+                        "a ride area without its owner's ride, or off its ticks",
+                    ));
                 }
             }
         }
