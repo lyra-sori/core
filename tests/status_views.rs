@@ -7,7 +7,7 @@ use stella_rain_core::statuses::Statuses;
 use crate::common::run_steps::{self, RunSteps, Step};
 use crate::corpus::current_dir;
 use crate::corpus_pins::run_case_pack;
-use stella_rain_core::run_replay::RunReplay;
+use stella_rain_core::run_replay::{RunRecorder, RunReplay};
 
 const CASE: &str = "runs/scythe_contagion";
 
@@ -22,7 +22,8 @@ fn infection_ticks() -> u32 {
 }
 
 /// Plays the Scythe's Contagion case twice, one engine read through `snapshot()` every tick and
-/// one never read: their state hashes and events agree after every tick. The read one shows an
+/// one never read: their state hashes and events agree after every tick, and their savepoint
+/// bytes at the end. The read one shows an
 /// `infection` row on an enemy in the run, with `total` the table's ticks.
 #[test]
 fn reading_the_snapshot_moves_nothing_and_an_infection_shows_in_a_real_run() {
@@ -30,25 +31,26 @@ fn reading_the_snapshot_moves_nothing_and_an_infection_shows_in_a_real_run() {
     let bytes = std::fs::read(dir.join("run.replay")).expect("run.replay");
     let recorded = RunReplay::from_bytes(&bytes).expect("the run replay parses");
     let pack = run_case_pack(&dir, &bytes).expect("the case's pack");
-    let mut read = run_steps::start(&recorded, pack.content());
-    let mut unread = run_steps::start(&recorded, pack.content());
+    let mut read = RunRecorder::start_with_pack(&recorded.setup, &pack).expect("a recorder");
+    let mut unread = RunRecorder::start_with_pack(&recorded.setup, &pack).expect("a recorder");
     let total = infection_ticks();
     let mut shown = 0u32;
     let mut first = None;
     for step in RunSteps::of(&recorded).steps() {
-        run_steps::apply(&mut read, step);
-        run_steps::apply(&mut unread, step);
+        run_steps::apply_to(&mut read, step);
+        run_steps::apply_to(&mut unread, step);
         if !matches!(step, Step::Tick(_)) {
             continue;
         }
-        let snapshot = read.snapshot();
+        let (read_engine, unread_engine) = (read.engine(), unread.engine());
+        let snapshot = read_engine.snapshot();
+        let tick = read_engine.tick();
         assert_eq!(
-            read.state_hash(),
-            unread.state_hash(),
-            "tick {}",
-            read.tick()
+            read_engine.state_hash(),
+            unread_engine.state_hash(),
+            "tick {tick}"
         );
-        assert_eq!(read.events(), unread.events(), "tick {}", read.tick());
+        assert_eq!(read_engine.events(), unread_engine.events(), "tick {tick}");
         for view in snapshot
             .entities
             .iter()
@@ -63,9 +65,10 @@ fn reading_the_snapshot_moves_nothing_and_an_infection_shows_in_a_real_run() {
                 view.total
             );
             shown += 1;
-            first.get_or_insert((read.tick(), view.remaining));
+            first.get_or_insert((tick, view.remaining));
         }
     }
+    assert_eq!(read.save(), unread.save(), "the savepoint bytes at the end");
     assert!(shown > 0, "an infection is shown in the run");
     assert_eq!(first.map(|(_, r)| r), Some(total), "first seen whole");
 }
