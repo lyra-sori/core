@@ -977,10 +977,11 @@ fn a_savepoint_of_a_run_holding_auras_and_cells_round_trips() {
     let holders = [Who::Enemy(0), Who::Enemy(1), Who::Enemy(2), Who::Boss];
     for (n, (who, cell)) in holders.into_iter().zip([60u8, 255, 1, 60]).enumerate() {
         let variant = [3u8, 4, 5, 6][n];
+        let step = u32::try_from(n).expect("a small index");
         put_slot(
             &mut a,
             who,
-            slot_of(8, variant, me, 300 - 50 * n as u32, 700 + n as u32),
+            slot_of(8, variant, me, 300 - 50 * step, 700 + step),
         );
         let s = st(&mut a.e);
         let store = match who {
