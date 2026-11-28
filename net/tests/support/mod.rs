@@ -83,14 +83,15 @@ impl Script {
 
     /// The tick of the first scripted equipment action of slot `who`, if the script holds one.
     pub fn first_action(&self, who: usize) -> Option<usize> {
-        let _ = who;
-        todo!()
+        self.eff.iter().position(|row| row[who].action.is_some())
     }
 
     /// The first `ticks` rows of the script, with the same setup, party size and leaves.
     pub fn prefix(&self, ticks: usize) -> Script {
-        let _ = ticks;
-        todo!()
+        Script {
+            eff: self.eff[..ticks].to_vec(),
+            ..self.clone()
+        }
     }
 }
 
@@ -101,8 +102,11 @@ pub const ACTION_SEARCH_TICKS: u32 = 1500;
 /// tick of that action is derived from the content, not picked by hand. Panics when slot `who`
 /// holds no action in [`ACTION_SEARCH_TICKS`] ticks.
 pub fn script_through_action(n: u8, who: usize, delay: u32, tail: usize) -> Script {
-    let _ = (n, who, delay, tail);
-    todo!()
+    let long = script(n, ACTION_SEARCH_TICKS, delay, None);
+    let first = long
+        .first_action(who)
+        .unwrap_or_else(|| panic!("slot {who} holds no action in {ACTION_SEARCH_TICKS} ticks"));
+    long.prefix(first + tail + 1)
 }
 
 /// The first window of `len` ticks (starting at `from`, then every `len` ticks, ending by `last`)
@@ -115,8 +119,21 @@ pub fn persistent_flip(
     len: u32,
     last: u32,
 ) -> std::ops::Range<u32> {
-    let _ = (s, who, from, len, last);
-    todo!()
+    let oracle = straight(s, s.n);
+    let end = s.eff.len();
+    (from..)
+        .step_by(len as usize)
+        .map(|start| start..start + len)
+        .take_while(|w| w.end <= last)
+        .find(|w| {
+            let mut flipped = s.clone();
+            for row in &mut flipped.eff[w.start as usize..w.end as usize] {
+                row[who].main = !row[who].main;
+            }
+            let hashes = straight(&flipped, s.n);
+            (w.end as usize..=end).all(|k| hashes[k] != oracle[k])
+        })
+        .expect("a flip that changes the run to its end")
 }
 
 /// Applies one tick the way a recorder does: the leaves stamped at `tick` (slot order), the
