@@ -329,6 +329,10 @@ pub enum SpiritEffectView {
     SmashRepeat {
         repeats: Vec<SmashRepeatView>,
     },
+    /// The gauge's fills are `pct` percent of what they would be (200 is twice as fast).
+    GaugeFillPct {
+        pct: u32,
+    },
 }
 
 /// One repeat of a spirit's smash.

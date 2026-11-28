@@ -674,6 +674,9 @@ fn level_effects(effects: &[crate::expertise::SpiritEffect]) -> Vec<SpiritEffect
             crate::expertise::SpiritEffect::ExtraPresses { presses } => {
                 Some(SpiritEffectView::ExtraPresses { presses: *presses })
             }
+            crate::expertise::SpiritEffect::GaugeFillPct { pct } => {
+                Some(SpiritEffectView::GaugeFillPct { pct: *pct })
+            }
             crate::expertise::SpiritEffect::SmashRepeat { repeats } => {
                 Some(SpiritEffectView::SmashRepeat {
                     repeats: repeats

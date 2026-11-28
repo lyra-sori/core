@@ -147,7 +147,7 @@ pub(super) fn check_gauge(issue: &mut impl FnMut(String, String), at: &str, g: &
 }
 
 /// One slot per `SpiritEffect` variant (`name()` is the slot; a test keeps it equal to the schema's).
-pub(super) const SPIRIT_EFFECT_KINDS: usize = 11;
+pub(super) const SPIRIT_EFFECT_KINDS: usize = 12;
 
 /// One slot per `TriggerEffect` variant (`name()` is the slot; a test keeps it equal to the schema's).
 /// The per-list cap `MAX_TRIGGER_EFFECTS` is a design bound, not this count.
@@ -601,7 +601,9 @@ pub(super) fn check_spirit(issue: &mut impl FnMut(String, String), at: &str, s: 
                 | SpiritEffect::SizeStacksPerHit { stacks } => {
                     Some(("stacks", *stacks, u32::from(MAX_SIZE_STACKS)))
                 }
-                SpiritEffect::SizeStackTicksPct { pct } => Some(("pct", *pct, MAX_PCT)),
+                SpiritEffect::SizeStackTicksPct { pct } | SpiritEffect::GaugeFillPct { pct } => {
+                    Some(("pct", *pct, MAX_PCT))
+                }
                 SpiritEffect::RuneCooldownPct { pct } => Some(("pct", *pct, MAX_RUNE_HASTE_PCT)),
                 SpiritEffect::ExtraPresses { presses } => {
                     Some(("presses", *presses, MAX_COUNTED_PRESSES))
@@ -2086,11 +2088,12 @@ pub enum DormantName {
     ElementOf,
     SmashRepeatElement,
     GaugePerReaction,
+    SpiritGaugeFillPct,
 }
 
 impl DormantName {
     /// Every name, in the order of `tag`.
-    pub const ALL: [DormantName; 35] = [
+    pub const ALL: [DormantName; 36] = [
         DormantName::StatusApply,
         DormantName::StatusTune,
         DormantName::Beat,
@@ -2126,6 +2129,7 @@ impl DormantName {
         DormantName::ElementOf,
         DormantName::SmashRepeatElement,
         DormantName::GaugePerReaction,
+        DormantName::SpiritGaugeFillPct,
     ];
 
     /// The name as a guard test lists it: the kind, then `.` and the effect or field.
@@ -2166,6 +2170,7 @@ impl DormantName {
             DormantName::ElementOf => "element_of",
             DormantName::SmashRepeatElement => "smash_repeat.element",
             DormantName::GaugePerReaction => "gauge.per_reaction",
+            DormantName::SpiritGaugeFillPct => "spirit.gauge_fill_pct",
         }
     }
 
@@ -2217,6 +2222,7 @@ impl DormantName {
             DormantName::ElementOf => false,
             DormantName::SmashRepeatElement => false,
             DormantName::GaugePerReaction => false,
+            DormantName::SpiritGaugeFillPct => false,
         }
     }
 
@@ -2258,6 +2264,7 @@ impl DormantName {
             DormantName::ElementOf => "the kind element_of is not built yet",
             DormantName::SmashRepeatElement => "the field element is not built yet",
             DormantName::GaugePerReaction => "the field per_reaction is not built yet",
+            DormantName::SpiritGaugeFillPct => "the effect gauge_fill_pct is not built yet",
         }
     }
 
@@ -2366,16 +2373,22 @@ impl DormantName {
             StyleKind::Spirit(sp) => {
                 for (l, level) in sp.levels.iter().enumerate() {
                     for (e, effect) in level.iter().enumerate() {
-                        let SpiritEffect::SmashRepeat { repeats } = effect else {
-                            continue;
-                        };
-                        for (r, repeat) in repeats.iter().enumerate() {
-                            if repeat.element.is_some() {
-                                found.push((
-                                    DormantName::SmashRepeatElement,
-                                    format!(".levels[{l}][{e}].repeats[{r}].element"),
-                                ));
+                        match effect {
+                            SpiritEffect::SmashRepeat { repeats } => {
+                                for (r, repeat) in repeats.iter().enumerate() {
+                                    if repeat.element.is_some() {
+                                        found.push((
+                                            DormantName::SmashRepeatElement,
+                                            format!(".levels[{l}][{e}].repeats[{r}].element"),
+                                        ));
+                                    }
+                                }
                             }
+                            SpiritEffect::GaugeFillPct { .. } => found.push((
+                                DormantName::SpiritGaugeFillPct,
+                                format!(".levels[{l}][{e}]"),
+                            )),
+                            _ => {}
                         }
                     }
                 }

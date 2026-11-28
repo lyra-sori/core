@@ -293,6 +293,8 @@ pub(crate) struct SpiritFx {
     pub rune_surge: Option<Vec<crate::expertise::StepRef>>,
     /// The repeats a smash step queues at its last active phase's end, none where unnamed.
     pub smash_repeat: Vec<crate::expertise::SmashRepeat>,
+    /// The percent the gauge's fills are at this level (200 is twice as fast), 0 where unnamed.
+    pub gauge_fill_pct: u32,
 }
 
 impl SpiritGrant {
@@ -1511,6 +1513,7 @@ pub(in crate::sim) fn spirit_fold(g: &mut SpiritGrant, sp: &crate::expertise::Sp
                 }
                 SpiritEffect::RuneSurge { steps } => fx.rune_surge = Some(steps.clone()),
                 SpiritEffect::SmashRepeat { repeats } => fx.smash_repeat = repeats.clone(),
+                SpiritEffect::GaugeFillPct { pct } => fx.gauge_fill_pct = (*pct).min(MAX_PCT),
             }
         }
     }

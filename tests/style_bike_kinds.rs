@@ -583,7 +583,8 @@ fn the_segment_burst_has_shipped_and_the_ram_fill_has_not() {
         assert_eq!(found.len(), 1, "{tag}: listed once");
         assert_eq!(found[0].shipped(), shipped, "{tag}");
     }
-    assert_eq!(DormantName::ALL.len(), 34, "no name was added");
+    // An intended pin of the closed list: the Staff's reactions add names after the Bike's.
+    assert_eq!(DormantName::ALL.len(), 36, "the count of the closed list");
 }
 
 #[test]

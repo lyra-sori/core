@@ -1652,6 +1652,13 @@ pub enum SpiritEffect {
         #[schemars(length(min = 1, max = MAX_SMASH_REPEATS))]
         repeats: Vec<SmashRepeat>,
     },
+    /// The gauge's fills are this percent of what they would be at this level: 100 changes
+    /// nothing, 200 is twice as fast. 1 to `MAX_PCT`. Not the percent-of-the-bar effect of the
+    /// cull and the counter (1 to 100). Dormant until its rule ships.
+    GaugeFillPct {
+        #[schemars(range(min = 1, max = MAX_PCT))]
+        pct: u32,
+    },
 }
 
 /// One repeat a spirit's smash queues, always on the `place` anchor.
@@ -1699,6 +1706,7 @@ impl SpiritEffect {
             SpiritEffect::RuneSurge { .. } => 8,
             SpiritEffect::ExtraPresses { .. } => 9,
             SpiritEffect::SmashRepeat { .. } => 10,
+            SpiritEffect::GaugeFillPct { .. } => 11,
         }
     }
 }
