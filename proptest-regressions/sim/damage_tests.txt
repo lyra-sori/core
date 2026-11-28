@@ -1,0 +1,10 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 3546e5d301af1dd5f25c144944b38596e13bb846e5656d20d3dbd20880542ea3 # shrinks to specs = [None, None, None, None, None, Some((Some((1, 1, 1)), 2, 1)), None, None], hp = 1
+cc 2d72b7c965ca0f4cd459558accb6e322b72ef1777c441b4304f08d22721b68fa # shrinks to specs = [None, None, None, None, None, None, Some((Some((3, 1, 1)), 1, 1)), None], hp = 1
+cc ad3e4bda0a36dc5658ebaffddc761e08d65ad92e798febe159d4552d5e1c12e2 # shrinks to specs = [None, None, None, None, Some((Some((2, 1, 1)), 2, 1)), None, None, None], hp = 0
+cc a6bb7617f7ee755ceeb1a997c463f9a4ac0a7c5419830da6888a095086002a0d # shrinks to specs = [None, None, None, None, Some((Some((2, 1, 1)), 2, 1)), None, None, Some((None, 1, 1))], hp = 1
