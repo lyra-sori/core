@@ -206,7 +206,7 @@ fn hand(row: u8, source: EntityId, ticks: u32) -> ContentStatus {
 }
 
 #[test]
-fn the_boss_shows_its_rows_and_its_parts_none() {
+fn the_boss_shows_its_rows_including_one_put_through_a_part() {
     let mut r = boss_rig(&setup(), FAR, 1, 0, 0);
     assert_eq!(apply(&mut r, Who::Boss, INFECTION), Applied::Put);
     assert_eq!(
@@ -226,7 +226,8 @@ fn the_boss_shows_its_rows_and_its_parts_none() {
         of(EntityKind::Boss),
         vec![vec![sv("bloom", 40, 40), sv("infection", 60, 60)]]
     );
-    assert_eq!(of(EntityKind::BossPart), vec![vec![]]);
+    // The run's boss definitions hold no parts, so no part entity is drawn here.
+    assert_eq!(of(EntityKind::BossPart), Vec::<Vec<StatusView>>::new());
 }
 
 #[test]
@@ -239,7 +240,9 @@ fn a_companion_shows_the_row_of_its_own_store_only() {
         c.id = EntityId(s.next_id);
         s.next_id += 1;
         let source = s.players.id(slot(0));
-        assert!(c.statuses.content.try_push(hand(BLOOM, source, 25)));
+        let mut row = hand(BLOOM, source, 25);
+        row.total = 40;
+        assert!(c.statuses.content.try_push(row));
         let cid = c.id;
         let mut p = s.enemies[0].clone();
         p.id = EntityId(s.next_id);
@@ -279,4 +282,15 @@ fn an_aura_hit_lays_a_row_the_snapshot_shows() {
         crate::sim::damage(w, s, me, shot, Who::Enemy(0), &mut ev);
     });
     assert_eq!(shown(&r, id), vec![sv("aura", 300, 300)]);
+}
+#[test]
+fn the_aura_row_and_a_leaders_own_aura_keep_their_insertion_order() {
+    let mut r = rig(&aura_setup(), 1);
+    let list = with(&mut r, |w, s| {
+        let source = s.players.id(slot(0));
+        let content = [hand(FIRST, source, 300)];
+        crate::sim::snapshot::status_views(&[], &content, w, true, (0, 0), (0, 0), (0, 0))
+    });
+    // The leader's own entry is pushed last and carries no timer: it follows the row.
+    assert_eq!(list, vec![sv("aura", 300, 300), sv("aura", 0, 0)]);
 }
