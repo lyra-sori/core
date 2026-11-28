@@ -786,18 +786,6 @@ const TEMPO_WEAPONS: [(&str, &[TempoStep; 13]); 2] = [
 ];
 
 #[test]
-fn the_scissors_and_tuna_steps_are_the_old_ticks() {
-    for (id, steps) in TEMPO_WEAPONS {
-        let tree = weapon_tree(id);
-        for (name, path, before, _) in steps {
-            let step = tree_step(&tree, path);
-            assert!(step.get("preset").is_none(), "{id} {name} names a preset");
-            assert_eq!(all_ticks(&step), *before, "{id} {name}");
-        }
-    }
-}
-
-#[test]
 fn the_scissors_and_tuna_steps_are_the_tempo_table() {
     for (id, steps) in TEMPO_WEAPONS {
         let tree = weapon_tree(id);
