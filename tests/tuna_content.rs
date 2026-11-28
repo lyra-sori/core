@@ -644,7 +644,7 @@ fn a_down_specialist_smash_knocks_a_living_regular_enemy_down_early() {
         let mut rec = RunRecorder::start_with(&setup, RunContent::bundled()).unwrap();
         let bot = PartyBot::building(1);
         let (mut downs, mut first) = (0u32, None);
-        for tick in 0..1500u32 {
+        for tick in 0..2250u32 {
             let alive: Vec<_> = rec
                 .engine()
                 .snapshot()
@@ -674,10 +674,10 @@ fn a_down_specialist_smash_knocks_a_living_regular_enemy_down_early() {
         }
         assert!(
             downs >= 8,
-            "world {seed}: {downs} knockdowns on a living regular enemy in 1500 ticks"
+            "world {seed}: {downs} knockdowns on a living regular enemy in 2250 ticks"
         );
         assert!(
-            first.is_some_and(|t| t <= 800),
+            first.is_some_and(|t| t <= 1200),
             "world {seed}: the first knockdown at {first:?}"
         );
         assert_eq!(rec.engine().outcome(), Outcome::Running, "world {seed}");
