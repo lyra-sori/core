@@ -158,7 +158,23 @@ impl StatusTable {
             .iter()
             .position(|r| r.detonate.is_some())
             .and_then(|at| u8::try_from(MAX_BUILTIN_SLOTS + at).ok());
-        let aura = None;
+        let aura = table
+            .iter()
+            .enumerate()
+            .skip(MAX_BUILTIN_SLOTS)
+            .find_map(|(at, r)| Some((at, r, r.aura.as_ref()?)))
+            .and_then(|(at, r, a)| {
+                let cap = |v: u16| u8::try_from(v).unwrap_or(u8::MAX);
+                Some(AuraRt {
+                    row: u8::try_from(at).ok()?,
+                    mask: a.elements.iter().fold(0, |m, e| m | 1 << e.index()),
+                    normals: cap(a.apply_cooldowns.normals),
+                    smashes: cap(a.apply_cooldowns.smashes),
+                    area: cap(a.apply_cooldowns.area),
+                    ticks: r.ticks,
+                    targets: mask(&r.targets),
+                })
+            });
         StatusTable {
             rows,
             sleep,
