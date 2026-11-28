@@ -10,7 +10,7 @@ use stella_rain_core::engine::Engine;
 use stella_rain_core::fixed::Point;
 use stella_rain_core::input::Input;
 use stella_rain_core::rune::Rune;
-use stella_rain_core::snapshot::EntityKind;
+use stella_rain_core::snapshot::{EntityKind, GaugeView};
 
 /// The shared bot with orb, zone and swing avoidance kept for the whole run (a `brave_from` no
 /// tick reaches), so evades, and so near misses, keep coming; and `main` pressed, alone and
@@ -116,6 +116,11 @@ pub fn spin_has_a_survivor(engine: &Engine) -> bool {
     survivor(s.players[0].at, &foes, spin, blast)
 }
 
+/// Whether a gauge reading is full: the player has a gauge, it has a length and it has reached it.
+pub fn gauge_is_full(gauge: Option<&GaugeView>) -> bool {
+    gauge.is_some_and(|g| g.max > 0 && g.value >= g.max)
+}
+
 /// The shared bot (`run_input`) with Rune Bloom's spin held. While the weapon gauge is full the
 /// spin (`smash`) is pressed only when the explosion is on cooldown and `spin_has_a_survivor`:
 /// the spin kills what it reaches in the tick it opens, and the rune fire the opening owes then
@@ -124,11 +129,7 @@ pub fn spin_has_a_survivor(engine: &Engine) -> bool {
 pub fn rune_bloom_input(engine: &Engine, tick: u32) -> Input {
     let mut input = run_input(engine, tick);
     let me = &engine.snapshot().players[0];
-    let full = me
-        .gauge
-        .as_ref()
-        .is_some_and(|g| g.max > 0 && g.value >= g.max);
-    if !full {
+    if !gauge_is_full(me.gauge.as_ref()) {
         return input;
     }
     let cooling = me
@@ -419,10 +420,7 @@ mod tests {
     }
 
     fn gauge_full(engine: &Engine) -> bool {
-        engine.snapshot().players[0]
-            .gauge
-            .as_ref()
-            .is_some_and(|g| g.max > 0 && g.value >= g.max)
+        gauge_is_full(engine.snapshot().players[0].gauge.as_ref())
     }
 
     /// The explosion's `cooldown_left`, if the player holds it.
