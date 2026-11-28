@@ -64,7 +64,7 @@ pub const STYLE_CASES: &[StyleCase] = &[
         ticks: crate::common::run::SCISSORS_TICKS,
         steer: Steer::Combo,
         seed: 1,
-        bot_seed: 3,
+        bot_seed: 1,
         effect: Some(crate::corpus_scissors::twin_blades_effect),
     },
     StyleCase {
