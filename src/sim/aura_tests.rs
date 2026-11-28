@@ -460,7 +460,70 @@ fn a_lethal_hit_a_hidden_foe_and_a_player_take_none() {
         .disguised = true;
     pyro_normal(&mut r, 0, Who::Enemy(1));
     assert!(aura_of(&mut r, Who::Enemy(1)).is_empty(), "a hidden foe");
-    pyro_normal(&mut r, 0, Who::Player(slot(0)));
+    let (ev, _) = pyro_normal(&mut r, 0, Who::Player(slot(0)));
+    assert_eq!(applied(&ev), vec![], "a player takes no aura");
+    for i in 0..2 {
+        assert!(aura_of(&mut r, Who::Enemy(i)).is_empty(), "foe {i}");
+        assert_eq!(cells_of(&mut r, Who::Enemy(i)), [[0; 4]; 3], "foe {i}");
+    }
+}
+
+/// The hit of a shot owned by `owner_id` (no player) on enemy 0: its events, and the foe's hp
+/// before and after.
+fn foe_hit_by(r: &mut Rig, owner_id: EntityId) -> (Vec<DomainEvent>, u32, u32) {
+    st(&mut r.e).enemies[0].hp = 5000;
+    st(&mut r.e).enemies[0].max_hp = 5000;
+    let ev = hit_as(
+        r,
+        0,
+        Some(owner_id),
+        Who::Enemy(0),
+        Some(PYRO),
+        Src::Normal,
+        1000,
+    );
+    (ev, 5000, st(&mut r.e).enemies[0].hp)
+}
+
+fn nothing_laid(r: &mut Rig, ev: &[DomainEvent]) {
+    assert_eq!(applied(ev), vec![]);
+    assert!(aura_of(r, Who::Enemy(0)).is_empty(), "no aura slot");
+    assert_eq!(cells_of(r, Who::Enemy(0)), [[0; 4]; 3], "no cooldown cell");
+    assert!(
+        !ev.iter()
+            .any(|e| matches!(e, DomainEvent::StatusApplied { .. })),
+        "no StatusApplied"
+    );
+}
+
+#[test]
+fn a_companions_hit_lays_no_aura_and_still_deals_its_damage() {
+    let mut r = rig(&setup(), 2);
+    let mut c = st(&mut r.e).enemies[1].clone();
+    c.id = EntityId(st(&mut r.e).next_id);
+    st(&mut r.e).next_id += 1;
+    let cid = c.id;
+    st(&mut r.e).companions.push(c);
+    let last = st(&mut r.e).companions.len() - 1;
+    assert_eq!(st(&mut r.e).id_of(Who::Companion(last)), cid);
+    let (ev, before, after) = foe_hit_by(&mut r, cid);
+    assert_eq!(damages(&ev), vec![1000]);
+    assert_eq!((before, after), (5000, 4000));
+    nothing_laid(&mut r, &ev);
+}
+
+#[test]
+fn a_shrines_hit_lays_no_aura_and_still_deals_its_damage() {
+    let mut r = rig(&setup(), 2);
+    st(&mut r.e).enemies[1].shrine = Some(Box::new(crate::sim::state::ShrineState {
+        fight: None,
+        guardians: vec![],
+    }));
+    let sid = st(&mut r.e).enemies[1].id;
+    let (ev, before, after) = foe_hit_by(&mut r, sid);
+    assert_eq!(damages(&ev), vec![1000]);
+    assert_eq!((before, after), (5000, 4000));
+    nothing_laid(&mut r, &ev);
 }
 
 #[test]
