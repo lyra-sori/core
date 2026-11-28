@@ -490,7 +490,11 @@ fn play(setup: &Setup, case: Case) -> Played {
 /// entry, in order), hashes after each part and at the end, streams, and no lingering area on any
 /// tick, in a plain run, with a hit taken, with the player downed and revived. The named world
 /// holds the numbers and the script plays AAAAB and AAAAAB with hits on each. Passes at once:
-/// nothing reads a grant.
+/// nothing reads a grant. Seen red under two scratch mutations (each reverted): a rule-shaped read
+/// of `StarfallGrant.crescendo` in `collide.rs` (its burst percent added to a player's dealt
+/// damage), and `zones::open_linger` called from the hit path with a node built from the
+/// `smash_linger` grant. The rig does not see a read placed after the hit event, in
+/// `damage::land` (it caps foe hit points), nor a bare `open_linger` call (no node to open).
 #[test]
 fn a_run_naming_the_starfall_kinds_plays_as_one_naming_neither() {
     for case in [Case::Plain, Case::Hit, Case::Downed, Case::Revived] {
