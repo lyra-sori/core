@@ -1432,3 +1432,183 @@ fn a_style_that_has_not_taken_a_rider_queues_as_before() {
     assert_eq!(queued_width(0, 0), [(0, Some(30))]);
     assert_eq!(queued_width(0, 90), [(90, Some(30))]);
 }
+
+/// The owner's attack-up as a status of `pct` percent a stack.
+fn atk_up(s: &State, stacks: u16, pct: u16) -> StatusState {
+    StatusState {
+        kind: StatusKind::AtkUp,
+        source: s.players.id(slot(0)),
+        remaining: 1_000,
+        total: 1_000,
+        stacks,
+        value_pct: pct,
+        dot: None,
+    }
+}
+
+/// The type-bonus ceiling `apply_repeat_bleed` holds the owner's slash bonus to.
+fn slash_limit(s: &State) -> u32 {
+    s.match_ups
+        .max_type_bonus_pct()
+        .min(crate::rewards::MAX_TYPE_BONUS_PCT)
+}
+
+/// The `(target, stacks, duration, source)` of every `StatusApplied`, in order.
+fn applied(ev: &[DomainEvent]) -> Vec<(EntityId, u16, u32, Option<EntityId>)> {
+    ev.iter()
+        .filter_map(|e| match e {
+            DomainEvent::StatusApplied {
+                target,
+                stacks,
+                duration_ticks,
+                source,
+                ..
+            } => Some((*target, *stacks, *duration_ticks, *source)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A bleed entry gives each foe the dot of the owner's attack-up and slash bonus as of the deal
+/// (not as of an earlier entry), the owner as its source, and one event for each application, in
+/// hit-list order; a second entry adds a stack and keeps the dot's timer.
+#[test]
+fn a_bleed_entry_gives_each_foe_the_dot_of_the_owners_stats_at_the_deal() {
+    let foes: Vec<usize> = (0..16).collect();
+    let (w, mut s) = bleeding(&foes, 16, row(1, 90, 100, 3));
+    let owner = s.players.id(slot(0));
+    let slash = crate::attack::DamageType::Slash.index();
+    let limit = slash_limit(&s);
+    assert!(25 < limit, "the ceiling is above the test's bonus");
+    s.players[slot(0)].type_bonus_pct[slash] = 25;
+    let held = atk_up(&s, 2, 30);
+    s.players[slot(0)].statuses.push(held);
+    let ev = deal(&w, &mut s);
+    for &i in &foes {
+        let st = status_of(&s, i, StatusKind::RepeatBleed).expect("the status");
+        assert_eq!((st.stacks, st.remaining, st.total), (1, 90, 90));
+        assert_eq!(st.source, owner);
+        let dot = st.dot.expect("a dot");
+        assert_eq!(
+            (dot.damage, dot.interval, dot.next_in),
+            (100, 20, 20),
+            "foe {i}"
+        );
+        assert_eq!((dot.atk_up_pct, dot.type_bonus_pct), (60, 25), "foe {i}");
+        assert_eq!(dot.damage_type, Some(crate::attack::DamageType::Slash));
+    }
+    let want: Vec<_> = foes
+        .iter()
+        .map(|&i| (s.enemies[i].id, 1, 90, Some(owner)))
+        .collect();
+    assert_eq!(applied(&ev), want);
+    // A second entry: the owner's numbers changed in between (attack-up 20, a bonus past the
+    // ceiling); the stack count is 2, the timer of the first dot runs on, the numbers are new.
+    for e in &mut s.enemies[..16] {
+        let st = e
+            .statuses
+            .iter_mut()
+            .find(|st| st.kind == StatusKind::RepeatBleed)
+            .unwrap();
+        st.dot.as_mut().unwrap().next_in = 7;
+    }
+    s.players[slot(0)].statuses.clear();
+    let held = atk_up(&s, 1, 20);
+    s.players[slot(0)].statuses.push(held);
+    s.players[slot(0)].type_bonus_pct[slash] = limit + 500;
+    let a = list(&s, &foes);
+    let mut e = entry(&w, 0, 50, 50, a);
+    e.bleed = 1;
+    s.repeats.push(e);
+    let ev = deal(&w, &mut s);
+    for &i in &foes {
+        let st = status_of(&s, i, StatusKind::RepeatBleed).expect("the status");
+        assert_eq!((st.stacks, st.remaining), (2, 90), "foe {i}");
+        let dot = st.dot.expect("a dot");
+        assert_eq!((dot.next_in, dot.interval), (7, 20), "foe {i}");
+        assert_eq!((dot.atk_up_pct, dot.type_bonus_pct), (20, limit), "foe {i}");
+    }
+    let want: Vec<_> = foes
+        .iter()
+        .map(|&i| (s.enemies[i].id, 2, 90, Some(owner)))
+        .collect();
+    assert_eq!(applied(&ev), want);
+}
+
+/// A row of three stacks applies three times to each foe: three events a foe, their stack counts
+/// 1, 2, 3, the foes' events one foe after the other; a row's stacks past the engine's bound
+/// (`MAX_REPEAT_BLEED_STACKS`) are cut to it.
+#[test]
+fn a_row_of_several_stacks_applies_that_many_times_to_each_foe() {
+    let (w, mut s) = bleeding(&[0, 1], 2, row(3, 90, 100, 9));
+    let owner = s.players.id(slot(0));
+    let ev = deal(&w, &mut s);
+    let (a, b) = (s.enemies[0].id, s.enemies[1].id);
+    let want: Vec<_> = [(a, 1), (a, 2), (a, 3), (b, 1), (b, 2), (b, 3)]
+        .into_iter()
+        .map(|(t, n)| (t, n, 90, Some(owner)))
+        .collect();
+    assert_eq!(applied(&ev), want);
+    let cap = u16::try_from(crate::expertise::MAX_REPEAT_BLEED_STACKS).unwrap();
+    let (w, mut s) = bleeding(&[0], 1, row(u8::MAX, 90, 100, 200));
+    let ev = deal(&w, &mut s);
+    assert_eq!(applied(&ev).len(), usize::from(cap));
+}
+
+/// What cut B relies on: nothing an entry's hits do changes the owner's attack-up or slash bonus
+/// before its last hit. On the combat case (the seven on-hit runes, 64 entries of 16 foes) the
+/// owner's `status_pct` and slash bonus are the same after the deal, the deal puts one
+/// `StatusApplied` of the owner on each of its hits, and every foe it bled holds the dot of the
+/// numbers the owner had.
+#[test]
+fn a_repeat_entry_leaves_the_owners_attack_up_and_slash_bonus_as_they_were() {
+    let mut e = combat_case::warmed_up();
+    let Run::V2 { world, state, .. } = e.bench_run_mut() else {
+        panic!("the live rules");
+    };
+    let slash = crate::attack::DamageType::Slash.index();
+    let me = slot(0);
+    let owner = state.players.id(me);
+    let held = atk_up(state, 1, 40);
+    state.players[me].statuses.push(held);
+    state.players[me].type_bonus_pct[slash] = 25;
+    let limit = slash_limit(state);
+    assert!(25 < limit, "the ceiling is above the test's bonus");
+    let before = (
+        super::entity::status_pct(&state.players[me].statuses, StatusKind::AtkUp),
+        state.players[me].type_bonus_pct[slash],
+    );
+    assert_eq!(before, (40, 25));
+    state.tick = state.repeats[0].due;
+    let due = state.repeats.iter().filter(|r| r.due <= state.tick).count();
+    assert_eq!(due, MAX_REPEATS_QUEUED, "every entry is due");
+    let mut ev = Vec::new();
+    combat::deal_repeats(world, state, &mut ev);
+    let after = (
+        super::entity::status_pct(&state.players[me].statuses, StatusKind::AtkUp),
+        state.players[me].type_bonus_pct[slash],
+    );
+    assert_eq!(after, before);
+    let given = applied(&ev);
+    assert_eq!(given.len(), APPLIED_BY_THE_CASE);
+    assert!(given.iter().all(|a| a.3 == Some(owner)));
+    let mut bled = 0;
+    for en in state.enemies.iter() {
+        if !given.iter().any(|a| a.0 == en.id) {
+            continue;
+        }
+        bled += 1;
+        let dot = en
+            .statuses
+            .iter()
+            .find(|st| st.kind == StatusKind::RepeatBleed)
+            .and_then(|st| st.dot)
+            .expect("a dot");
+        assert_eq!((dot.atk_up_pct, dot.type_bonus_pct), (40, 25));
+    }
+    assert_eq!(bled, BLED_BY_THE_CASE);
+}
+
+/// `StatusApplied` events and bled foes of the combat case's 64 entries at its measured tick.
+const APPLIED_BY_THE_CASE: usize = 1024;
+const BLED_BY_THE_CASE: usize = 260;
