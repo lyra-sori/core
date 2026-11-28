@@ -719,19 +719,14 @@ fn a_pack_naming_the_sleep_value_loads() {
 }
 
 #[test]
-fn a_pack_naming_a_field_still_unbuilt_is_refused_at_its_path() {
-    // The base tree's `ride` is the next dormant field of the weapons file.
+fn a_pack_naming_the_built_ride_field_loads() {
+    // The base tree's `ride` was the next dormant field of the weapons file; its rule has shipped.
     let mut pack = hammer_pack(vec![gauge_with(None)]);
     let at = hammer_at(&pack);
     pack["weapons"]["weapons"][at]["trees"][0]["weapon"]["ride"] = json!({ "ticks": 180,
         "speed_pct": 75, "ram": { "radius_px": 48, "rate_ticks": 15, "damage_pct": 30 },
         "ends_on": ["stun"] });
-    expect_issue(
-        &pack,
-        "weapons",
-        &format!("$.weapons[{at}].trees[0].weapon.ride"),
-        "the field ride is not built yet",
-    );
+    Pack::from_bytes(&serde_json::to_vec(&pack).unwrap()).expect("the pack loads");
 }
 
 #[test]

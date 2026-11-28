@@ -127,7 +127,8 @@ use movement::{magnetism, move_player};
 pub(super) use movement::{move_by, tether};
 mod evade;
 pub(super) use evade::{add_evade_charges, near_miss, perfect_slow, slowed};
-use evade::{dash, start_evade};
+use evade::{dash, ride_move, ride_tick, start_evade, start_ride, stop_ride};
+pub(in crate::sim) use evade::{end_ride, stop_ride_of};
 mod songs;
 pub(in crate::sim) use songs::{attack_pct, song_check};
 use songs::{songs_clear, songs_tick, speed_pct};
@@ -270,6 +271,8 @@ pub(super) fn update(
         rally_tick(s, me, events);
     }
     if !s.players[me].is_up() {
+        // A ride does not wait for the revive.
+        stop_ride(s, me);
         // The beat counts from the stand: held at this tick for as long as the player is down.
         if stage.has_beat {
             beat_restart(s, me);
@@ -316,9 +319,12 @@ pub(super) fn update(
         }
         _ => None,
     };
+    // The ride counts down and may end before this tick's press (one compare with none running).
+    ride_tick(s, me, input.evade);
     if pressed & input::EVADE != 0 && s.players[me].evade_ready() > 0 {
         let cooldown = levels::evade_cooldown(s, me, stage.player.evade.cooldown_ticks);
         start_evade(stage, &mut s.players[me], cooldown, events);
+        start_ride(stage, s, me);
         cancel(stage, s, me, events);
         // The perfect evade (sim_version >= 2, named by the pack): every press reopens the window.
         if let Some(t) = stage.tuning.perfect_evade {
@@ -342,6 +348,9 @@ pub(super) fn update(
     rune_fire_tick(s, me);
     if s.players[me].dash.is_some() {
         dash(stage, &mut s.players[me]);
+    } else if s.players[me].combat.ride_left > 0 {
+        let speed = stage.ride().map_or(0, |g| g.speed_pct);
+        ride_move(stage, &mut s.players[me], speed);
     } else {
         move_player(stage, s, me, x, y);
     }

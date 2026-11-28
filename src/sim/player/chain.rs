@@ -241,16 +241,13 @@ pub(super) fn combo(
     // is spent on it.
     if stage.has_beat
         && (s.players[me].combo.buffered.is_some()
-            || auto_press(&s.players[me].combo, input, s.players[me].target.is_some()).is_some())
+            || auto_press(&s.players[me].combo, input, auto_target(s, me)).is_some())
         && beat_holds(stage, s, me)
     {
         return;
     }
     let c = s.players[me].combo;
-    let (smash, by_hand) = match (
-        c.buffered,
-        auto_press(&c, input, s.players[me].target.is_some()),
-    ) {
+    let (smash, by_hand) = match (c.buffered, auto_press(&c, input, auto_target(s, me))) {
         (Some(smash), _) => (smash, true),
         (None, Some(Auto::Next(smash))) => (smash, false),
         (None, Some(Auto::Again)) if !busy => {
@@ -304,6 +301,12 @@ enum Auto {
     Next(bool),
     /// The auto combo again from the root, once the current step has run out.
     Again,
+}
+
+/// Whether auto mode has a target to press at: none while its player rides (auto never rides, and
+/// a ride held by hand stops it as a hand combo does).
+fn auto_target(s: &State, me: PlayerIdx) -> bool {
+    s.players[me].target.is_some() && s.players[me].combat.ride_left == 0
 }
 
 /// Auto mode's press: none while `auto` is off, with no target, an empty auto combo or a press
@@ -364,6 +367,12 @@ fn take_step(
         combo_reset(stage, s, me, Reset::Continue, events);
         let c = &mut s.players[me].combo;
         c.dash = by_hand && c.dash_strike_left > 0 && main.dash.get(smash).is_some();
+        // The evade attack ends the ride it was pressed in.
+        let dash = c.dash;
+        if dash {
+            super::stop_ride(s, me);
+        }
+        let c = &mut s.players[me].combo;
         if !c.dash && main.combo.get(smash).is_none() {
             return;
         }
