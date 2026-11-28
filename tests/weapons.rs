@@ -587,7 +587,8 @@ fn the_bundled_scissors_and_tunas_first_a_and_smash_run_at_one_and_a_half_times(
         smash: true,
         ..Input::default()
     };
-    let cases: [(&str, &[(u8, u32)], &[(u8, u32)]); 2] = [
+    type Phases = &'static [(u8, u32)];
+    let cases: [(&str, Phases, Phases); 2] = [
         (
             "giant_scissors",
             &[(0, 12), (1, 8), (2, 21)],
