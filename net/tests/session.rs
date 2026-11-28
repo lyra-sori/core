@@ -8,7 +8,9 @@ use stella_rain_net::session::{
     Config, ConfigError, DEFAULT_DELAY, DEFAULT_WINDOW, MAX_DELAY, MAX_WINDOW, Session,
 };
 use stella_rain_net::wire::WireInput;
-use support::{CountingSave, Script, engine, frame_of, script, slot, straight};
+use support::{
+    CountingSave, Script, engine, frame_of, script, script_through_action, slot, straight,
+};
 
 fn config(delay: u32, window: u32) -> Config {
     Config {
@@ -155,19 +157,17 @@ fn a_session_saves_once_per_stepped_tick_and_never_loads_without_a_peer() {
     assert!(log.max_held <= 5);
 }
 
-fn first_action(s: &Script, who: usize) -> usize {
-    s.eff
-        .iter()
-        .position(|row| row[who].action.is_some())
-        .expect("the script holds an action")
-}
-
 #[test]
 fn a_predicted_remote_input_repeats_without_its_action_and_is_corrected_in_one_rollback() {
-    let s = script(2, 400, 2, None);
+    let s = script_through_action(2, 1, 2, 12);
     let oracle = straight(&s, 2);
-    let m = first_action(&s, 1);
-    assert!(m + 10 < 400);
+    let Some(m) = s.first_action(1) else {
+        panic!(
+            "slot 1 holds a scripted action inside the script (no action in {} ticks)",
+            s.eff.len()
+        );
+    };
+    assert!(m + 10 < s.eff.len());
     let m32 = u32::try_from(m).unwrap();
     let mut a = Session::new(engine(2), Config::new(slot(0))).unwrap();
     let call = |a: &mut Session, k: usize| {
