@@ -121,8 +121,14 @@ pub(super) fn setup() -> Setup {
 
 /// The reactions the events name: the row, the holder and the trigger.
 pub(super) fn reactions_fired(ev: &[DomainEvent]) -> Vec<(String, EntityId, EntityId)> {
-    let _ = ev;
-    Vec::new()
+    ev.iter()
+        .filter_map(|e| match e {
+            DomainEvent::Reaction { id, target, source } => {
+                Some((id.as_str().to_string(), *target, *source))
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// Every foe of the run takes each element at 100%: no weakness, strength or resistance.
@@ -394,6 +400,60 @@ fn a_hydro_hit_on_a_pyro_aura_reacts_and_the_aura_ends_with_no_hydro_laid() {
     assert_eq!(count(&mut r), 1);
     let mut r = rig_of(1);
     assert_eq!(vaporize_lay(&mut r, Who::Enemy(0)), Some(Laid::Reacted));
+}
+
+#[test]
+fn a_reaction_names_its_row_holder_and_trigger_before_its_effects_and_an_inert_or_capped_one_none()
+{
+    let mut r = overload_rig();
+    held(&mut r, Who::Enemy(0), PYRO);
+    let (holder, me) = (st(&mut r.e).enemies[0].id, id_of(&mut r, 0));
+    let ev = normal(&mut r, Who::Enemy(0), ELECTRO);
+    assert_eq!(
+        reactions_fired(&ev),
+        vec![("overload".to_string(), holder, me)]
+    );
+    let at = ev
+        .iter()
+        .position(|e| matches!(e, DomainEvent::Reaction { .. }))
+        .unwrap();
+    let burst_hit = ev
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| matches!(e, DomainEvent::Hit { .. }))
+        .map(|(i, _)| i)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        burst_hit.len(),
+        4,
+        "the hit, the target's burst, two neighbours"
+    );
+    assert!(
+        burst_hit[0] < at && at < burst_hit[1],
+        "after the hit, before the burst"
+    );
+
+    let mut r = rig_of(1);
+    held(&mut r, Who::Enemy(0), DENDRO);
+    let ev = normal(&mut r, Who::Enemy(0), CRYO);
+    assert!(reactions_fired(&ev).is_empty(), "an inert row");
+    let mut r = rig_of(1);
+    let p = id_of(&mut r, 0);
+    put_slot(&mut r, Who::Enemy(0), slot_of(AURA, 3, p, 300, 1));
+    with(&mut r, |_, s| s.scratch.reactions = 16);
+    let ev = normal(&mut r, Who::Enemy(0), HYDRO);
+    assert!(reactions_fired(&ev).is_empty(), "a capped one");
+}
+
+#[test]
+fn a_boss_part_reaction_names_the_boss_as_its_target() {
+    let mut b = boss_of();
+    let boss_id = st(&mut b.e).boss.as_ref().unwrap().id;
+    held(&mut b, Who::BossPart(0), PYRO);
+    let ev = normal(&mut b, Who::BossPart(0), HYDRO);
+    let fired = reactions_fired(&ev);
+    assert_eq!(fired.len(), 1);
+    assert_eq!(fired[0].1, boss_id);
 }
 
 #[test]

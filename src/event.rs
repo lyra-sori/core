@@ -122,6 +122,15 @@ pub enum DomainEvent {
         hit: u8,
         spread: u8,
     },
+    /// A reaction fired (ADR-SIM-5 point 9): `id` is the reaction row, `target` the holder of the
+    /// aura it ended (the boss for a boss part's hit), `source` the player whose hit set it off.
+    /// Pushed before the effects' own events; never for an inert row or a capped reaction. Additive:
+    /// no hash, no savepoint.
+    Reaction {
+        id: ContentId,
+        target: EntityId,
+        source: EntityId,
+    },
     /// The main character was hit.
     PlayerHit {
         hp_left: u32,

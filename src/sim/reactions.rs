@@ -63,6 +63,11 @@ pub(super) fn react(
             store.content.retain(|c| c.row != fire.aura_row);
         }
     }
+    events.push(DomainEvent::Reaction {
+        id: row.id.clone(),
+        target: s.id_of(fire.holder),
+        source: s.players.id(owner),
+    });
     for effect in &row.effects {
         if let Effect::Burst {
             radius_px,
