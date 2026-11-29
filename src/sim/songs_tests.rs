@@ -1469,18 +1469,25 @@ fn same_phases() -> Value {
         { "kind": "recovery", "ticks": 6 }] })
 }
 
-fn wave_setup(kinds: Vec<Value>, songs: Value) -> Setup {
-    Setup::new(kinds)
+fn wave_setup(kinds: Vec<Value>, songs: Option<Value>) -> Setup {
+    let setup = Setup::new(kinds)
         .smash_effect(Value::Null)
-        .songs(songs)
         .attack("AB", same_phases())
         .attack("AAB", same_phases())
-        .attack("AAAAAB", same_phases())
-        .unchecked()
+        .attack("AAAAAB", same_phases());
+    match songs {
+        Some(songs) => setup.songs(songs),
+        None => setup,
+    }
+    .unchecked()
 }
 
 fn wave_rig(kinds: Vec<Value>, songs: Value, players: u8) -> Rig {
-    let mut r = rig_party(&wave_setup(kinds, songs), 1, players);
+    wave_rig_of(wave_setup(kinds, Some(songs)), players)
+}
+
+fn wave_rig_of(setup: Setup, players: u8) -> Rig {
+    let mut r = rig_party(&setup, 1, players);
     r.at = vec![FAR];
     st(&mut r.e).companions.clear();
     r.idle(130);
@@ -1796,7 +1803,16 @@ fn a_joined_release_fills_the_gauge_by_the_stored_smashs_song_alone() {
 fn a_joined_aaaaab_plays_regen_once_from_the_stored_smash() {
     // the stored smash fills once for its regen song; the wave's songs fill none.
     let mut r = joined_rig(AAAAAB, 0, Some(5), 1);
-    assert_eq!(heard(&mut r, 0), (PLAYED, PLAYED, PLAYED));
+    // Every timer stands at 0 up to the tick before the wave's, and nothing filled before it.
+    let mut ticks = 0;
+    while timers_of(&mut r, 0) == (0, 0, 0) {
+        assert_eq!(fills(&r), vec![], "no fill before the songs play");
+        r.tick(Input::default());
+        ticks += 1;
+        assert!(ticks < 50, "the wave plays");
+    }
+    assert_eq!(ticks, 3, "the tick before, the timers were (0, 0, 0)");
+    assert_eq!(timers_of(&mut r, 0), (PLAYED, PLAYED, PLAYED));
     assert_eq!(fills(&r), vec![(5, 5, false)]);
     // The control: the same stored step with song_below on the beat plays two songs below.
     let beat = beat_with(ON, json!([{ "type": "song_below" }]));
@@ -1967,4 +1983,92 @@ fn the_wave_check_reads_the_up_test_and_not_the_dash_or_a_hold() {
     let mut r = build();
     st(&mut r.e).players[ME].combo.dash = true;
     assert_eq!(check_run(&mut r, FULL_GAUGE_SLOT), (600, 600, 600));
+}
+
+#[test]
+fn the_wave_check_ignores_a_hold_and_a_step_the_tree_does_not_have() {
+    // The wave is no combo step: the hold of the step the combo stands on, or no step there at
+    // all, stops nothing. The combo's step is the stored release's AAB.
+    let held = || {
+        let setup = wave_setup(
+            vec![
+                wave_gauge(None),
+                joined_kind(json!(["main", "main", "smash"]), 0, true),
+            ],
+            Some(songs_json()),
+        )
+        .with("AAB", "hold", hold_of());
+        let mut r = wave_rig_of(setup, 1);
+        arm_release(&mut r, AAB.0, AAB.1);
+        r.tick(press(true));
+        set_timers(&mut r, 0, (0, 0, 0), 0);
+        r
+    };
+    let mut r = held();
+    let stands = {
+        let Run::V2 { world, state } = r.e.run_mut() else {
+            panic!("the live rules")
+        };
+        let main = world.weapon_of(state, ME).expect("the weapon");
+        crate::sim::player::step_at(main, &state.players[ME].combo)
+            .is_some_and(|step| step.hold.is_some())
+    };
+    assert!(stands, "the combo stands on a step with a hold");
+    assert_eq!(check_run(&mut r, FULL_GAUGE_SLOT), (600, 600, 600));
+    // The stored smash's own check is stopped by the hold, as before.
+    let mut r = held();
+    assert_eq!(check_run(&mut r, 0), (0, 0, 0));
+    // No step at the combo's path.
+    let mut r = joined_rig(AB, 0, None, 1);
+    set_timers(&mut r, 0, (0, 0, 0), 0);
+    st(&mut r.e).players[ME].combo.depth = 9;
+    assert_eq!(check_run(&mut r, FULL_GAUGE_SLOT), (600, 600, 600));
+}
+
+/// Two rigs of one script, one naming the songs and one not: while no song has played every
+/// tick hashes the same, the songs rig then diverges by its timers alone, and the whole log is
+/// the same (no hit, no fill, no heal in the script).
+fn songs_only_move_the_timers(kinds: Vec<Value>, arm: Option<(u32, u8)>) {
+    let build = |songs: Option<Value>| {
+        let mut r = wave_rig_of(wave_setup(kinds.clone(), songs), 1);
+        match arm {
+            Some((path, depth)) => arm_release(&mut r, path, depth),
+            None => {
+                st(&mut r.e).players[ME].combat.weapon_gauge = 100;
+                r.idle(1);
+            }
+        }
+        r
+    };
+    let (mut named, mut omitted) = (build(Some(songs_json())), build(None));
+    let mut played = false;
+    let mut script = vec![press(true)];
+    script.extend([Input::default(); 90]);
+    for (t, input) in script.iter().enumerate() {
+        named.tick(*input);
+        omitted.tick(*input);
+        played |= timers_of(&mut named, 0) != (0, 0, 0);
+        assert_eq!(timers_of(&mut omitted, 0), (0, 0, 0));
+        if !played {
+            assert_eq!(named.e.state_hash(), omitted.e.state_hash(), "tick {t}");
+        }
+    }
+    assert!(played, "the wave plays in the songs rig");
+    assert_ne!(named.e.state_hash(), omitted.e.state_hash());
+    assert_eq!(named.log, omitted.log, "the same events");
+}
+
+#[test]
+fn naming_songs_changes_nothing_but_the_timers_of_a_wave() {
+    for active in [2, 8] {
+        // A joined release and a plain full-gauge B, with a wave of 2 and of 8 active ticks.
+        songs_only_move_the_timers(
+            vec![
+                wave_gauge_active(None, active),
+                joined_kind(json!(["main", "main", "smash"]), 0, true),
+            ],
+            Some(AAB),
+        );
+        songs_only_move_the_timers(vec![wave_gauge_active(None, active)], None);
+    }
 }
