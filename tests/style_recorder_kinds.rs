@@ -496,10 +496,39 @@ fn stored_finisher_is_bounded() {
 
 // ---- The pack check ----
 
+/// The pack with the Giant Recorder's content switched off: no smash row on its tree and no kinds
+/// on its styles' levels, so a test that builds its own statuses table does not meet the `mark`
+/// and `sleep` rows it names.
+fn without_the_recorders_rows(v: &mut Value) {
+    for w in v["weapons"]["weapons"].as_array_mut().unwrap() {
+        if w["id"] == "giant_recorder" {
+            for t in w["trees"].as_array_mut().unwrap() {
+                t["weapon"].as_object_mut().unwrap().remove("smash");
+            }
+        }
+    }
+    for w in v["expertise"]["weapons"].as_array_mut().unwrap() {
+        if w["weapon"] == "giant_recorder" {
+            for style in w["styles"].as_array_mut().unwrap() {
+                style["effect"] = json!("attack_pct");
+                style["amount"] = json!(10);
+                style["kinds"] = json!([]);
+                for field in ["upgrade_1", "upgrade_2", "capstone"] {
+                    let level = &mut style[field][0];
+                    level["effect"] = json!("attack_pct");
+                    level["amount"] = json!(10);
+                    level["kinds"] = json!([]);
+                }
+            }
+        }
+    }
+}
+
 fn hammer_pack(kinds: Vec<Value>) -> Value {
     let mut v: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
-    // The eight built-in rows alone: a test pushes the content rows it names itself.
-    v["statuses"]["rows"].as_array_mut().unwrap().truncate(8);
+    // The eight built-in rows and the Scythe's `infection`: a test pushes the rows it names itself.
+    without_the_recorders_rows(&mut v);
+    v["statuses"]["rows"].as_array_mut().unwrap().truncate(9);
     let w = v["expertise"]["weapons"]
         .as_array_mut()
         .unwrap()
@@ -595,7 +624,8 @@ fn stored_with(lull: bool, full_gauge: bool) -> Value {
 
 /// The pack with a sleep row at the end of its statuses table.
 fn with_sleep_row(mut pack: Value) -> Value {
-    pack["statuses"]["rows"].as_array_mut().unwrap().truncate(8);
+    without_the_recorders_rows(&mut pack);
+    pack["statuses"]["rows"].as_array_mut().unwrap().truncate(9);
     pack["statuses"]["rows"].as_array_mut().unwrap().push(
         json!({ "id": "sleep", "targets": ["regular"], "stack_cap": 1, "ticks": 180,
             "control": { "type": "sleep", "breaks_on_hit": true } }),
