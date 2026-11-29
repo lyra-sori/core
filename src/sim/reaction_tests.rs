@@ -1629,11 +1629,7 @@ fn full_gauge_selects_a_hit_while_the_full_gauge_attack_runs_and_a_plain_hit_doe
             .any(|x| crate::sim::hit_boxes::is_full_gauge_run(w, s, slot(0), x))
     });
     assert!(live, "the full-gauge attack is running");
-    assert_eq!(
-        cells_of(&mut r, Who::Enemy(0))[0][0] > 0,
-        true,
-        "still cooling"
-    );
+    assert!(cells_of(&mut r, Who::Enemy(0))[0][0] > 0, "still cooling");
     assert_eq!(
         fhit(&mut r, MAIN, Who::Enemy(0), HYDRO),
         Some(Laid::Reacted)
