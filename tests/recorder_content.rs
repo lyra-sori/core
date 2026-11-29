@@ -127,7 +127,7 @@ const STEPS: [Row; 11] = [
 
 #[test]
 fn the_registry_introduces_the_recorder_at_version_2_between_the_hammer_and_the_scissors() {
-    let e = find(WEAPON).expect("the Recorder in the registry");
+    let e = find(ENTRIES, Kind::Weapon, WEAPON).expect("the Recorder in the registry");
     assert_eq!(e.kind, Kind::Weapon);
     assert_eq!(e.introduced, 2);
     assert_eq!(e.args, 0);
@@ -140,8 +140,11 @@ fn the_registry_introduces_the_recorder_at_version_2_between_the_hammer_and_the_
     assert_eq!(ids[at - 1], "giant_hammer");
     assert_eq!(ids[at + 1], "giant_scissors");
     // The rows are no registry entries (a stage skill's status would validate and apply nothing).
-    assert!(find("mark").is_none());
-    assert!(find("sleep").is_none());
+    for row in ["mark", "sleep"] {
+        for kind in [Kind::Status, Kind::Weapon] {
+            assert!(find(ENTRIES, kind, row).is_none(), "{row}");
+        }
+    }
 }
 
 #[test]
