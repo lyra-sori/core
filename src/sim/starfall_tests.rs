@@ -991,6 +991,151 @@ fn a_pulse_that_finds_the_six_places_full_counts_one_drop_and_lays_nothing() {
     );
 }
 
+/// The areas standing after the run of a lone listed smash `B` is held at its opening phase,
+/// with `prep` run on the world and state first (it may clear and refill `lingers` and `zones`)
+/// and the opening asked for again by hand: the count of areas then.
+fn reopened(setup: &Setup, players: u8, prep: impl FnOnce(&mut State, Linger)) -> usize {
+    let mut r = rig_party(setup, 1, players);
+    r.at = vec![FAR];
+    r.walk("B", 0);
+    // The template of an area: the one the plain smash opens (a wind-up smash opens none yet).
+    let first = {
+        let mut t = rig(&stars_b(), 1);
+        t.at = vec![FAR];
+        t.walk("B", 0);
+        lingers(&mut t)[0]
+    };
+    with(&mut r, |w, s| {
+        s.lingers.clear();
+        prep(s, first);
+        let i = s
+            .runs
+            .iter()
+            .position(|x| crate::sim::attacks::is_combo(s, x))
+            .expect("the smash's run");
+        crate::sim::zones::open_smash_linger(w, s, i);
+        s.lingers.len()
+    })
+}
+
+fn stars_b() -> Setup {
+    setup(vec![stars(&["B"])], None)
+}
+
+#[test]
+fn the_area_caps_drop_the_opening_on_each_side_of_their_bound() {
+    use crate::limits::{MAX_LINGERS_ALIVE, MAX_LINGERS_PER_OWNER, MAX_ZONES_ALIVE};
+    // 16 alive (of other owners): dropped; 15: it opens as the 16th.
+    let fill = |n: usize| {
+        move |s: &mut State, l: Linger| {
+            for k in 0..n {
+                let mut x = l;
+                x.owner = 1 + u8::try_from(k % 2).unwrap();
+                assert!(s.lingers.try_push(x));
+            }
+        }
+    };
+    let alive = usize::try_from(MAX_LINGERS_ALIVE).unwrap();
+    assert_eq!(MAX_LINGERS_ALIVE, 16);
+    assert_eq!(
+        reopened(&stars_b(), 1, fill(alive)),
+        alive,
+        "the 17th is dropped"
+    );
+    assert_eq!(
+        reopened(&stars_b(), 1, fill(alive - 1)),
+        alive,
+        "the 16th opens"
+    );
+    // The owner's four: the fifth is dropped, the fourth opens.
+    let own = |n: usize| {
+        move |s: &mut State, l: Linger| {
+            for _ in 0..n {
+                assert!(s.lingers.try_push(l));
+            }
+        }
+    };
+    assert_eq!(MAX_LINGERS_PER_OWNER, 4);
+    assert_eq!(reopened(&stars_b(), 1, own(4)), 4, "the fifth is dropped");
+    assert_eq!(reopened(&stars_b(), 1, own(3)), 4, "the fourth opens");
+    // Two players count apart: another owner's four never block this one's first.
+    let other = |s: &mut State, l: Linger| {
+        for _ in 0..4 {
+            let mut x = l;
+            x.owner = 1;
+            assert!(s.lingers.try_push(x));
+        }
+    };
+    assert_eq!(
+        reopened(&stars_b(), 2, other),
+        5,
+        "owner 1's four do not count for owner 0"
+    );
+    // 128 zones and areas: dropped; 127: it opens.
+    let zones = |n: usize| {
+        move |s: &mut State, _: Linger| {
+            s.zones = (0..n).map(|_| crate::sim::linger_tests::zone(s)).collect();
+        }
+    };
+    let cap = usize::try_from(MAX_ZONES_ALIVE).unwrap();
+    assert_eq!(reopened(&stars_b(), 1, zones(cap)), 0);
+    assert_eq!(reopened(&stars_b(), 1, zones(cap - 1)), 1);
+}
+
+#[test]
+fn a_wind_up_phase_with_a_hit_box_opens_nothing() {
+    let boxed = |kind: &str, damage: u32| {
+        json!({ "kind": kind, "ticks": 3, "damage": damage,
+            "hit_box": { "type": "circle", "radius": 25_600,
+                         "offset": { "forward": 0, "right": 0 } } })
+    };
+    let control = stars_b().attack(
+        "B",
+        json!({ "inline": [boxed("active", 1000), { "kind": "recovery", "ticks": 10 }] }),
+    );
+    assert_eq!(reopened(&control, 1, |_, _| {}), 1, "the control");
+    // The run stands at its wind-up (phase 0, a hit box named): no area, though a box is there.
+    let wound = stars_b().attack(
+        "B",
+        json!({ "inline": [boxed("wind_up", 1000), boxed("active", 1000),
+            { "kind": "recovery", "ticks": 10 }] }),
+    );
+    assert_eq!(
+        reopened(&wound, 1, |_, _| {}),
+        0,
+        "a wind-up phase opens none"
+    );
+}
+
+#[test]
+fn a_downed_owners_area_keeps_pulsing_and_an_out_owners_is_gone() {
+    let play = |hp: u32, out: bool| {
+        let mut r = rig_party(&stars_b(), 1, 2);
+        r.at = vec![FAR];
+        r.walk("B", 6);
+        with(&mut r, |_, s| {
+            s.players[slot(0)].hp = hp;
+            s.players[slot(0)].out = out;
+        });
+        r.at = vec![REACH];
+        let before = r.dealt;
+        r.idle(20);
+        (r.dealt - before, lingers(&mut r).len())
+    };
+    let dmg = {
+        let mut r = rig_party(&stars_b(), 1, 2);
+        r.walk("B", 0);
+        lingers(&mut r)[0].damage * 50 / 100
+    };
+    assert_eq!(
+        play(1_000_000, false),
+        (u64::from(dmg), 1),
+        "the control: one pulse in 20 ticks"
+    );
+    assert_eq!(play(0, false), (u64::from(dmg), 1), "downed: it pulses on");
+    assert_eq!(play(0, true), (0, 0), "out: no pulse and the area is gone");
+}
+
 // ---- the area lay: a pulse lays the aura of its element under the class area ----
 
 /// The `StatusApplied` aura events after a Pyro smash `B` that leaves the stars and 80 ticks:
