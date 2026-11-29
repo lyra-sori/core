@@ -364,3 +364,81 @@ fn the_grant_is_read_at_the_swing_so_a_style_change_takes_effect_at_once() {
     assert!(!after.is_empty(), "the swing keeps hitting");
     assert!(after.iter().all(|t| *t == Some(T::Slash)), "{after:?}");
 }
+
+// ---- The type bonus ----
+
+/// The damage of the first hit of a player's own swing in the rig's log.
+fn first_damage(r: &Rig) -> u32 {
+    r.log
+        .iter()
+        .find_map(|(_, e)| match e {
+            DomainEvent::Hit {
+                source,
+                damage,
+                rune: None,
+                ..
+            } if crate::id::player_of(*source).is_some() => Some(*damage),
+            _ => None,
+        })
+        .expect("a hit")
+}
+
+/// A cycle rig whose main character holds `pct` percent for `ty`.
+fn bonus_rig(pct: u32, ty: T) -> Rig {
+    let mut r = cycle_rig(1);
+    st(&mut r.e).players[ME].type_bonus_pct[ty.index()] = pct;
+    r
+}
+
+/// The damage of the last landed hit of player 0's own swing.
+fn last_damage(r: &Rig) -> u32 {
+    r.log
+        .iter()
+        .rev()
+        .find_map(|(_, e)| match e {
+            DomainEvent::Hit {
+                source,
+                damage,
+                rune: None,
+                ..
+            } if crate::id::player_of(*source).is_some() => Some(*damage),
+            _ => None,
+        })
+        .expect("a hit")
+}
+
+#[test]
+fn the_type_bonus_follows_the_element_the_smash_takes() {
+    let mut r = bonus_rig(0, T::Pyro);
+    smash(&mut r);
+    assert_eq!(first_damage(&r), 1160, "control: no bonus held");
+    let mut r = bonus_rig(30, T::Pyro);
+    smash(&mut r);
+    assert_eq!(first_damage(&r), 1508, "a Pyro smash takes Pyro's 30%");
+    smash(&mut r);
+    let mut plain = bonus_rig(0, T::Pyro);
+    smash(&mut plain);
+    smash(&mut plain);
+    assert_eq!(last_damage(&plain), 1392);
+    assert_eq!(last_damage(&r), 1392, "the same smash in Hydro takes none");
+}
+
+#[test]
+fn a_bonus_held_for_the_phases_own_type_no_longer_applies_to_a_smash_in_an_element() {
+    let mut r = bonus_rig(30, T::Slash);
+    smash(&mut r);
+    assert_eq!(first_damage(&r), 1160, "the smash is Pyro, not Slash");
+}
+
+#[test]
+fn a_plain_step_keeps_the_bonus_of_its_own_type() {
+    let mut plain = rig(&Setup::new(Vec::new()).unchecked(), 1);
+    st(&mut plain.e).players[ME].type_bonus_pct[T::Slash.index()] = 30;
+    walked(&mut plain, "A");
+    let want = first_damage(&plain);
+    let mut r = cycle_rig(1);
+    st(&mut r.e).players[ME].type_bonus_pct[T::Slash.index()] = 30;
+    st(&mut r.e).players[ME].type_bonus_pct[T::Pyro.index()] = 30;
+    walked(&mut r, "A");
+    assert_eq!(first_damage(&r), want);
+}

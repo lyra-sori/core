@@ -69,7 +69,7 @@ pub(super) fn open_linger(world: &World, s: &mut State, i: usize) {
     {
         return;
     }
-    let damage = super::attacks::phase_damage(world, r);
+    let damage = super::attacks::phase_damage(world, s, r);
     if damage == 0 {
         return;
     }
@@ -204,6 +204,7 @@ fn ride_ram_damage(
         .then(|| attacks::capped_type_bonus(&s.match_ups, held));
     let damage = attacks::swing_damage(
         phase,
+        phase.damage_type,
         levels::attack(s, me, world.player.atk),
         100,
         atk_up,
