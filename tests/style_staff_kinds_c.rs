@@ -17,6 +17,7 @@ const K0: &str = "$.weapons[0].styles[0].kinds";
 
 const NEW_TAGS: [&str; 2] = ["crescendo", "smash_linger"];
 
+const AAAB: [&str; 4] = ["main", "main", "main", "smash"];
 const AAAAB: [&str; 5] = ["main", "main", "main", "main", "smash"];
 const AAAAAB: [&str; 6] = ["main", "main", "main", "main", "main", "smash"];
 
@@ -186,7 +187,8 @@ fn export_issues(pack: &Value) -> Vec<(String, String)> {
             ..
         }) => issues.into_iter().map(|i| (i.path, i.message)).collect(),
         Err(e) => panic!("expected a file refusal, got {e:?}"),
-        Ok(_) => panic!("the dormant names cannot load"),
+        // A pack that loads has no issue: a test of a refusal compares against the non-empty list.
+        Ok(_) => Vec::new(),
     }
 }
 
@@ -621,15 +623,11 @@ fn every_name_is_refused_at_version_one_with_the_kinds() {
 // ---- The guard and the pack ----
 
 #[test]
-fn the_names_are_listed_once_at_the_end_and_crescendo_has_shipped() {
+fn the_names_have_shipped_and_are_listed_once_at_the_end() {
     for tag in NEW_TAGS {
         let found: Vec<_> = DormantName::ALL.iter().filter(|n| n.tag() == tag).collect();
         assert_eq!(found.len(), 1, "{tag}");
-        assert_eq!(
-            found[0].shipped(),
-            tag == "crescendo",
-            "{tag}: flip this when its rule ships"
-        );
+        assert!(found[0].shipped(), "{tag}: shipped with its rule");
     }
     let n = DormantName::ALL.len();
     let tail: Vec<&str> = DormantName::ALL[n - 2..].iter().map(|d| d.tag()).collect();
@@ -639,38 +637,20 @@ fn the_names_are_listed_once_at_the_end_and_crescendo_has_shipped() {
 }
 
 #[test]
-fn a_pack_naming_each_is_refused_at_its_path_alone() {
-    // `crescendo` has shipped and loads.
-    let loaded = hammer_pack([vec![values_crescendo()], vec![], vec![], vec![]]);
-    assert_eq!(pack_issues(&loaded), vec![]);
-    for (kind, message) in [(values_linger(), "the kind smash_linger is not built yet")] {
+fn a_pack_naming_each_loads() {
+    for kind in [values_crescendo(), values_linger()] {
         let pack = hammer_pack([vec![kind], vec![], vec![], vec![]]);
-        let base = format!("$.weapons[{}].styles[0]", hammer_at(&pack));
-        assert_eq!(
-            export_issues(&pack),
-            vec![(format!("{base}.kinds[0]"), message.to_owned())],
-        );
+        assert_eq!(export_issues(&pack), vec![]);
+        assert_eq!(pack_issues(&pack), vec![]);
     }
 }
 
 #[test]
-fn located_lists_the_name_and_the_whole_kind() {
-    for (k, tag) in [
-        (values_crescendo(), "crescendo"),
-        (values_linger(), "smash_linger"),
-    ] {
+fn located_lists_nothing_for_a_shipped_name() {
+    for k in [values_crescendo(), values_linger()] {
         let kind: StyleKind = serde_json::from_value(k).unwrap();
-        let found: Vec<_> = DormantName::located(&kind)
-            .into_iter()
-            .map(|(n, at)| (n.tag(), at))
-            .collect();
         // A shipped name has no tail to point at.
-        let want = if tag == "crescendo" {
-            vec![]
-        } else {
-            vec![(tag, String::new())]
-        };
-        assert_eq!(found, want);
+        assert!(DormantName::located(&kind).is_empty());
     }
 }
 
@@ -687,12 +667,7 @@ fn the_pack_check_reads_the_kinds_as_kinds_that_change_no_step() {
         vec![],
         vec![crescendo(0, 0, 0, 3)],
     ]);
-    let issues = pack_issues(&pack);
-    assert!(!issues.is_empty());
-    assert!(
-        issues.iter().all(|(_, m)| m.contains("not built yet")),
-        "{issues:?}"
-    );
+    assert_eq!(pack_issues(&pack), vec![]);
 }
 
 #[test]
@@ -820,6 +795,8 @@ struct Played {
     /// The allocation counts of every tick.
     seen: Vec<String>,
     hashes: Vec<u64>,
+    /// Whether each tick pushed no event.
+    quiet: Vec<bool>,
     events: Vec<stella_rain_core::event::DomainEvent>,
     levels: Vec<Value>,
     path_len: usize,
@@ -833,6 +810,7 @@ fn play_script(levels: [Vec<Value>; 4]) -> Played {
     let mut e = alloc_engine(hammer_expertise(levels));
     let mut seen = Vec::new();
     let mut hashes = Vec::new();
+    let mut quiet = Vec::new();
     let mut views = Vec::new();
     for _ in 0..4 {
         let snap = e.snapshot();
@@ -848,6 +826,7 @@ fn play_script(levels: [Vec<Value>; 4]) -> Played {
         });
         seen.push(format!("{counts:?}"));
         hashes.push(e.state_hash());
+        quiet.push(e.events().is_empty());
         events.borrow_mut().extend(e.events().iter().cloned());
     };
     for _ in 0..80 {
@@ -877,6 +856,7 @@ fn play_script(levels: [Vec<Value>; 4]) -> Played {
     Played {
         seen,
         hashes,
+        quiet,
         events: events.into_inner(),
         levels: views,
         path_len: view.path.len(),
@@ -886,7 +866,8 @@ fn play_script(levels: [Vec<Value>; 4]) -> Played {
 /// A tick after load of a run whose style names both kinds allocates and frees as the same run
 /// naming neither on every tick, and an idle tick nothing (T1b): no fold is read per tick. Both
 /// runs take all four tree points and play the same script, which lands hits on AAAAB and AAAAAB.
-/// Passes at once: nothing reads a grant.
+/// The kinds act on nothing here: the crescendo names only its presentation number and the stars
+/// list a smash (AAAB) the script never presses, so no outcome reads either.
 #[test]
 fn a_run_naming_the_starfall_kinds_allocates_as_one_naming_neither() {
     use stella_rain_core::event::DomainEvent;
@@ -904,11 +885,11 @@ fn a_run_naming_the_starfall_kinds_allocates_as_one_naming_neither() {
         vec![area.clone()],
         vec![],
     ]);
-    // The crescendo names only its presentation number: no outcome reads it.
+    let unpressed = linger(json!([AAAB]), 60, 15, 50);
     let named = play_script([
         vec![crescendo(0, 0, 0, 2)],
         vec![crescendo(0, 0, 0, 2)],
-        vec![values_linger()],
+        vec![unpressed],
         vec![],
     ]);
     for run in [&none, &named] {
@@ -936,5 +917,56 @@ fn a_run_naming_the_starfall_kinds_allocates_as_one_naming_neither() {
         idle.iter().all(|c| c == zero),
         "an idle tick allocates nothing: {:?}",
         idle.iter().find(|c| *c != zero)
+    );
+}
+
+/// A run whose kinds act (the stars list AAAAB and AAAAAB, which the script presses, and the
+/// crescendo widens them) allocates nothing on a tick that pushes no event, and nothing on 120
+/// idle ticks: the areas and the lay run in the world's own buffers.
+#[test]
+fn a_run_where_the_starfall_kinds_act_allocates_nothing_on_a_quiet_tick() {
+    use stella_rain_core::event::DomainEvent;
+    let none = play_script([
+        vec![json!({ "type": "down_bonus_pct", "pct": 1 })],
+        vec![],
+        vec![],
+        vec![],
+    ]);
+    let acting = play_script([
+        vec![crescendo(10, 30, 30, 2)],
+        vec![crescendo(10, 30, 30, 2)],
+        vec![values_linger()],
+        vec![],
+    ]);
+    assert_ne!(acting.hashes, none.hashes, "the kinds act: the runs differ");
+    assert!(
+        acting
+            .events
+            .iter()
+            .filter(|e| matches!(e, DomainEvent::Hit { .. }))
+            .count()
+            > none
+                .events
+                .iter()
+                .filter(|e| matches!(e, DomainEvent::Hit { .. }))
+                .count(),
+        "the stars add hits"
+    );
+    let zero = "Allocs { allocs: 0, reallocs: 0, frees: 0 }";
+    let loud: Vec<_> = acting
+        .seen
+        .iter()
+        .zip(&acting.quiet)
+        .filter(|(c, quiet)| **quiet && *c != zero)
+        .collect();
+    assert!(
+        loud.is_empty(),
+        "a quiet tick allocates: {:?}",
+        loud.first()
+    );
+    let idle = &acting.seen[acting.seen.len() - 120..];
+    assert!(
+        idle.iter().all(|c| c == zero),
+        "an idle tick allocates nothing"
     );
 }

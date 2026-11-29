@@ -249,8 +249,8 @@ fn area() -> Value {
 }
 
 /// The path of `named_setup` with a crescendo that names only the presentation number: no outcome
-/// reads `hit_stop_ticks`, so with `smash_linger` (still dormant) the world plays as one naming
-/// neither.
+/// reads `hit_stop_ticks`, and a `smash_linger` that lists smashes the script never presses (AAB,
+/// AAAB) opens nothing, so the world plays as one naming neither.
 fn quiet_setup() -> Setup {
     let stop = json!({ "type": "crescendo", "burst_pct": 0, "aura_pct": 0,
         "stagger_pct": 0, "hit_stop_ticks": 2 });
@@ -259,7 +259,7 @@ fn quiet_setup() -> Setup {
         .level(
             1,
             vec![
-                json!({ "type": "smash_linger", "steps": [aaaab(), aaaaab()],
+                json!({ "type": "smash_linger", "steps": [["main", "main", "smash"], ["main", "main", "main", "smash"]],
             "ticks": 60, "rate_ticks": 15, "damage_pct": 50 }),
             ],
         )
