@@ -66,7 +66,6 @@ pub(super) use program::{normalize, rotate};
 
 mod runs;
 use runs::begin_phase;
-#[expect(unused_imports, reason = "read by the queue of a repeat")]
 pub(super) use runs::phase_damage_as;
 pub(super) use runs::{
     advance_runs, cancel_runs_of, cancelled_token, capped_type_bonus, counterable_run, end_run,

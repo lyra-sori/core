@@ -157,20 +157,12 @@ pub(super) fn type_of(
 
 /// The byte a queued repeat stores for the element it deals: 0 is none, else the type's index plus
 /// one (`DamageType::ALL` has 10 entries, so the byte is 1 to 10).
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "read by the queue and the deal")
-)]
 pub(super) fn stored(ty: DamageType) -> u8 {
     u8::try_from(ty.index() + 1).unwrap_or(0)
 }
 
 /// The type a stored byte names: none for 0 and for a byte past `DamageType::ALL`, so a state
 /// that holds an unknown byte deals the phase's own type and never panics.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "read by the queue and the deal")
-)]
 pub(super) fn from_stored(n: u8) -> Option<DamageType> {
     DamageType::ALL.get(usize::from(n).checked_sub(1)?).copied()
 }
@@ -185,7 +177,6 @@ fn at_row(elements: &[DamageType], row: u8) -> Option<DamageType> {
 
 /// The element after the one the smash that is queuing took: the cycle's place the row stands at
 /// once the smash has moved it on. None when the world names no cycle.
-#[expect(dead_code, reason = "read by the queue and the deal")]
 pub(super) fn next_after_advance(world: &World, s: &State, me: PlayerIdx) -> Option<DamageType> {
     let cycle = world.element_cycle()?;
     at_row(&cycle.elements, s.players[me].combat.element_cycle)

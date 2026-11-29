@@ -661,17 +661,17 @@ fn repeat_setups() -> (Setup, Setup) {
     (named, bare)
 }
 
-/// A spirit repeat naming `element` plays as the same repeat naming none, on a weapon naming the cycle: the same events (the
-/// repeat fires), hashes, streams;
-/// the repeat's element is inert there. The script presses a smash, which moves the cycle on.
+/// A spirit repeat naming `element` plays as the same repeat naming none in a world with no
+/// cycle: the same events (the repeat fires), hashes after every tick, streams. The script presses
+/// a smash, inside the repeat's cooldown, so the rule is reached.
 #[test]
 fn a_repeat_naming_the_element_plays_as_one_naming_none() {
     let (named, bare) = repeat_setups();
-    let named = content_with_cycle(&named, &CYCLE);
-    let bare = content_with_cycle(&bare, &CYCLE);
+    let named = named.content();
+    let bare = bare.content();
     let no_repeat = json!({ "type": "spirit", "decay_ticks": 1200, "levels": [
         [], [{ "type": "damage_pct", "pct": 1 }], []] });
-    let no_repeat = content_with_cycle(&Setup::new(vec![gauge(), no_repeat]).unchecked(), &CYCLE);
+    let no_repeat = Setup::new(vec![gauge(), no_repeat]).unchecked().content();
     for case in [Case::Plain, Case::Downed, Case::Revived, Case::Out] {
         let none = play_script(&no_repeat, case, SMASHING);
         let base = play_script(&bare, case, SMASHING);
@@ -708,9 +708,16 @@ fn next_entry() -> Value {
 /// A rig of one Sword whose spirit holds level 2 with `entries` as its `smash_repeat`, the cycle
 /// of `cycle` (none: a world with no cycle), the main character holding Hydro 30 and Electro 50.
 fn element_rig(entries: Value, cycle: Option<&[&str]>) -> Rig {
+    element_rig_with(entries, cycle, Vec::new())
+}
+
+/// `element_rig` with the style kinds `extra` beside the spirit.
+fn element_rig_with(entries: Value, cycle: Option<&[&str]>, extra: Vec<Value>) -> Rig {
     let spirit = json!({ "type": "spirit", "decay_ticks": 1200, "levels": [
         [], [{ "type": "smash_repeat", "repeats": entries }], []] });
-    let setup = Setup::new(vec![gauge(), spirit]).unchecked();
+    let mut kinds = vec![gauge(), spirit];
+    kinds.extend(extra);
+    let setup = Setup::new(kinds).unchecked();
     let content = match cycle {
         Some(c) => content_with_cycle(&setup, c),
         None => setup.content(),
@@ -777,8 +784,9 @@ fn the_queued_repeat_stores_the_element_after_the_smashs_own() {
     assert_eq!(got, vec![(5, 1), (6, 2), (7, 3), (4, 0)]);
 }
 
-/// E2: the repeat is dealt in the stored element with that element's bonus in its damage: 1,508
-/// (Hydro 30), not the phase's type's 1,392 nor the smash's own 1,160.
+/// E2: the repeat is dealt in the stored element with that element's bonus in its damage: queued
+/// at 1,508 (Hydro 30) and dealt 1,809 after the foe's 20% weakness to Hydro, where the phase's
+/// type would deal 1,392 and the smash's own bonus 1,160.
 #[test]
 fn the_repeat_is_dealt_in_the_stored_element_at_its_bonus() {
     let mut r = element_rig(json!([next_entry()]), Some(&CYCLE));
@@ -786,7 +794,7 @@ fn the_repeat_is_dealt_in_the_stored_element_at_its_bonus() {
     assert_eq!(q.last().unwrap().damage, 1508);
     assert_eq!(
         repeat_hits(&mut r, 60),
-        vec![(1508, Some(DamageType::Hydro))]
+        vec![(1809, Some(DamageType::Hydro))]
     );
 }
 
@@ -796,7 +804,7 @@ fn late_rig() -> Rig {
     element_rig(json!([late]), Some(&CYCLE))
 }
 
-/// E3: each queued entry keeps the byte it was queued with: smash 1's repeat is dealt Hydro 1,508
+/// E3: each queued entry keeps the byte it was queued with: smash 1's repeat is dealt Hydro 1,809
 /// at a tick when the row has already moved on to 2, and smash 2's is dealt Electro 1,740.
 #[test]
 fn each_queued_repeat_keeps_its_own_element_until_its_deal() {
@@ -818,7 +826,7 @@ fn each_queued_repeat_keeps_its_own_element_until_its_deal() {
     assert_eq!(
         hits,
         vec![
-            (1508, Some(DamageType::Hydro)),
+            (1809, Some(DamageType::Hydro)),
             (1740, Some(DamageType::Electro))
         ]
     );
@@ -925,7 +933,7 @@ fn a_typeless_phase_is_dealt_in_the_stored_element() {
     }
     assert_eq!(
         repeat_hits(&mut r, 60),
-        vec![(1508, Some(DamageType::Hydro))]
+        vec![(1809, Some(DamageType::Hydro))]
     );
 }
 
@@ -1042,6 +1050,27 @@ fn a_savepoint_keeps_the_queued_element_entry() {
             })
             .collect::<Vec<_>>()
     };
-    assert_eq!(hits(&a), vec![(1508, Some(DamageType::Hydro))]);
+    assert_eq!(hits(&a), vec![(1809, Some(DamageType::Hydro))]);
     assert_eq!(hits(&a), hits(&b));
+}
+
+/// E10: a style's own `repeat` of the smash stays 0 and is dealt in the phase's type at the
+/// smash's own bonus (Slash 1,392), beside the spirit's entry (Hydro 5, dealt 1,809).
+#[test]
+fn a_style_repeat_beside_the_element_entry_keeps_no_element() {
+    let style = json!({ "type": "repeat", "step": "smashes", "after_ticks": 10, "repeat_pct": 100,
+        "anchor": "hit_list" });
+    let mut r = element_rig_with(json!([next_entry()]), Some(&CYCLE), vec![style]);
+    let (q, _) = smash_queues(&mut r);
+    assert_eq!(
+        q.iter().map(|e| (e.element, e.damage)).collect::<Vec<_>>(),
+        vec![(0, 1160), (5, 1508)]
+    );
+    assert_eq!(
+        repeat_hits(&mut r, 60),
+        vec![
+            (1392, Some(DamageType::Slash)),
+            (1809, Some(DamageType::Hydro))
+        ]
+    );
 }
