@@ -324,6 +324,13 @@ pub(super) fn hit_enemy_side(
     // The player who made the swing; a companion's swing is the run's first player's (the stage's
     // companions belong to no player).
     let me = super::hitter(s, w.owner);
+    // The drag form this swing is of (its cap, 0 for none) and whether it is the smash form.
+    let (drag, drag_smash) = if stage.has_drags && w.combo {
+        drag_form(stage, s, me)
+    } else {
+        (0, false)
+    };
+    let mut snapped = 0u8;
     if let Some((def, boss)) = s.boss_pair(stage) {
         if boss.invulnerable == 0 {
             let (id, at, radius) = (boss.id, boss.at, def.radius.0);
@@ -344,7 +351,7 @@ pub(super) fn hit_enemy_side(
                 );
                 if stage.has_stagger {
                     stagger_by(stage, s, me, w, Who::Boss, events);
-                    resisted_move_fills(stage, s, me, w, Who::Boss, events);
+                    resisted_move_fills(stage, s, me, w, (Who::Boss, drag), events);
                     if stage.has_down_grant {
                         knockdown_fill(stage, s, w, Who::Boss, events);
                     }
@@ -381,7 +388,7 @@ pub(super) fn hit_enemy_side(
                     );
                     if stage.has_stagger {
                         stagger_by(stage, s, me, w, Who::BossPart(i), events);
-                        resisted_move_fills(stage, s, me, w, Who::BossPart(i), events);
+                        resisted_move_fills(stage, s, me, w, (Who::BossPart(i), drag), events);
                         if stage.has_down_grant {
                             knockdown_fill(stage, s, w, Who::BossPart(i), events);
                         }
@@ -487,6 +494,10 @@ pub(super) fn hit_enemy_side(
                 }
                 _ => {}
             }
+            if drag != 0 {
+                let centre = w.area.centre;
+                drag_hit(stage, s, me, i, (drag, drag_smash), (centre, &mut snapped));
+            }
             // C05: the smash that hit it in a counterable wind-up counters the attack, after the
             // smash's own stun, pull and knockback have landed.
             super::stun::counter_bonus_stun(
@@ -502,7 +513,7 @@ pub(super) fn hit_enemy_side(
             // fills it more.
             if stage.has_stagger {
                 stagger_by(stage, s, me, w, Who::Enemy(i), events);
-                resisted_move_fills(stage, s, me, w, Who::Enemy(i), events);
+                resisted_move_fills(stage, s, me, w, (Who::Enemy(i), drag), events);
                 if stage.has_down_grant {
                     knockdown_fill(stage, s, w, Who::Enemy(i), events);
                 }
@@ -592,7 +603,7 @@ fn resisted_move_fills(
     s: &mut State,
     me: PlayerIdx,
     w: &Swing,
-    target: Who,
+    (target, drag): (Who, u8),
     events: &mut Vec<DomainEvent>,
 ) {
     let value = match w.smash {
@@ -606,6 +617,8 @@ fn resisted_move_fills(
                     0
                 }
         }
+        // A drag form's hit carries a regular enemy and is resisted whole like a pull.
+        _ if drag != 0 => stage.tuning.stagger_values[1],
         _ => return,
     };
     let resists = match target {
@@ -707,5 +720,49 @@ fn normal_pull_hit(stage: &World, s: &mut State, me: PlayerIdx, i: usize) {
     let level = s.players[me].combat.spirit_level;
     if let Some(pull) = stage.spirit_of(s, me).and_then(|g| g.normal_pull_at(level)) {
         super::pull_enemy(stage, s, me, i, pull);
+    }
+}
+
+/// The drag form player `me`'s combo swing is of, as (cap, smash form): the evade attack (a path
+/// that began in the dash branch) when the grant names it, else a smash step when it names the
+/// smash; (0, false) for none, for a style with no drag and for a player who is not up.
+#[inline(never)]
+fn drag_form(stage: &World, s: &State, me: PlayerIdx) -> (u8, bool) {
+    let Some(g) = stage.drag_of(s, me).filter(|_| s.players[me].is_up()) else {
+        return (0, false);
+    };
+    let c = &s.players[me].combo;
+    if c.dash && g.evade_attack {
+        (g.cap, false)
+    } else if crate::sim::player::last_press_smash(c) && g.smash {
+        (g.cap, true)
+    } else {
+        (0, false)
+    }
+}
+
+/// A drag form's hit on enemy `i`, after its damage: a living regular enemy joins the carried
+/// list (evade attack) or, for the smash form, snaps to the swing's impact point with no move
+/// order left, at most `cap` of them a landing pass. An elite and a dead enemy are left alone.
+#[inline(never)]
+fn drag_hit(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    i: usize,
+    (cap, smash): (u8, bool),
+    (centre, snapped): (crate::fixed::Point, &mut u8),
+) {
+    let e = &mut s.enemies[i];
+    if e.hp == 0 || e.elite.is_some() {
+        return;
+    }
+    if !smash {
+        let id = e.id;
+        super::drag_join(s, me, id, cap);
+    } else if *snapped < cap {
+        *snapped += 1;
+        e.at = stage.map().clamp(centre);
+        e.order = None;
     }
 }

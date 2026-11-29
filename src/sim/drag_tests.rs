@@ -60,10 +60,10 @@ fn plain() -> Setup {
         "ram": { "radius_px": 48, "rate_ticks": 15, "damage_pct": 30 }, "ends_on": ["stun"] }))
 }
 
-/// A rig of `foes` foes `10 + k` px ahead of every rider, each rider with two evade charges.
+/// A rig of `foes` foes `16 + k` px ahead of every rider, each rider with two evade charges.
 fn drag_rig(setup: &Setup, foes: u32, players: u8) -> Rig {
     let mut r = rig_party(setup, foes, players);
-    r.at = (0..i32::try_from(foes).unwrap()).map(|k| 10 + k).collect();
+    r.at = (0..i32::try_from(foes).unwrap()).map(|k| 16 + k).collect();
     for i in 0..players {
         st(&mut r.e).players[slot(i)].evade_charges = 2;
     }

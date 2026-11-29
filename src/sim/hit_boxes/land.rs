@@ -51,6 +51,39 @@ pub(in crate::sim) fn resolve(
     s.scratch.found_bits = bits;
 }
 
+/// Puts enemy `id` in `me`'s carried list (ascending, at most `cap` and `MAX_DRAGGED`) unless the
+/// list holds it, is full, or a lower player index already carries it; a higher index's hold is
+/// taken over (ADR-SIM-9: the lowest player wins a contest). Cold: only a drag grant gets here.
+#[inline(never)]
+pub(in crate::sim) fn drag_join(s: &mut State, me: PlayerIdx, id: crate::id::EntityId, cap: u8) {
+    let n = id.0;
+    if s.players[me].dragged.binary_search(&n).is_ok() {
+        return;
+    }
+    if s.players
+        .indices()
+        .any(|o| o.get() < me.get() && s.players[o].dragged.binary_search(&n).is_ok())
+    {
+        return;
+    }
+    let room = usize::from(cap.min(crate::limits::MAX_DRAGGED));
+    if s.players[me].dragged.len() >= room {
+        return;
+    }
+    for o in s.players.indices().filter(|o| o.get() > me.get()) {
+        if let Ok(at) = s.players[o].dragged.binary_search(&n) {
+            s.players[o].dragged.remove(at);
+        }
+    }
+    let list = &mut s.players[me].dragged;
+    list.push(n);
+    let mut k = list.len() - 1;
+    while k > 0 && list[k - 1] > list[k] {
+        list.swap(k - 1, k);
+        k -= 1;
+    }
+}
+
 /// The cage beams, then every swing, one after another over the runs the pass collected them
 /// from.
 pub(super) fn land(
