@@ -8,7 +8,7 @@ use super::{
     SpreadStacks, StatusRow, StatusTarget, StatusesFile,
 };
 use crate::attack::DamageType;
-use crate::limits::MAX_PCT;
+use crate::limits::{MAX_BUILTIN_SLOTS, MAX_PCT};
 use crate::registry;
 use crate::validate::{Error, Issue};
 
@@ -363,17 +363,32 @@ fn effects(file: &StatusesFile, r: &ReactionRow, at: &str, issues: &mut Vec<Issu
                 ticks,
                 value_pct,
             } => {
-                let known = file
+                let w = which.as_str();
+                let builtin = matches!(w, "stun" | "slow" | "vulnerable");
+                // A content row sits after the eight built-ins; a built-in's id other than the
+                // three named is no row a reaction may put on a foe.
+                let content = file
                     .rows
                     .iter()
+                    .skip(MAX_BUILTIN_SLOTS)
                     .any(|row| row.id == *which && row.aura.is_none());
-                if !known {
+                if !builtin && !content {
                     issues.push(issue(
                         format!("{p}.which"),
-                        "a row of the table other than the aura row",
+                        "stun, slow, vulnerable or a content row other than the aura row",
                     ));
                 }
                 range(format!("{p}.ticks"), *ticks, 1, MAX_ROW_TICKS, issues);
+                match (w, value_pct) {
+                    ("slow" | "vulnerable", None) => issues.push(issue(
+                        format!("{p}.value_pct"),
+                        format!("needs value_pct, 1 to {MAX_PCT}"),
+                    )),
+                    ("stun", Some(_)) => {
+                        issues.push(issue(format!("{p}.value_pct"), "a stun has no value_pct"))
+                    }
+                    _ => {}
+                }
                 if let Some(v) = value_pct {
                     range(format!("{p}.value_pct"), *v, 1, MAX_PCT, issues);
                 }

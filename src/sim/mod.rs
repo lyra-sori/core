@@ -206,6 +206,7 @@ mod build_pin_tests;
 mod charge_sooner_tests;
 mod drops;
 mod element;
+mod reactions;
 #[cfg(test)]
 mod step_group_tests;
 mod world;
