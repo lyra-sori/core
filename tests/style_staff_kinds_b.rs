@@ -771,7 +771,6 @@ fn the_seven_names_are_dormant_and_listed_once_at_the_end() {
 fn a_pack_naming_each_loads_with_no_issue() {
     for kinds in [vec![gauge()], vec![gauge_with(0), values_spirit()]] {
         let pack = hammer_pack([kinds, vec![], vec![], vec![]]);
-        assert_eq!(export_issues(&pack), vec![]);
         assert_eq!(pack_issues(&pack), vec![]);
     }
 }

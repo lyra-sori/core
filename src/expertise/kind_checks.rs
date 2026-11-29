@@ -2431,7 +2431,8 @@ impl DormantName {
     /// cooldown, scaled where a hit sets its cell), `ReactionForce`, `ReactionPct`,
     /// `ReactionStaggerPct` and `ReactionPoise` (the reaction engine: the hit forced through the
     /// cooldown, the burst's percent, the stun's stagger fill and the flinch of the enemies reached),
-    /// `false` for the others today.
+    /// `GaugePerReaction` (the gauge's fill where a reaction is counted) and `SpiritGaugeFillPct`
+    /// (the percent of the gauge's own fills at a spirit level), `false` for the others today.
     pub fn shipped(self) -> bool {
         match self {
             DormantName::StatusApply => true,
@@ -2468,8 +2469,8 @@ impl DormantName {
             DormantName::WeaponElementCycle => true,
             DormantName::ElementOf => true,
             DormantName::SmashRepeatElement => false,
-            DormantName::GaugePerReaction => false,
-            DormantName::SpiritGaugeFillPct => false,
+            DormantName::GaugePerReaction => true,
+            DormantName::SpiritGaugeFillPct => true,
             DormantName::ReactionForce => true,
             DormantName::ReactionPct => true,
             DormantName::AuraCooldownPct => true,
