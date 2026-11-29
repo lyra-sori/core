@@ -1434,3 +1434,152 @@ fn the_same_three_areas_typeless_lay_nothing_and_equal_the_world_with_no_row() {
         );
     }
 }
+
+// ---- the opening and the pulses, pinned to their numbers ----
+
+/// A smash `B` of one active tick (so a foe set in reach after the opening is not the swing's)
+/// whose circle of 100 px sits `forward` units ahead; its damage is `damage`.
+fn one_tick_smash(damage: u32, forward: i32) -> Value {
+    json!({ "inline": [
+        { "kind": "active", "ticks": 1, "damage": damage,
+          "hit_box": { "type": "circle", "radius": 25_600,
+                       "offset": { "forward": forward, "right": 0 } } },
+        { "kind": "recovery", "ticks": 5 }] })
+}
+
+#[test]
+fn the_area_opens_at_the_centre_of_the_box_with_the_swings_damage_facing_and_widened_reach() {
+    // Press AB: n = 1, burst 30 widens the 100 px circle to 130 px (33_280). The box sits 40 px
+    // (10_240 units) ahead of the player.
+    let s = setup(vec![stars(&["AB"]), crescendo(30, 0, 0, 0)], None)
+        .attack("AB", one_tick_smash(1_000, 10_240));
+    let mut r = rig(&s, 1);
+    r.at = vec![FAR];
+    r.walk("AB", 0);
+    let (at, facing) = {
+        let st = st(&mut r.e);
+        let run = st.runs.iter().find(|x| x.slot == 0).expect("the run");
+        (st.players[slot(0)].at, run.facing)
+    };
+    let l = lingers(&mut r);
+    assert_eq!(l.len(), 1);
+    let l = l[0];
+    assert_eq!(l.damage, 1_000, "the swing's damage");
+    assert_eq!(
+        radius_of(&l),
+        33_280,
+        "130 px: 100 widened by the burst's 30"
+    );
+    let LingerAnchor::Place {
+        at: centre,
+        facing: f,
+    } = l.anchor
+    else {
+        panic!("a place anchor");
+    };
+    assert_eq!(f, facing, "the run's facing");
+    let scale = i64::from(crate::trig::SCALE);
+    // The widening scales the offset with the radius: 40 px x 130 / 100 = 52 px.
+    let along = i64::from(10_240 * 130 / 100);
+    assert_eq!(
+        (i64::from(centre.x.0), i64::from(centre.y.0)),
+        (
+            i64::from(at.x.0) + i64::from(facing.x) * along / scale,
+            i64::from(at.y.0) + i64::from(facing.y) * along / scale
+        ),
+        "the box centre 52 px (the widened offset) ahead of the player along the facing"
+    );
+}
+
+/// The damage dealt on each tick after the opening, `n` ticks, by an area of `damage` swing damage
+/// (ticks 60, rate 15, 50 percent, an extra `kinds` named) on a foe that stays in reach.
+fn pulse_ticks(damage: u32, kinds: Vec<Value>, n: u32) -> Vec<(u32, u64)> {
+    let mut all = vec![stars(&["B"])];
+    all.extend(kinds);
+    let mut r = rig(&setup(all, None).attack("B", one_tick_smash(damage, 0)), 1);
+    r.at = vec![FAR];
+    r.walk("B", 0);
+    r.at = vec![REACH];
+    let mut out = Vec::new();
+    for k in 1..=n {
+        let before = r.dealt;
+        r.idle(1);
+        if r.dealt > before {
+            // The opening tick is the first of the life.
+            out.push((k + 1, r.dealt - before));
+        }
+    }
+    out
+}
+
+#[test]
+fn the_pulses_fall_on_the_fifteenth_thirtieth_forty_fifth_and_sixtieth_tick_of_the_life() {
+    assert_eq!(
+        pulse_ticks(1_000, Vec::new(), 90),
+        vec![(15, 500), (30, 500), (45, 500), (60, 500)],
+        "four pulses of 500 and nothing after the sixtieth tick"
+    );
+}
+
+#[test]
+fn a_pulse_of_a_swing_of_damage_one_deals_one_not_zero() {
+    // 1 x 50 / 100 truncates to 0; a pulse deals at least 1.
+    assert_eq!(
+        pulse_ticks(1, Vec::new(), 90),
+        vec![(15, 1), (30, 1), (45, 1), (60, 1)]
+    );
+}
+
+#[test]
+fn the_areas_ticks_pct_doubles_its_life_to_eight_pulses_and_its_range_widens_the_circle() {
+    let bonus = json!({ "type": "area_bonus", "ticks_pct": 100, "range_pct": 50 });
+    let pulses = pulse_ticks(1_000, vec![bonus.clone()], 150);
+    let ticks: Vec<u32> = pulses.iter().map(|p| p.0).collect();
+    assert_eq!(
+        ticks,
+        vec![15, 30, 45, 60, 75, 90, 105, 120],
+        "ticks 120, eight pulses"
+    );
+    assert!(pulses.iter().all(|p| p.1 == 500));
+    // Range 30 before the bonus (burst 30 at AB), 130 px x 1.5 = 195 px.
+    let s = setup(vec![stars(&["AB"]), crescendo(30, 0, 0, 0), bonus], None);
+    let l = areas_after(s_kinds(&s), "AB", 0);
+    assert_eq!((l[0].ticks, radius_of(&l[0])), (120, 33_280 * 150 / 100));
+    assert_eq!(radius_of(&l[0]), 49_920, "195 px");
+}
+
+fn s_kinds(_: &Setup) -> Vec<Value> {
+    vec![
+        stars(&["AB"]),
+        crescendo(30, 0, 0, 0),
+        json!({ "type": "area_bonus", "ticks_pct": 100, "range_pct": 50 }),
+    ]
+}
+
+#[test]
+fn a_later_levels_smash_linger_replaces_the_earlier_and_an_open_area_keeps_its_numbers() {
+    let first = linger_kind(json!([path("B")]), 60, 15, 50);
+    let later = linger_kind(json!([path("B")]), 90, 10, 20);
+    let s = setup(Vec::new(), None)
+        .level(0, vec![first])
+        .level(1, vec![later]);
+    let numbers = |k: usize| {
+        let mut r = rig(&s, 1);
+        places(&mut r, k);
+        r.at = vec![FAR];
+        r.walk("B", 0);
+        let l = lingers(&mut r)[0];
+        (l.ticks, l.rate_ticks, l.damage_pct)
+    };
+    assert_eq!(numbers(1), (60, 15, 50), "the first level's");
+    assert_eq!(numbers(2), (90, 10, 20), "the later level's, whole");
+    // An open area keeps its own when a later place is taken.
+    let mut r = rig(&s, 1);
+    places(&mut r, 1);
+    r.at = vec![FAR];
+    r.walk("B", 0);
+    places(&mut r, 2);
+    r.idle(3);
+    let l = lingers(&mut r)[0];
+    assert_eq!((l.ticks, l.rate_ticks, l.damage_pct), (60, 15, 50));
+}
