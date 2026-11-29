@@ -488,6 +488,104 @@ fn the_other_fill_factors_compose_after_the_crescendo_each_truncated() {
     assert_eq!(composed_gauge(0), 48);
 }
 
+/// `width_pct` of the widest run player 0 holds (the combo's, or the full-gauge attack's).
+fn any_width(r: &mut Rig) -> Option<u32> {
+    let s = st(&mut r.e);
+    let me = s.players.id(slot(0));
+    s.runs
+        .iter()
+        .filter(|x| x.owner == me)
+        .map(|x| x.width_pct)
+        .max()
+}
+
+/// The width of the smash pressed as a dash strike after `before` presses, `kinds` named.
+fn dash_width(kinds: Vec<Value>, before: &str) -> u32 {
+    let mut r = rig(&setup(kinds, None), 1);
+    r.walk(before, 0);
+    st(&mut r.e).players[ME].combo.dash_strike_left = 1_000;
+    // The first press the step in progress lets through starts the dash branch from its own root.
+    for _ in 0..100 {
+        r.tick(press(true));
+        r.tick(Input::default());
+        if st(&mut r.e).players[ME].combo.dash {
+            break;
+        }
+    }
+    assert!(st(&mut r.e).players[ME].combo.dash, "a dash step");
+    assert_eq!(st(&mut r.e).players[ME].combo.depth, 1, "its own root");
+    any_width(&mut r).expect("the dash smash's run")
+}
+
+#[test]
+fn a_dash_smash_restarts_the_count_at_its_own_root() {
+    let k = || vec![crescendo(10, 0, 0, 0)];
+    let none = dash_width(Vec::new(), "AAA");
+    assert_eq!(
+        dash_width(k(), "AAA"),
+        none,
+        "three A presses before it do not count"
+    );
+    assert_eq!(dash_width(k(), "AAAA"), none);
+}
+
+#[test]
+fn the_full_gauge_attack_takes_the_burst_of_the_path_it_was_pressed_on() {
+    // The full-gauge attack is a smash press through the same `strike_in` as `press_factor`: the
+    // four A presses before it count (40), and a normal step's press after them takes none.
+    let width = |kinds: Vec<Value>, gauge: bool| {
+        let mut s = setup(kinds, None);
+        s.own.push(full_gauge_kind());
+        let mut r = rig(&s, 1);
+        r.walk("AAAA", 0);
+        if gauge {
+            st(&mut r.e).players[ME].combat.weapon_gauge = 1000;
+            for _ in 0..100 {
+                r.tick(press(true));
+                if st(&mut r.e).players[ME].combat.weapon_gauge == 0 {
+                    break;
+                }
+            }
+            assert_eq!(st(&mut r.e).players[ME].combat.weapon_gauge, 0, "spent");
+        }
+        any_width(&mut r).expect("a run")
+    };
+    let none = width(Vec::new(), true);
+    assert_eq!(width(vec![crescendo(10, 0, 0, 0)], true), none + 40);
+    // The same path with no smash pressed: the AAAA normal step takes none.
+    assert_eq!(
+        width(vec![crescendo(10, 0, 0, 0)], false),
+        width(Vec::new(), false)
+    );
+}
+
+#[test]
+fn a_later_levels_crescendo_replaces_the_earlier_at_the_swing() {
+    let s = setup(Vec::new(), None)
+        .level(0, vec![crescendo(10, 30, 30, 2)])
+        .level(1, vec![crescendo(12, 40, 40, 2)])
+        .level(2, vec![crescendo(12, 40, 40, 2)]);
+    for k in 0..4usize {
+        let mut r = rig(&s, 1);
+        places(&mut r, k);
+        // No place taken: none; the first level's 10 x 4; a later level's 12 x 4 replaces it whole.
+        let want = [0, 40, 48, 48][k];
+        assert_eq!(width_of(&mut r, "AAAAB"), want, "{k} places taken");
+    }
+}
+
+#[test]
+fn a_style_naming_crescendo_with_totals_of_zero_moves_no_swing() {
+    // A style naming crescendo with only a hit stop carries the none-world's width on every swing.
+    for p in ["B", "AB", "AAB", "AAAAB", "AAAAAB", "AAAA"] {
+        assert_eq!(
+            width_in(vec![crescendo(0, 0, 0, 30)], p),
+            width_in(Vec::new(), p),
+            "{p}"
+        );
+    }
+}
+
 // ---- smash_linger: the area a combo smash leaves ----
 
 fn linger_kind(steps: Value, ticks: u32, rate: u32, pct: u32) -> Value {
