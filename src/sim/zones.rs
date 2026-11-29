@@ -468,6 +468,8 @@ fn pulse(
         if land(stage, s, me, who, dealt, how, events).dead {
             continue;
         }
+        // The area's element laid under the class `area`, behind one bool test.
+        super::aura::lay_area(stage, s, me, l, who, dealt, events);
         if let Some(cap) = ride_cap {
             match who {
                 Who::Enemy(i) if s.enemies[i].elite.is_none() => {

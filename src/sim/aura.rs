@@ -99,6 +99,38 @@ pub(super) fn hit(
     lay(stage, s, me, b, class, target, dealt, events)
 }
 
+/// A pulse of the lingering area `l` of player `me` that dealt `dealt` on `target`: lays the aura
+/// of the area's element under the class `area`, through the same checks, cooldown and reaction
+/// as a swing's hit. The pulse is no combo hit, so it never forces a reaction through the
+/// cooldown. Nothing happens for an area with no element or a table with no aura row.
+pub(super) fn lay_area(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    l: &super::state::Linger,
+    target: Who,
+    dealt: u32,
+    events: &mut Vec<DomainEvent>,
+) {
+    if !stage.status_table.has_aura() {
+        return;
+    }
+    let b = Shot {
+        at: s.at(target),
+        owner: s.players.id(me),
+        friendly: true,
+        damage: dealt,
+        damage_type: l.damage_type,
+        breaks_charge: false,
+        smash: None,
+        combo: false,
+        rune: None,
+        chain: false,
+        dot: false,
+    };
+    lay(stage, s, me, &b, AuraClass::Area, target, dealt, events);
+}
+
 /// The lay of a hit `b` of class `class`, after `hit` found the class: the same checks, the
 /// cooldown of the class, and the reaction or the aura itself.
 #[allow(clippy::too_many_arguments)]

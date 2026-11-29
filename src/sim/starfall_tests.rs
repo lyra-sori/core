@@ -636,8 +636,10 @@ fn the_pulses_lay_the_aura_under_the_area_cooldown() {
 
 #[test]
 fn the_area_cooldown_percent_scales_the_cell_of_the_pulses() {
-    // 200 percent: cell 60, so the pulses at 15 and 60 lay; 50 percent: cell 15, every pulse lays.
-    assert_eq!(aura_lays(vec![pct("area", 200)], aura_table()).len(), 1 + 2);
+    // 200 percent: cell 60, only the pulse at 15 lays (the one at 60 is 45 later); 150 percent:
+    // cell 45, the pulses at 15 and 60 lay; 50 percent: cell 15, every pulse lays.
+    assert_eq!(aura_lays(vec![pct("area", 200)], aura_table()).len(), 1 + 1);
+    assert_eq!(aura_lays(vec![pct("area", 150)], aura_table()).len(), 1 + 2);
     assert_eq!(aura_lays(vec![pct("area", 50)], aura_table()).len(), 1 + 4);
     // A percent that scales the cell to 0 holds it at 1: still a lay per pulse.
     assert_eq!(aura_lays(vec![pct("area", 1)], aura_table()).len(), 1 + 4);
