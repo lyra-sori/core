@@ -1154,3 +1154,42 @@ fn a_pair_with_no_row_orders_nothing() {
     normal(&mut r, Who::Enemy(0), CRYO);
     assert!((0..4).all(|i| order_of(&mut r, i).is_none()));
 }
+
+#[test]
+fn a_status_listed_after_a_burst_that_kills_the_holder_lands_nothing() {
+    let rx = vec![
+        reaction(
+            "smite",
+            ("pyro", "cryo"),
+            false,
+            vec![
+                burst(0, 150),
+                status("stun", 60, None),
+                status("f1", 60, None),
+            ],
+            false,
+        ),
+        reaction(
+            "smite_slow",
+            ("pyro", "electro"),
+            false,
+            vec![burst(0, 150), status("slow", 60, Some(40))],
+            false,
+        ),
+    ];
+    for element in [CRYO, ELECTRO] {
+        let setup = Setup::new(vec![])
+            .status_rows(rows())
+            .reactions(rx.clone())
+            .unchecked();
+        let mut r = rig(&setup, 1);
+        neutral(&mut r);
+        held(&mut r, Who::Enemy(0), PYRO);
+        // The hit leaves 500, the 1,500 burst kills.
+        st(&mut r.e).enemies[0].hp = 1500;
+        let ev = normal(&mut r, Who::Enemy(0), element);
+        assert_eq!(damages(&ev), vec![1000, 1500], "{element:?}");
+        assert!(applied_all(&ev).is_empty(), "{element:?}: {ev:?}");
+        assert!(st(&mut r.e).enemies[0].statuses.builtin.is_empty());
+    }
+}

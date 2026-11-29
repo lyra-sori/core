@@ -104,6 +104,10 @@ fn status(
     (which, ticks, value_pct): (StatusWhich, u32, Option<u32>),
     events: &mut Vec<DomainEvent>,
 ) {
+    // A burst listed before this effect may have killed the holder: a corpse takes no status.
+    if !s.is_alive(fire.holder) {
+        return;
+    }
     let source = fire.shot.owner;
     let value = u16::try_from(value_pct.unwrap_or(0)).unwrap_or(u16::MAX);
     match which {
