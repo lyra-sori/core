@@ -48,7 +48,7 @@ impl Encode for Repeat {
             stack_given,
             queued,
             from_burst,
-            element: _,
+            element,
         } = self;
         owner.encode(w);
         due.encode(w);
@@ -63,6 +63,7 @@ impl Encode for Repeat {
         stack_given.encode(w);
         queued.encode(w);
         from_burst.encode(w);
+        element.encode(w);
     }
 }
 
@@ -335,6 +336,11 @@ impl Decode for Repeat {
             crate::limits::MAX_FROM_BURST,
             "repeat from_burst past its bound",
         )?;
+        let element = super::foes::within(
+            r.u8()?,
+            crate::limits::MAX_REPEAT_ELEMENT,
+            "repeat element past its bound",
+        )?;
         Ok(Repeat {
             owner,
             due,
@@ -349,7 +355,7 @@ impl Decode for Repeat {
             stack_given,
             queued,
             from_burst,
-            element: 0,
+            element,
         })
     }
 }

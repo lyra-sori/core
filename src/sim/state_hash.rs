@@ -603,7 +603,7 @@ impl StableHash for Repeat {
             stack_given,
             queued,
             from_burst,
-            element: _,
+            element,
         } = self;
         owner.stable_hash(h);
         due.stable_hash(h);
@@ -618,6 +618,7 @@ impl StableHash for Repeat {
         stack_given.stable_hash(h);
         queued.stable_hash(h);
         from_burst.stable_hash(h);
+        element.stable_hash(h);
     }
 }
 
