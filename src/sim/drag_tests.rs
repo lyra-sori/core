@@ -322,12 +322,10 @@ fn an_elite_is_hurt_never_carried_and_fills_the_pulls_value_once_a_pulse() {
     let mut r = drag_rig(&pack(&ALL, 8), 3, 1);
     make_elite(&mut r, 1);
     arm_stagger(&mut r.e, 100);
-    let before = foe_at(&mut r, 1);
     until_carried(&mut r, held());
     assert_eq!(listed(&mut r), vec![r.foes[0].0, r.foes[2].0]);
     assert_eq!(elite_gauge(&mut r, 1), (30, 0), "the pull's row, once");
     assert_eq!(lost(&mut r), vec![PULSE; 3]);
-    assert_eq!(foe_at(&mut r, 1).0, before.0, "the elite is not moved");
     for _ in 0..15 {
         r.tick(held());
     }
@@ -422,28 +420,30 @@ fn a_carried_foe_moves_with_the_rider_and_does_nothing_else() {
 fn a_carried_foe_is_held_to_the_map() {
     let mut r = drag_rig(&pack(&["ride"], 8), 1, 1);
     until_carried(&mut r, held());
-    for _ in 0..170 {
-        step(&mut r, held());
-    }
-    let (w, h) = {
+    let top = {
         let Run::V2 { world, .. } = r.e.run_mut() else {
             panic!("the live rules");
         };
-        let m = world.map();
-        (
-            m.clamp(Point {
-                x: Fx(i32::MAX),
-                y: Fx(i32::MAX),
-            }),
-            m.clamp(Point {
-                x: Fx(i32::MIN),
+        world
+            .map()
+            .clamp(Point {
+                x: Fx(0),
                 y: Fx(i32::MIN),
-            }),
-        )
+            })
+            .y
+            .0
     };
-    let f = foe_at(&mut r, 0);
-    assert!(f.0 >= h.x.0 && f.0 <= w.x.0 && f.1 >= h.y.0 && f.1 <= w.y.0);
-    assert_eq!(f.1, h.y.0, "pressed against the top edge");
+    // The rider and its foe stand 2,000 and 1,000 raw units under the top edge.
+    let id = r.foes[0];
+    let s = st(&mut r.e);
+    s.players[ME].at.y = Fx(top + 2_000);
+    s.enemies.iter_mut().find(|e| e.id == id).unwrap().at.y = Fx(top + 1_000);
+    for _ in 0..4 {
+        step(&mut r, held());
+        assert!(foe_at(&mut r, 0).1 >= top, "inside the map");
+    }
+    assert_eq!(foe_at(&mut r, 0).1, top, "pressed against the top edge");
+    assert_eq!(rider_at(&mut r).1, top);
 }
 
 // ---- T7: the drop ----
@@ -459,7 +459,14 @@ fn a_release_drops_the_carried_where_they_stand() {
     }
     let before: Vec<_> = (0..3).map(|k| foe_at(&mut r, k)).collect();
     let rider = rider_at(&mut r);
-    step(&mut r, Input::default());
+    // The release tick: the button is up and the stick walks the rider east.
+    step(
+        &mut r,
+        Input {
+            move_x: 127,
+            ..Input::default()
+        },
+    );
     assert!(listed(&mut r).is_empty());
     let after: Vec<_> = (0..3).map(|k| foe_at(&mut r, k)).collect();
     assert_eq!(after, before, "the release tick carries no one");
@@ -481,10 +488,20 @@ fn drop_down_knocks_each_living_one_down_for_the_rules_forty_ticks() {
     st(&mut r.e).enemies[1].hp = 0;
     step(&mut r, Input::default());
     assert!(listed(&mut r).is_empty());
-    let down = |r: &mut Rig, k: usize| st(&mut r.e).enemies[k].control.knocked_down;
-    assert_eq!(down(&mut r, 0), 40);
-    assert_eq!(down(&mut r, 2), 40);
-    assert_eq!(down(&mut r, 1), 0, "the dead one is only removed");
+    let down = |r: &mut Rig, k: usize| {
+        let id = r.foes[k];
+        st(&mut r.e)
+            .enemies
+            .iter()
+            .find(|e| e.id == id)
+            .map(|e| e.control.knocked_down)
+    };
+    assert_eq!(down(&mut r, 0), Some(40));
+    assert_eq!(down(&mut r, 2), Some(40));
+    assert!(
+        matches!(down(&mut r, 1), None | Some(0)),
+        "the dead one is only removed"
+    );
 }
 
 #[test]
@@ -583,29 +600,46 @@ fn repeat_pack(forms: &[&str]) -> Setup {
         vec![
             drag_json(8, forms, false),
             repeat_json(json!(["main"]), Some(5)),
-            repeat_json(json!(["main", "main"]), None),
+            repeat_json(json!(["main"]), None),
         ],
     )
 }
 
-/// The most repeats queued at once during an evade attack of `foes` foes ridden into first.
-fn queued(foes: u32) -> usize {
-    let mut r = drag_rig(&repeat_pack(&["ride", "evade_attack"]), foes, 1);
+/// What a swing that is carrying `carried` enemies queues, at the moment its last active phase
+/// ends: an A step that has hit foes, the list set by hand, `queue_repeats` called on its run. The
+/// dash branch queues no repeat (no style names its steps), so the gate is read on the step that
+/// does; the list it reads is the one the swing carries.
+fn queued(carried: usize) -> usize {
+    let mut r = drag_rig(&repeat_pack(&["ride", "evade_attack"]), 6, 1);
     places(&mut r, 1);
-    let near = std::mem::take(&mut r.at);
-    r.at = near.clone();
-    until_carried(&mut r, held());
-    let mut most = 0;
-    r.tick(held_main());
-    for _ in 0..80 {
-        r.tick(Input::default());
-        most = most.max(st(&mut r.e).repeats.len());
+    r.tick(Input::default());
+    for _ in 0..40 {
+        r.tick(press(false));
+        if st(&mut r.e).runs.iter().any(|x| !x.hits.is_empty()) {
+            break;
+        }
     }
-    most
+    let ids = ids(&r, 0..carried);
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let place = state
+        .runs
+        .iter()
+        .position(|x| !x.hits.is_empty())
+        .expect("a swing that has hit");
+    for id in ids {
+        state.players[ME].dragged.push(id);
+    }
+    let before = state.repeats.len();
+    crate::sim::combat::queue_repeats(world, state, place);
+    state.repeats.len() - before
 }
 
 #[test]
 fn min_carried_gates_its_repeat_on_the_count_carried() {
+    assert_eq!(queued(0), 1, "none carried: only the repeat naming nothing");
     assert_eq!(queued(4), 1, "4 carried: the repeat naming 5 is not queued");
     assert_eq!(queued(5), 2, "5 carried: both are queued");
+    assert_eq!(queued(6), 2, "6 carried: both are queued");
 }

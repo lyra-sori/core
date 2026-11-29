@@ -238,6 +238,8 @@ pub(super) fn update(
     // The held buttons follow the input of every present player, so a button held through a
     // down is never a fresh press at the revive.
     let held = input::held_buttons(input);
+    // Where a rider who carries enemies stood at the start of the tick.
+    let carried_from = (!s.players[me].dragged.is_empty()).then(|| s.players[me].at);
     let pressed = held & !s.players[me].held;
     s.players[me].held = held;
     // The timers run for a downed or out player too.
@@ -357,6 +359,9 @@ pub(super) fn update(
         ride_move(stage, &mut s.players[me], speed);
     } else {
         move_player(stage, s, me, x, y);
+    }
+    if let Some(from) = carried_from {
+        super::hit_boxes::carry_dragged(stage, s, me, from);
     }
 }
 
