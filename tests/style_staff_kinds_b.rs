@@ -813,18 +813,12 @@ fn located_lists_the_name_and_its_tail() {
         vec![("spirit.gauge_fill_pct", ".levels[2][0]".to_owned())]
     );
     assert!(located(plain_spirit()).is_empty());
-    // `smash_repeat.element` locates as it did.
+    // `smash_repeat.element` has shipped: it no longer locates, the fill beside it still does.
     let repeat = spirit_with(json!([[{ "type": "smash_repeat", "repeats": [
         { "after_ticks": 20, "repeat_pct": 20, "element": "next" }] }, fill(150)]]));
     assert_eq!(
         located(repeat),
-        vec![
-            (
-                "smash_repeat.element",
-                ".levels[0][0].repeats[0].element".to_owned()
-            ),
-            ("spirit.gauge_fill_pct", ".levels[0][1]".to_owned()),
-        ]
+        vec![("spirit.gauge_fill_pct", ".levels[0][1]".to_owned())]
     );
     // A shipped name has no tail to point at.
     for k in [

@@ -150,7 +150,7 @@ fn any_other_kind_changes_nothing() {
 
 // ---- The world ----
 
-const CYCLE: [&str; 4] = ["pyro", "hydro", "electro", "cryo"];
+pub(super) const CYCLE: [&str; 4] = ["pyro", "hydro", "electro", "cryo"];
 
 fn gauge() -> Value {
     json!({ "type": "gauge", "max": 100, "per_step": 3, "step_cap": 5,
@@ -199,7 +199,10 @@ fn neutral_second() -> Value {
 }
 
 /// The Sword's base tree names the cycle: the content of `setup` with its weapons laid over.
-fn content_with_cycle(setup: &Setup, elements: &[&str]) -> crate::run_content::RunContent {
+pub(super) fn content_with_cycle(
+    setup: &Setup,
+    elements: &[&str],
+) -> crate::run_content::RunContent {
     let mut weapons = setup.value()["weapons"].clone();
     let w = weapons["weapons"]
         .as_array_mut()
@@ -215,7 +218,7 @@ fn content_with_cycle(setup: &Setup, elements: &[&str]) -> crate::run_content::R
     )
 }
 
-fn rig_with(content: &crate::run_content::RunContent, foes: u32, players: u8) -> Rig {
+pub(super) fn rig_with(content: &crate::run_content::RunContent, foes: u32, players: u8) -> Rig {
     let run = RunSetup {
         mode: "time_limit".into(),
         weapon: "giant_sword".into(),
@@ -328,6 +331,8 @@ struct Played {
     trouble: (u32, u32, bool),
     /// What the world held while it played: `(a cycle, an element grant at player 0)`.
     grants: (bool, bool),
+    /// The state tick the script started at.
+    start: u32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -425,6 +430,7 @@ fn play_script(
     TICK_HASHES.with(|t| t.borrow_mut().clear());
     let mut r = rig_with(content, 1, 2);
     places(&mut r, 3);
+    let start = st(&mut r.e).tick;
     for i in 0..st(&mut r.e).players.len() {
         let me = slot(u8::try_from(i).unwrap());
         if let Some(g) = st(&mut r.e).players.career_mut(me).expertise.as_mut() {
@@ -497,6 +503,7 @@ fn play_script(
     parts.push(r.log[from..].iter().map(|(_, e)| e.clone()).collect());
     assert_eq!(held(&mut r), grants, "the grants stand to the end");
     Played {
+        start,
         trouble,
         grants,
         hash: r.e.state_hash(),
@@ -1298,4 +1305,104 @@ fn a_smash_with_a_fixed_element_still_stores_the_cycles_next() {
         hits.iter().filter(|h| h.0).collect::<Vec<_>>(),
         vec![&(true, Some(DamageType::Hydro))]
     );
+}
+
+/// E10, the doom burst: a doom repeat queued in a world that names the cycle keeps element byte
+/// 0 and is dealt in the phase's type, exactly as in a world with no cycle.
+#[test]
+fn a_doom_burst_in_a_cycle_world_keeps_no_element() {
+    use super::marks_tests::{hit, hold, marks_style, setup, with_run};
+    use crate::sim::entity::Who;
+    let setup = setup(marks_style());
+    let play = |cycle: Option<&[&str]>| {
+        let content = match cycle {
+            Some(c) => content_with_cycle(&setup, c),
+            None => setup.content(),
+        };
+        let mut r = rig_with(&content, 1, 1);
+        with_run(&mut r);
+        hold(&mut r, Who::Enemy(0), 3);
+        r.log.clear();
+        hit(&mut r, 0, Who::Enemy(0), true, 1000);
+        let queued: Vec<(u8, u8, u32)> = st(&mut r.e)
+            .repeats
+            .iter()
+            .filter(|e| e.from_burst == 1)
+            .map(|e| (e.element, e.from_burst, e.damage))
+            .collect();
+        (queued, repeat_hits(&mut r, 60))
+    };
+    let (queued, hits) = play(Some(&CYCLE));
+    assert_eq!(
+        queued,
+        vec![(0, 1, 600)],
+        "the doom entry stores no element"
+    );
+    assert_eq!(hits.len(), 1, "the doom repeat is dealt once: {hits:?}");
+    assert_eq!(hits[0].0, 300, "half of the burst");
+    assert_eq!(play(None), (queued, hits), "as with no cycle at all");
+}
+
+/// F2: in a world that names the cycle, an entry naming `element: next` plays as the same entry
+/// naming none except in the repeat's own `Hit`s (their damage and type), and the hash differs
+/// from the tick the repeat is queued on and not before.
+#[test]
+fn a_cycle_world_differs_only_in_the_repeat_hits() {
+    let (named, bare) = repeat_setups();
+    let named = content_with_cycle(&named, &CYCLE);
+    let bare = content_with_cycle(&bare, &CYCLE);
+    let repeat_hit = |e: &DomainEvent| matches!(e, DomainEvent::Hit { repeat: true, .. });
+    for case in [Case::Plain, Case::Downed, Case::Revived, Case::Out] {
+        let a = play_script(&named, case, SMASHING);
+        let b = play_script(&bare, case, SMASHING);
+        let rest = |p: &Played| -> Vec<(u32, DomainEvent)> {
+            p.log
+                .iter()
+                .filter(|(_, e)| !repeat_hit(e))
+                .cloned()
+                .collect()
+        };
+        assert_eq!(rest(&a), rest(&b), "{case:?}: every other event");
+        let hits = |p: &Played| -> Vec<(u32, u32, Option<DamageType>)> {
+            p.log
+                .iter()
+                .filter_map(|(t, e)| match e {
+                    DomainEvent::Hit {
+                        repeat: true,
+                        damage,
+                        damage_type,
+                        ..
+                    } => Some((*t, *damage, *damage_type)),
+                    _ => None,
+                })
+                .collect()
+        };
+        let (ha, hb) = (hits(&a), hits(&b));
+        assert!(!ha.is_empty(), "{case:?}: the repeat fires");
+        assert_eq!(ha.len(), hb.len(), "{case:?}");
+        assert!(
+            ha.iter().zip(&hb).all(|(x, y)| x.0 == y.0
+                && x.2 == Some(DamageType::Hydro)
+                && y.2 == Some(DamageType::Slash)),
+            "{case:?}: the same ticks, other type: {ha:?} {hb:?}"
+        );
+        assert_eq!(a.ticks.len(), b.ticks.len(), "{case:?}");
+        // Equal damage in the two worlds (no bonus held) means the hashes meet again once the
+        // entry is dealt: they differ on a run of ticks and nowhere else.
+        let diff: Vec<usize> = (0..a.ticks.len())
+            .filter(|&i| a.ticks[i] != b.ticks[i])
+            .collect();
+        let d = *diff.first().expect("the hash differs");
+        assert_eq!(
+            diff.len(),
+            20,
+            "{case:?}: queue tick to the tick before the deal"
+        );
+        assert_eq!(diff, (d..d + diff.len()).collect::<Vec<_>>(), "{case:?}");
+        // The entry is queued `after_ticks` (20) before its deal: the hash differs from the queue
+        // tick (the stored byte is hashed) and not before.
+        let queued = i64::from(ha[0].0) - 20;
+        let first = i64::from(a.start) + i64::try_from(d).unwrap();
+        assert_eq!(first - queued, 0, "{case:?}");
+    }
 }
