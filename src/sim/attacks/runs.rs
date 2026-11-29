@@ -297,6 +297,7 @@ pub(in crate::sim) fn is_combo(s: &State, r: &AttackRun) -> bool {
 /// starts a new hit list (unless it `keeps_hits`, the ring's growing phases), and the phase's
 /// nodes start as a task (unless too many attacks are going already).
 pub(super) fn begin_phase(world: &World, s: &mut State, i: usize, events: &mut Vec<DomainEvent>) {
+    crate::sim::element::advance(world, s, i);
     let r = &s.runs[i];
     let keeps = phase(world, r, r.phase as usize).keeps_hits;
     if compiled(world, r)[r.phase as usize].kind == PhaseKind::Active && !keeps {
@@ -335,7 +336,7 @@ pub(super) fn begin_phase(world: &World, s: &mut State, i: usize, events: &mut V
         aim: r.aim,
         friendly: r.friendly,
         damage: phase_damage(world, r),
-        damage_type: p.damage_type,
+        damage_type: crate::sim::element::type_of(world, s, r, p.damage_type),
         breaks_charge: p.breaks_charge,
         smash: r.smash,
         combo: is_combo(s, r),

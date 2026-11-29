@@ -4,9 +4,9 @@
 //! `PlayerCombat::element_cycle`; the element a run takes is derived from it, never stored.
 //! A world that names neither the cycle nor `element_of` never gets here: one bool test.
 
-use super::state::{AttackRun, State};
+use super::state::{AttackRun, PlayerIdx, State};
 use super::world::World;
-use crate::attack::DamageType;
+use crate::attack::{DamageType, PhaseKind};
 
 impl World {
     /// Whether the world names an element cycle or some style names `element_of`.
@@ -15,10 +15,125 @@ impl World {
     }
 }
 
-/// Moves the cycle on if run `i` begins its first active phase as an advancing run.
-pub(super) fn advance(_world: &World, _s: &mut State, _i: usize) {}
+/// The cycle's list, read as a place: the row held to the list's length, so a row restored past a
+/// shorter list never panics.
+fn place(row: u8, len: usize) -> usize {
+    usize::from(row) % len
+}
 
-/// The element run `r` takes, if any.
-pub(super) fn run_element(_world: &World, _s: &State, _r: &AttackRun) -> Option<DamageType> {
+/// What decides whether a combo run moves the cycle and which element it takes.
+struct Reading {
+    me: PlayerIdx,
+    /// The run moves the cycle on at its first active tick: a combo smash, or a step whose
+    /// `element_of` source is the cycle.
+    advances: bool,
+    /// A fixed element the player's `element_of` gives the run, if it selects it that way.
+    fixed: Option<DamageType>,
+    /// The run takes the cycle's element (its own or the last smash's).
+    from_cycle: bool,
+}
+
+/// What player-owned combo run `r` is, for the cycle; none for every other run.
+fn read(world: &World, s: &State, r: &AttackRun) -> Option<Reading> {
+    if !super::attacks::is_combo(s, r) {
+        return None;
+    }
+    let me = s.players.of_id(r.owner)?;
+    let full = super::hit_boxes::is_full_gauge_run(world, s, me, r);
+    let combo = &s.players[me].combo;
+    let base_smash = !full && super::player::last_press_smash(combo);
+    let selected = selected(world, s, me, full);
+    let has_cycle = world.element_cycle().is_some();
+    let fixed = match selected {
+        Some(crate::expertise::ElementSource::Fixed(t)) => Some(t),
+        _ => None,
+    };
+    let source_cycle = matches!(
+        selected,
+        Some(crate::expertise::ElementSource::Cycle | crate::expertise::ElementSource::LastSmash)
+    );
+    Some(Reading {
+        me,
+        advances: has_cycle
+            && (base_smash || matches!(selected, Some(crate::expertise::ElementSource::Cycle))),
+        fixed,
+        from_cycle: has_cycle && fixed.is_none() && (base_smash || source_cycle),
+    })
+}
+
+/// The source of the player's `element_of` if it selects the step the combo stands at.
+fn selected(
+    _world: &World,
+    _s: &State,
+    _me: PlayerIdx,
+    _full: bool,
+) -> Option<crate::expertise::ElementSource> {
     None
+}
+
+/// Moves the cycle on if run `i` begins its first active phase as an advancing run: no earlier
+/// phase of the attack is active, so a second active phase after a gap never moves it again.
+pub(super) fn advance(world: &World, s: &mut State, i: usize) {
+    if !world.names_elements() {
+        return;
+    }
+    let r = &s.runs[i];
+    let kind = |k: usize| super::attacks::phase(world, r, k).kind;
+    let at = r.phase as usize;
+    if kind(at) != PhaseKind::Active || (0..at).any(|k| kind(k) == PhaseKind::Active) {
+        return;
+    }
+    let Some(read) = read(world, s, r).filter(|x| x.advances) else {
+        return;
+    };
+    let Some(cycle) = world.element_cycle() else {
+        return;
+    };
+    let len = cycle.elements.len();
+    let row = &mut s.players[read.me].combat.element_cycle;
+    // `len` is 1 to `MAX_CYCLE_LEN`, so the new row is below it and below 256.
+    *row = u8::try_from((place(*row, len) + 1) % len).unwrap_or(0);
+}
+
+/// The element run `r` takes, if any. An advancing run that has not reached its first active
+/// phase yet (its wind-up) reads the element it is about to take; every other run reads the
+/// cycle's previous place, which is the run's own once it has advanced.
+pub(super) fn run_element(world: &World, s: &State, r: &AttackRun) -> Option<DamageType> {
+    if !world.names_elements() {
+        return None;
+    }
+    let read = read(world, s, r)?;
+    if read.fixed.is_some() {
+        return read.fixed;
+    }
+    if !read.from_cycle {
+        return None;
+    }
+    let cycle = world.element_cycle()?;
+    let len = cycle.elements.len();
+    let row = place(s.players[read.me].combat.element_cycle, len);
+    let moved = {
+        let kind = |k: usize| super::attacks::phase(world, r, k).kind;
+        (0..=r.phase as usize).any(|k| kind(k) == PhaseKind::Active)
+    };
+    let at = if read.advances && !moved {
+        row
+    } else {
+        (row + len - 1) % len
+    };
+    cycle.elements.get(at).copied()
+}
+
+/// The damage type a hit of run `r` is dealt in: the run's element, else the phase's own.
+#[inline]
+pub(super) fn type_of(
+    world: &World,
+    s: &State,
+    r: &AttackRun,
+    own: Option<DamageType>,
+) -> Option<DamageType> {
+    if !world.names_elements() {
+        return own;
+    }
+    run_element(world, s, r).or(own)
 }

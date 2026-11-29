@@ -29,21 +29,23 @@ fn of(source: Value, steps: Value) -> Value {
     json!({ "type": "element_of", "source": source, "steps": steps })
 }
 
-fn of_beam(source: Value) -> Value {
-    json!({ "type": "element_of", "source": source, "full_gauge": true })
-}
-
 /// Player `i`'s cycle row.
 fn row_of(r: &mut Rig, i: u8) -> u8 {
     st(&mut r.e).players[slot(i)].combat.element_cycle
 }
 
-/// The type of every `Hit` the rig has logged, in order.
+/// The type of every `Hit` a player's own swing landed that the rig has logged, in order (the
+/// runes' bleed ticks are another source's).
 fn hit_types(r: &Rig) -> Vec<Option<T>> {
     r.log
         .iter()
         .filter_map(|(_, e)| match e {
-            DomainEvent::Hit { damage_type, .. } => Some(*damage_type),
+            DomainEvent::Hit {
+                source,
+                damage_type,
+                rune: None,
+                ..
+            } if crate::id::player_of(*source).is_some() => Some(*damage_type),
             _ => None,
         })
         .collect()
@@ -62,7 +64,9 @@ fn walked(r: &mut Rig, presses: &str) -> Vec<Option<T>> {
 fn hit_types_before(r: &Rig, before: usize) -> usize {
     r.log[..before]
         .iter()
-        .filter(|(_, e)| matches!(e, DomainEvent::Hit { .. }))
+        .filter(|(_, e)| {
+            matches!(e, DomainEvent::Hit { source, rune: None, .. } if crate::id::player_of(*source).is_some())
+        })
         .count()
 }
 
@@ -133,6 +137,8 @@ fn each_player_has_their_own_row() {
     r.walk_for(&[0], "B", 0);
     r.reset_combo();
     r.walk_for(&[0], "B", 0);
+    r.idle(60);
+    r.lead = 1;
     r.walk_for(&[1], "B", 0);
     r.idle(60);
     assert_eq!((row_of(&mut r, 0), row_of(&mut r, 1)), (2, 1));
@@ -167,8 +173,10 @@ fn a_row_past_the_list_is_read_modulo_its_length() {
 
 #[test]
 fn a_typed_phase_is_dealt_in_the_cycles_element() {
-    let strike = json!({ "phases": [{ "kind": "active", "ticks": 6, "type": "strike",
-        "hit_box": { "shape": "circle", "radius": 40 } }] });
+    let strike = json!({ "inline": [
+        { "kind": "active", "ticks": 6, "type": "strike", "damage": 10,
+          "hit_box": { "type": "circle", "radius": 20_000,
+                       "offset": { "forward": 0, "right": 0 } } }] });
     let mut r = rig(
         &Setup::new(Vec::new())
             .element_cycle(four())

@@ -113,7 +113,7 @@ pub(super) fn open_linger(world: &World, s: &mut State, i: usize) {
         pull: node.pull.unwrap_or_default(),
         cuts_orbs: node.cuts_orbs,
         proc_pct: proc_pct.map(narrow),
-        damage_type: p.damage_type,
+        damage_type: super::element::type_of(world, s, r, p.damage_type),
     };
     // Cannot overflow: the check above refused an opening at `MAX_LINGERS_ALIVE`.
     s.lingers.push(linger);
