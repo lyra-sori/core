@@ -38,12 +38,12 @@ fn table_with(boss_pct: u32) -> Vec<Value> {
     rows
 }
 
-fn table() -> Vec<Value> {
+pub(super) fn table() -> Vec<Value> {
     table_with(100)
 }
 
 /// The style: `mark_cap` with every effect, and the spread.
-fn marks_style() -> Vec<Value> {
+pub(super) fn marks_style() -> Vec<Value> {
     vec![
         json!({ "type": "mark_cap", "cap": 5, "effects": [
             { "type": "doom", "delay_ticks": 60, "pct": 50 },
@@ -53,7 +53,7 @@ fn marks_style() -> Vec<Value> {
     ]
 }
 
-fn setup(own: Vec<Value>) -> Setup {
+pub(super) fn setup(own: Vec<Value>) -> Setup {
     Setup::new(own).status_rows(table()).unchecked()
 }
 
@@ -86,7 +86,7 @@ fn put(
 
 /// A combo hit of `damage` by player `who` on `target`: a smash press (path 1, depth 1) or a
 /// normal one (path 0, depth 1). The events it reported.
-fn hit(r: &mut Rig, who: u8, target: Who, smash: bool, damage: u32) -> Vec<DomainEvent> {
+pub(super) fn hit(r: &mut Rig, who: u8, target: Who, smash: bool, damage: u32) -> Vec<DomainEvent> {
     with(r, |w, s| {
         let me = slot(who);
         s.players[me].combo.path = u32::from(smash);
@@ -192,7 +192,7 @@ fn hp_of(r: &mut Rig, i: usize) -> u32 {
 }
 
 /// Enemy `i` holds `stacks` marks put by player 0 with power 1,000.
-fn hold(r: &mut Rig, who: Who, stacks: u8) {
+pub(super) fn hold(r: &mut Rig, who: Who, stacks: u8) {
     let me = id_of(r, 0);
     assert_eq!(put(r, who, MARK, stacks, me, 1000).0, Applied::Put);
 }
@@ -796,7 +796,7 @@ fn kill_marks_needs_a_burst_that_kills() {
 }
 
 /// Plays one smash with nothing near so a combo run of player 0 is in `s.runs`.
-fn with_run(r: &mut Rig) {
+pub(super) fn with_run(r: &mut Rig) {
     r.walk("B", 1);
     let me = id_of(r, 0);
     assert!(

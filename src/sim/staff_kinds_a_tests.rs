@@ -150,7 +150,7 @@ fn any_other_kind_changes_nothing() {
 
 // ---- The world ----
 
-const CYCLE: [&str; 4] = ["pyro", "hydro", "electro", "cryo"];
+pub(super) const CYCLE: [&str; 4] = ["pyro", "hydro", "electro", "cryo"];
 
 fn gauge() -> Value {
     json!({ "type": "gauge", "max": 100, "per_step": 3, "step_cap": 5,
@@ -199,7 +199,10 @@ fn neutral_second() -> Value {
 }
 
 /// The Sword's base tree names the cycle: the content of `setup` with its weapons laid over.
-fn content_with_cycle(setup: &Setup, elements: &[&str]) -> crate::run_content::RunContent {
+pub(super) fn content_with_cycle(
+    setup: &Setup,
+    elements: &[&str],
+) -> crate::run_content::RunContent {
     let mut weapons = setup.value()["weapons"].clone();
     let w = weapons["weapons"]
         .as_array_mut()
@@ -215,7 +218,7 @@ fn content_with_cycle(setup: &Setup, elements: &[&str]) -> crate::run_content::R
     )
 }
 
-fn rig_with(content: &crate::run_content::RunContent, foes: u32, players: u8) -> Rig {
+pub(super) fn rig_with(content: &crate::run_content::RunContent, foes: u32, players: u8) -> Rig {
     let run = RunSetup {
         mode: "time_limit".into(),
         weapon: "giant_sword".into(),
@@ -1073,4 +1076,40 @@ fn a_style_repeat_beside_the_element_entry_keeps_no_element() {
             (1809, Some(DamageType::Hydro))
         ]
     );
+}
+
+/// E10, the doom burst: a doom repeat queued in a world that names the cycle keeps element byte
+/// 0 and is dealt in the phase's type, exactly as in a world with no cycle.
+#[test]
+fn a_doom_burst_in_a_cycle_world_keeps_no_element() {
+    use super::marks_tests::{hit, hold, marks_style, setup, with_run};
+    use crate::sim::entity::Who;
+    let setup = setup(marks_style());
+    let play = |cycle: Option<&[&str]>| {
+        let content = match cycle {
+            Some(c) => content_with_cycle(&setup, c),
+            None => setup.content(),
+        };
+        let mut r = rig_with(&content, 1, 1);
+        with_run(&mut r);
+        hold(&mut r, Who::Enemy(0), 3);
+        r.log.clear();
+        hit(&mut r, 0, Who::Enemy(0), true, 1000);
+        let queued: Vec<(u8, u8, u32)> = st(&mut r.e)
+            .repeats
+            .iter()
+            .filter(|e| e.from_burst == 1)
+            .map(|e| (e.element, e.from_burst, e.damage))
+            .collect();
+        (queued, repeat_hits(&mut r, 60))
+    };
+    let (queued, hits) = play(Some(&CYCLE));
+    assert_eq!(
+        queued,
+        vec![(0, 1, 600)],
+        "the doom entry stores no element"
+    );
+    assert_eq!(hits.len(), 1, "the doom repeat is dealt once: {hits:?}");
+    assert_eq!(hits[0].0, 300, "half of the burst");
+    assert_eq!(play(None), (queued, hits), "as with no cycle at all");
 }
