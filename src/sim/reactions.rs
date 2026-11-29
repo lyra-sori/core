@@ -173,8 +173,10 @@ fn status(
 }
 
 /// `reaction_stagger_pct`: the stun's own fill of an elite or the boss (`stagger_values.stun` times
-/// the share it resisted) is raised to `pct` percent by one more fill right after it, so the two
-/// sum to the scaled value within 1. A percent of 100 or less adds nothing; a regular enemy fills
+/// the share it resisted) is raised to `pct` percent by one more fill right after it. Each fill goes
+/// through `stun::fill` on its own (its counter, accent and breaker factors and the refill list,
+/// each truncating), so the two sum to the scaled value only where those are neutral, and to within a
+/// point of truncation then. A percent of 100 or less adds nothing; a regular enemy fills
 /// no gauge.
 fn extra_stagger(stage: &World, s: &mut State, fire: &Fire<'_>, events: &mut Vec<DomainEvent>) {
     let Some(pct) = stage
