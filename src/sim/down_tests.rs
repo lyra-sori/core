@@ -173,6 +173,8 @@ mod status_apply_tests;
 mod bike_kinds_a_tests;
 #[path = "bike_kinds_b_tests.rs"]
 mod bike_kinds_b_tests;
+#[path = "drag_tests.rs"]
+mod drag_tests;
 #[path = "recorder_kinds_b_tests.rs"]
 mod recorder_kinds_b_tests;
 #[path = "recorder_kinds_tests.rs"]
