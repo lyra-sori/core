@@ -442,12 +442,10 @@ fn a_smash_opens_one_area_at_its_first_active_phase_only() {
 fn a_smash_phase_with_no_hit_box_leaves_no_area() {
     let boxless = json!({ "inline": [
         { "kind": "active", "ticks": 3, "damage": 1000 }, { "kind": "recovery", "ticks": 10 }] });
-    for a in [boxless] {
-        let s = setup(vec![stars(&["B"])], None).attack("B", a);
-        let mut r = rig(&s, 1);
-        r.walk("B", 5);
-        assert_eq!(lingers(&mut r).len(), 0);
-    }
+    let s = setup(vec![stars(&["B"])], None).attack("B", boxless);
+    let mut r = rig(&s, 1);
+    r.walk("B", 5);
+    assert_eq!(lingers(&mut r).len(), 0);
 }
 
 fn radius_of(l: &Linger) -> i32 {
