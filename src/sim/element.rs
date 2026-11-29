@@ -10,6 +10,7 @@ use crate::attack::{DamageType, PhaseKind};
 
 impl World {
     /// Whether the world names an element cycle or some style names `element_of`.
+    #[inline(always)]
     pub(super) fn names_elements(&self) -> bool {
         self.element_cycle().is_some() || self.has_element_of
     }
@@ -82,10 +83,15 @@ fn selected(
 
 /// Moves the cycle on if run `i` begins its first active phase as an advancing run: no earlier
 /// phase of the attack is active, so a second active phase after a gap never moves it again.
+#[inline(always)]
 pub(super) fn advance(world: &World, s: &mut State, i: usize) {
-    if !world.names_elements() {
-        return;
+    if world.names_elements() {
+        advance_run(world, s, i);
     }
+}
+
+#[inline(never)]
+fn advance_run(world: &World, s: &mut State, i: usize) {
     let r = &s.runs[i];
     let kind = |k: usize| super::attacks::phase(world, r, k).kind;
     let at = r.phase as usize;
@@ -107,6 +113,7 @@ pub(super) fn advance(world: &World, s: &mut State, i: usize) {
 /// The element run `r` takes, if any. An advancing run that has not reached its first active
 /// phase yet (its wind-up) reads the element it is about to take; every other run reads the
 /// cycle's previous place, which is the run's own once it has advanced.
+#[inline(never)]
 pub(super) fn run_element(world: &World, s: &State, r: &AttackRun) -> Option<DamageType> {
     if !world.names_elements() {
         return None;
@@ -133,8 +140,9 @@ pub(super) fn run_element(world: &World, s: &State, r: &AttackRun) -> Option<Dam
     cycle.elements.get(at).copied()
 }
 
-/// The damage type a hit of run `r` is dealt in: the run's element, else the phase's own.
-#[inline]
+/// The damage type a hit of run `r` is dealt in: the run's element, else the phase's own. The
+/// gate is inlined, the reading is not: a world naming neither pays one test.
+#[inline(always)]
 pub(super) fn type_of(
     world: &World,
     s: &State,
