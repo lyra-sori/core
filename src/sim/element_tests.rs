@@ -598,40 +598,71 @@ fn the_same_script_with_a_smash_moves_the_hash_and_only_the_smashs_type() {
 
 // ---- Savepoints ----
 
+/// Rows 1, 2 and 3, each saved at the smash's first active tick, mid-phase and in the last ticks of
+/// its end recovery: the restored run has the same hash on every tick after and the same element
+/// on every hit. Mutation: the savepoint reader loading `element_cycle` as 0 turns it red.
 #[test]
 fn a_savepoint_keeps_the_row_and_the_element_of_a_smash_in_flight() {
+    use crate::attack::PhaseKind;
     assert_eq!(
         crate::savepoint::SAVEPOINT_FORMAT,
         21,
         "no format step is taken"
     );
-    let setup = Setup::new(Vec::new()).element_cycle(four()).unchecked();
-    for extra in [0u32, 2, 40] {
-        let mut r = rig(&setup, 1);
-        smash(&mut r);
-        r.reset_combo();
-        r.tick(Input::default());
-        r.tick(press(true));
-        while row_of(&mut r, 0) != 2 {
+    let shape = json!({ "inline": [
+        { "kind": "wind_up", "ticks": 2 }, active(6), { "kind": "recovery", "ticks": 6 }] });
+    let setup = Setup::new(Vec::new())
+        .element_cycle(four())
+        .attack("B", shape)
+        .unchecked();
+    for row in 1u8..=3 {
+        for (extra, kind) in [
+            (0u32, PhaseKind::Active),
+            (3, PhaseKind::Active),
+            (10, PhaseKind::Recovery),
+        ] {
+            let mut r = rig(&setup, 1);
+            for _ in 1..row {
+                smash(&mut r);
+            }
+            r.reset_combo();
             r.tick(Input::default());
+            r.tick(press(true));
+            while row_of(&mut r, 0) != row {
+                r.tick(Input::default());
+            }
+            r.idle(extra);
+            let seen = super::aura_tests::with(&mut r, |w, s| {
+                let run = s
+                    .runs
+                    .iter()
+                    .find(|x| crate::sim::attacks::is_combo(s, x))
+                    .expect("the smash is in flight");
+                crate::sim::attacks::phase(w, run, run.phase as usize).kind
+            });
+            assert_eq!(seen, kind, "row {row} +{extra}: where the save lands");
+            let mut back = restored_rig(&r, &setup);
+            assert_eq!(
+                back.e.state_hash(),
+                r.e.state_hash(),
+                "restored at row {row} +{extra}"
+            );
+            for t in 0..120 {
+                r.tick(Input::default());
+                back.tick(Input::default());
+                assert_eq!(
+                    back.e.state_hash(),
+                    r.e.state_hash(),
+                    "row {row} +{extra} tick {t}"
+                );
+            }
+            assert_eq!(
+                hit_types(&back),
+                hit_types(&r).split_off(hit_types(&r).len() - hit_types(&back).len()),
+                "row {row} +{extra}"
+            );
+            assert_eq!(row_of(&mut back, 0), row, "row {row} +{extra}");
         }
-        r.idle(extra);
-        let mut back = restored_rig(&r, &setup);
-        assert_eq!(
-            back.e.state_hash(),
-            r.e.state_hash(),
-            "restored at +{extra}"
-        );
-        for t in 0..120 {
-            r.tick(Input::default());
-            back.tick(Input::default());
-            assert_eq!(back.e.state_hash(), r.e.state_hash(), "+{extra} tick {t}");
-        }
-        assert_eq!(
-            hit_types(&back),
-            hit_types(&r).split_off(hit_types(&r).len() - hit_types(&back).len())
-        );
-        assert_eq!(row_of(&mut back, 0), 2);
     }
 }
 
