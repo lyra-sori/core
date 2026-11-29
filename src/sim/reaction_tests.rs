@@ -1360,3 +1360,87 @@ fn reaction_poise_flinches_none_a_burst_killed() {
         vec![ids[0]]
     );
 }
+
+// ---- I. `reaction_stagger_pct` ----
+
+fn stagger_pct(p: u32) -> Value {
+    json!({ "type": "reaction_stagger_pct", "pct": p })
+}
+
+/// The gauge an elite holds after a `freeze` (stagger value 100, the elite's stun share 50%) by a
+/// style naming `kinds`.
+fn elite_fill(kinds: Vec<Value>) -> u32 {
+    let mut r = elite_rig(&kind_setup(kinds), 1, 1000);
+    neutral(&mut r);
+    with(&mut r, |_, s| s.stun.elite_pct = 50);
+    stagger_stun(&mut r, 100);
+    held(&mut r, Who::Enemy(0), HYDRO);
+    normal(&mut r, Who::Enemy(0), CRYO);
+    elite_gauge(&mut r, 0).0
+}
+
+fn boss_fill(kinds: Vec<Value>, target: Who) -> u32 {
+    let mut b = boss_rig(&kind_setup(kinds), 16, 1, 0, 0);
+    neutral(&mut b);
+    stagger_stun(&mut b, 20);
+    held(&mut b, target, HYDRO);
+    let g0 = boss_gauge(&mut b);
+    normal(&mut b, target, CRYO);
+    boss_gauge(&mut b) - g0
+}
+
+#[test]
+fn reaction_stagger_pct_scales_the_fill_of_the_reactions_stun_on_an_elite() {
+    assert_eq!(elite_fill(vec![]), 50);
+    assert_eq!(elite_fill(vec![stagger_pct(300)]), 150, "50 and 100 more");
+    assert_eq!(elite_fill(vec![stagger_pct(150)]), 75);
+    assert_eq!(
+        elite_fill(vec![stagger_pct(101)]),
+        50,
+        "0.5 more truncates away"
+    );
+    assert_eq!(elite_fill(vec![stagger_pct(100)]), 50);
+    assert_eq!(elite_fill(vec![stagger_pct(50)]), 50, "no reduction");
+}
+
+#[test]
+fn reaction_stagger_pct_scales_the_whole_stagger_value_on_the_boss_and_a_part() {
+    for target in [Who::Boss, Who::BossPart(0)] {
+        assert_eq!(boss_fill(vec![], target), 20, "{target:?}");
+        assert_eq!(boss_fill(vec![stagger_pct(300)], target), 60, "{target:?}");
+        assert_eq!(boss_fill(vec![stagger_pct(100)], target), 20, "{target:?}");
+        assert_eq!(boss_fill(vec![stagger_pct(50)], target), 20, "{target:?}");
+    }
+}
+
+#[test]
+fn reaction_stagger_pct_fills_nothing_for_a_regular_enemy_or_a_reaction_with_no_stun() {
+    let mut r = rig(&kind_setup(vec![stagger_pct(300)]), 1);
+    neutral(&mut r);
+    stagger_stun(&mut r, 100);
+    held(&mut r, Who::Enemy(0), HYDRO);
+    normal(&mut r, Who::Enemy(0), CRYO);
+    assert!(st(&mut r.e).enemies[0].elite.is_none());
+    // An elite and a reaction with no stun: `vaporize`.
+    let mut r = elite_rig(&kind_setup(vec![stagger_pct(300)]), 1, 1000);
+    neutral(&mut r);
+    stagger_stun(&mut r, 100);
+    held(&mut r, Who::Enemy(0), PYRO);
+    normal(&mut r, Who::Enemy(0), HYDRO);
+    assert_eq!(elite_gauge(&mut r, 0).0, 0);
+}
+
+#[test]
+fn a_gauge_the_reaction_fills_past_its_maximum_staggers_once() {
+    let mut r = elite_rig(&kind_setup(vec![stagger_pct(300)]), 1, 100);
+    neutral(&mut r);
+    with(&mut r, |_, s| s.stun.elite_pct = 0);
+    stagger_stun(&mut r, 100);
+    held(&mut r, Who::Enemy(0), HYDRO);
+    let ev = normal(&mut r, Who::Enemy(0), CRYO);
+    let staggers = applied_all(&ev)
+        .into_iter()
+        .filter(|a| a.0 == crate::sim::snapshot::STAGGERED_ID.as_str())
+        .count();
+    assert_eq!(staggers, 1, "{ev:?}");
+}
