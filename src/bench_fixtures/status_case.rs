@@ -48,6 +48,17 @@ fn rows() -> &'static [u8] {
     })
 }
 
+/// The row of the `n`th queued burst: the cycle of `MAX_STATUS_TABLE_ROWS - MAX_BUILTIN_SLOTS` (8)
+/// bursts the case always had, `infection` first and the other seven on the rows past the table,
+/// so the share of `infection` bursts (1 in 8) is what it was.
+fn burst_row(rows: &[u8], n: usize) -> u8 {
+    let k = n % (MAX_STATUS_TABLE_ROWS - crate::limits::MAX_BUILTIN_SLOTS);
+    match k {
+        0 => rows[0],
+        _ => rows[1 + (k - 1) % (rows.len() - 1)],
+    }
+}
+
 fn slot(i: u8) -> PlayerIdx {
     PlayerIdx::new(i).expect("a slot of the party")
 }
@@ -152,7 +163,7 @@ fn fill_with(engine: &mut Engine, with_stun: bool) {
     for n in 0..MAX_PENDING_BURSTS {
         state.status_bursts.push(StatusBurst {
             applier,
-            row: rows[n % rows.len()],
+            row: burst_row(rows, n),
             at,
             power: 1,
             radius: 32,
