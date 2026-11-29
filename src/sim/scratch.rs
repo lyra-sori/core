@@ -68,6 +68,10 @@ pub(crate) struct Scratch {
     /// zeroed by `hit_boxes::land` in the same swing's iteration, so it is 0 before every
     /// friendly swing. Not hashed.
     pub(super) rune_fires: u32,
+    /// The reactions that fired this tick (`reactions::react`), held to
+    /// `MAX_REACTIONS_PER_TICK`: zeroed by `aura::tick` in the statuses step, before the tick's
+    /// hit pass. Not hashed, not saved: a clone starts at 0.
+    pub(super) reactions: u8,
     /// The enemies each player defeated this tick, in an equipment run (`slots::count_kills`,
     /// then spent and emptied by `slots::credit_kills`); all 0 outside the tick and in an offers
     /// run. Not hashed.

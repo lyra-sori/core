@@ -24,6 +24,13 @@ pub(super) enum Laid {
     },
     /// The six content places were full: nothing was laid and no cooldown set.
     Dropped,
+    /// An inert reaction row met the held aura: nothing changed, no cooldown set.
+    Kept,
+    /// A reaction fired: its effects ran, the aura ended unless the row keeps it, the hit's
+    /// element was not laid.
+    Reacted,
+    /// A reaction past the tick's cap: nothing changed, as for a hit inside its cooldown.
+    Capped,
 }
 
 /// The store a foe's aura lives in: an enemy's, or the boss's for the boss and its parts.
@@ -117,9 +124,44 @@ pub(super) fn hit(
     let target_id = s.id_of(holder);
     let owner_id = s.players.id(owner);
     let store = store_of(s, holder)?;
-    if store.aura_cooldown[owner.get()][class.index()] != 0 {
+    let cooling = store.aura_cooldown[owner.get()][class.index()] != 0;
+    // The held aura's element meets the hit's: a row of the table, or none.
+    let held = store
+        .content
+        .iter()
+        .find(|c| c.row == rt.row)
+        .map(|c| c.variant);
+    let pair = held
+        .and_then(|v| crate::attack::DamageType::ALL.get(usize::from(v)).copied())
+        .filter(|h| *h != element)
+        .and_then(|h| stage.status_table.reaction(h, element));
+    let forced =
+        cooling && pair.is_some_and(|p| !p.inert) && super::reactions::forced(stage, s, me, b);
+    if cooling && !forced {
         return None;
     }
+    if let Some(row) = pair {
+        if row.inert {
+            return Some(Laid::Kept);
+        }
+        return Some(super::reactions::react(
+            stage,
+            s,
+            super::reactions::Fire {
+                me,
+                shot: b,
+                holder,
+                target,
+                dealt,
+                aura_row: rt.row,
+                cell,
+                class: class.index(),
+            },
+            row,
+            events,
+        ));
+    }
+    let store = store_of(s, holder)?;
     let laid = match store.content.iter_mut().find(|c| c.row == rt.row) {
         Some(c) => {
             let held = c.variant;
@@ -170,8 +212,10 @@ pub(super) fn hit(
     Some(laid)
 }
 
-/// Every cooldown cell of every enemy and the boss loses a tick, down to ready (0).
+/// Every cooldown cell of every enemy and the boss loses a tick, down to ready (0); the tick's
+/// reaction count starts again at 0.
 pub(super) fn tick(s: &mut State) {
+    s.scratch.reactions = 0;
     let count = |store: &mut StatusStore| {
         for cell in store.aura_cooldown.iter_mut().flatten() {
             *cell = cell.saturating_sub(1);

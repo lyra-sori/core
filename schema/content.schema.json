@@ -3029,6 +3029,41 @@
         },
         {
           "additionalProperties": false,
+          "description": "A reaction fired (ADR-SIM-5 point 9): `id` is the reaction row, `target` the holder of the\naura it ended (the boss for a boss part's hit), `source` the player whose hit set it off.\nPushed before the effects' own events; never for an inert row or a capped reaction. Additive:\nno hash, no savepoint.",
+          "properties": {
+            "data": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/ContentId"
+                },
+                "source": {
+                  "$ref": "#/$defs/EntityId"
+                },
+                "target": {
+                  "$ref": "#/$defs/EntityId"
+                }
+              },
+              "required": [
+                "id",
+                "target",
+                "source"
+              ],
+              "type": "object"
+            },
+            "type": {
+              "const": "Reaction",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "The main character was hit.",
           "properties": {
             "data": {
