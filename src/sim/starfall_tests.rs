@@ -2,9 +2,10 @@
 //! combo path into a wider burst, a longer aura and a larger stagger fill. A child of
 //! `down_tests`, using its rig; every number is a test value, not content.
 
-use super::aura_tests::{ALL, setup_with, with};
+use super::aura_tests::{ALL, Src, idle, setup_with, shot_of, with};
 use super::*;
 use crate::attack::{DamageType, ZoneShape};
+use crate::sim::entity::Who;
 use crate::sim::state::{Linger, LingerAnchor};
 use crate::sim::world::CrescendoGrant;
 
@@ -298,6 +299,110 @@ fn the_encore_wave_presses_do_not_count_for_the_burst() {
     let mut r = rig(&setup(kinds, None), 1);
     st(&mut r.e).players[slot(0)].combat.encore_ticks = 200;
     assert_eq!(width_of(&mut r, "AAAAB"), none + 40, "not 70");
+}
+
+/// Player 0's combo set to `path` (a smash last) and `aura::hit` run on enemy 0 with `element`:
+/// the lay's outcome, the event and the state of the aura slot.
+fn smash_lay(
+    r: &mut Rig,
+    path_bits: u32,
+    depth: u8,
+    element: DamageType,
+) -> (Option<crate::sim::aura::Laid>, Vec<DomainEvent>) {
+    with(r, |w, s| {
+        let mut b = shot_of(s, 0, None, Who::Enemy(0), Some(element), Src::Smash, 700);
+        s.players[slot(0)].combo.path = path_bits;
+        s.players[slot(0)].combo.depth = depth;
+        b.combo = true;
+        let mut ev = Vec::new();
+        let got = crate::sim::aura::hit(w, s, slot(0), &b, Who::Enemy(0), 700, &mut ev);
+        (got, ev)
+    })
+}
+
+#[test]
+fn a_second_smash_on_the_same_aura_refreshes_and_another_element_replaces_at_the_long_length() {
+    // AAAAB: path 0b10000, depth 5, four A presses: 300 + 360 = 660 on all three lays.
+    let mut table = aura_table();
+    table[0]["aura"]["apply_cooldowns"]["smashes"] = json!(1);
+    let s = setup_with(table, vec![crescendo(0, 30, 0, 0)]);
+    let mut r = rig(&s, 1);
+    let laid = |r: &mut Rig, element| {
+        let (got, ev) = smash_lay(r, 0b10000, 5, element);
+        let c = st(&mut r.e).enemies[0].statuses.content[0];
+        let ticks = ev.iter().find_map(|e| match e {
+            DomainEvent::StatusApplied { duration_ticks, .. } => Some(*duration_ticks),
+            _ => None,
+        });
+        (got, c.ticks_left, c.total, ticks)
+    };
+    assert_eq!(
+        laid(&mut r, DamageType::Pyro),
+        (Some(crate::sim::aura::Laid::Pushed), 660, 660, Some(660))
+    );
+    // Age the slot: a refresh must put the full length back, not leave the old count.
+    with(&mut r, |_, s| {
+        s.enemies[0].statuses.content[0].ticks_left = 100
+    });
+    idle(&mut r, 2);
+    let first = laid(&mut r, DamageType::Pyro);
+    assert_eq!(
+        first,
+        (Some(crate::sim::aura::Laid::Refreshed), 660, 660, Some(660))
+    );
+    with(&mut r, |_, s| {
+        s.enemies[0].statuses.content[0].ticks_left = 100
+    });
+    idle(&mut r, 2);
+    let (got, ..) = (laid(&mut r, DamageType::Hydro), ());
+    assert_eq!(
+        got,
+        (
+            Some(crate::sim::aura::Laid::Replaced { held: 3 }),
+            660,
+            660,
+            Some(660)
+        )
+    );
+}
+
+#[test]
+fn the_spirits_extra_presses_do_not_count_for_the_burst() {
+    // A spirit level with 3 extra presses is standing: the burst still counts the path's four.
+    let spirit = json!({ "type": "spirit", "decay_ticks": 1200,
+        "levels": [[{ "type": "extra_presses", "presses": 3 }]] });
+    let kinds = vec![crescendo(10, 0, 0, 0), spirit];
+    let none = width_in(Vec::new(), "B");
+    let mut r = rig(&setup(kinds, None), 1);
+    {
+        let c = &mut st(&mut r.e).players[ME].combat;
+        c.spirit_level = 1;
+        c.spirit_decay = 1_200;
+    }
+    assert_eq!(width_of(&mut r, "AAAAB"), none + 40, "not 70");
+}
+
+#[test]
+fn a_pulls_resisted_fill_is_not_scaled_by_the_presses() {
+    // The elite resists the pull whole: the pull's row (7) is added once, never scaled; the
+    // smash's own fill of 25 is (30 percent a press).
+    let gauge = |kinds: Vec<Value>, presses: &str| {
+        let s = setup(kinds, None)
+            .rule("stagger_values", json!({ "pull": 7 }))
+            .smash_effect(json!({ "type": "pull", "distance": 0, "ticks": 1 }));
+        let mut r = elite_rig(&s, 1, 10_000);
+        r.walk(presses, 30);
+        elite_gauge(&mut r, 0).0
+    };
+    let k = || vec![crescendo(0, 0, 30, 0)];
+    assert_eq!(gauge(Vec::new(), "AAAAB"), 25 + 7);
+    assert_eq!(gauge(k(), "B"), 25 + 7);
+    assert_eq!(gauge(k(), "AB"), 25 * 130 / 100 + 7, "n = 1");
+    assert_eq!(
+        gauge(k(), "AAAAB"),
+        25 * 220 / 100 + 7,
+        "n = 4: not 7 x 2.2"
+    );
 }
 
 // ---- smash_linger: the area a combo smash leaves ----
