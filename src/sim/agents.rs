@@ -303,11 +303,22 @@ fn act_one<const ONE: bool>(
         }
         return;
     }
+    // A carried enemy (the drag) neither moves nor starts an attack; its timers counted above.
+    if stage.has_drags && carried(s, s.id_of(me)) {
+        return;
+    }
     move_agent::<ONE>(stage, s, up, me, def);
     if waits(s, up, me, def) {
         return;
     }
     fire_first_rule(stage, s, me, &def.rules, events);
+}
+
+/// Whether enemy `id` is in a present player's carried list (each is sorted, at most 12 long).
+fn carried(s: &State, id: EntityId) -> bool {
+    s.players
+        .indices()
+        .any(|p| s.players[p].dragged.binary_search(&id.0).is_ok())
 }
 
 /// A disguised mimic reveals the first tick the main character's centre is within its reveal
@@ -680,6 +691,9 @@ mod tests {
                 }
                 return;
             }
+        }
+        if stage.has_drags && carried(s, s.id_of(me)) {
+            return;
         }
         move_agent::<ONE>(stage, s, up, me, def);
         if waits(s, up, me, def) {
