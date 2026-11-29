@@ -14,7 +14,6 @@ use serde_json::{Value, json};
 const AURA: u8 = super::aura_tests::AURA;
 /// The variant of a Pyro aura in the test table (the aura of `reaction_tests`).
 const PYRO_VARIANT: u8 = 3;
-const DENDRO_VARIANT: u8 = 7;
 
 fn spend() -> Value {
     json!({ "type": "full_smash", "attack": { "inline": [
@@ -226,8 +225,8 @@ fn only_a_reaction_react_counts_is_credited() {
     // An inert row (cryo on a dendro aura), a pair with no row, a dot, a chain, a hostile hit.
     let cryo = DamageType::Cryo;
     for (held_variant, element, src) in [
-        (DENDRO_VARIANT, cryo, Src::Normal), // an inert row
-        (PYRO_VARIANT, cryo, Src::Normal),   // a pair with no row
+        (DamageType::Dendro.index() as u8, cryo, Src::Normal), // an inert row
+        (PYRO_VARIANT, cryo, Src::Normal),                     // a pair with no row
         (PYRO_VARIANT, HYDRO, Src::Dot),
         (PYRO_VARIANT, HYDRO, Src::Chain),
         (PYRO_VARIANT, HYDRO, Src::Hostile),
@@ -280,9 +279,15 @@ fn a_forced_reaction_inside_the_cooldown_credits_once() {
 fn a_keeping_row_and_a_runes_reaction_credit_once_each() {
     // Burning: a pyro hit on a dendro aura keeps the aura.
     let mut r = rig_k(vec![gauge(5)], 1, 1);
-    let dendro = DENDRO_VARIANT;
-    let p = id_of(&mut r, 0);
-    put_slot(&mut r, Who::Enemy(0), slot_of(AURA, dendro, p, 300, 1));
+    hit(
+        &mut r,
+        0,
+        Who::Enemy(0),
+        DamageType::Dendro,
+        Src::Normal,
+        1000,
+    );
+    idle(&mut r, 61);
     let ev = hit(&mut r, 0, Who::Enemy(0), PYRO, Src::Normal, 1000);
     assert_eq!(filled(&ev), [(5, 5, false)], "burning keeps its aura");
     let mut r = rig_k(vec![gauge(5)], 1, 1);

@@ -81,6 +81,41 @@ pub(in crate::sim) fn ram_fill(
     gauge_filled(events, stage, s, me, added);
 }
 
+/// A reaction `react` counted for `me`'s hit: the weapon gauge gains the style gauge's
+/// `per_reaction`, held to the bar's room (a `GaugeFilled` with what was added). It is no step
+/// fill: it ignores `step_cap` and adds nothing to `gauge_step_fill`. Nothing for a downed owner,
+/// a style with no gauge or no `per_reaction`, a full bar, or while the owner's full-gauge
+/// attack runs (as the smash fill never fills). Cold, like every gauge event.
+#[cold]
+#[inline(never)]
+pub(in crate::sim) fn reaction_fill(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    events: &mut Vec<DomainEvent>,
+) {
+    if !s.players[me].is_up() {
+        return;
+    }
+    let Some(g) = stage.gauge_of(s, me) else {
+        return;
+    };
+    let (max, per_reaction) = (g.max, g.per_reaction);
+    if per_reaction == 0
+        || s.runs
+            .iter()
+            .any(|r| crate::sim::hit_boxes::is_full_gauge_run(stage, s, me, r))
+    {
+        return;
+    }
+    let c = &mut s.players[me].combat;
+    let added = per_reaction.min(max.saturating_sub(c.weapon_gauge));
+    if added > 0 {
+        c.weapon_gauge += added;
+        gauge_filled(events, stage, s, me, added);
+    }
+}
+
 /// What a normal step's hits add this tick, inside the step's cap and the gauge's `max`.
 fn normal_fill(g: &Gauge, c: &mut PlayerCombat, hits: Hits) -> u32 {
     let (fill, have) = (c.gauge_step_fill, c.weapon_gauge);
