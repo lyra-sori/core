@@ -1716,3 +1716,167 @@ fn the_kinds_in_a_world_with_no_aura_row_lay_nothing_and_the_rest_runs_on() {
         "only the area's hits, no StatusApplied: {extras:?}"
     );
 }
+
+/// The variant name of an event (`Hit`, `StatusApplied`, ...).
+fn variant(e: &DomainEvent) -> String {
+    let d = format!("{e:?}");
+    d.split([' ', '(', '{']).next().unwrap_or("").to_string()
+}
+
+/// The events of `named` the none-world's run lacks, after checking it lost none of its own.
+fn extras(
+    none: &(Vec<(u32, DomainEvent)>, Vec<u64>),
+    named: &(Vec<(u32, DomainEvent)>, Vec<u64>),
+) -> Vec<(u32, DomainEvent)> {
+    assert!(
+        none.0.iter().all(|e| named.0.contains(e)),
+        "nothing of the none-world is lost"
+    );
+    named
+        .0
+        .iter()
+        .filter(|e| !none.0.contains(e))
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn the_area_differs_from_the_none_world_from_its_opening_and_by_its_hits_and_lays_alone() {
+    let opened = std::cell::Cell::new(0usize);
+    let named = trace_of(
+        &aura_setup(vec![stars(&["AAAAB"])], 300, "pyro"),
+        |r: &mut Rig| {
+            r.reset_combo();
+            r.walk("B", 120);
+            r.reset_combo();
+            r.walk("AAAAB", 0);
+            assert_eq!(lingers(r).len(), 1, "the area stands at the press tick");
+            opened.set(r.trace.as_ref().expect("a trace").len());
+            r.idle(120);
+        },
+    );
+    let none = trace_of(&aura_setup(Vec::new(), 300, "pyro"), |r: &mut Rig| {
+        r.reset_combo();
+        r.walk("B", 120);
+        r.reset_combo();
+        r.walk("AAAAB", 0);
+        r.idle(120);
+    });
+    let first = none.1.iter().zip(&named.1).position(|(a, b)| a != b);
+    assert_eq!(
+        first,
+        Some(opened.get() - 1),
+        "the hash moves at the opening tick and not before"
+    );
+    let extra = extras(&none, &named);
+    let kinds: std::collections::BTreeSet<String> = extra.iter().map(|(_, e)| variant(e)).collect();
+    assert_eq!(
+        kinds.into_iter().collect::<Vec<_>>(),
+        vec!["Hit".to_string(), "StatusApplied".to_string()],
+        "only the area's hits and the aura its pulses lay"
+    );
+    let first_extra = extra.iter().map(|(t, _)| *t).min().expect("extras");
+    assert!(
+        u32::try_from(opened.get()).expect("small") + 13 < first_extra,
+        "no extra event before the first pulse"
+    );
+}
+
+#[test]
+fn a_crescendo_with_a_press_before_the_smash_differs_by_hits_stagger_and_lay_alone() {
+    let script = ["B", "AAAAB", "AB", "AAAAAB"];
+    let none = played(&aura_setup(Vec::new(), 300, "pyro"), &script);
+    let named = played(
+        &aura_setup(vec![crescendo(10, 30, 30, 2)], 300, "pyro"),
+        &script,
+    );
+    let differing = |a: &[(u32, DomainEvent)], b: &[(u32, DomainEvent)]| -> Vec<String> {
+        let set: std::collections::BTreeSet<String> = a
+            .iter()
+            .filter(|e| !b.contains(e))
+            .map(|(_, e)| variant(e))
+            .collect();
+        set.into_iter().collect()
+    };
+    let lay = vec!["StatusApplied".to_string()];
+    assert_eq!(differing(&none.0, &named.0), lay, "only the aura's lay");
+    assert_eq!(differing(&named.0, &none.0), lay, "only the aura's lay");
+    // Each outcome alone: the burst and the stagger move the state (the run's width, the gauge)
+    // and no event; the aura moves its lay's event and the state.
+    for (burst, aura, stagger) in [(10, 0, 0), (0, 0, 30), (0, 30, 0)] {
+        let one = played(
+            &aura_setup(vec![crescendo(burst, aura, stagger, 0)], 300, "pyro"),
+            &script,
+        );
+        assert_eq!(
+            one.0 == none.0,
+            aura == 0,
+            "events differ for the aura alone: {burst} {aura} {stagger}"
+        );
+        assert_ne!(one.1, none.1, "the hash moves: {burst} {aura} {stagger}");
+    }
+}
+
+// ---- savepoints ----
+
+/// A savepoint of `a` restored as a second rig; both tick `ticks` more on `idle` input and agree
+/// on the hash and the events of every tick.
+fn restored_agrees(a: &mut Rig, setup: &Setup, ticks: u32) {
+    let mut b = restored_rig(a, setup);
+    assert_eq!(a.e.state_hash(), b.e.state_hash(), "the restore");
+    assert_eq!(lingers(a).len(), lingers(&mut b).len());
+    let from = a.log.len();
+    for t in 0..ticks {
+        a.tick(Input::default());
+        b.tick(Input::default());
+        assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {t}");
+    }
+    let (la, lb): (Vec<_>, Vec<_>) = (
+        a.log[from..].iter().map(|(_, e)| e.clone()).collect(),
+        b.log.iter().map(|(_, e)| e.clone()).collect(),
+    );
+    assert!(la == lb, "the same events");
+}
+
+#[test]
+fn a_savepoint_at_the_areas_opening_mid_life_and_last_pulse_restores_equal() {
+    let s = aura_setup(vec![stars(&["B"]), crescendo(10, 30, 30, 2)], 300, "pyro")
+        .attack("B", one_tick_smash(1_000, 0));
+    // Ticks after the opening: 0 (the opening), 30 (mid-life), 58 (the next tick is the last pulse).
+    for after in [0u32, 30, 58] {
+        let mut a = rig(&s, 1);
+        a.at = vec![FAR];
+        a.walk("B", 0);
+        a.at = vec![REACH];
+        a.idle(after);
+        assert_eq!(lingers(&mut a).len(), 1, "the area stands {after} ticks in");
+        restored_agrees(&mut a, &s, 120);
+        assert!(lingers(&mut a).is_empty(), "and is gone by tick 120");
+    }
+}
+
+#[test]
+fn a_savepoint_taken_mid_smash_of_a_crescendo_restores_equal() {
+    let s = aura_setup(vec![crescendo(10, 30, 30, 2)], 300, "pyro");
+    let mut a = rig(&s, 1);
+    a.walk("AAAAB", 0);
+    restored_agrees(&mut a, &s, 120);
+}
+
+#[test]
+fn with_no_aura_row_the_pulses_leave_the_drops_and_the_cells_as_without_the_stars() {
+    let play = |kinds: Vec<Value>| {
+        let s = setup(kinds, Some("pyro"));
+        let mut r = rig(&s, 1);
+        r.walk("B", 80);
+        let st = st(&mut r.e);
+        (
+            st.status_drops,
+            st.enemies[0].statuses.aura_cooldown,
+            st.enemies[0].statuses.content.len(),
+        )
+    };
+    let none = play(Vec::new());
+    assert_eq!(none, (0, [[0; 4]; 3], 0));
+    assert_eq!(play(vec![stars(&["B"])]), none);
+}
