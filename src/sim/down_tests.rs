@@ -206,6 +206,8 @@ mod spin_tests;
 mod status_bursts_tests;
 #[path = "status_views_tests.rs"]
 mod status_views_tests;
+#[path = "stored_rules_tests.rs"]
+mod stored_rules_tests;
 #[path = "stored_tests.rs"]
 mod stored_tests;
 
