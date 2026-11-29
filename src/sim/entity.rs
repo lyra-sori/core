@@ -413,6 +413,14 @@ pub(crate) enum Applied {
     Resisted,
 }
 
+/// The length and the value a reaction's `status` effect gives a content row it applies, in place
+/// of the row's own ticks and the applier's tune.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RowTiming {
+    pub ticks: u32,
+    pub value_pct: Option<u32>,
+}
+
 /// Who put a content row on an entity and how hard the hit that did it was.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Applier {
@@ -458,6 +466,26 @@ impl State {
         row: u8,
         stacks: u8,
         by: Applier,
+        events: &mut Vec<DomainEvent>,
+    ) -> Applied {
+        self.apply_content_row_for(stage, target, row, stacks, by, None, events)
+    }
+
+    /// `apply_content_row` with a `timing` (a reaction's `status` effect): the duration is the
+    /// timing's ticks held to `1..=MAX_STATUS_TICKS` and the slot's `value_pct` is its value (0 for
+    /// none), in place of the row's ticks and the applier's tune of them.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the old signature plus the timing"
+    )]
+    pub(super) fn apply_content_row_for(
+        &mut self,
+        stage: &World,
+        target: Who,
+        row: u8,
+        stacks: u8,
+        by: Applier,
+        timing: Option<RowTiming>,
         events: &mut Vec<DomainEvent>,
     ) -> Applied {
         let Applier { source, power } = by;
@@ -519,9 +547,14 @@ impl State {
             .map_or(u64::from(def.ticks), |pct| {
                 u64::from(def.ticks) * u64::from(pct) / 100
             });
-        let duration = u32::try_from(ticks)
-            .unwrap_or(u32::MAX)
-            .clamp(1, MAX_STATUS_TICKS);
+        let duration = match timing {
+            Some(t) => t.ticks,
+            None => u32::try_from(ticks).unwrap_or(u32::MAX),
+        }
+        .clamp(1, MAX_STATUS_TICKS);
+        let value_pct = timing
+            .and_then(|t| t.value_pct)
+            .map_or(0, |v| u16::try_from(v).unwrap_or(u16::MAX));
         let sleeps = def.control.is_some();
         if let (true, Who::Enemy(i)) = (sleeps, target) {
             if super::stun::sleep_refused(stage, &self.enemies[i]) {
@@ -558,6 +591,9 @@ impl State {
                 c.total = duration;
                 c.source = source;
                 c.power = power;
+                if timing.is_some() {
+                    c.value_pct = value_pct;
+                }
                 c.stacks
             }
             None => {
@@ -569,7 +605,7 @@ impl State {
                     source,
                     ticks_left: duration,
                     total: duration,
-                    value_pct: 0,
+                    value_pct,
                     next_pulse: first_pulse,
                     power,
                 };

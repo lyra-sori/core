@@ -9,12 +9,12 @@
 use super::Shot;
 use super::aura::Laid;
 use super::collide::overlaps;
-use super::entity::Who;
+use super::entity::{Applier, RowTiming, Who};
 use super::kills::damageable;
-use super::state::{PlayerIdx, State};
+use super::state::{PlayerIdx, State, StatusKind};
 use super::status_bursts::MAX_STATUS_BURST_TARGETS;
 use super::world::World;
-use super::world::status_table::{Effect, ReactionRt};
+use super::world::status_table::{Effect, ReactionRt, StatusWhich};
 use crate::event::DomainEvent;
 use crate::fixed::Fx;
 
@@ -69,15 +69,59 @@ pub(super) fn react(
         source: s.players.id(owner),
     });
     for effect in &row.effects {
-        if let Effect::Burst {
-            radius_px,
-            damage_pct,
-        } = effect
-        {
-            burst(stage, s, &fire, *radius_px, *damage_pct, events);
+        match effect {
+            Effect::Burst {
+                radius_px,
+                damage_pct,
+            } => burst(stage, s, &fire, *radius_px, *damage_pct, events),
+            Effect::Status {
+                which,
+                ticks,
+                value_pct,
+            } => status(stage, s, &fire, (*which, *ticks, *value_pct), events),
+            Effect::Knockback { .. } => {}
         }
     }
     Laid::Reacted
+}
+
+/// A `status` effect: on the aura's holder only (a boss part is no target), with the trigger as
+/// the source and the hit's damage as the power. A stun is the engine's own (the elite's share, the
+/// boss's whole resist into its gauge), `slow` and `vulnerable` are the built-in statuses, a
+/// content row is applied as any row is, with the effect's ticks and value.
+fn status(
+    stage: &World,
+    s: &mut State,
+    fire: &Fire<'_>,
+    (which, ticks, value_pct): (StatusWhich, u32, Option<u32>),
+    events: &mut Vec<DomainEvent>,
+) {
+    let source = fire.shot.owner;
+    let value = u16::try_from(value_pct.unwrap_or(0)).unwrap_or(u16::MAX);
+    match which {
+        StatusWhich::Stun => super::stun::apply(stage, s, fire.holder, source, ticks, events),
+        StatusWhich::Slow => {
+            s.add_status(fire.holder, StatusKind::Slow, source, value, ticks, events)
+        }
+        StatusWhich::Vulnerable => {
+            s.add_status(
+                fire.holder,
+                StatusKind::Vulnerable,
+                source,
+                value,
+                ticks,
+                events,
+            );
+        }
+        StatusWhich::Row(row) => {
+            let by = Applier {
+                source,
+                power: fire.dealt,
+            };
+            let timing = RowTiming { ticks, value_pct };
+            s.apply_content_row_for(stage, fire.holder, row, 1, by, Some(timing), events);
+        }
+    }
 }
 
 fn holder_store(s: &mut State, holder: Who) -> Option<&mut super::state::StatusStore> {

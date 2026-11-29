@@ -768,3 +768,272 @@ fn two_players_share_the_count_and_a_clone_starts_at_zero() {
     let cloned = with(&mut r, |_, s| s.clone().scratch.reactions);
     assert_eq!(cloned, 0);
 }
+
+// ---- E. Status effects ----
+
+/// What each `StatusApplied` of the events says: the status, its target, ticks and stacks.
+fn applied_all(ev: &[DomainEvent]) -> Vec<(String, EntityId, u32, u16)> {
+    ev.iter()
+        .filter_map(|e| match e {
+            DomainEvent::StatusApplied {
+                status,
+                target,
+                duration_ticks,
+                stacks,
+                ..
+            } => Some((
+                status.as_str().to_string(),
+                *target,
+                *duration_ticks,
+                *stacks,
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+fn ids_of(r: &mut Rig) -> Vec<EntityId> {
+    with(r, |_, s| s.enemies.iter().map(|e| e.id).collect())
+}
+
+/// A rig of `n` foes, the first the holder, the rest at the given pixel distances from it.
+fn spread(near: &[i32]) -> Rig {
+    let mut r = rig_of(1 + u32::try_from(near.len()).unwrap());
+    let mut at = vec![REACH];
+    at.extend(near.iter().map(|d| REACH + d));
+    r.at = at;
+    r.place();
+    r
+}
+
+#[test]
+fn freeze_stuns_a_regular_enemy_for_its_ticks_and_bursts_the_target_and_a_neighbour() {
+    let mut r = spread(&[30, 100]);
+    held(&mut r, Who::Enemy(0), HYDRO);
+    let ids = ids_of(&mut r);
+    let ev = normal(&mut r, Who::Enemy(0), CRYO);
+    assert_eq!(
+        damages(&ev),
+        vec![1000, 360, 300],
+        "the 30% burst, radius 40"
+    );
+    assert_eq!(
+        applied_all(&ev),
+        vec![
+            ("stun".to_string(), ids[0], 60, 1),
+            ("vulnerable".to_string(), ids[0], 60, 1),
+        ],
+        "the stun, then the rules' vulnerable-after-stun"
+    );
+    assert!(aura_of(&mut r, Who::Enemy(0)).is_empty());
+    let remaining = with(&mut r, |_, s| {
+        s.enemies[0]
+            .statuses
+            .builtin
+            .iter()
+            .find(|x| x.kind == crate::sim::state::StatusKind::Stun)
+            .map(|x| x.remaining)
+    });
+    assert_eq!(remaining, Some(60));
+}
+
+#[test]
+fn electro_charged_slows_the_target_by_its_value_and_bursts_the_enemies_within_48_px() {
+    let mut r = spread(&[30, 100]);
+    held(&mut r, Who::Enemy(0), HYDRO);
+    let ev = normal(&mut r, Who::Enemy(0), ELECTRO);
+    assert_eq!(damages(&ev), vec![1000, 800, 800]);
+    let (pct, left) = with(&mut r, |_, s| {
+        let list: &[crate::sim::state::StatusState] = &s.enemies[0].statuses.builtin;
+        let slow = list
+            .iter()
+            .find(|x| x.kind == crate::sim::state::StatusKind::Slow)
+            .expect("slow");
+        (
+            crate::sim::entity::status_pct(list, crate::sim::state::StatusKind::Slow),
+            slow.remaining,
+        )
+    });
+    assert_eq!((pct, left), (40, 60));
+}
+
+#[test]
+fn superconduct_makes_the_target_vulnerable_by_its_value_and_bursts() {
+    let mut r = spread(&[30]);
+    held(&mut r, Who::Enemy(0), ELECTRO);
+    let ev = normal(&mut r, Who::Enemy(0), CRYO);
+    let (pct, left) = with(&mut r, |_, s| {
+        let list: &[crate::sim::state::StatusState] = &s.enemies[0].statuses.builtin;
+        let v = list
+            .iter()
+            .find(|x| x.kind == crate::sim::state::StatusKind::Vulnerable)
+            .expect("vulnerable");
+        (v.value_pct, v.remaining)
+    });
+    assert_eq!((pct, left), (25, 120));
+    // The burst is listed first, so the 500 lands before the status.
+    assert_eq!(damages(&ev), vec![1000, 500, 500]);
+}
+
+#[test]
+fn quicken_puts_both_content_rows_on_the_holder_with_the_trigger_as_source() {
+    let mut r = rig_of(1);
+    held(&mut r, Who::Enemy(0), DENDRO);
+    let me = id_of(&mut r, 0);
+    let ev = normal(&mut r, Who::Enemy(0), ELECTRO);
+    let slots = aura_of(&mut r, Who::Enemy(0));
+    assert_eq!(slots.len(), 2, "the aura is gone, the two rows stand");
+    for (c, row) in slots.iter().zip([9u8, 10]) {
+        assert_eq!(
+            (
+                c.row,
+                c.stacks,
+                c.ticks_left,
+                c.total,
+                c.source,
+                c.power,
+                c.value_pct
+            ),
+            (row, 1, 90, 90, me, 1000, 0)
+        );
+    }
+    let names: Vec<String> = applied_all(&ev).into_iter().map(|a| a.0).collect();
+    assert_eq!(names, vec!["f1", "p1"]);
+}
+
+#[test]
+fn the_pulse_countdown_of_a_row_a_reaction_put_on_a_foe_runs() {
+    // No style tunes the pulse on, so it hurts nobody; its countdown is the proof that the
+    // gate the reaction opened lets the pulse pass run.
+    let pulse = |r: &mut Rig| {
+        aura_of(r, Who::Enemy(0))
+            .iter()
+            .find(|c| c.row == 10)
+            .map(|c| c.next_pulse)
+    };
+    let mut r = rig_of(1);
+    held(&mut r, Who::Enemy(0), DENDRO);
+    normal(&mut r, Who::Enemy(0), ELECTRO);
+    assert_eq!(pulse(&mut r), Some(20));
+    idle(&mut r, 5);
+    assert_eq!(pulse(&mut r), Some(15));
+}
+
+#[test]
+fn a_seventh_row_is_dropped_and_counted() {
+    let mut table = rows();
+    for i in 1..=5 {
+        table.push(super::aura_tests::row(&format!("x{i}"), 100, &ALL));
+    }
+    let setup = Setup::new(vec![])
+        .status_rows(table)
+        .reactions(reactions())
+        .unchecked();
+    let mut r = rig(&setup, 1);
+    neutral(&mut r);
+    held(&mut r, Who::Enemy(0), DENDRO);
+    let p = id_of(&mut r, 0);
+    for i in 0..5u8 {
+        put_slot(&mut r, Who::Enemy(0), slot_of(11 + i, 0, p, 300, 1));
+    }
+    let drops = with(&mut r, |_, s| s.status_drops);
+    let ev = normal(&mut r, Who::Enemy(0), ELECTRO);
+    assert_eq!(
+        with(&mut r, |_, s| s.status_drops),
+        drops + 1,
+        "p1 found no place"
+    );
+    assert_eq!(aura_of(&mut r, Who::Enemy(0)).len(), 6);
+    assert_eq!(applied_all(&ev).len(), 1, "f1 only");
+}
+
+#[test]
+fn a_row_the_holder_cannot_carry_lands_nothing() {
+    let mut table = rows();
+    table.push(json!({ "id": "napper", "targets": ["boss"], "stack_cap": 1, "ticks": 60 }));
+    let rx = vec![reaction(
+        "nap",
+        ("pyro", "cryo"),
+        false,
+        vec![status("napper", 60, None)],
+        false,
+    )];
+    let setup = Setup::new(vec![])
+        .status_rows(table)
+        .reactions(rx)
+        .unchecked();
+    let mut r = rig(&setup, 1);
+    neutral(&mut r);
+    held(&mut r, Who::Enemy(0), PYRO);
+    let ev = normal(&mut r, Who::Enemy(0), CRYO);
+    assert_eq!(reactions_fired(&ev).len(), 1, "the reaction itself fired");
+    assert!(
+        applied_all(&ev).is_empty(),
+        "a boss-only row on a regular enemy"
+    );
+    assert!(aura_of(&mut r, Who::Enemy(0)).is_empty());
+}
+
+#[test]
+fn a_stun_on_an_elite_is_its_share_and_its_gauge_takes_the_unresisted_part() {
+    let mut r = elite_rig(&setup(), 1, 1000);
+    neutral(&mut r);
+    with(&mut r, |w, s| {
+        let _ = w;
+        s.stun.elite_pct = 50;
+    });
+    stagger_stun(&mut r, 100);
+    held(&mut r, Who::Enemy(0), HYDRO);
+    let ev = normal(&mut r, Who::Enemy(0), CRYO);
+    let stun: Vec<u32> = applied_all(&ev)
+        .into_iter()
+        .filter(|a| a.0 == "stun")
+        .map(|a| a.2)
+        .collect();
+    // The rig's elite is made on the state alone: its definition is a plain enemy's, so the
+    // stun itself is whole; the gauge reads the state's elite share.
+    assert_eq!(stun, vec![60]);
+    assert_eq!(
+        elite_gauge(&mut r, 0).0,
+        50,
+        "the half the stun did not land"
+    );
+}
+
+fn stagger_stun(r: &mut Rig, value: u32) {
+    let Run::V2 { world, .. } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    std::sync::Arc::make_mut(world).tuning.stagger_values[0] = value;
+}
+
+#[test]
+fn a_stun_on_the_boss_and_on_a_part_fills_the_whole_stagger_value_and_stuns_nobody() {
+    for target in [Who::Boss, Who::BossPart(0)] {
+        let mut b = boss_of();
+        stagger_stun(&mut b, 40);
+        held(&mut b, target, HYDRO);
+        let g0 = boss_gauge(&mut b);
+        let ev = normal(&mut b, target, CRYO);
+        assert!(applied_all(&ev).iter().all(|a| a.0 != "stun"), "{target:?}");
+        assert_eq!(boss_gauge(&mut b) - g0, 40, "{target:?}");
+    }
+}
+
+#[test]
+fn a_second_freeze_in_the_window_is_shorter_by_the_hard_control_list() {
+    let mut r = rig_of(1);
+    let mut stuns = Vec::new();
+    for _ in 0..2 {
+        held(&mut r, Who::Enemy(0), HYDRO);
+        let ev = normal(&mut r, Who::Enemy(0), CRYO);
+        stuns.push(
+            applied_all(&ev)
+                .into_iter()
+                .find(|a| a.0 == "stun")
+                .map(|a| a.2),
+        );
+        idle(&mut r, 61);
+    }
+    assert_eq!(stuns, vec![Some(60), Some(30)], "100% then 50% of 60");
+}
