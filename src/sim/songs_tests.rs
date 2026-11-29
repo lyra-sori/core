@@ -1740,14 +1740,13 @@ fn song_pct_never_lengthens_the_wave_and_the_length_is_clamped() {
     r.tick(press(true));
     assert_eq!(heard(&mut r, 0), (PLAYED, PLAYED, PLAYED));
     // 3,000 and the beat's 60 give 3,059; 700 gives 3,599 (clamped to 3,600).
-    for (ticks, want) in [(60, 3_059), (700, 3_599)] {
+    for (ticks, short, long) in [(60, 659, 3_059), (700, 1_299, 3_599)] {
         let beat = beat_with(ON, json!([{ "type": "song_ticks", "ticks": ticks }]));
         let mut r = rig_of(vec![beat, wave_gauge(None)], long_songs(), 1);
         walk_aligned(&mut r, "AA", ON, 0);
         st(&mut r.e).players[ME].combat.weapon_gauge = 100;
         walk_aligned(&mut r, "B", ON, 0);
-        let (a, s, g) = heard(&mut r, 0);
-        assert_eq!((a, s, g), (599 + ticks as u16, 599 + ticks as u16, want));
+        assert_eq!(heard(&mut r, 0), (short, short, long), "song_ticks {ticks}");
     }
 }
 
