@@ -984,10 +984,24 @@ fn a_full_queue_drops_an_element_entry() {
     r.reset_combo();
     r.tick(Input::default());
     r.tick(press(true));
-    r.idle(30);
+    // The smash runs to its end with the queue full: the cycle moved to place 2 (the entry's code
+    // ran at that very tick) and no run of the owner is left.
+    let me = st(&mut r.e).players.id(ME);
+    let mut waited = 0;
+    loop {
+        r.tick(Input::default());
+        let s = st(&mut r.e);
+        if s.players[ME].combat.element_cycle == 2 && !s.runs.iter().any(|x| x.owner == me) {
+            break;
+        }
+        waited += 1;
+        assert!(waited < 300, "the smash never ran to its end");
+    }
     let s = st(&mut r.e);
+    assert_eq!(s.players[ME].combat.element_cycle, 2, "queue_repeats ran");
     assert_eq!(s.repeats.len(), crate::limits::MAX_REPEATS_QUEUED);
     assert!(s.repeats.iter().all(|e| e.element == filler.element));
+    assert!(s.repeats.iter().all(|e| e.damage == filler.damage));
 }
 
 /// E13: a savepoint with a queued element entry restores and deals the same hit, with the same
