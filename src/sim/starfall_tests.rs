@@ -141,15 +141,16 @@ fn the_stagger_fill_grows_by_its_presses_truncated() {
 
 #[test]
 fn a_normal_step_fills_no_more() {
-    let k = vec![crescendo(0, 0, 30, 0)];
-    let plain = {
-        let mut r = elite_rig(&setup(Vec::new(), None), 1, 10_000);
+    // The normal step names a stagger of 25 itself, so the scaling arm is the only thing that
+    // could move it: 25 stays 25 with the grant (30 x 3 A presses would make it 25 * 190 / 100).
+    let gauge = |kinds: Vec<Value>| {
+        let s = setup(kinds, None).attack("AAAA", smash_attack(None));
+        let mut r = elite_rig(&s, 1, 10_000);
         r.walk("AAAA", 30);
         elite_gauge(&mut r, 0).0
     };
-    let mut r = elite_rig(&setup(k, None), 1, 10_000);
-    r.walk("AAAA", 30);
-    assert_eq!(elite_gauge(&mut r, 0).0, plain);
+    assert_eq!(gauge(Vec::new()), 25);
+    assert_eq!(gauge(vec![crescendo(0, 0, 30, 0)]), 25);
 }
 
 /// The ticks the pyro aura holds on the foe after a smash of `presses`, and its event length.
