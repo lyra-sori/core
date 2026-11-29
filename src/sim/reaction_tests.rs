@@ -2055,7 +2055,7 @@ fn a_savepoint_of_a_run_that_just_reacted_round_trips_and_the_count_restarts_at_
             .replay()
     };
     let bytes = crate::savepoint::save(&a.e, &replay);
-    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 21);
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 22);
     assert_eq!(&bytes[4..8], &21u32.to_le_bytes());
     let mut b = restored_rig(&a, &setup);
     assert_eq!(a.e.state_hash(), b.e.state_hash(), "restored hashes alike");
