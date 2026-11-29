@@ -616,6 +616,8 @@ fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
                 | "weapon.ride"
                 | "ride"
                 | "aura_cooldown_pct"
+                | "drag"
+                | "repeat.min_carried"
         );
         assert_eq!(
             a.shipped(),
