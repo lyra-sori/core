@@ -117,7 +117,10 @@ fn status(
     let source = fire.shot.owner;
     let value = u16::try_from(value_pct.unwrap_or(0)).unwrap_or(u16::MAX);
     match which {
-        StatusWhich::Stun => super::stun::apply(stage, s, fire.holder, source, ticks, events),
+        StatusWhich::Stun => {
+            super::stun::apply(stage, s, fire.holder, source, ticks, events);
+            extra_stagger(stage, s, fire, events);
+        }
         StatusWhich::Slow => {
             s.add_status(fire.holder, StatusKind::Slow, source, value, ticks, events)
         }
@@ -140,6 +143,30 @@ fn status(
             s.apply_content_row_for(stage, fire.holder, row, 1, by, Some(timing), events);
         }
     }
+}
+
+/// `reaction_stagger_pct`: the stun's own fill of an elite or the boss (`stagger_values.stun` times
+/// the share it resisted) is raised to `pct` percent by one more fill right after it, so the two
+/// sum to the scaled value within 1. A percent of 100 or less adds nothing; a regular enemy fills
+/// no gauge.
+fn extra_stagger(stage: &World, s: &mut State, fire: &Fire<'_>, events: &mut Vec<DomainEvent>) {
+    let Some(pct) = stage
+        .reaction_of(s, fire.me)
+        .and_then(|g| g.stagger_pct)
+        .filter(|p| *p > 100)
+    else {
+        return;
+    };
+    let resisted = match fire.holder {
+        Who::Boss | Who::BossPart(_) => 100,
+        Who::Enemy(i) if s.enemies[i].elite.is_some() => {
+            100u32.saturating_sub(s.stun.elite_pct.min(100))
+        }
+        _ => return,
+    };
+    let value = stage.tuning.stagger_values[0].saturating_mul(resisted) / 100;
+    let more = value.saturating_mul(pct - 100) / 100;
+    super::stun::fill(stage, s, fire.holder, fire.me, more, fire.dealt, events);
 }
 
 /// The regular enemies a reaction reached, at most `MAX_STATUS_BURST_TARGETS`, in entity-ID order:
