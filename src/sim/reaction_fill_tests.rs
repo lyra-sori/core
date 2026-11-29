@@ -7,6 +7,7 @@ use super::aura_tests::{HYDRO, PYRO, Src, hit, id_of, idle, put_slot, slot_of, w
 use super::reaction_tests::{reactions, rows};
 use super::*;
 use crate::attack::DamageType;
+use crate::input::Input;
 use crate::rune::Rune;
 use crate::sim::entity::Who;
 use serde_json::{Value, json};
@@ -333,4 +334,82 @@ fn the_full_gauge_attack_running_credits_none_and_the_same_reaction_after_it_cre
     let before = gauge_of(&mut r, 0);
     let ev = vaporize(&mut r, 0);
     assert_eq!(filled(&ev), [(5, before + 5, false)]);
+}
+
+// ---- dormancy ----
+
+/// 600 ticks of one script: every 70 ticks (past the 60-tick cooldown) a combo hit on enemy 0 of
+/// the next element of Pyro, Hydro, Pyro, Cryo, Hydro. The state hash after every tick and every
+/// event, the hits' own included.
+fn script(kinds: Vec<Value>, rx: Vec<Value>) -> Vec<(u64, Vec<String>)> {
+    let mut r = rig_party(&setup_with(kinds, rx), 1, 1);
+    r.at = vec![REACH];
+    r.place();
+    neutral_of(&mut r);
+    let elements = [PYRO, HYDRO, PYRO, DamageType::Cryo, HYDRO];
+    let mut log = Vec::new();
+    for t in 0..600usize {
+        let mut text = Vec::new();
+        if t % 70 == 0 {
+            let ev = hit(
+                &mut r,
+                0,
+                Who::Enemy(0),
+                elements[(t / 70) % 5],
+                Src::Normal,
+                1000,
+            );
+            text.extend(ev.iter().map(|e| format!("{e:?}")));
+        }
+        r.tick(Input::default());
+        text.extend(r.e.events().iter().map(|e| format!("{e:?}")));
+        log.push((r.e.state_hash(), text));
+    }
+    log
+}
+
+/// The reactions the script never meets: `quicken` (dendro held) and `dendro_cryo`.
+fn quiet() -> Vec<Value> {
+    reactions()
+        .into_iter()
+        .filter(|v| matches!(v["id"].as_str(), Some("quicken" | "dendro_cryo")))
+        .collect()
+}
+
+#[test]
+fn per_reaction_changes_no_tick_of_a_script_that_meets_no_reaction_and_every_reacting_one() {
+    let (with, without) = (
+        script(vec![gauge(5)], quiet()),
+        script(vec![gauge(0)], quiet()),
+    );
+    assert_eq!(with.len(), 600);
+    assert_eq!(with, without, "every tick's hash and every event");
+    assert!(
+        with.iter()
+            .any(|(_, ev)| ev.iter().any(|e| e.contains("StatusApplied"))),
+        "the script lays auras"
+    );
+    assert!(
+        !with
+            .iter()
+            .any(|(_, ev)| ev.iter().any(|e| e.contains("Reaction")))
+    );
+    // The arm that must differ: the same two under the full table.
+    let (with, without) = (
+        script(vec![gauge(5)], reactions()),
+        script(vec![gauge(0)], reactions()),
+    );
+    assert_ne!(with, without);
+    assert!(
+        with.iter().any(|(_, ev)| ev
+            .iter()
+            .any(|e| e.contains("GaugeFilled") && e.contains("amount: 5"))),
+        "the fill is in the log"
+    );
+    assert!(
+        !without
+            .iter()
+            .any(|(_, ev)| ev.iter().any(|e| e.contains("GaugeFilled"))),
+        "none without it"
+    );
 }

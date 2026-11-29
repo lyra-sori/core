@@ -6,6 +6,7 @@
 use super::aura_tests::{idle, with};
 use super::reaction_fill_tests::{filled, spend};
 use super::*;
+use crate::input::Input;
 use crate::sim::World;
 use crate::sim::entity::Who;
 use serde_json::{Value, json};
@@ -50,7 +51,7 @@ fn set_gauge(r: &mut Rig, i: u8, v: u32) {
 }
 
 /// Player `i`'s combo stands at a normal (path 0) or smash (path 1) first press.
-fn press(s: &mut State, i: u8, smash: bool) {
+fn stand_at(s: &mut State, i: u8, smash: bool) {
     let c = &mut s.players[slot(i)].combo;
     c.path = u32::from(smash);
     c.depth = 1;
@@ -59,7 +60,7 @@ fn press(s: &mut State, i: u8, smash: bool) {
 /// A swing of player `i` hit `n` enemies: the events.
 fn swing(r: &mut Rig, i: u8, smash: bool, n: u32) -> Vec<DomainEvent> {
     with(r, |w, s| {
-        press(s, i, smash);
+        stand_at(s, i, smash);
         let owner = s.players.id(slot(i));
         let hits = crate::sim::player::Hits {
             n,
@@ -341,7 +342,7 @@ fn a_culls_fill_is_not_scaled() {
         st(&mut r.e).enemies[0].hp = 10;
         set_gauge(&mut r, 0, 50);
         let ev = cold(&mut r, |w, s, ev| {
-            press(s, 0, true);
+            stand_at(s, 0, true);
             let plan =
                 crate::sim::player::cull_plan(w, s, slot(0), false, 1000, 0).expect("culled");
             crate::sim::player::cull_after(w, s, slot(0), plan, 0, ev);
@@ -363,7 +364,7 @@ fn a_sweep_refund_is_not_scaled() {
         r.at = vec![FAR];
         st(&mut r.e).players[slot(0)].combat.spirit_level = 3;
         let ev = cold(&mut r, |w, s, ev| {
-            press(s, 0, true);
+            stand_at(s, 0, true);
             crate::sim::player::sweep_refund(w, s, slot(0), ev);
         });
         assert_eq!(
@@ -407,4 +408,77 @@ fn a_spirit_with_no_gauge_and_a_gauge_with_no_fills_add_nothing() {
     let mut r = rig_p(json!({}), Some(spirit(Some(200))), 3, 1);
     let ev = swing(&mut r, 0, false, 1);
     assert_eq!(filled(&ev), []);
+}
+
+// ---- dormancy ----
+
+/// 600 ticks of one script in which the gauge fills: a normal press every 20 ticks and a smash
+/// every 100, a foe in reach. The spirit level is put back to `hold` after every tick (and before
+/// the first), so the two worlds meet the same level; the state hash and every event of every
+/// tick come back.
+fn script(spirit_kind: Option<Value>, hold: u8) -> Vec<(u64, Vec<String>)> {
+    let mut kinds = vec![gauge(json!({ "per_step": 10, "per_hit": 2, "step_cap": 12,
+        "per_smash_hit": 3, "smash_cap": 9 }))];
+    kinds.extend(spirit_kind);
+    let setup = Setup::new(kinds).smash_effect(Value::Null).unchecked();
+    let mut r = rig_party(&setup, 1, 1);
+    r.at = vec![REACH];
+    r.place();
+    let mut log = Vec::new();
+    for t in 0..600u32 {
+        st(&mut r.e).players[slot(0)].combat.spirit_level = hold;
+        let input = match t % 20 {
+            1 if t % 100 == 41 => press(true),
+            1 => press(false),
+            _ => Input::default(),
+        };
+        r.tick(input);
+        let text = r.e.events().iter().map(|e| format!("{e:?}")).collect();
+        log.push((r.e.state_hash(), text));
+    }
+    log
+}
+
+fn fills_in(log: &[(u64, Vec<String>)], amount: u32) -> bool {
+    let needle = format!("amount: {amount},");
+    log.iter().any(|(_, ev)| {
+        ev.iter()
+            .any(|e| e.contains("GaugeFilled") && e.contains(&needle))
+    })
+}
+
+#[test]
+fn the_percent_changes_no_tick_below_its_level_and_doubles_the_fills_at_it() {
+    let base = script(Some(spirit(None)), 0);
+    assert_eq!(base.len(), 600);
+    assert!(
+        fills_in(&base, 12),
+        "the script's steps fill 12 (it reaches the rule)"
+    );
+    for hold in [0, 1, 2] {
+        let (named, unnamed) = (
+            script(Some(spirit(Some(200))), hold),
+            script(Some(spirit(None)), hold),
+        );
+        assert_eq!(
+            named, unnamed,
+            "held at level {hold}: every tick's hash and event"
+        );
+    }
+    // The arm that must differ: held at level 3.
+    let (named, unnamed) = (
+        script(Some(spirit(Some(200))), 3),
+        script(Some(spirit(None)), 3),
+    );
+    assert_ne!(named, unnamed);
+    assert!(
+        fills_in(&named, 24) && !fills_in(&unnamed, 24),
+        "the fills are doubled"
+    );
+    // 100 reads as unscaled, at the level.
+    assert_eq!(
+        script(Some(spirit(Some(100))), 3),
+        unnamed,
+        "100 equals the unnamed world"
+    );
 }
