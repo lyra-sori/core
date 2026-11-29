@@ -6,7 +6,9 @@
 use crate::attack::DamageType;
 use crate::id::ContentId;
 use crate::limits::MAX_BUILTIN_SLOTS;
-use crate::statuses::{Control, SpreadStacks, StatusRow, StatusTarget};
+use crate::statuses::{
+    Control, ReactionEffect, ReactionRow, SpreadStacks, StatusRow, StatusTarget,
+};
 
 /// Bit of a target kind in `ContentRow::targets` and `PulseRow::targets`.
 pub(crate) const REGULAR: u8 = 1;
@@ -102,6 +104,74 @@ impl AuraRt {
     }
 }
 
+/// What a `status` effect puts on the aura's holder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StatusWhich {
+    Stun,
+    Slow,
+    Vulnerable,
+    /// The content row at this table index.
+    Row(u8),
+}
+
+/// One effect of a reaction, as the engine reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Effect {
+    Burst {
+        radius_px: u32,
+        damage_pct: u32,
+    },
+    Status {
+        which: StatusWhich,
+        ticks: u32,
+        value_pct: Option<u32>,
+    },
+    Knockback {
+        distance_px: u32,
+    },
+}
+
+/// One reaction row for one ordered pair, as the engine reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ReactionRt {
+    pub id: ContentId,
+    /// No effect (the validator holds it to `keeps_held`): the hit does nothing.
+    pub inert: bool,
+    pub keeps_held: bool,
+    /// The effects in the order the row lists them.
+    pub effects: Vec<Effect>,
+}
+
+/// A reaction effect as the engine reads it; none for a `status` naming a row the table lacks
+/// (the validator refuses one).
+fn effect_of(e: &ReactionEffect, table: &[StatusRow]) -> Option<Effect> {
+    Some(match e {
+        ReactionEffect::Burst { radius, damage_pct } => Effect::Burst {
+            radius_px: *radius,
+            damage_pct: *damage_pct,
+        },
+        ReactionEffect::Status {
+            which,
+            ticks,
+            value_pct,
+        } => Effect::Status {
+            which: match which.as_str() {
+                "stun" => StatusWhich::Stun,
+                "slow" => StatusWhich::Slow,
+                "vulnerable" => StatusWhich::Vulnerable,
+                _ => {
+                    StatusWhich::Row(u8::try_from(table.iter().position(|r| r.id == *which)?).ok()?)
+                }
+            },
+            ticks: *ticks,
+            value_pct: *value_pct,
+        },
+        ReactionEffect::Knockback { distance } => Effect::Knockback {
+            distance_px: *distance,
+        },
+    })
+}
+
 /// The content rows in table order: the row at table index `MAX_BUILTIN_SLOTS + i` is `rows[i]`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct StatusTable {
@@ -112,11 +182,25 @@ pub(crate) struct StatusTable {
     mark: Option<u8>,
     /// The aura row.
     aura: Option<AuraRt>,
+    /// The reactions by ordered pair, `held.index() * PAIR_SIDE + hit.index()`; empty without an
+    /// aura row.
+    reactions: Vec<Option<ReactionRt>>,
+    /// Some reaction puts a content row on a foe.
+    reaction_rows: bool,
 }
+
+/// `DamageType::index()` runs 0 to 9: a side of the pair array.
+const PAIR_SIDE: usize = 10;
 
 impl StatusTable {
     /// The content rows of `table` (every row after the built-ins).
     pub(crate) fn of(table: &[StatusRow]) -> StatusTable {
+        StatusTable::with_reactions(table, &[])
+    }
+
+    /// The content rows of `table` and the reactions: an `either_order` row answers both orders.
+    /// A table with no aura row keeps no reaction.
+    pub(crate) fn with_reactions(table: &[StatusRow], reactions: &[ReactionRow]) -> StatusTable {
         let rows: Vec<ContentRow> = table
             .iter()
             .skip(MAX_BUILTIN_SLOTS)
@@ -175,12 +259,58 @@ impl StatusTable {
                     targets: mask(&r.targets),
                 })
             });
+        let mut pairs: Vec<Option<ReactionRt>> = Vec::new();
+        let mut reaction_rows = false;
+        if aura.is_some() && !reactions.is_empty() {
+            pairs.resize(PAIR_SIDE * PAIR_SIDE, None);
+            for r in reactions {
+                let effects: Vec<Effect> = r
+                    .effects
+                    .iter()
+                    .filter_map(|e| effect_of(e, table))
+                    .collect();
+                reaction_rows |= effects.iter().any(|e| {
+                    matches!(
+                        e,
+                        Effect::Status {
+                            which: StatusWhich::Row(_),
+                            ..
+                        }
+                    )
+                });
+                let rt = ReactionRt {
+                    id: r.id.clone(),
+                    inert: effects.is_empty(),
+                    keeps_held: r.keeps_held,
+                    effects,
+                };
+                pairs[r.held.index() * PAIR_SIDE + r.hit.index()] = Some(rt.clone());
+                if r.either_order {
+                    pairs[r.hit.index() * PAIR_SIDE + r.held.index()] = Some(rt);
+                }
+            }
+        }
         StatusTable {
             rows,
             sleep,
             mark,
             aura,
+            reactions: pairs,
+            reaction_rows,
         }
+    }
+
+    /// The reaction of a hit of `hit` on an aura of `held`; none for a pair with no row, and for a
+    /// table with no aura row.
+    pub(crate) fn reaction(&self, held: DamageType, hit: DamageType) -> Option<&ReactionRt> {
+        self.reactions
+            .get(held.index() * PAIR_SIDE + hit.index())?
+            .as_ref()
+    }
+
+    /// Whether some reaction puts a content row on a foe (the gate of `has_status_table`).
+    pub(crate) fn reactions_put_a_row(&self) -> bool {
+        self.reaction_rows
     }
 
     /// Whether any content row puts its holder to sleep: one bool test before any sleep rule runs.

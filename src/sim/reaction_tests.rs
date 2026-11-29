@@ -4,7 +4,7 @@
 //! helpers of `aura_tests`; every number is a test value, not content.
 
 use super::aura_tests::{
-    ALL, PYRO, Src, aura_of, cells_of, damages, hit, id_of, idle, pub_row_aura, with,
+    ALL, HYDRO, PYRO, Src, aura_of, cells_of, damages, hit, id_of, idle, pub_row_aura, with,
 };
 use super::*;
 use crate::attack::DamageType;
@@ -152,4 +152,183 @@ fn the_rig_reads_the_test_reactions_and_lays_an_aura_that_the_cooldown_then_rele
     let ev = normal(&mut r, Who::Enemy(0), DamageType::Cryo);
     assert_eq!(damages(&ev), vec![1000]);
     assert!(reactions_fired(&ev).is_empty());
+}
+
+// ---- A. The table ----
+
+use crate::sim::world::status_table::{Effect, StatusTable, StatusWhich};
+use crate::statuses::{ReactionRow, Statuses};
+
+fn table_with(reactions: Vec<Value>) -> StatusTable {
+    let parsed: Vec<ReactionRow> = reactions
+        .into_iter()
+        .map(|v| serde_json::from_value(v).expect("a reaction row"))
+        .collect();
+    StatusTable::with_reactions(&super::aura_tests::rows_of(rows()), &parsed)
+}
+
+const ELECTRO: DamageType = DamageType::Electro;
+const CRYO: DamageType = DamageType::Cryo;
+const DENDRO: DamageType = DamageType::Dendro;
+
+#[test]
+fn a_row_answers_its_pair_and_either_order_answers_both() {
+    let t = table_with(reactions());
+    assert!(t.has_aura());
+    let v = t.reaction(PYRO, HYDRO).expect("vaporize");
+    assert_eq!(v.id.as_str(), "vaporize");
+    assert_eq!(t.reaction(HYDRO, PYRO), Some(v), "either order");
+    assert_eq!(
+        v.effects,
+        vec![Effect::Burst {
+            radius_px: 0,
+            damage_pct: 150
+        }]
+    );
+    assert!(!v.inert && !v.keeps_held);
+    // `melt` is not either order.
+    assert_eq!(t.reaction(CRYO, PYRO).expect("melt").id.as_str(), "melt");
+    assert_eq!(t.reaction(PYRO, CRYO), None);
+    // Every pair of the table, held then hit: the ones with no row answer none.
+    let answers: Vec<(DamageType, DamageType)> = [PYRO, HYDRO, ELECTRO, CRYO, DENDRO]
+        .iter()
+        .flat_map(|h| [PYRO, HYDRO, ELECTRO, CRYO, DENDRO].map(|x| (*h, x)))
+        .filter(|(h, x)| t.reaction(*h, *x).is_some())
+        .collect();
+    // vaporize 2, overload 2, electro_charged 2, freeze 2, superconduct 2, melt 1,
+    // dendro_cryo 2, burning 1, quicken 1.
+    assert_eq!(answers.len(), 15);
+    assert_eq!(
+        t.reaction(PYRO, DENDRO),
+        None,
+        "no row: pyro held, dendro hit"
+    );
+    assert_eq!(
+        t.reaction(DENDRO, HYDRO),
+        None,
+        "no row: dendro held, hydro hit"
+    );
+    assert_eq!(t.reaction(PYRO, PYRO), None);
+}
+
+#[test]
+fn an_inert_row_and_a_keeping_row_and_the_effect_order_are_read_as_listed() {
+    let t = table_with(reactions());
+    for (h, x) in [(DENDRO, CRYO), (CRYO, DENDRO)] {
+        let d = t.reaction(h, x).expect("dendro_cryo");
+        assert!(d.inert && d.keeps_held && d.effects.is_empty());
+    }
+    let b = t.reaction(DENDRO, PYRO).expect("burning");
+    assert!(!b.inert && b.keeps_held);
+    let f = t.reaction(HYDRO, CRYO).expect("freeze");
+    assert_eq!(
+        f.effects,
+        vec![
+            Effect::Status {
+                which: StatusWhich::Stun,
+                ticks: 60,
+                value_pct: None
+            },
+            Effect::Burst {
+                radius_px: 40,
+                damage_pct: 30
+            },
+        ]
+    );
+    let q = t.reaction(DENDRO, ELECTRO).expect("quicken");
+    assert_eq!(
+        q.effects,
+        vec![
+            Effect::Status {
+                which: StatusWhich::Row(9),
+                ticks: 90,
+                value_pct: None
+            },
+            Effect::Status {
+                which: StatusWhich::Row(10),
+                ticks: 90,
+                value_pct: None
+            },
+        ]
+    );
+    let sc = t.reaction(CRYO, ELECTRO).expect("superconduct");
+    assert_eq!(
+        sc.effects[1],
+        Effect::Status {
+            which: StatusWhich::Vulnerable,
+            ticks: 120,
+            value_pct: Some(25)
+        }
+    );
+}
+
+#[test]
+fn a_row_naming_an_element_the_aura_never_holds_is_stored_and_a_table_with_no_aura_has_none() {
+    let geo = reaction(
+        "geo_pyro",
+        ("geo", "pyro"),
+        false,
+        vec![burst(0, 100)],
+        false,
+    );
+    let t = table_with(vec![geo]);
+    assert_eq!(
+        t.reaction(DamageType::Geo, PYRO).map(|r| r.id.as_str()),
+        Some("geo_pyro")
+    );
+    // The same reactions over a table with no aura row: no lookup at all.
+    let parsed: Vec<ReactionRow> = reactions()
+        .into_iter()
+        .map(|v| serde_json::from_value(v).unwrap())
+        .collect();
+    let plain = StatusTable::with_reactions(
+        &super::aura_tests::rows_of(vec![super::aura_tests::row("f1", 100, &ALL)]),
+        &parsed,
+    );
+    assert!(!plain.has_aura());
+    assert_eq!(plain.reaction(PYRO, HYDRO), None);
+    assert!(!plain.reactions_put_a_row());
+    assert!(Statuses::bundled().reactions().is_empty());
+    assert_eq!(
+        StatusTable::of(Statuses::bundled().rows()).reaction(PYRO, HYDRO),
+        None
+    );
+}
+
+// ---- G. The gate ----
+
+fn gate(r: &mut Rig) -> bool {
+    with(r, |w, _| w.has_status_table)
+}
+
+#[test]
+fn a_reaction_that_puts_a_content_row_on_a_foe_opens_the_row_gate_and_a_stun_alone_does_not() {
+    let mut r = rig_of(1);
+    assert!(gate(&mut r), "quicken names f1 and p1");
+    let only_stun = Setup::new(vec![])
+        .status_rows(rows())
+        .reactions(vec![reaction(
+            "freeze",
+            ("hydro", "cryo"),
+            true,
+            vec![status("stun", 60, None), burst(40, 30)],
+            false,
+        )])
+        .unchecked();
+    assert!(!gate(&mut rig(&only_stun, 1)));
+    let none = Setup::new(vec![]).status_rows(rows()).unchecked();
+    assert!(!gate(&mut rig(&none, 1)), "the same rows and no reaction");
+    let mut sleepy = rows();
+    sleepy.push(json!({ "id": "napper", "targets": ALL, "stack_cap": 1, "ticks": 60 }));
+    let one_row = Setup::new(vec![])
+        .status_rows(sleepy)
+        .reactions(vec![reaction(
+            "melt",
+            ("cryo", "pyro"),
+            false,
+            vec![status("napper", 60, None)],
+            false,
+        )])
+        .unchecked();
+    assert!(gate(&mut rig(&one_row, 1)));
 }
