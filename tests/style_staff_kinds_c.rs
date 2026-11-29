@@ -23,7 +23,7 @@ const AAAAAB: [&str; 6] = ["main", "main", "main", "main", "main", "smash"];
 
 // ---- Data builders ----
 
-fn crescendo(burst: u32, aura: u32, stagger: u32, stop: u32) -> Value {
+pub(crate) fn crescendo(burst: u32, aura: u32, stagger: u32, stop: u32) -> Value {
     let mut k = json!({ "type": "crescendo" });
     for (key, v) in [
         ("burst_pct", burst),
@@ -42,7 +42,7 @@ fn values_crescendo() -> Value {
     crescendo(10, 30, 30, 2)
 }
 
-fn linger(steps: Value, ticks: u32, rate: u32, damage: u32) -> Value {
+pub(crate) fn linger(steps: Value, ticks: u32, rate: u32, damage: u32) -> Value {
     json!({ "type": "smash_linger", "steps": steps, "ticks": ticks,
         "rate_ticks": rate, "damage_pct": damage })
 }
@@ -203,7 +203,7 @@ fn pack_issues(v: &Value) -> Vec<(String, String)> {
     }
 }
 
-fn hammer_expertise(levels: [Vec<Value>; 4]) -> Expertise {
+pub(crate) fn hammer_expertise(levels: [Vec<Value>; 4]) -> Expertise {
     let mut file: Value = serde_json::from_slice(crate::common::bundled_file("expertise")).unwrap();
     file["thresholds"] = json!([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
     let w = file["weapons"]
@@ -751,7 +751,7 @@ fn the_views_show_each_levels_own_naming() {
 
 /// The Hammer run with the expertise given and one foe within reach of the first swing (so a
 /// swing lands and fills the gauge).
-fn alloc_engine(expertise: Expertise) -> stella_rain_core::engine::Engine {
+pub(crate) fn alloc_engine(expertise: Expertise) -> stella_rain_core::engine::Engine {
     engine_for("giant_hammer", expertise)
 }
 
