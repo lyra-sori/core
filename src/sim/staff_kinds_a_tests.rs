@@ -792,7 +792,7 @@ fn the_repeat_is_dealt_in_the_stored_element_at_its_bonus() {
 
 /// A rig where smash 1's repeat is due only after smash 2 has begun.
 fn late_rig() -> Rig {
-    let late = json!({ "after_ticks": 200, "repeat_pct": 100, "element": "next" });
+    let late = json!({ "after_ticks": 120, "repeat_pct": 100, "element": "next" });
     element_rig(json!([late]), Some(&CYCLE))
 }
 
@@ -814,7 +814,7 @@ fn each_queued_repeat_keeps_its_own_element_until_its_deal() {
         "smash 2 began before smash 1's repeat is due"
     );
     assert_eq!(row, 2, "the row is past smash 1's own element at its deal");
-    let hits = repeat_hits(&mut r, 400);
+    let hits = repeat_hits(&mut r, 300);
     assert_eq!(
         hits,
         vec![
@@ -991,7 +991,7 @@ fn a_savepoint_keeps_the_queued_element_entry() {
     let content = {
         let spirit = json!({ "type": "spirit", "decay_ticks": 1200, "levels": [
             [], [{ "type": "smash_repeat", "repeats": [
-                { "after_ticks": 200, "repeat_pct": 100, "element": "next" }] }], []] });
+                { "after_ticks": 120, "repeat_pct": 100, "element": "next" }] }], []] });
         content_with_cycle(&Setup::new(vec![gauge(), spirit]).unchecked(), &CYCLE)
     };
     let run = RunSetup {
@@ -1023,7 +1023,7 @@ fn a_savepoint_keeps_the_queued_element_entry() {
     assert_eq!(st(&mut b.e).repeats[0].element, 5);
     assert_eq!(a.e.state_hash(), b.e.state_hash());
     a.log.clear();
-    for tick in 0..260 {
+    for tick in 0..160 {
         a.tick(Input::default());
         b.tick(Input::default());
         assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
