@@ -916,23 +916,23 @@ fn play_script(levels: [Vec<Value>; 4]) -> Played {
 /// as the same run naming none on every tick, and an idle tick nothing (T1b): no fold is read per
 /// tick. Both runs take all four tree points and play the same script, which lands hits and fills
 /// the gauge. (A base tree naming the cycle cannot load through the pack, so the field is the
-/// weapon's own dormancy run in the library's tests.) Passes at once: nothing reads a grant.
+/// weapon's own dormancy run in the library's tests.) The fixed grant on B from the root deals Geo,
+/// so the hits differ in `damage_type` and the allocations do not.
 #[test]
 fn a_run_naming_element_of_allocates_as_one_naming_none() {
+    use stella_rain_core::attack::DamageType;
     use stella_rain_core::event::DomainEvent;
     let _ = play_script([vec![part_gauge()], vec![], vec![], vec![]]);
     let none = play_script([vec![part_gauge()], vec![], vec![], vec![]]);
+    // The last level's naming replaces the earlier ones, so the one the script reaches goes last.
     let named = play_script([
         vec![
             part_gauge(),
             of_steps(json!("last_smash"), json!("normals")),
         ],
         vec![of_gauge(json!("cycle"))],
-        vec![of_steps(
-            json!({ "fixed": "geo" }),
-            json!(["main", "smash"]),
-        )],
         vec![of_steps(json!("cycle"), json!("smashes"))],
+        vec![of_steps(json!({ "fixed": "geo" }), json!(["smash"]))],
     ]);
     for run in [&none, &named] {
         assert_eq!(run.path_len, 3, "the places were taken");
@@ -951,10 +951,40 @@ fn a_run_naming_element_of_allocates_as_one_naming_none() {
     }
     assert_eq!(named.levels[0][1]["source"], "last_smash");
     assert_eq!(named.levels[1][0]["source"], "cycle");
-    assert_eq!(named.levels[2][0]["source"], json!({ "fixed": "geo" }));
+    assert_eq!(named.levels[3][0]["source"], json!({ "fixed": "geo" }));
+    assert_eq!(
+        named.levels[3][0]["steps"],
+        json!(["smash"]),
+        "B from the root"
+    );
     assert_eq!(none.levels[0].as_array().map(Vec::len), Some(1));
-    assert_eq!(named.events, none.events, "the same events");
-    assert_eq!(named.hashes, none.hashes, "the same hash every tick");
+    // The shipped rule runs: the grant on B from the root deals Geo, where the same run naming
+    // none deals the weapon's own types. Nothing else differs but the damage that type moves.
+    let types = |run: &Played| {
+        run.events
+            .iter()
+            .filter_map(|e| match e {
+                DomainEvent::Hit { damage_type, .. } => Some(*damage_type),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let (n, o) = (types(&named), types(&none));
+    assert_eq!(n.len(), o.len(), "the same hits");
+    assert!(
+        n.contains(&Some(DamageType::Geo)),
+        "the named run deals Geo"
+    );
+    assert!(
+        !o.contains(&Some(DamageType::Geo)),
+        "the other run never does"
+    );
+    assert_ne!(n, o, "the named run's hits differ in damage_type");
+    assert_eq!(
+        n.iter().zip(&o).filter(|(a, b)| a != b).count(),
+        n.iter().filter(|t| **t == Some(DamageType::Geo)).count(),
+        "only the Geo hits differ"
+    );
     let first = named.seen.iter().zip(&none.seen).position(|(a, b)| a != b);
     assert_eq!(
         first.map(|i| (i, &named.seen[i], &none.seen[i])),
