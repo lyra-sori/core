@@ -1162,3 +1162,36 @@ fn a_repeat_reads_the_cycle_row_of_the_player_that_smashed() {
     assert_eq!(hits[0].1, Some(DamageType::Cryo));
     assert_eq!(hits[0].0, 1624, "no weakness to Cryo, player 1's bonus 40");
 }
+
+/// An `element_of` fixing the smash's element to Geo: the smash itself is dealt Geo, while the
+/// repeat stores and deals the cycle's next place (Hydro 5), as without the `element_of`.
+#[test]
+fn a_smash_with_a_fixed_element_still_stores_the_cycles_next() {
+    let fixed = element_kind(json!({ "fixed": "geo" }), ("steps", json!("smashes")));
+    let mut r = element_rig_with(json!([next_entry()]), Some(&CYCLE), vec![fixed]);
+    let (q, row) = smash_queues(&mut r);
+    assert_eq!(row, 1, "the smash moved the cycle on");
+    assert_eq!(
+        (q.last().unwrap().element, q.last().unwrap().damage),
+        (5, 1508)
+    );
+    r.idle(60);
+    let hits: Vec<_> = r
+        .log
+        .iter()
+        .filter_map(|(_, e)| match e {
+            DomainEvent::Hit {
+                damage_type,
+                repeat,
+                ..
+            } => Some((*repeat, *damage_type)),
+            _ => None,
+        })
+        .collect();
+    assert!(hits.contains(&(false, Some(DamageType::Geo))), "{hits:?}");
+    assert!(!hits.contains(&(false, Some(DamageType::Pyro))), "{hits:?}");
+    assert_eq!(
+        hits.iter().filter(|h| h.0).collect::<Vec<_>>(),
+        vec![&(true, Some(DamageType::Hydro))]
+    );
+}
