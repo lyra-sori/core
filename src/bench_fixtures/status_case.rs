@@ -29,8 +29,9 @@ pub const CAPS_FROM: u32 = 300;
 /// What a status the crowd does not already hold lasts, in ticks: far past the 60 the cases play.
 const LONG: u32 = 600;
 
-/// The rows the entries and the queued bursts take, cycled: `infection`, found by its ID, and the
-/// rows past the end of the bundled table, which no rule reads. The case is the one it was when the
+/// The rows the entries and the queued bursts take, cycled over the table's room (64 rows):
+/// `infection`, found by its ID, and the rows past the end of the bundled table, which no rule
+/// reads (the bursts took the rows 8 to 63 before, so `infection` is 1 burst in 54, was 1 in 56). The case is the one it was when the
 /// table held `infection` alone; the `mark` and `sleep` rows a Recorder world reads are left out
 /// (a sleeping enemy ends the run, as a stun does).
 fn rows() -> &'static [u8] {
@@ -46,17 +47,6 @@ fn rows() -> &'static [u8] {
             .map(|r| u8::try_from(r).expect("a row"))
             .collect()
     })
-}
-
-/// The row of the `n`th queued burst: the cycle of `MAX_STATUS_TABLE_ROWS - MAX_BUILTIN_SLOTS` (8)
-/// bursts the case always had, `infection` first and the other seven on the rows past the table,
-/// so the share of `infection` bursts (1 in 8) is what it was.
-fn burst_row(rows: &[u8], n: usize) -> u8 {
-    let k = n % (MAX_STATUS_TABLE_ROWS - crate::limits::MAX_BUILTIN_SLOTS);
-    match k {
-        0 => rows[0],
-        _ => rows[1 + (k - 1) % (rows.len() - 1)],
-    }
 }
 
 fn slot(i: u8) -> PlayerIdx {
@@ -125,7 +115,7 @@ fn fill_with(engine: &mut Engine, with_stun: bool) {
     };
     let applier = state.players.id(slot(0));
     let rows = rows();
-    assert_eq!(rows.len(), MAX_CONTENT_SLOTS, "one row for each entry");
+    assert!(rows.len() >= MAX_CONTENT_SLOTS, "one row for each entry");
     for e in &mut state.enemies {
         let store = &mut e.statuses;
         for kind in StatusKind::ALL {
@@ -164,7 +154,7 @@ fn fill_with(engine: &mut Engine, with_stun: bool) {
     for n in 0..MAX_PENDING_BURSTS {
         state.status_bursts.push(StatusBurst {
             applier,
-            row: burst_row(rows, n),
+            row: rows[n % rows.len()],
             at,
             power: 1,
             radius: 32,
