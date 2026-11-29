@@ -4,6 +4,8 @@
 
 use super::*;
 use crate::sim::attacks::phase;
+use crate::sim::player::FULL_GAUGE_SLOT;
+use crate::sim::state::StoredStep;
 
 /// The Values songs: AAB, AAAB and AAAAAB, 600 ticks each, reach 160 px.
 fn songs_json() -> Value {
@@ -1418,9 +1420,6 @@ fn a_savepoint_keeps_a_song_running_on_an_ally() {
 
 // ---- G. The full-gauge soundwave plays every named song ----
 
-use crate::sim::player::FULL_GAUGE_SLOT;
-use crate::sim::state::StoredStep;
-
 /// A gauge a normal press fills at once, whose full-gauge attack (the soundwave) runs one
 /// wind-up tick, `active` active ticks and six recovery ticks; `per_song` as named.
 fn wave_gauge_active(per_song: Option<u32>, active: u32) -> Value {
@@ -1559,7 +1558,7 @@ fn plain_wave(r: &mut Rig, lead: &str) -> (u16, u16, u16) {
 
 #[test]
 fn a_joined_release_plays_all_three_songs_at_the_waves_last_active_tick() {
-    // A1: AB is in no song, so every timer is the wave's. The tick before it, none.
+    // AB is in no song, so every timer is the wave's. The tick before it, none.
     let mut r = joined_rig(AB, 0, None, 1);
     assert_eq!(
         slot_flags(&mut r),
@@ -1581,7 +1580,7 @@ fn a_joined_release_plays_all_three_songs_at_the_waves_last_active_tick() {
 
 #[test]
 fn the_stored_smashs_own_song_and_the_wave_restart_one_timer() {
-    // A2: AAB plays the attack song too; the wave's attack timer is restarted to the same length.
+    // AAB plays the attack song too; the wave's attack timer is restarted to the same length.
     let mut r = joined_rig(AAB, 0, None, 1);
     assert_eq!(heard(&mut r, 0), (PLAYED, PLAYED, PLAYED));
     // AAAAAB with song_pct 50: the stored smash plays second and lengthens regen to 900.
@@ -1591,7 +1590,7 @@ fn the_stored_smashs_own_song_and_the_wave_restart_one_timer() {
 
 #[test]
 fn a_plain_full_gauge_b_plays_all_three_and_not_the_paths_song() {
-    // A3: the retarget of `the_full_gauge_attack_plays_none`: a plain wave in the combo slot.
+    // the retarget of `the_full_gauge_attack_plays_none`: a plain wave in the combo slot.
     let mut r = rig_of(vec![wave_gauge(Some(5))], songs_json(), 1);
     assert_eq!(plain_wave(&mut r, "AA"), (PLAYED, PLAYED, PLAYED));
     assert!(
@@ -1607,7 +1606,7 @@ fn a_plain_full_gauge_b_plays_all_three_and_not_the_paths_song() {
 
 #[test]
 fn the_wave_plays_the_songs_the_tree_names_and_no_others() {
-    // A4: by name, a tree naming two plays two, a tree naming one plays one.
+    // by name, a tree naming two plays two, a tree naming one plays one.
     let mut two = songs_json();
     two.as_object_mut().unwrap().remove("speed");
     let mut r = rig_of(vec![wave_gauge(None)], two, 1);
@@ -1622,7 +1621,7 @@ fn the_wave_plays_the_songs_the_tree_names_and_no_others() {
 
 #[test]
 fn the_wave_plays_at_its_own_last_active_tick_not_the_stored_smashs() {
-    // A5: the wave's active phase is 8 ticks, the stored AAB's 2.
+    // the wave's active phase is 8 ticks, the stored AAB's 2.
     let mut r = wave_rig(
         vec![
             wave_gauge_active(None, 8),
@@ -1643,7 +1642,7 @@ fn the_wave_plays_at_its_own_last_active_tick_not_the_stored_smashs() {
 
 #[test]
 fn the_wave_reaches_up_players_inside_160_px_and_the_singer() {
-    // B1, plain wave: an ally 160 px away hears it, 161 does not, a downed one does not.
+    // plain wave: an ally 160 px away hears it, 161 does not, a downed one does not.
     for (x, down, want) in [
         (160, false, (PLAYED, PLAYED, PLAYED)),
         (161, false, (0, 0, 0)),
@@ -1668,7 +1667,7 @@ fn the_wave_reaches_up_players_inside_160_px_and_the_singer() {
 
 #[test]
 fn a_downed_singer_plays_no_wave() {
-    // B2: hp 0 set directly (a single player's 0 hp only ends its up state), run kept.
+    // hp 0 set directly (a single player's 0 hp only ends its up state), run kept.
     let mut up = wave_rig(vec![wave_gauge(None)], songs_json(), 1);
     assert_eq!(plain_wave(&mut up, "AA"), (PLAYED, PLAYED, PLAYED));
     let mut r = wave_rig(vec![wave_gauge(None)], songs_json(), 1);
@@ -1708,7 +1707,7 @@ fn beat_played(r: &mut Rig, on: bool, joined: bool) -> (u16, u16, u16) {
 
 #[test]
 fn an_on_beat_wave_plays_longer_by_song_ticks_and_an_off_beat_one_does_not() {
-    // C1: plain and joined, on and off the beat.
+    // plain and joined, on and off the beat.
     for joined in [false, true] {
         let mut r = beat_wave(ON, joined, 60, json!([]));
         assert_eq!(
@@ -1727,7 +1726,7 @@ fn an_on_beat_wave_plays_longer_by_song_ticks_and_an_off_beat_one_does_not() {
 
 #[test]
 fn song_pct_never_lengthens_the_wave_and_the_length_is_clamped() {
-    // C2: a joined AB release with song_pct 50 plays the wave at 600.
+    // a joined AB release with song_pct 50 plays the wave at 600.
     let mut r = wave_rig(
         vec![
             wave_gauge(None),
@@ -1752,7 +1751,7 @@ fn song_pct_never_lengthens_the_wave_and_the_length_is_clamped() {
 
 #[test]
 fn song_below_adds_nothing_to_the_wave() {
-    // C3: all three already play: the same timers and no extra fill.
+    // all three already play: the same timers and no extra fill.
     let beat = |below: bool| {
         beat_with(
             ON,
@@ -1782,7 +1781,7 @@ fn song_below_adds_nothing_to_the_wave() {
 
 #[test]
 fn a_joined_release_fills_the_gauge_by_the_stored_smashs_song_alone() {
-    // D1 and Q1 A: AAB with per_song 5 gives exactly one fill, the stored smash's.
+    // AAB with per_song 5 gives exactly one fill, the stored smash's.
     let mut r = joined_rig(AAB, 0, Some(5), 1);
     assert_eq!(heard(&mut r, 0), (PLAYED, PLAYED, PLAYED));
     assert_eq!(fills(&r), vec![(5, 5, false)]);
@@ -1795,7 +1794,7 @@ fn a_joined_release_fills_the_gauge_by_the_stored_smashs_song_alone() {
 
 #[test]
 fn a_joined_aaaaab_plays_regen_once_from_the_stored_smash() {
-    // D2: the stored smash fills once for its regen song; the wave's songs fill none.
+    // the stored smash fills once for its regen song; the wave's songs fill none.
     let mut r = joined_rig(AAAAAB, 0, Some(5), 1);
     assert_eq!(heard(&mut r, 0), (PLAYED, PLAYED, PLAYED));
     assert_eq!(fills(&r), vec![(5, 5, false)]);
@@ -1823,7 +1822,7 @@ fn a_joined_aaaaab_plays_regen_once_from_the_stored_smash() {
 
 #[test]
 fn the_waves_run_is_told_from_the_stored_smashs_by_slot() {
-    // D4.
+    //
     let mut r = joined_rig(AAB, 0, None, 1);
     assert_eq!(
         slot_flags(&mut r),
@@ -1833,7 +1832,7 @@ fn the_waves_run_is_told_from_the_stored_smashs_by_slot() {
 
 #[test]
 fn two_joined_releases_restart_the_timers_and_never_add() {
-    // D5.
+    //
     let mut r = joined_rig(AB, 0, None, 1);
     assert_eq!(heard(&mut r, 0), (PLAYED, PLAYED, PLAYED));
     r.idle(60);
@@ -1854,7 +1853,7 @@ fn two_joined_releases_restart_the_timers_and_never_add() {
 
 #[test]
 fn without_the_joined_kind_a_release_plays_what_it_always_did() {
-    // E1: the script with and without the kind's flag, every tick's hash and log equal, and the
+    // the script with and without the kind's flag, every tick's hash and log equal, and the
     // stored smash alone plays its one song.
     let build = |joins| {
         wave_rig(
@@ -1884,7 +1883,7 @@ fn without_the_joined_kind_a_release_plays_what_it_always_did() {
 
 #[test]
 fn a_songless_world_plays_no_wave_in_either_slot() {
-    // E2: no songs named: the joined release, the plain wave and a long wave play nothing.
+    // no songs named: the joined release, the plain wave and a long wave play nothing.
     for active in [2, 8] {
         let setup = Setup::new(vec![
             wave_gauge_active(Some(5), active),
@@ -1910,7 +1909,7 @@ fn a_songless_world_plays_no_wave_in_either_slot() {
 
 #[test]
 fn songs_named_and_no_wave_play_as_without_the_joined_flag() {
-    // E3: AAB, AAAB and AAAAAB walks with a gauge below full: with and without the flag equal.
+    // AAB, AAAB and AAAAAB walks with a gauge below full: with and without the flag equal.
     let build = |joins| {
         wave_rig(
             vec![
