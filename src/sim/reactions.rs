@@ -1,0 +1,140 @@
+//! The reaction table at work (ADR-SIM-5 points 2 and 9, ADR-SIM-9 points 3 to 5): a friendly hit
+//! of a listed element on a foe that holds an aura of another element looks up the ordered pair
+//! (`StatusTable::reaction`); a row with effects sets off its `burst`, `status` and `knockback`
+//! effects in the same hit and ends the aura (unless `keeps_held`). A reaction's burst applies no
+//! element (its shot is a `chain` shot, which `aura::hit` ignores), so reactions never chain. At
+//! most `MAX_REACTIONS_PER_TICK` run a tick; a capped one acts as a hit inside its cooldown. A
+//! run with no aura row never gets here.
+
+use super::Shot;
+use super::aura::Laid;
+use super::collide::overlaps;
+use super::entity::Who;
+use super::kills::damageable;
+use super::state::{PlayerIdx, State};
+use super::status_bursts::MAX_STATUS_BURST_TARGETS;
+use super::world::World;
+use super::world::status_table::{Effect, ReactionRt};
+use crate::event::DomainEvent;
+use crate::fixed::Fx;
+
+/// Most reactions that run in one tick, run-wide (ADR-SIM-5's list of caps). The first hits of the
+/// tick's fixed order fire; a reaction past it acts like a hit inside its cooldown.
+pub(super) const MAX_REACTIONS_PER_TICK: u8 = 16;
+
+/// The hit that sets a reaction off.
+pub(super) struct Fire<'a> {
+    pub me: PlayerIdx,
+    pub shot: &'a Shot,
+    /// The aura's holder (the boss for a boss part's hit).
+    pub holder: Who,
+    /// The foe the hit landed on (a boss part stays a part).
+    pub target: Who,
+    /// The damage the hit dealt.
+    pub dealt: u32,
+    /// The aura row's table index, the cooldown to set and its class.
+    pub aura_row: u8,
+    pub cell: u8,
+    pub class: usize,
+}
+
+/// Whether the hit forces its reaction through the owner's cooldown (`reaction_force`).
+pub(super) fn forced(_stage: &World, _s: &State, _me: PlayerIdx, _b: &Shot) -> bool {
+    false
+}
+
+/// Sets off `row` for `fire`: counts it, starts the owner's cooldown, ends the aura unless the row
+/// keeps it, then runs the effects in listed order. Past the tick's cap it does nothing.
+pub(super) fn react(
+    stage: &World,
+    s: &mut State,
+    fire: Fire<'_>,
+    row: &ReactionRt,
+    events: &mut Vec<DomainEvent>,
+) -> Laid {
+    if s.scratch.reactions >= MAX_REACTIONS_PER_TICK {
+        return Laid::Capped;
+    }
+    s.scratch.reactions += 1;
+    let owner = fire.me;
+    if let Some(store) = holder_store(s, fire.holder) {
+        store.aura_cooldown[owner.get()][fire.class] = fire.cell;
+        if !row.keeps_held {
+            store.content.retain(|c| c.row != fire.aura_row);
+        }
+    }
+    for effect in &row.effects {
+        if let Effect::Burst {
+            radius_px,
+            damage_pct,
+        } = effect
+        {
+            burst(stage, s, &fire, *radius_px, *damage_pct, events);
+        }
+    }
+    Laid::Reacted
+}
+
+fn holder_store(s: &mut State, holder: Who) -> Option<&mut super::state::StatusStore> {
+    match holder {
+        Who::Enemy(i) => Some(&mut s.enemies[i].statuses),
+        Who::Boss | Who::BossPart(_) => s.boss.as_mut().map(|b| &mut b.statuses),
+        Who::Player(_) | Who::Companion(_) => None,
+    }
+}
+
+/// A burst: `dealt * damage_pct / 100`, at least 1 while `dealt` is above 0, through
+/// `collide::damage` as a chain shot of the trigger's element. Radius 0 hurts the target alone; a
+/// radius hurts the target and every other regular enemy or elite whose circle meets the burst
+/// circle at the holder's point, in entity-ID order, at most `MAX_STATUS_BURST_TARGETS` counting
+/// the target when it is an enemy.
+fn burst(
+    stage: &World,
+    s: &mut State,
+    fire: &Fire<'_>,
+    radius_px: u32,
+    damage_pct: u32,
+    events: &mut Vec<DomainEvent>,
+) {
+    let mut damage =
+        u32::try_from(u64::from(fire.dealt) * u64::from(damage_pct) / 100).unwrap_or(u32::MAX);
+    if fire.dealt > 0 {
+        damage = damage.max(1);
+    }
+    let shot = Shot {
+        at: s.at(fire.holder),
+        owner: fire.shot.owner,
+        friendly: true,
+        damage,
+        damage_type: fire.shot.damage_type,
+        breaks_charge: false,
+        smash: None,
+        combo: false,
+        rune: None,
+        chain: true,
+        dot: false,
+    };
+    super::damage(stage, s, fire.me, shot, fire.target, events);
+    if radius_px == 0 {
+        return;
+    }
+    let radius = i32::try_from(i64::from(radius_px) * i64::from(Fx::px(1).0)).unwrap_or(i32::MAX);
+    let mut hit = usize::from(matches!(fire.target, Who::Enemy(_)));
+    for j in 0..s.enemies.len() {
+        if hit >= MAX_STATUS_BURST_TARGETS {
+            break;
+        }
+        if Who::Enemy(j) == fire.target {
+            continue;
+        }
+        let e = &s.enemies[j];
+        if e.hp == 0
+            || !damageable(s, Who::Enemy(j))
+            || !overlaps(shot.at, radius, e.at, stage.defs.agent(e.def).radius.0)
+        {
+            continue;
+        }
+        super::damage(stage, s, fire.me, shot, Who::Enemy(j), events);
+        hit += 1;
+    }
+}

@@ -194,6 +194,10 @@ const PAIR_SIDE: usize = 10;
 
 impl StatusTable {
     /// The content rows of `table` (every row after the built-ins).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the builder with no reactions, for tests")
+    )]
     pub(crate) fn of(table: &[StatusRow]) -> StatusTable {
         StatusTable::with_reactions(table, &[])
     }

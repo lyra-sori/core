@@ -125,9 +125,37 @@ pub(super) fn reactions_fired(ev: &[DomainEvent]) -> Vec<(String, EntityId, Enti
     Vec::new()
 }
 
-/// `n` foes in a rig with the nine reactions, standing `REACH` ahead of player 0.
+/// Every foe of the run takes each element at 100%: no weakness, strength or resistance.
+fn neutral(r: &mut Rig) {
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let defs: Vec<_> = state.enemies.iter().map(|x| x.def).collect();
+    let w = std::sync::Arc::make_mut(world);
+    for d in defs {
+        w.defs.agent_mut(d).profile = None;
+    }
+    for b in &mut w.bosses {
+        b.boss.profile = None;
+        for p in &mut b.boss.parts {
+            p.profile = None;
+        }
+    }
+}
+
+/// `n` foes in a rig with the nine reactions, standing `REACH` ahead of player 0, every
+/// match-up neutral.
 pub(super) fn rig_of(foes: u32) -> Rig {
-    rig(&setup(), foes)
+    let mut r = rig(&setup(), foes);
+    neutral(&mut r);
+    r
+}
+
+/// A boss `REACH` ahead with one part, every match-up neutral.
+fn boss_of() -> Rig {
+    let mut r = boss_rig(&setup(), 16, 1, 0, 0);
+    neutral(&mut r);
+    r
 }
 
 /// Player 0's normal hit of `element` on `target` (1,000 damage): the events.
@@ -331,4 +359,352 @@ fn a_reaction_that_puts_a_content_row_on_a_foe_opens_the_row_gate_and_a_stun_alo
         )])
         .unchecked();
     assert!(gate(&mut rig(&one_row, 1)));
+}
+
+// ---- B. Fire ----
+
+use super::aura_tests::{AURA, lay, put_slot, slot_of};
+use crate::sim::aura::Laid;
+
+fn count(r: &mut Rig) -> u8 {
+    with(r, |_, s| s.scratch.reactions)
+}
+
+/// The reaction of a Hydro normal on a held Pyro aura: `Laid` of the lay alone and the cells.
+fn vaporize_lay(r: &mut Rig, target: Who) -> Option<Laid> {
+    held(r, target, PYRO);
+    lay(r, 0, target, HYDRO, Src::Normal, 1000).0
+}
+
+#[test]
+fn a_hydro_hit_on_a_pyro_aura_reacts_and_the_aura_ends_with_no_hydro_laid() {
+    let mut r = rig_of(1);
+    held(&mut r, Who::Enemy(0), PYRO);
+    let ev = normal(&mut r, Who::Enemy(0), HYDRO);
+    assert_eq!(
+        damages(&ev),
+        vec![1000, 1500],
+        "the hit, then the 150% burst"
+    );
+    assert!(
+        aura_of(&mut r, Who::Enemy(0)).is_empty(),
+        "no Pyro, no Hydro"
+    );
+    assert_eq!(cells_of(&mut r, Who::Enemy(0))[0], [60, 0, 0, 0]);
+    assert_eq!(count(&mut r), 1);
+    let mut r = rig_of(1);
+    assert_eq!(vaporize_lay(&mut r, Who::Enemy(0)), Some(Laid::Reacted));
+}
+
+#[test]
+fn a_reaction_restarts_the_class_cooldown_it_found_ready() {
+    let mut r = rig_of(1);
+    held(&mut r, Who::Enemy(0), PYRO);
+    idle(&mut r, 30);
+    assert_eq!(cells_of(&mut r, Who::Enemy(0))[0][0], 0);
+    normal(&mut r, Who::Enemy(0), HYDRO);
+    assert_eq!(cells_of(&mut r, Who::Enemy(0))[0][0], 60);
+}
+
+#[test]
+fn the_same_reaction_on_an_elite_the_boss_and_a_boss_part() {
+    let mut r = rig_of(1);
+    make_elite(&mut r, 0);
+    held(&mut r, Who::Enemy(0), PYRO);
+    assert_eq!(
+        damages(&normal(&mut r, Who::Enemy(0), HYDRO)),
+        vec![1000, 1500]
+    );
+    assert!(aura_of(&mut r, Who::Enemy(0)).is_empty());
+
+    let mut b = boss_of();
+    held(&mut b, Who::Boss, PYRO);
+    assert_eq!(damages(&normal(&mut b, Who::Boss, HYDRO)), vec![1000, 1500]);
+    assert!(aura_of(&mut b, Who::Boss).is_empty());
+
+    // A part's hit: the aura and the cooldown are the boss's, the burst lands on the part.
+    let mut b = boss_of();
+    held(&mut b, Who::BossPart(0), PYRO);
+    assert_eq!(aura_of(&mut b, Who::Boss).len(), 1);
+    let part_hp = |b: &mut Rig| st(&mut b.e).boss.as_ref().unwrap().parts[0].hp;
+    let boss_hp = |b: &mut Rig| st(&mut b.e).boss.as_ref().unwrap().hp;
+    let (p0, b0) = (part_hp(&mut b), boss_hp(&mut b));
+    let ev = normal(&mut b, Who::BossPart(0), HYDRO);
+    assert_eq!(damages(&ev), vec![1000, 1500]);
+    assert!(aura_of(&mut b, Who::Boss).is_empty());
+    assert_eq!(cells_of(&mut b, Who::Boss)[0][0], 60);
+    assert_eq!(p0 - part_hp(&mut b), 2500, "both land on the part");
+    assert_eq!(b0 - boss_hp(&mut b), 0, "the boss body is not the target");
+}
+
+/// An overload rig: the holder, then neighbours at 30, 45 and 100 px from it.
+fn overload_rig() -> Rig {
+    let mut r = rig_of(4);
+    r.at = vec![REACH, REACH + 30, REACH + 45, REACH + 100];
+    r.place();
+    r
+}
+
+fn hp(r: &mut Rig, i: usize) -> u32 {
+    st(&mut r.e).enemies[i].hp
+}
+
+#[test]
+fn a_burst_hurts_the_target_and_the_enemies_inside_its_radius_and_none_outside() {
+    let mut r = overload_rig();
+    held(&mut r, Who::Enemy(0), PYRO);
+    let before: Vec<u32> = (0..4).map(|i| hp(&mut r, i)).collect();
+    let ev = normal(&mut r, Who::Enemy(0), ELECTRO);
+    assert_eq!(
+        damages(&ev),
+        vec![1000, 1000, 1000, 1000],
+        "target hit, burst on 0, 1, 2"
+    );
+    let lost: Vec<u32> = (0..4).map(|i| before[i] - hp(&mut r, i)).collect();
+    assert_eq!(lost, vec![2000, 1000, 1000, 0]);
+    let ids: Vec<EntityId> = ev
+        .iter()
+        .filter_map(|e| match e {
+            DomainEvent::Hit { target, .. } => Some(*target),
+            _ => None,
+        })
+        .collect();
+    let want: Vec<EntityId> = with(&mut r, |_, s| (0..3).map(|i| s.enemies[i].id).collect());
+    assert_eq!(ids[1..], [want[0], want[1], want[2]], "in entity-ID order");
+}
+
+#[test]
+fn a_burst_hurts_at_most_32_enemies_the_target_counted_and_never_the_boss() {
+    let mut r = rig_of(35);
+    r.at = vec![REACH; 35];
+    r.place();
+    held(&mut r, Who::Enemy(0), PYRO);
+    let ev = normal(&mut r, Who::Enemy(0), ELECTRO);
+    // The hit on the target, its burst share, then 31 more enemies by ID.
+    assert_eq!(damages(&ev).len(), 1 + 32);
+    assert_eq!(hp(&mut r, 31), BIG - 1000);
+    assert_eq!(hp(&mut r, 32), BIG, "the 33rd by ID is left out");
+    assert_eq!(hp(&mut r, 34), BIG);
+}
+
+#[test]
+fn a_burst_that_kills_a_neighbour_credits_the_trigger_and_sets_off_no_reaction_of_its_own() {
+    let mut r = overload_rig();
+    held(&mut r, Who::Enemy(0), PYRO);
+    st(&mut r.e).enemies[1].hp = 1000;
+    let p = id_of(&mut r, 0);
+    put_slot(&mut r, Who::Enemy(1), slot_of(AURA, 4, p, 300, 1000));
+    let victim = st(&mut r.e).enemies[1].id;
+    let ev = normal(&mut r, Who::Enemy(0), ELECTRO);
+    assert!(
+        ev.iter()
+            .any(|e| matches!(e, DomainEvent::Died { entity, .. } if *entity == victim)),
+        "{ev:?}"
+    );
+    assert_eq!(count(&mut r), 1, "the burst's own hits react to nothing");
+}
+
+#[test]
+fn a_keeping_row_keeps_the_aura_and_lays_nothing() {
+    let mut r = rig_of(1);
+    held(&mut r, Who::Enemy(0), DENDRO);
+    let before = aura_of(&mut r, Who::Enemy(0));
+    let ev = normal(&mut r, Who::Enemy(0), PYRO);
+    assert_eq!(damages(&ev), vec![1000, 1200], "burning: the 120% burst");
+    let after = aura_of(&mut r, Who::Enemy(0));
+    assert_eq!(after.len(), 1);
+    assert_eq!(
+        (
+            after[0].variant,
+            after[0].source,
+            after[0].power,
+            after[0].row
+        ),
+        (
+            before[0].variant,
+            before[0].source,
+            before[0].power,
+            before[0].row
+        )
+    );
+    assert_eq!(
+        after[0].ticks_left, before[0].ticks_left,
+        "its ticks run on, unrestarted"
+    );
+    assert_eq!(cells_of(&mut r, Who::Enemy(0))[0][0], 60);
+}
+
+#[test]
+fn a_reactions_burst_lays_no_aura_and_sets_off_no_reaction_on_a_neighbour_that_holds_one() {
+    let mut r = overload_rig();
+    held(&mut r, Who::Enemy(0), PYRO);
+    let p = id_of(&mut r, 0);
+    put_slot(&mut r, Who::Enemy(1), slot_of(AURA, 4, p, 300, 7));
+    normal(&mut r, Who::Enemy(0), ELECTRO);
+    let n = aura_of(&mut r, Who::Enemy(1));
+    assert_eq!(n.len(), 1);
+    assert_eq!((n[0].variant, n[0].power, n[0].ticks_left), (4, 7, 300));
+    assert_eq!(cells_of(&mut r, Who::Enemy(1)), [[0; 4]; 3]);
+    assert_eq!(count(&mut r), 1);
+    assert!(
+        aura_of(&mut r, Who::Enemy(2)).is_empty(),
+        "nothing is laid by it either"
+    );
+}
+
+#[test]
+fn a_dot_a_chain_shot_a_hostile_hit_and_a_plain_orb_set_off_none() {
+    for src in [Src::Dot, Src::Chain, Src::Hostile, Src::Plain] {
+        let mut r = rig_of(1);
+        held(&mut r, Who::Enemy(0), PYRO);
+        let ev = hit(&mut r, 0, Who::Enemy(0), HYDRO, src, 1000);
+        assert_eq!(count(&mut r), 0);
+        assert_eq!(aura_of(&mut r, Who::Enemy(0))[0].variant, 3);
+        assert!(damages(&ev).len() <= 1);
+    }
+}
+
+#[test]
+fn a_lethal_hit_reacts_none() {
+    let mut r = rig_of(1);
+    held(&mut r, Who::Enemy(0), PYRO);
+    st(&mut r.e).enemies[0].hp = 1000;
+    normal(&mut r, Who::Enemy(0), HYDRO);
+    assert_eq!(count(&mut r), 0);
+}
+
+// ---- C. Replace, inert, keep ----
+
+#[test]
+fn a_pair_with_no_row_replaces_the_aura_as_before() {
+    let mut r = rig_of(1);
+    held(&mut r, Who::Enemy(0), PYRO);
+    let (laid, ev) = lay(&mut r, 0, Who::Enemy(0), CRYO, Src::Normal, 1000);
+    assert_eq!(laid, Some(Laid::Replaced { held: 3 }));
+    assert_eq!(aura_of(&mut r, Who::Enemy(0))[0].variant, 6);
+    assert_eq!(cells_of(&mut r, Who::Enemy(0))[0][0], 60);
+    assert_eq!(count(&mut r), 0);
+    assert_eq!(
+        ev.iter()
+            .filter(|e| matches!(e, DomainEvent::StatusApplied { .. }))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn an_inert_row_leaves_the_aura_alone_sets_no_cooldown_and_says_nothing() {
+    let mut r = rig_of(1);
+    held(&mut r, Who::Enemy(0), DENDRO);
+    let before = aura_of(&mut r, Who::Enemy(0));
+    for _ in 0..2 {
+        let (laid, ev) = lay(&mut r, 0, Who::Enemy(0), CRYO, Src::Normal, 1000);
+        assert_eq!(laid, Some(Laid::Kept));
+        assert!(ev.is_empty());
+        assert_eq!(aura_of(&mut r, Who::Enemy(0)), before);
+        assert_eq!(cells_of(&mut r, Who::Enemy(0)), [[0; 4]; 3]);
+        assert_eq!(count(&mut r), 0);
+        idle(&mut r, 1);
+        let ticked = aura_of(&mut r, Who::Enemy(0))[0].ticks_left;
+        assert!(ticked < before[0].ticks_left, "the aura keeps ageing");
+        with(&mut r, |_, s| {
+            s.enemies[0].statuses.content[0].ticks_left = before[0].ticks_left;
+        });
+    }
+}
+
+#[test]
+fn inert_hits_count_toward_nothing() {
+    let mut r = rig_of(32);
+    r.at = vec![REACH; 32];
+    r.place();
+    let p = id_of(&mut r, 0);
+    for i in 0..16 {
+        put_slot(&mut r, Who::Enemy(i), slot_of(AURA, 9, p, 300, 1));
+    }
+    for i in 16..32 {
+        put_slot(&mut r, Who::Enemy(i), slot_of(AURA, 3, p, 300, 1));
+    }
+    for i in 0..16 {
+        let (laid, _) = lay(&mut r, 0, Who::Enemy(i), CRYO, Src::Normal, 1000);
+        assert_eq!(laid, Some(Laid::Kept));
+    }
+    for i in 16..32 {
+        let (laid, ev) = lay(&mut r, 0, Who::Enemy(i), HYDRO, Src::Normal, 1000);
+        assert_eq!(laid, Some(Laid::Reacted), "enemy {i}");
+        assert!(!ev.is_empty());
+    }
+    assert_eq!(count(&mut r), 16, "16 reactions, not 32");
+}
+
+// ---- D. The cap ----
+
+#[test]
+fn the_17th_reaction_of_a_tick_acts_as_a_hit_inside_its_cooldown() {
+    let mut r = rig_of(17);
+    r.at = vec![REACH; 17];
+    r.place();
+    let p = id_of(&mut r, 0);
+    for i in 0..17 {
+        put_slot(&mut r, Who::Enemy(i), slot_of(AURA, 3, p, 300, 1));
+    }
+    let mut dealt = Vec::new();
+    for i in 0..17 {
+        let ev = hit(&mut r, 0, Who::Enemy(i), HYDRO, Src::Normal, 1000);
+        dealt.push(damages(&ev));
+    }
+    assert!(dealt[..16].iter().all(|d| d == &vec![1000, 1500]));
+    assert_eq!(
+        dealt[16],
+        vec![1000],
+        "its damage lands and no burst follows"
+    );
+    assert_eq!(count(&mut r), 16);
+    for i in 0..16 {
+        assert!(aura_of(&mut r, Who::Enemy(i)).is_empty());
+        assert_eq!(cells_of(&mut r, Who::Enemy(i))[0][0], 60);
+    }
+    let held = aura_of(&mut r, Who::Enemy(16));
+    assert_eq!(
+        (held[0].variant, held[0].ticks_left, held[0].source),
+        (3, 300, p)
+    );
+    assert_eq!(
+        cells_of(&mut r, Who::Enemy(16)),
+        [[0; 4]; 3],
+        "no cooldown set"
+    );
+    let (laid, _) = lay(&mut r, 0, Who::Enemy(16), HYDRO, Src::Normal, 1000);
+    assert_eq!(laid, Some(Laid::Capped));
+    idle(&mut r, 1);
+    assert_eq!(count(&mut r), 0, "the statuses step zeroes the count");
+    let ev = hit(&mut r, 0, Who::Enemy(16), HYDRO, Src::Normal, 1000);
+    assert_eq!(damages(&ev), vec![1000, 1500]);
+    assert_eq!(count(&mut r), 1);
+}
+
+#[test]
+fn two_players_share_the_count_and_a_clone_starts_at_zero() {
+    let mut r = rig_party(&setup(), 17, 2);
+    r.at = vec![REACH; 17];
+    r.place();
+    let p0 = id_of(&mut r, 0);
+    for i in 0..17 {
+        put_slot(&mut r, Who::Enemy(i), slot_of(AURA, 3, p0, 300, 1));
+    }
+    for i in 0..16 {
+        hit(
+            &mut r,
+            if i % 2 == 0 { 0 } else { 1 },
+            Who::Enemy(i),
+            HYDRO,
+            Src::Normal,
+            1000,
+        );
+    }
+    assert_eq!(count(&mut r), 16);
+    let (laid, _) = lay(&mut r, 1, Who::Enemy(16), HYDRO, Src::Normal, 1000);
+    assert_eq!(laid, Some(Laid::Capped), "the 17th of either player");
+    let cloned = with(&mut r, |_, s| s.clone().scratch.reactions);
+    assert_eq!(cloned, 0);
 }
