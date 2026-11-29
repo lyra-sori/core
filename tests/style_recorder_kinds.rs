@@ -23,11 +23,6 @@ fn beat_plain() -> Value {
     with(beat(), "effects", json!([]))
 }
 
-/// A stored finisher with no `song_pct`, for the same reason.
-fn stored_plain() -> Value {
-    without(stored(), "song_pct")
-}
-
 fn accent() -> Value {
     json!({ "type": "accent", "every": 4, "counts": "on_beat", "range_pct": 60,
         "stagger_pct": 100,
