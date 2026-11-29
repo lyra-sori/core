@@ -380,6 +380,18 @@ fn a_carried_foe_moves_with_the_rider_and_does_nothing_else() {
     let mut r = drag_rig(&pack(&["ride"], 8), 1, 1);
     until_carried(&mut r, held());
     let hit = r.ticks;
+    // A move order the foe would walk off with, were it not held: its order is not stepped.
+    let id = r.foes[0];
+    let far = Point { x: Fx(0), y: Fx(0) };
+    let foe = st(&mut r.e)
+        .enemies
+        .iter_mut()
+        .find(|e| e.id == id)
+        .expect("the foe");
+    foe.order = Some(crate::sim::state::MoveOrder {
+        to: far,
+        ticks_left: 30,
+    });
     let offset = |r: &mut Rig| {
         let (f, p) = (foe_at(r, 0), rider_at(r));
         (f.0 - p.0, f.1 - p.1)
