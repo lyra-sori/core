@@ -143,6 +143,20 @@ fn lay(
         }
         None => base.max(1),
     };
+    // The Staff's crescendo lengthens the aura a combo smash lays, a bonus rounded up and the
+    // total held to the bound a savepoint decodes.
+    let ticks = match class {
+        AuraClass::Smashes => match super::player::crescendo_held(stage, s, me) {
+            Some(held) => {
+                let bonus = (u64::from(rt.ticks) * u64::from(held.aura_pct)).div_ceil(100);
+                u32::try_from(u64::from(rt.ticks) + bonus)
+                    .unwrap_or(u32::MAX)
+                    .min(crate::limits::MAX_STATUS_TICKS)
+            }
+            None => rt.ticks,
+        },
+        _ => rt.ticks,
+    };
     let id = stage.status_table.get(rt.row)?.id.clone();
     let variant = u8::try_from(element.index()).ok()?;
     let target_id = s.id_of(holder);
@@ -191,8 +205,8 @@ fn lay(
             let held = c.variant;
             c.stacks = 1;
             c.variant = variant;
-            c.ticks_left = rt.ticks;
-            c.total = rt.ticks;
+            c.ticks_left = ticks;
+            c.total = ticks;
             c.source = b.owner;
             c.power = dealt;
             if held == variant {
@@ -207,8 +221,8 @@ fn lay(
                 stacks: 1,
                 variant,
                 source: b.owner,
-                ticks_left: rt.ticks,
-                total: rt.ticks,
+                ticks_left: ticks,
+                total: ticks,
                 value_pct: 0,
                 next_pulse: 0,
                 power: dealt,
@@ -230,7 +244,7 @@ fn lay(
         target: target_id,
         status: id,
         stacks: 1,
-        duration_ticks: rt.ticks,
+        duration_ticks: ticks,
         source: Some(owner_id),
     });
     Some(laid)
