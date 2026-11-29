@@ -61,14 +61,23 @@ fn read(world: &World, s: &State, r: &AttackRun) -> Option<Reading> {
     })
 }
 
-/// The source of the player's `element_of` if it selects the step the combo stands at.
+/// The source of the player's `element_of` if it selects the step the combo stands at: a path or
+/// group names a combo step (never a dash step, never the full-gauge attack), `full_gauge` names
+/// the full-gauge attack and nothing else.
 fn selected(
-    _world: &World,
-    _s: &State,
-    _me: PlayerIdx,
-    _full: bool,
+    world: &World,
+    s: &State,
+    me: PlayerIdx,
+    full: bool,
 ) -> Option<crate::expertise::ElementSource> {
-    None
+    let grant = world.element_of(s, me)?;
+    let hit = if grant.full_gauge {
+        full
+    } else {
+        let c = &s.players[me].combo;
+        !full && grant.steps.as_ref()?.names(c.path, c.depth, c.dash)
+    };
+    hit.then_some(grant.source)
 }
 
 /// Moves the cycle on if run `i` begins its first active phase as an advancing run: no earlier

@@ -294,8 +294,7 @@ pub(crate) struct World {
     /// The base weapon's element cycle, folded; none for a base tree that names none.
     element_cycle: Option<ElementCycleGrant>,
     /// The element grant each of those copies has (the `element_of` kinds along the path,
-    /// folded), at the same index; empty when no style names one. Read by no rule yet.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    /// folded), at the same index; empty when no style names one.
     grant_element_ofs: Vec<Option<ElementOfGrant>>,
     /// The reaction grant each of those copies has (the reaction kinds along the path, folded), at
     /// the same index; empty when no style names one. Read by no rule yet.
@@ -579,7 +578,6 @@ impl World {
 
     /// The element grant player `me`'s style gives; none after one bool test for a run that names
     /// none.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub(crate) fn element_of(
         &self,
         s: &super::state::State,

@@ -263,3 +263,104 @@ fn a_cycle_source_with_no_cycle_gives_no_element_and_a_fixed_one_needs_none() {
     );
     assert_eq!(smash(&mut r), vec![Some(T::Geo)]);
 }
+
+/// A gauge whose full-gauge attack is a beam of two types of phase: a wind-up and one active.
+fn gauge() -> Value {
+    json!({ "type": "gauge", "max": 1000, "per_step": 10, "step_cap": 20,
+        "spend": { "type": "full_smash", "attack": { "inline": [
+            { "kind": "wind_up", "ticks": 1 },
+            { "kind": "active", "ticks": 2, "type": "slash", "damage": 9000,
+              "hit_box": { "type": "circle", "radius": 12000,
+                           "offset": { "forward": 0, "right": 0 } } },
+            { "kind": "recovery", "ticks": 6 }] } } })
+}
+
+fn of_beam(source: Value) -> Value {
+    json!({ "type": "element_of", "source": source, "full_gauge": true })
+}
+
+/// A full gauge, a B press at the root, then the types the beam hit in.
+fn beam(r: &mut Rig) -> Vec<Option<T>> {
+    r.reset_combo();
+    st(&mut r.e).players[ME].combat.weapon_gauge = 1000;
+    walked(r, "B")
+}
+
+#[test]
+fn the_full_gauge_attack_takes_the_cycle_only_through_element_of() {
+    let mut r = styled_rig(four(), vec![gauge()]);
+    assert_eq!(beam(&mut r), vec![Some(T::Slash)]);
+    assert_eq!(
+        row_of(&mut r, 0),
+        0,
+        "the beam moves nothing without element_of"
+    );
+    let mut r = styled_rig(four(), vec![gauge(), of_beam(json!("cycle"))]);
+    assert_eq!(beam(&mut r), vec![Some(T::Pyro)]);
+    assert_eq!(row_of(&mut r, 0), 1);
+    assert_eq!(beam(&mut r), vec![Some(T::Hydro)], "two beams in a row");
+    assert_eq!(row_of(&mut r, 0), 2);
+}
+
+#[test]
+fn full_gauge_selects_the_beam_and_a_normal_b_is_not_selected() {
+    let mut r = styled_rig(
+        json!({ "elements": ["pyro", "hydro"] }),
+        vec![gauge(), of_beam(json!({ "fixed": "geo" }))],
+    );
+    r.reset_combo();
+    let b = walked(&mut r, "B");
+    assert_eq!(
+        b,
+        vec![Some(T::Pyro)],
+        "a plain B takes the base smash's element"
+    );
+    assert_eq!(beam(&mut r), vec![Some(T::Geo)]);
+    assert_eq!(row_of(&mut r, 0), 1, "the fixed beam moves the row no more");
+}
+
+#[test]
+fn a_steps_selector_never_selects_the_beam() {
+    let mut r = styled_rig(
+        four(),
+        vec![gauge(), of(json!({ "fixed": "geo" }), json!("smashes"))],
+    );
+    assert_eq!(beam(&mut r), vec![Some(T::Slash)]);
+}
+
+/// A step of one long active phase that hits again every three ticks, typed Slash.
+fn rehit() -> Value {
+    json!({ "inline": [
+        { "kind": "wind_up", "ticks": 2 },
+        { "kind": "active", "ticks": 30, "type": "slash", "damage": 10, "rehit_ticks": 3,
+          "hit_box": { "type": "circle", "radius": 20_000,
+                       "offset": { "forward": 0, "right": 0 } } },
+        { "kind": "recovery", "ticks": 4 }] })
+}
+
+/// The grant is read at the swing: a swing started under the style and finishing without it
+/// takes the phase's own type from the tick the style is gone.
+#[test]
+fn the_grant_is_read_at_the_swing_so_a_style_change_takes_effect_at_once() {
+    let setup = Setup::new(vec![of(json!({ "fixed": "geo" }), json!("normals"))])
+        .element_cycle(four())
+        .attack("A", rehit())
+        .unchecked();
+    let mut r = rig(&setup, 1);
+    r.walk("A", 0);
+    let mut waited = 0;
+    while hit_types(&r).is_empty() {
+        r.idle(1);
+        waited += 1;
+        assert!(waited < 60, "the swing never lands");
+    }
+    assert_eq!(hit_types(&r).last(), Some(&Some(T::Geo)));
+    let landed = hit_types(&r).len();
+    if let Some(g) = st(&mut r.e).players.career_mut(ME).expertise.as_mut() {
+        g.style = None;
+    }
+    r.idle(20);
+    let after = hit_types(&r).split_off(landed);
+    assert!(!after.is_empty(), "the swing keeps hitting");
+    assert!(after.iter().all(|t| *t == Some(T::Slash)), "{after:?}");
+}
