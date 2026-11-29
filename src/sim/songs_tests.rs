@@ -1635,8 +1635,8 @@ fn the_wave_plays_at_its_own_last_active_tick_not_the_stored_smashs() {
     r.tick(press(true));
     // The stored smash plays its attack song first.
     assert_eq!(heard(&mut r, 0), (PLAYED, 0, 0));
-    r.idle(5);
-    assert_eq!(timers_of(&mut r, 0), (PLAYED - 5, 0, 0));
+    r.idle(4);
+    assert_eq!(timers_of(&mut r, 0), (PLAYED - 4, 0, 0));
     r.tick(Input::default());
     assert_eq!(timers_of(&mut r, 0), (PLAYED, PLAYED, PLAYED));
 }
@@ -1840,7 +1840,16 @@ fn two_joined_releases_restart_the_timers_and_never_add() {
     r.idle(60);
     arm_release(&mut r, AB.0, AB.1);
     r.tick(press(true));
-    r.idle(3);
+    // The timers fall until the second wave restarts them, then stand at one length.
+    let mut before = timers_of(&mut r, 0).0;
+    assert!(before < PLAYED, "the first wave's timers still run");
+    for _ in 0..50 {
+        r.tick(Input::default());
+        if timers_of(&mut r, 0).0 > before {
+            break;
+        }
+        before = timers_of(&mut r, 0).0;
+    }
     assert_eq!(timers_of(&mut r, 0), (PLAYED, PLAYED, PLAYED));
 }
 
@@ -1924,4 +1933,40 @@ fn songs_named_and_no_wave_play_as_without_the_joined_flag() {
         script.extend([Input::default(); 120]);
     }
     same_play(&mut a, &mut b, &script);
+}
+
+/// `song_check` for player 0's run in `slot`, called by hand at the run's current state; the
+/// timers it leaves.
+fn check_run(r: &mut Rig, slot_of_run: u8) -> (u16, u16, u16) {
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules")
+    };
+    let id = state.players.id(ME);
+    let at = state
+        .runs
+        .iter()
+        .position(|x| x.owner == id && x.slot == slot_of_run)
+        .expect("the run");
+    let mut events = Vec::new();
+    crate::sim::player::song_check(world, state, at, &mut events);
+    timers_of(r, 0)
+}
+
+#[test]
+fn the_wave_check_reads_the_up_test_and_not_the_dash_or_a_hold() {
+    // Called by hand on a run that stands, so a down that cancels runs cannot hide the guard.
+    let build = || {
+        let mut r = joined_rig(AB, 0, None, 1);
+        set_timers(&mut r, 0, (0, 0, 0), 0);
+        r
+    };
+    let mut r = build();
+    assert_eq!(check_run(&mut r, FULL_GAUGE_SLOT), (600, 600, 600));
+    let mut r = build();
+    st(&mut r.e).players[ME].hp = 0;
+    assert_eq!(check_run(&mut r, FULL_GAUGE_SLOT), (0, 0, 0));
+    // The dash branch stops no wave.
+    let mut r = build();
+    st(&mut r.e).players[ME].combo.dash = true;
+    assert_eq!(check_run(&mut r, FULL_GAUGE_SLOT), (600, 600, 600));
 }

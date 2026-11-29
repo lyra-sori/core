@@ -1,9 +1,12 @@
-//! The base tree's songs (ADR-SIM-5 point 9, ADR-SIM-7, ADR-SIM-9 points 3 to 5): a smash path a
+//! The base tree's songs (ADR-SIM-5 point 9, ADR-SIM-7, ADR-SIM-9 points 3 to 6): a smash path a
 //! combo step finishes plays its song at the step's last active tick, for the singer and every
-//! up player within reach. Dormant until a base tree names songs: the callers test
-//! `World::songs` first, so a run naming none reads nothing here.
+//! up player within reach. The full-gauge soundwave, in the combo slot or as the side run of a
+//! joined stored release, plays every song the tree names, once each, by name and never by the
+//! combo's path, so the stored smash that follows a joined release keeps its own path check and
+//! no song plays twice. Dormant until a base tree names songs: the callers test `World::songs`
+//! first, so a run naming none reads nothing here.
 
-use super::{COMBO_SLOT, step_at};
+use super::{COMBO_SLOT, FULL_GAUGE_SLOT, step_at};
 use crate::event::DomainEvent;
 use crate::fixed::Fx;
 use crate::limits::{MAX_SONG_TICKS, STEP_FLAG_ON_BEAT, STEP_FLAG_STORED_RELEASE};
@@ -19,8 +22,9 @@ enum Kind {
     Regen,
 }
 
-/// A combo run of an up player, outside the dash branch, whose step has no hold and which is not
-/// the full-gauge attack, has just ended its last `active` phase: the song its path names plays.
+/// A run has just ended its last `active` phase. A combo run of an up player, outside the dash
+/// branch, whose step has no hold and which is not the full-gauge attack, plays the song its path
+/// names; the full-gauge attack, in either slot, plays every named song (`soundwave_songs`).
 /// Cold: the caller has checked `World::songs`.
 #[inline(never)]
 pub(in crate::sim) fn song_check(
@@ -33,23 +37,32 @@ pub(in crate::sim) fn song_check(
         return;
     };
     let r = &s.runs[run];
-    if r.slot != COMBO_SLOT {
+    if r.slot != COMBO_SLOT && r.slot != FULL_GAUGE_SLOT {
         return;
     }
     let Some(me) = s.players.of_id(r.owner) else {
         return;
     };
+    if !s.players[me].is_up() {
+        return;
+    }
+    // The soundwave is told from a combo step by its attack, and from the stored smash that
+    // joins it by its slot: it neither reads the dash branch nor a step's hold.
+    if crate::sim::hit_boxes::is_full_gauge_run(world, s, me, r) {
+        soundwave_songs(world, s, me, &songs);
+        return;
+    }
+    if r.slot != COMBO_SLOT {
+        return;
+    }
     let p = &s.players[me];
-    if !p.is_up() || p.combo.dash {
+    if p.combo.dash {
         return;
     }
     let Some(main) = world.weapon_of(s, me) else {
         return;
     };
     if step_at(main, &p.combo).is_none_or(|step| step.hold.is_some()) {
-        return;
-    }
-    if crate::sim::hit_boxes::is_full_gauge_run(world, s, me, r) {
         return;
     }
     let (path, depth, flags) = (p.combo.path, p.combo.depth, p.combat.step_flags);
@@ -95,6 +108,34 @@ pub(in crate::sim) fn song_check(
     if let Some((kind, g)) = below {
         play(s, me, songs.reach_px, kind, length(g.ticks));
         fill(world, s, me, events);
+    }
+}
+
+/// The full-gauge soundwave of `me` has ended its last `active` phase: every song the tree names
+/// plays, attack then speed then regen, each for its `ticks` (plus the beat's `song_ticks` when
+/// the step is on the beat, clamped). Never the stored release's `song_pct`, never `song_below`
+/// (all three already play), and no `per_song` fill: the wave has just spent the gauge.
+fn soundwave_songs(
+    world: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    songs: &crate::sim::world::SongsGrant,
+) {
+    let on_beat = s.players[me].combat.step_flags & STEP_FLAG_ON_BEAT != 0;
+    let extra = world
+        .beat_of(s, me)
+        .filter(|_| on_beat)
+        .map_or(0, |b| u64::from(b.song_ticks));
+    for (kind, grant) in [
+        (Kind::Attack, songs.attack.map(|g| g.ticks)),
+        (Kind::Speed, songs.speed.map(|g| g.ticks)),
+        (Kind::Regen, songs.regen.map(|g| g.ticks)),
+    ] {
+        if let Some(ticks) = grant {
+            let len = (u64::from(ticks) + extra).min(u64::from(MAX_SONG_TICKS));
+            let len = u16::try_from(len).unwrap_or(MAX_SONG_TICKS);
+            play(s, me, songs.reach_px, kind, len);
+        }
     }
 }
 
