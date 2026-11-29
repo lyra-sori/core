@@ -1405,6 +1405,7 @@ fn a_savepoint_keeps_a_song_running_on_an_ally() {
         ticks: 0,
         hp_cap: None,
         hps: Vec::new(),
+        trace: None,
     };
     assert_eq!(r.e.state_hash(), b.e.state_hash(), "restored");
     for tick in 0..130 {

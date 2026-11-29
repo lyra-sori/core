@@ -63,6 +63,9 @@ fn drag(cap: u32, forms: &[&str], drop_down: bool) -> Value {
 
 const ALL_FORMS: [&str; 3] = ["ride", "evade_attack", "smash"];
 /// The forms with no ride, which need no base ride.
+/// The forms the allocation script never plays (it presses A and B from the root, no dash).
+const UNPRESSED: [&str; 2] = ["ride", "evade_attack"];
+
 const NO_RIDE: [&str; 2] = ["evade_attack", "smash"];
 
 fn repeat(min_carried: Option<u32>) -> Value {
@@ -841,12 +844,12 @@ fn expect_issue(pack: &Value, path: &str, message: &str) {
 }
 
 #[test]
-fn this_tasks_four_names_are_listed_once_and_two_have_shipped() {
+fn this_tasks_four_names_are_listed_once_and_all_have_shipped() {
     for (tag, shipped) in [
         ("weapon.ride", true),
         ("ride", true),
-        ("drag", false),
-        ("repeat.min_carried", false),
+        ("drag", true),
+        ("repeat.min_carried", true),
     ] {
         let found: Vec<_> = DormantName::ALL.iter().filter(|n| n.tag() == tag).collect();
         assert_eq!(found.len(), 1, "{tag}");
@@ -855,7 +858,7 @@ fn this_tasks_four_names_are_listed_once_and_two_have_shipped() {
 }
 
 #[test]
-fn a_pack_naming_each_is_refused_at_its_path() {
+fn a_pack_naming_each_loads_and_a_ride_less_base_tree_is_still_checked() {
     // A base tree naming `ride` is built: the pack check no longer refuses it.
     let (w, _) = hammer_weapons(Some(ride_field()));
     let mut pack: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
@@ -870,27 +873,15 @@ fn a_pack_naming_each_is_refused_at_its_path() {
     let kind: StyleKind = serde_json::from_value(bonus(50, 0, true)).unwrap();
     assert!(DormantName::named(&kind).is_empty());
     assert!(DormantName::located(&kind).is_empty());
-    // A drag with drop_down: one name for the kind and the effect. It lists no ride form, so the
-    // cross-check for a ride form (the next tests) hides nothing.
-    let base = format!("$.weapons[{at}].styles[0]", at = hammer_at(&pack));
-    let pack = hammer_pack([vec![drag(8, &NO_RIDE, true)], vec![], vec![], vec![]]);
-    expect_issue(
-        &pack,
-        &format!("{base}.kinds[0]"),
-        "the kind drag is not built yet",
-    );
-    // A repeat naming min_carried, after a drag so the prerequisite hides nothing.
+    // The drag, its effect and a repeat naming `min_carried` are shipped: a pack naming them loads
+    // with no guard issue.
     let pack = hammer_pack([
-        vec![drag(8, &NO_RIDE, false), repeat(Some(5))],
+        vec![drag(8, &NO_RIDE, true)],
         vec![],
         vec![],
-        vec![],
+        vec![repeat(Some(5))],
     ]);
-    expect_issue(
-        &pack,
-        &format!("{base}.kinds[1].min_carried"),
-        "the field min_carried is not built yet",
-    );
+    assert_eq!(pack_issues(&pack), vec![]);
     // A repeat naming none is not held.
     let issues = pack_issues(&hammer_pack([vec![repeat(None)], vec![], vec![], vec![]]));
     assert!(
@@ -926,23 +917,18 @@ fn the_pack_check_reads_the_ride_kind_as_a_kind_that_changes_no_step() {
 #[test]
 fn drop_down_raises_no_name_of_its_own() {
     let kind: StyleKind = serde_json::from_value(drag(8, &ALL_FORMS, true)).unwrap();
-    let named = DormantName::named(&kind);
-    assert_eq!(named.len(), 1);
-    assert_eq!(named[0].tag(), "drag");
+    assert!(DormantName::named(&kind).is_empty(), "shipped: none named");
     let plain: StyleKind = serde_json::from_value(repeat(None)).unwrap();
     assert!(DormantName::located(&plain).is_empty());
     let held: StyleKind = serde_json::from_value(repeat(Some(5))).unwrap();
-    assert_eq!(
-        DormantName::located(&held)
-            .into_iter()
-            .map(|(n, at)| (n.tag(), at))
-            .collect::<Vec<_>>(),
-        vec![("repeat.min_carried", ".min_carried".to_owned())]
+    assert!(
+        DormantName::located(&held).is_empty(),
+        "shipped: none located"
     );
 }
 
 /// The pack check passes `ride` and `drag` over (they change no step): a pack naming them at
-/// every level reports only the guard's issues, and a `repeat` naming `min_carried` still queues.
+/// every level reports no issue now that their rules ship.
 #[test]
 fn the_pack_check_reads_the_kinds_as_kinds_that_change_no_step() {
     let pack = hammer_pack([
@@ -951,30 +937,7 @@ fn the_pack_check_reads_the_kinds_as_kinds_that_change_no_step() {
         vec![drag(12, &NO_RIDE, false)],
         vec![repeat(Some(5))],
     ]);
-    let at = hammer_at(&pack);
-    let base = format!("$.weapons[{at}].styles[0]");
-    let mut issues = pack_issues(&pack);
-    issues.sort();
-    let mut want: Vec<(String, String)> = [
-        (format!("{base}.kinds[0]"), "the kind drag is not built yet"),
-        (
-            format!("{base}.upgrade_1[0].kinds[0]"),
-            "the kind drag is not built yet",
-        ),
-        (
-            format!("{base}.upgrade_2[0].kinds[0]"),
-            "the kind drag is not built yet",
-        ),
-        (
-            format!("{base}.capstone[0].kinds[0].min_carried"),
-            "the field min_carried is not built yet",
-        ),
-    ]
-    .into_iter()
-    .map(|(p, m)| (p, m.to_owned()))
-    .collect();
-    want.sort();
-    assert_eq!(issues, want);
+    assert_eq!(pack_issues(&pack), vec![]);
 }
 
 #[test]
@@ -1603,10 +1566,10 @@ fn a_run_naming_the_drag_allocates_as_one_naming_none() {
     let _ = play_script([vec![part_gauge()], vec![], vec![], vec![]]);
     let none = play_script([vec![part_gauge()], vec![], vec![], vec![repeat(None)]]);
     let named = play_script([
-        vec![part_gauge(), drag(8, &ALL_FORMS, false)],
-        vec![drag(8, &ALL_FORMS, true)],
-        vec![drag(12, &["smash", "ride", "evade_attack"], false)],
-        vec![repeat(Some(5))],
+        vec![part_gauge(), drag(8, &UNPRESSED, false)],
+        vec![drag(8, &UNPRESSED, true)],
+        vec![drag(12, &UNPRESSED, false)],
+        vec![repeat(None)],
     ]);
     for run in [&none, &named] {
         assert_eq!(run.path_len, 3, "the places were taken");
@@ -1632,7 +1595,6 @@ fn a_run_naming_the_drag_allocates_as_one_naming_none() {
     assert_eq!(named.levels[0][1]["cap"], 8);
     assert_eq!(named.levels[1][0]["drop_down"], true);
     assert_eq!(named.levels[2][0]["cap"], 12);
-    assert_eq!(named.levels[3][0]["min_carried"], 5);
     assert_eq!(none.levels[0].as_array().map(Vec::len), Some(1));
     assert_eq!(named.events, none.events, "the same events");
     assert_eq!(named.hashes, none.hashes, "the same hash every tick");

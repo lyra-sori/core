@@ -270,6 +270,7 @@ fn rig_with(content: &crate::run_content::RunContent, foes: u32, players: u8) ->
         ticks: 0,
         hp_cap: None,
         hps: Vec::new(),
+        trace: None,
     }
 }
 
@@ -556,6 +557,7 @@ fn a_savepoint_of_a_run_naming_the_cycle_restores_it() {
         ticks: 0,
         hp_cap: None,
         hps: Vec::new(),
+        trace: None,
     };
     assert_eq!(a.e.state_hash(), b.e.state_hash(), "restored");
     for tick in 0..120 {
