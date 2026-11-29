@@ -1037,3 +1037,120 @@ fn a_second_freeze_in_the_window_is_shorter_by_the_hard_control_list() {
     }
     assert_eq!(stuns, vec![Some(60), Some(30)], "100% then 50% of 60");
 }
+
+// ---- F. Knockback ----
+
+use crate::fixed::{Fx, Point};
+use crate::sim::state::MoveOrder;
+
+fn order_of(r: &mut Rig, i: usize) -> Option<MoveOrder> {
+    st(&mut r.e).enemies[i].order
+}
+
+fn at_of(r: &mut Rig, i: usize) -> Point {
+    st(&mut r.e).enemies[i].at
+}
+
+/// The point `px` further from `from` along the line through `at`, as an integer walk.
+fn beyond(from: Point, at: Point, px: i32) -> Point {
+    let (dx, dy) = (i64::from(at.x.0 - from.x.0), i64::from(at.y.0 - from.y.0));
+    let len = i64::try_from((dx * dx + dy * dy).unsigned_abs().isqrt()).unwrap();
+    let step = i64::from(Fx::px(px).0);
+    Point {
+        x: Fx(i32::try_from(i64::from(at.x.0) + dx * step / len).unwrap()),
+        y: Fx(i32::try_from(i64::from(at.y.0) + dy * step / len).unwrap()),
+    }
+}
+
+#[test]
+fn overload_orders_a_regular_neighbour_32_px_further_and_the_target_away_from_the_player() {
+    let mut r = overload_rig();
+    held(&mut r, Who::Enemy(0), PYRO);
+    let (holder, near, player) = (
+        at_of(&mut r, 0),
+        at_of(&mut r, 1),
+        st(&mut r.e).players[slot(0)].at,
+    );
+    normal(&mut r, Who::Enemy(0), ELECTRO);
+    let want = |from: Point, at: Point| MoveOrder {
+        to: beyond(from, at, 32),
+        ticks_left: 8,
+    };
+    assert_eq!(order_of(&mut r, 1), Some(want(holder, near)));
+    assert_eq!(order_of(&mut r, 2), Some(want(holder, at_of(&mut r, 2))));
+    assert_eq!(
+        order_of(&mut r, 0),
+        Some(want(player, holder)),
+        "away from the player"
+    );
+    assert_eq!(order_of(&mut r, 3), None, "outside the burst");
+}
+
+#[test]
+fn an_elite_a_part_the_boss_and_a_killed_enemy_get_no_order() {
+    let mut r = overload_rig();
+    make_elite(&mut r, 1);
+    st(&mut r.e).enemies[2].hp = 1000;
+    held(&mut r, Who::Enemy(0), PYRO);
+    st(&mut r.e).enemies[2].hp = 1000;
+    r.hp_cap = None;
+    r.hps = vec![BIG, BIG, 1000, BIG];
+    normal(&mut r, Who::Enemy(0), ELECTRO);
+    assert_eq!(order_of(&mut r, 1), None, "an elite resists");
+    assert_eq!(order_of(&mut r, 2), None, "killed by the burst");
+    assert!(order_of(&mut r, 0).is_some());
+
+    let mut b = boss_of();
+    held(&mut b, Who::BossPart(0), PYRO);
+    let ev = normal(&mut b, Who::BossPart(0), ELECTRO);
+    assert_eq!(reactions_fired(&ev).len(), 1);
+    assert!(st(&mut b.e).enemies.iter().all(|e| e.order.is_none()));
+}
+
+#[test]
+fn an_order_is_clamped_to_the_map_and_replaces_one_the_enemy_held() {
+    let mut r = overload_rig();
+    held(&mut r, Who::Enemy(0), PYRO);
+    let (lo, old) = with(&mut r, |w, s| {
+        let lo = w.map().clamp(Point {
+            x: Fx(i32::MIN / 2),
+            y: Fx(i32::MIN / 2),
+        });
+        let (px, step) = (Fx::px(1).0, 0);
+        let _ = step;
+        s.enemies[0].at = Point {
+            x: Fx(lo.x.0 + 30 * px),
+            y: Fx(lo.y.0 + 100 * px),
+        };
+        s.enemies[1].at = Point {
+            x: Fx(lo.x.0 + 10 * px),
+            y: Fx(lo.y.0 + 100 * px),
+        };
+        let old = MoveOrder {
+            to: lo,
+            ticks_left: 99,
+        };
+        s.enemies[1].order = Some(old);
+        (lo, old)
+    });
+    r.at = vec![FAR; 4];
+    // Hit through `damage()` without `place()`, so the enemies stay where they were put.
+    let ev = hit_as_here(&mut r);
+    assert_eq!(reactions_fired(&ev).len(), 1);
+    let got = order_of(&mut r, 1).expect("an order");
+    assert_ne!(got, old);
+    assert_eq!(got.ticks_left, 8);
+    assert_eq!(got.to.x, lo.x, "held to the map's edge");
+}
+
+fn hit_as_here(r: &mut Rig) -> Vec<DomainEvent> {
+    normal(r, Who::Enemy(0), ELECTRO)
+}
+
+#[test]
+fn a_pair_with_no_row_orders_nothing() {
+    let mut r = overload_rig();
+    held(&mut r, Who::Enemy(0), PYRO);
+    normal(&mut r, Who::Enemy(0), CRYO);
+    assert!((0..4).all(|i| order_of(&mut r, i).is_none()));
+}

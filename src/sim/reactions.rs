@@ -11,16 +11,19 @@ use super::aura::Laid;
 use super::collide::overlaps;
 use super::entity::{Applier, RowTiming, Who};
 use super::kills::damageable;
+use super::state::MoveOrder;
 use super::state::{PlayerIdx, State, StatusKind};
 use super::status_bursts::MAX_STATUS_BURST_TARGETS;
 use super::world::World;
 use super::world::status_table::{Effect, ReactionRt, StatusWhich};
 use crate::event::DomainEvent;
-use crate::fixed::Fx;
+use crate::fixed::{Fx, Point};
 
 /// Most reactions that run in one tick, run-wide (ADR-SIM-5's list of caps). The first hits of the
 /// tick's fixed order fire; a reaction past it acts like a hit inside its cooldown.
 pub(super) const MAX_REACTIONS_PER_TICK: u8 = 16;
+/// How long a reaction's knockback order runs, in ticks (the length of the shipped knockbacks).
+const KNOCKBACK_TICKS: u32 = 8;
 
 /// The hit that sets a reaction off.
 pub(super) struct Fire<'a> {
@@ -82,6 +85,11 @@ pub(super) fn react(
             Effect::Knockback { .. } => {}
         }
     }
+    for effect in &row.effects {
+        if let Effect::Knockback { distance_px } = effect {
+            knockback(stage, s, &fire, row, *distance_px);
+        }
+    }
     Laid::Reacted
 }
 
@@ -121,6 +129,80 @@ fn status(
             let timing = RowTiming { ticks, value_pct };
             s.apply_content_row_for(stage, fire.holder, row, 1, by, Some(timing), events);
         }
+    }
+}
+
+/// The regular enemies a reaction reached, at most `MAX_STATUS_BURST_TARGETS`, in entity-ID order:
+/// those within the row's widest burst radius of the holder's point (the target alone for a row
+/// with no burst, or only radius 0), alive after the effects.
+fn reached(
+    stage: &World,
+    s: &State,
+    fire: &Fire<'_>,
+    row: &ReactionRt,
+) -> ([usize; MAX_STATUS_BURST_TARGETS], usize) {
+    let widest = row
+        .effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::Burst { radius_px, .. } => Some(*radius_px),
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0);
+    let radius = i32::try_from(i64::from(widest) * i64::from(Fx::px(1).0)).unwrap_or(i32::MAX);
+    let at = s.at(fire.holder);
+    let mut out = [0usize; MAX_STATUS_BURST_TARGETS];
+    let mut n = 0;
+    for (j, e) in s.enemies.iter().enumerate() {
+        if n == MAX_STATUS_BURST_TARGETS {
+            break;
+        }
+        let is_target = Who::Enemy(j) == fire.target;
+        let near = widest > 0 && overlaps(at, radius, e.at, stage.defs.agent(e.def).radius.0);
+        if e.hp == 0 || e.elite.is_some() || !damageable(s, Who::Enemy(j)) || !(is_target || near) {
+            continue;
+        }
+        out[n] = j;
+        n += 1;
+    }
+    (out, n)
+}
+
+/// A `knockback` effect: each regular enemy reached is ordered `distance_px` further along the
+/// line from the holder's point through its own, over `KNOCKBACK_TICKS`, ending inside the map; the
+/// target itself (on the holder's point) is pushed away from the trigger's player instead. A
+/// zero-length line pushes nothing. Elites, parts and the boss resist.
+fn knockback(stage: &World, s: &mut State, fire: &Fire<'_>, row: &ReactionRt, distance_px: u32) {
+    let (list, n) = reached(stage, s, fire, row);
+    let holder_at = s.at(fire.holder);
+    let player_at = s.players[fire.me].at;
+    let step = i64::from(distance_px) * i64::from(Fx::px(1).0);
+    for &j in &list[..n] {
+        let e = &s.enemies[j];
+        let from = if Who::Enemy(j) == fire.holder {
+            player_at
+        } else {
+            holder_at
+        };
+        let (dx, dy) = (
+            i64::from(e.at.x.0) - i64::from(from.x.0),
+            i64::from(e.at.y.0) - i64::from(from.y.0),
+        );
+        let len = i64::try_from((dx * dx + dy * dy).unsigned_abs().isqrt()).unwrap_or(i64::MAX);
+        if len == 0 {
+            continue;
+        }
+        let toward =
+            |at: Fx, d: i64| Fx(i32::try_from(i64::from(at.0) + d * step / len).unwrap_or(at.0));
+        let goal = stage.map().clamp(Point {
+            x: toward(e.at.x, dx),
+            y: toward(e.at.y, dy),
+        });
+        s.enemies[j].order = Some(MoveOrder {
+            to: goal,
+            ticks_left: KNOCKBACK_TICKS,
+        });
     }
 }
 
