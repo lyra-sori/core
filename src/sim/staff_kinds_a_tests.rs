@@ -335,7 +335,7 @@ enum Case {
     Out,
 }
 
-/// `combat.element_cycle` and the view's stay 0: no rule writes the row.
+/// `combat.element_cycle` and the view's stay 0: the script presses no smash.
 fn empty(r: &mut Rig) {
     for i in 0..2 {
         let p = &st(&mut r.e).players[slot(i)];
@@ -384,9 +384,22 @@ fn reset_c(r: &mut Rig) {
     panic!("the combo never resets");
 }
 
-/// AA, a B, AAAAA, a hit taken, a dash and an idle stretch, with the case's player trouble in the
-/// middle; `combat.element_cycle` and the view's stay 0 on every tick (no rule writes the row).
+/// AA, AAA, AAAAA, a hit taken, a dash and an idle stretch, with the case's player trouble in the
+/// middle; `combat.element_cycle` and the view's stay 0 on every tick: the script presses no
+/// smash, the one press that moves the row (`element_tests` plays the smashes).
 fn play(content: &crate::run_content::RunContent, case: Case) -> Played {
+    play_script(content, case, [("AA", 30), ("AAA", 30), ("AAAAA", 60)])
+}
+
+/// A script with a smash in it.
+const SMASHING: [(&str, u32); 3] = [("AA", 30), ("B", 30), ("AAAAA", 60)];
+
+/// `play` with three parts of its own.
+fn play_script(
+    content: &crate::run_content::RunContent,
+    case: Case,
+    script: [(&str, u32); 3],
+) -> Played {
     let mut r = rig_with(content, 1, 2);
     places(&mut r, 3);
     for i in 0..st(&mut r.e).players.len() {
@@ -412,10 +425,7 @@ fn play(content: &crate::run_content::RunContent, case: Case) -> Played {
             world.element_of(state, ME).is_some(),
         )
     };
-    for (i, (path, tail)) in [("AA", 30), ("B", 30), ("AAAAA", 60)]
-        .into_iter()
-        .enumerate()
-    {
+    for (i, (path, tail)) in script.into_iter().enumerate() {
         let from = r.log.len();
         walk_c(&mut r, path, tail);
         reset_c(&mut r);
@@ -477,7 +487,7 @@ fn play(content: &crate::run_content::RunContent, case: Case) -> Played {
 /// A base tree naming the cycle with a style naming `element_of` at its levels plays as the same
 /// style naming neither: the same events, hashes after each part and at the end, and streams, in a
 /// plain run, with the player downed, revived and out. The named world holds the grants and the
-/// script reaches hits and a dash. Passes at once: nothing reads a grant.
+/// script reaches hits and a dash and presses no smash.
 #[test]
 fn a_run_naming_the_cycle_plays_as_one_naming_none() {
     assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 21);
@@ -627,20 +637,20 @@ fn repeat_setups() -> (Setup, Setup) {
 }
 
 /// A spirit repeat naming `element` plays as the same repeat naming none, on a weapon with and
-/// without the cycle: the same events (the repeat fires), hashes, streams; the cycle row stays 0.
-/// Passes at once: nothing reads the element.
+/// naming none, on a weapon with no cycle: the same events (the repeat fires), hashes, streams; the
+/// cycle row stays 0. The script presses a smash, which a cycle would move on (`element_tests`).
 #[test]
 fn a_repeat_naming_the_element_plays_as_one_naming_none() {
     let (named, bare) = repeat_setups();
-    let named = content_with_cycle(&named, &CYCLE);
+    let named = named.content();
     let bare = bare.content();
     let no_repeat = json!({ "type": "spirit", "decay_ticks": 1200, "levels": [
         [], [{ "type": "damage_pct", "pct": 1 }], []] });
     let no_repeat = Setup::new(vec![gauge(), no_repeat]).unchecked().content();
     for case in [Case::Plain, Case::Downed, Case::Revived, Case::Out] {
-        let none = play(&no_repeat, case);
-        let base = play(&bare, case);
-        let dormant = play(&named, case);
+        let none = play_script(&no_repeat, case, SMASHING);
+        let base = play_script(&bare, case, SMASHING);
+        let dormant = play_script(&named, case, SMASHING);
         let hits = |p: &Played| {
             p.log
                 .iter()

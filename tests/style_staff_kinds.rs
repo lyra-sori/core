@@ -539,14 +539,6 @@ fn pack_issues(v: &Value) -> Vec<(String, String)> {
     }
 }
 
-fn expect_issue(pack: &Value, path: &str, message: &str) {
-    let issues = pack_issues(pack);
-    assert!(
-        issues.iter().any(|(p, m)| p == path && m.contains(message)),
-        "{path} {message}: {issues:?}"
-    );
-}
-
 #[test]
 fn this_tasks_two_names_have_shipped_and_are_listed_once() {
     for tag in ["weapon.element_cycle", "element_of"] {
