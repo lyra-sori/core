@@ -1352,3 +1352,85 @@ fn a_pulse_inside_its_cell_never_forces_the_pair_through_the_cooldown() {
         "the combo hit is forced through its own running cell"
     );
 }
+
+// ---- every lingering area lays its element: a node's place area, a spin and a ride's ram ----
+
+/// Anchors an area of `ty` at the foe's place in a world with (`aura`) or without the aura row,
+/// pulses it once and returns the foe's aura variants, the events and the state hash.
+fn anchored_pulse(
+    anchor: LingerAnchor,
+    ty: Option<DamageType>,
+    aura: bool,
+) -> (Vec<u8>, Vec<DomainEvent>, u64) {
+    use crate::sim::linger_tests::{HERE, crowd, linger, pulse};
+    let (mut w, mut s) = crowd(1, 1);
+    if aura {
+        w.status_table = crate::sim::world::StatusTable::with_reactions(
+            &super::aura_tests::rows_of(aura_table()),
+            &[],
+        );
+    }
+    s.players[slot(0)].at = HERE;
+    s.players[slot(0)].combat.ride_left = 100;
+    let mut l = linger(0, anchor, 60, 3, 1_000, 50);
+    l.damage_type = ty;
+    s.lingers.push(l);
+    let mut ev = Vec::new();
+    for _ in 0..3 {
+        ev.extend(pulse(&w, &mut s));
+    }
+    let held = s.enemies[0]
+        .statuses
+        .content
+        .iter()
+        .map(|c| c.variant)
+        .collect();
+    (held, ev, crate::sim::state_hash(&s))
+}
+
+fn anchors() -> [(&'static str, LingerAnchor); 3] {
+    [
+        (
+            "a node's place area",
+            crate::sim::linger_tests::place(crate::sim::linger_tests::HERE),
+        ),
+        ("a player-anchored spin", LingerAnchor::Player),
+        ("a ride's ram", LingerAnchor::Ride),
+    ]
+}
+
+#[test]
+fn a_place_area_a_spin_and_a_ram_of_an_element_lay_it_under_the_area_class() {
+    for (name, anchor) in anchors() {
+        let (held, ev, _) = anchored_pulse(anchor, Some(DamageType::Pyro), true);
+        assert_eq!(held, vec![3], "{name}: Pyro's index is laid");
+        assert!(
+            ev.iter().any(|e| matches!(
+                e,
+                DomainEvent::StatusApplied {
+                    duration_ticks: 300,
+                    ..
+                }
+            )),
+            "{name}: the row's length"
+        );
+    }
+}
+
+#[test]
+fn the_same_three_areas_typeless_lay_nothing_and_equal_the_world_with_no_row() {
+    for (name, anchor) in anchors() {
+        let with_row = anchored_pulse(anchor, None, true);
+        let no_row = anchored_pulse(anchor, None, false);
+        assert!(with_row.0.is_empty(), "{name}: nothing laid");
+        assert_eq!(with_row.1, no_row.1, "{name}: the same events");
+        assert_eq!(with_row.2, no_row.2, "{name}: the same hash");
+        assert!(
+            with_row
+                .1
+                .iter()
+                .any(|e| matches!(e, DomainEvent::Hit { .. })),
+            "{name}: it did pulse"
+        );
+    }
+}
