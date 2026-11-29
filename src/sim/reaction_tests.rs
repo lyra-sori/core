@@ -1193,3 +1193,174 @@ fn a_status_listed_after_a_burst_that_kills_the_holder_lands_nothing() {
         assert!(st(&mut r.e).enemies[0].statuses.builtin.is_empty());
     }
 }
+
+// ---- H. `reaction_pct` and `reaction_poise` ----
+
+fn kind_setup(kinds: Vec<Value>) -> Setup {
+    Setup::new(kinds)
+        .status_rows(rows())
+        .reactions(reactions())
+        .unchecked()
+}
+
+/// `near` foes beside enemy 0, as `spread`, for a player whose style names `kinds`.
+fn spread_k(kinds: Vec<Value>, near: &[i32]) -> Rig {
+    let mut r = rig(&kind_setup(kinds), 1 + u32::try_from(near.len()).unwrap());
+    neutral(&mut r);
+    let mut at = vec![REACH];
+    at.extend(near.iter().map(|d| REACH + d));
+    r.at = at;
+    r.place();
+    r
+}
+
+fn pct(p: u32) -> Value {
+    json!({ "type": "reaction_pct", "pct": p })
+}
+
+fn poise(damage: u32) -> Value {
+    json!({ "type": "reaction_poise", "damage": damage })
+}
+
+/// The damages of a hit of `element` on a `held` aura of enemy 0, for a style naming `kinds`.
+fn reacted(kinds: Vec<Value>, near: &[i32], (h, x): (DamageType, DamageType)) -> Vec<u32> {
+    let mut r = spread_k(kinds, near);
+    held(&mut r, Who::Enemy(0), h);
+    damages(&normal(&mut r, Who::Enemy(0), x))
+}
+
+#[test]
+fn reaction_pct_scales_a_burst_and_nothing_else() {
+    assert_eq!(reacted(vec![], &[], (PYRO, HYDRO)), vec![1000, 1500]);
+    assert_eq!(reacted(vec![pct(30)], &[], (PYRO, HYDRO)), vec![1000, 1950]);
+    // Every burst target: 800 x 1.3 = 1,040 on the target and the neighbour; the slow stays 40.
+    assert_eq!(
+        reacted(vec![pct(30)], &[30], (HYDRO, ELECTRO)),
+        vec![1000, 1040, 1040]
+    );
+    let mut r = spread_k(vec![pct(30)], &[]);
+    held(&mut r, Who::Enemy(0), HYDRO);
+    normal(&mut r, Who::Enemy(0), ELECTRO);
+    let slow = with(&mut r, |_, s| {
+        crate::sim::entity::status_pct(
+            &s.enemies[0].statuses.builtin,
+            crate::sim::state::StatusKind::Slow,
+        )
+    });
+    assert_eq!(slow, 40, "a status's number is not a burst");
+    // The aura's own lay damage is the hit's: the first hit of the script is unchanged.
+    let mut r = spread_k(vec![pct(30)], &[]);
+    assert_eq!(damages(&normal(&mut r, Who::Enemy(0), PYRO)), vec![1000]);
+}
+
+#[test]
+fn reaction_pct_truncates_clamps_and_keeps_the_at_least_one_rule() {
+    // 1 x 150% = 1; with 30 more: 1 x 150 / 100 = 1, x 130 / 100 = 1 (at least 1).
+    let mut r = spread_k(vec![pct(30)], &[]);
+    held(&mut r, Who::Enemy(0), PYRO);
+    let ev = hit(&mut r, 0, Who::Enemy(0), HYDRO, Src::Normal, 1);
+    assert_eq!(damages(&ev), vec![1, 1]);
+    let mut r = spread_k(vec![], &[]);
+    held(&mut r, Who::Enemy(0), PYRO);
+    let ev = hit(&mut r, 0, Who::Enemy(0), HYDRO, Src::Normal, 1);
+    assert_eq!(damages(&ev), vec![1, 1]);
+    // 1,000 x 150% = 1,500; 1,500 x (100 + 1,000) / 100 = 16,500 (the fold's own clamp).
+    assert_eq!(
+        reacted(vec![pct(1000)], &[], (PYRO, HYDRO)),
+        vec![1000, 16_500]
+    );
+    assert_eq!(
+        reacted(vec![pct(5000)], &[], (PYRO, HYDRO)),
+        vec![1000, 16_500]
+    );
+    // Truncated: 1,500 x 101 / 100 = 1,515.
+    assert_eq!(reacted(vec![pct(1)], &[], (PYRO, HYDRO)), vec![1000, 1515]);
+}
+
+fn flinched(ev: &[DomainEvent]) -> Vec<EntityId> {
+    ev.iter()
+        .filter_map(|e| match e {
+            DomainEvent::StatusApplied { target, status, .. }
+                if status.as_str() == crate::sim::snapshot::FLINCH_ID.as_str() =>
+            {
+                Some(*target)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn set_poise(r: &mut Rig, p: u32) {
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let defs: Vec<_> = state.enemies.iter().map(|x| x.def).collect();
+    let w = std::sync::Arc::make_mut(world);
+    w.tuning.flinch_ticks = 20;
+    for d in defs {
+        w.defs.agent_mut(d).poise = Some(p);
+    }
+}
+
+#[test]
+fn reaction_poise_flinches_the_target_and_each_regular_enemy_reached_once() {
+    let mut r = spread_k(vec![poise(100)], &[30, 45, 100]);
+    set_poise(&mut r, 100);
+    held(&mut r, Who::Enemy(0), PYRO);
+    let ids = ids_of(&mut r);
+    let ev = normal(&mut r, Who::Enemy(0), ELECTRO);
+    assert_eq!(
+        flinched(&ev),
+        vec![ids[0], ids[1], ids[2]],
+        "not the 100 px one"
+    );
+    // Without the kind nothing flinches.
+    let mut r = spread_k(vec![], &[30, 45, 100]);
+    set_poise(&mut r, 100);
+    held(&mut r, Who::Enemy(0), PYRO);
+    assert!(flinched(&normal(&mut r, Who::Enemy(0), ELECTRO)).is_empty());
+}
+
+#[test]
+fn reaction_poise_needs_the_enemys_poise_at_or_below_its_damage() {
+    for (damage, own, n) in [(100, 100, 2), (100, 101, 0), (99, 100, 0), (101, 100, 2)] {
+        let mut r = spread_k(vec![poise(damage)], &[30]);
+        set_poise(&mut r, own);
+        held(&mut r, Who::Enemy(0), PYRO);
+        let ev = normal(&mut r, Who::Enemy(0), ELECTRO);
+        assert_eq!(flinched(&ev).len(), n, "damage {damage} on poise {own}");
+    }
+}
+
+#[test]
+fn reaction_poise_spares_an_elite_and_a_target_the_reactions_own_stun_holds() {
+    // An elite neighbour is not a regular enemy: it is not reached.
+    let mut r = spread_k(vec![poise(100)], &[30]);
+    set_poise(&mut r, 100);
+    make_elite(&mut r, 1);
+    held(&mut r, Who::Enemy(0), PYRO);
+    let ids = ids_of(&mut r);
+    assert_eq!(
+        flinched(&normal(&mut r, Who::Enemy(0), ELECTRO)),
+        vec![ids[0]]
+    );
+    // `freeze` stuns the target: only the neighbour flinches.
+    let mut r = spread_k(vec![poise(100)], &[30]);
+    set_poise(&mut r, 100);
+    held(&mut r, Who::Enemy(0), HYDRO);
+    let ids = ids_of(&mut r);
+    assert_eq!(flinched(&normal(&mut r, Who::Enemy(0), CRYO)), vec![ids[1]]);
+}
+
+#[test]
+fn reaction_poise_flinches_none_a_burst_killed() {
+    let mut r = spread_k(vec![poise(100)], &[30]);
+    set_poise(&mut r, 100);
+    held(&mut r, Who::Enemy(0), PYRO);
+    st(&mut r.e).enemies[1].hp = 1000;
+    let ids = ids_of(&mut r);
+    assert_eq!(
+        flinched(&normal(&mut r, Who::Enemy(0), ELECTRO)),
+        vec![ids[0]]
+    );
+}
