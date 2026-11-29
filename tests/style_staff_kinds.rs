@@ -356,7 +356,7 @@ fn stage_issues(stage: &stella_rain_core::stage::Stage) -> Vec<(String, String)>
 }
 
 #[test]
-fn a_stage_weapon_naming_the_cycle_needs_version_two_and_meets_the_guard() {
+fn a_stage_weapon_naming_the_cycle_needs_version_two_and_then_loads() {
     let found = stage_issues(&inline_stage(1));
     assert!(
         found
@@ -364,16 +364,11 @@ fn a_stage_weapon_naming_the_cycle_needs_version_two_and_meets_the_guard() {
             .any(|(p, m)| p == STAGE_CYCLE && m.contains("needs sim_version 2")),
         "{found:?}"
     );
-    let found = stage_issues(&inline_stage(2));
+    // The cycle's rule has shipped: no guard speaks at version 2.
     assert!(
-        found.iter().any(
-            |(p, m)| p == STAGE_CYCLE && m.contains("the field element_cycle is not built yet")
-        ),
-        "{found:?}"
-    );
-    assert!(
-        !found.iter().any(|(_, m)| m.contains("needs sim_version 2")),
-        "{found:?}"
+        stella_rain_core::validate::validate(&inline_stage(2)).is_ok(),
+        "{:?}",
+        stella_rain_core::validate::validate(&inline_stage(2))
     );
 }
 
@@ -544,60 +539,38 @@ fn pack_issues(v: &Value) -> Vec<(String, String)> {
     }
 }
 
-fn expect_issue(pack: &Value, path: &str, message: &str) {
-    let issues = pack_issues(pack);
-    assert!(
-        issues.iter().any(|(p, m)| p == path && m.contains(message)),
-        "{path} {message}: {issues:?}"
-    );
-}
-
 #[test]
-fn this_tasks_two_names_are_dormant_and_listed_once() {
+fn this_tasks_two_names_have_shipped_and_are_listed_once() {
     for tag in ["weapon.element_cycle", "element_of"] {
         let found: Vec<_> = DormantName::ALL.iter().filter(|n| n.tag() == tag).collect();
         assert_eq!(found.len(), 1, "{tag}");
-        assert!(!found[0].shipped(), "{tag}: flip this when its rule ships");
+        assert!(found[0].shipped(), "{tag}");
     }
 }
 
 #[test]
-fn a_pack_naming_each_is_refused_at_its_path() {
-    let (w, at) = hammer_weapons(Some(values_cycle()));
+fn a_pack_naming_each_loads() {
+    let (w, _) = hammer_weapons(Some(values_cycle()));
     let mut pack: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
     pack["weapons"] = w;
-    expect_issue(
-        &pack,
-        &format!("$.weapons[{at}].trees[0].weapon.element_cycle"),
-        "the field element_cycle is not built yet",
-    );
-    // A kind with a fixed source needs no cycle: the guard speaks alone.
+    assert_eq!(pack_issues(&pack), Vec::new());
+    // A kind with a fixed source needs no cycle.
     let pack = hammer_pack([
         vec![of_steps(json!({ "fixed": "geo" }), json!("normals"))],
         vec![],
         vec![],
         vec![],
     ]);
-    let base = format!("$.weapons[{}].styles[0]", hammer_at(&pack));
-    expect_issue(
-        &pack,
-        &format!("{base}.kinds[0]"),
-        "the kind element_of is not built yet",
-    );
-    // The cycle source and the repeat's element cannot reach the pack's guard (a base tree with
-    // the cycle meets the weapon's guard first, one without meets the cross-check): each name is
-    // read off the closed list the guard walks.
+    assert_eq!(pack_issues(&pack), Vec::new());
+    // The cycle source needs the cycle on the base tree (the cross-check), and no guard names it
+    // any more: the closed list the guard walks finds nothing in it.
     let kind: StyleKind = serde_json::from_value(of_gauge(json!("cycle"))).unwrap();
     assert_eq!(
         DormantName::located(&kind)
             .into_iter()
             .map(|(n, at)| (n.tag(), n.message(), at))
             .collect::<Vec<_>>(),
-        vec![(
-            "element_of",
-            "the kind element_of is not built yet",
-            String::new()
-        )]
+        vec![]
     );
 }
 
@@ -639,8 +612,8 @@ fn pack_with_cycle(cycle: Option<Value>, levels: [Vec<Value>; 4]) -> Value {
 }
 
 /// The issues the pack's grant check finds, read through the content files' export: it checks the
-/// grants before the pack's own guard, which would otherwise refuse a base tree naming the cycle
-/// first. A pack the grant check passes ends at a guard refusal, never `Ok`.
+/// grants before the pack's own guard. A pack the check passes and that names no dormant name
+/// loads.
 fn check_issues(pack: &Value) -> Vec<(String, String)> {
     export_issues(pack)
         .into_iter()
@@ -660,7 +633,7 @@ fn export_issues(pack: &Value) -> Vec<(String, String)> {
             ..
         }) => issues.into_iter().map(|i| (i.path, i.message)).collect(),
         Err(e) => panic!("expected a file refusal, got {e:?}"),
-        Ok(_) => panic!("the dormant names cannot load"),
+        Ok(_) => Vec::new(),
     }
 }
 
@@ -943,23 +916,23 @@ fn play_script(levels: [Vec<Value>; 4]) -> Played {
 /// as the same run naming none on every tick, and an idle tick nothing (T1b): no fold is read per
 /// tick. Both runs take all four tree points and play the same script, which lands hits and fills
 /// the gauge. (A base tree naming the cycle cannot load through the pack, so the field is the
-/// weapon's own dormancy run in the library's tests.) Passes at once: nothing reads a grant.
+/// weapon's own dormancy run in the library's tests.) The fixed grant on B from the root deals Geo,
+/// so the hits differ in `damage_type` and the allocations do not.
 #[test]
 fn a_run_naming_element_of_allocates_as_one_naming_none() {
+    use stella_rain_core::attack::DamageType;
     use stella_rain_core::event::DomainEvent;
     let _ = play_script([vec![part_gauge()], vec![], vec![], vec![]]);
     let none = play_script([vec![part_gauge()], vec![], vec![], vec![]]);
+    // The last level's naming replaces the earlier ones, so the one the script reaches goes last.
     let named = play_script([
         vec![
             part_gauge(),
             of_steps(json!("last_smash"), json!("normals")),
         ],
         vec![of_gauge(json!("cycle"))],
-        vec![of_steps(
-            json!({ "fixed": "geo" }),
-            json!(["main", "smash"]),
-        )],
         vec![of_steps(json!("cycle"), json!("smashes"))],
+        vec![of_steps(json!({ "fixed": "geo" }), json!(["smash"]))],
     ]);
     for run in [&none, &named] {
         assert_eq!(run.path_len, 3, "the places were taken");
@@ -978,10 +951,41 @@ fn a_run_naming_element_of_allocates_as_one_naming_none() {
     }
     assert_eq!(named.levels[0][1]["source"], "last_smash");
     assert_eq!(named.levels[1][0]["source"], "cycle");
-    assert_eq!(named.levels[2][0]["source"], json!({ "fixed": "geo" }));
+    assert_eq!(named.levels[3][0]["source"], json!({ "fixed": "geo" }));
+    assert_eq!(
+        named.levels[3][0]["steps"],
+        json!(["smash"]),
+        "B from the root"
+    );
     assert_eq!(none.levels[0].as_array().map(Vec::len), Some(1));
-    assert_eq!(named.events, none.events, "the same events");
-    assert_eq!(named.hashes, none.hashes, "the same hash every tick");
+    // The shipped rule runs: the grant on B from the root deals Geo, where the same run naming
+    // none deals the weapon's own types. Nothing else differs but the damage that type moves.
+    let types = |run: &Played| {
+        run.events
+            .iter()
+            .filter_map(|e| match e {
+                DomainEvent::Hit { damage_type, .. } => Some(*damage_type),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(named.hashes.len(), none.hashes.len(), "a hash every tick");
+    let (n, o) = (types(&named), types(&none));
+    assert_eq!(n.len(), o.len(), "the same hits");
+    assert!(
+        n.contains(&Some(DamageType::Geo)),
+        "the named run deals Geo"
+    );
+    assert!(
+        !o.contains(&Some(DamageType::Geo)),
+        "the other run never does"
+    );
+    assert_ne!(n, o, "the named run's hits differ in damage_type");
+    assert_eq!(
+        n.iter().zip(&o).filter(|(a, b)| a != b).count(),
+        n.iter().filter(|t| **t == Some(DamageType::Geo)).count(),
+        "only the Geo hits differ"
+    );
     let first = named.seen.iter().zip(&none.seen).position(|(a, b)| a != b);
     assert_eq!(
         first.map(|i| (i, &named.seen[i], &none.seen[i])),
@@ -1165,16 +1169,16 @@ fn a_pack_naming_the_repeat_element_meets_the_guard_with_a_cycle() {
     let (w, _) = hammer_weapons(Some(values_cycle()));
     pack["weapons"] = w;
     // With the cycle on the base tree the cross-check is satisfied (it names no issue), and the
-    // export fails on the weapon's own guard alone: the weapons file is refused before the
-    // expertise guard is reached, so the repeat's guard is read off `located` (above).
+    // export fails on the repeat element's guard alone, at its entry: the cycle's rule has
+    // shipped, the repeat's has not.
     assert_eq!(
         export_issues(&pack),
         vec![(
             format!(
-                "$.weapons[{}].trees[0].weapon.element_cycle",
+                "$.weapons[{}].styles[0].kinds[1].levels[1][0].repeats[0].element",
                 hammer_at(&pack)
             ),
-            "the field element_cycle is not built yet".to_owned()
+            "the field element is not built yet".to_owned()
         )]
     );
 }

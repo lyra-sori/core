@@ -2425,6 +2425,8 @@ impl DormantName {
     /// `song_ticks` and `song_below`), `WeaponRide` and `RideKind` (the held-evade ride and the style
     /// kind that lengthens it), `Drag` and `RepeatMinCarried` (the carried enemies of the ride, the
     /// evade attack and a smash, `drop_down`, and the repeat gated on the count carried),
+    /// `WeaponElementCycle` and `ElementOf` (the base tree's cycle, moved on
+    /// at each combo smash, and the style kind that gives the steps it selects an element),
     /// `AuraCooldownPct` (the enemy aura's per-class application
     /// cooldown, scaled where a hit sets its cell), `false` for the others today.
     pub fn shipped(self) -> bool {
@@ -2460,8 +2462,8 @@ impl DormantName {
             DormantName::RideKind => true,
             DormantName::Drag => true,
             DormantName::RepeatMinCarried => true,
-            DormantName::WeaponElementCycle => false,
-            DormantName::ElementOf => false,
+            DormantName::WeaponElementCycle => true,
+            DormantName::ElementOf => true,
             DormantName::SmashRepeatElement => false,
             DormantName::GaugePerReaction => false,
             DormantName::SpiritGaugeFillPct => false,

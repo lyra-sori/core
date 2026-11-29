@@ -86,8 +86,15 @@ impl Rate {
                 if phase.kind != PhaseKind::Active {
                     continue;
                 }
-                let hit =
-                    attacks::swing_damage(phase, atk, 100, 0, Some(&types), world.tuning.defence_k);
+                let hit = attacks::swing_damage(
+                    phase,
+                    phase.damage_type,
+                    atk,
+                    100,
+                    0,
+                    Some(&types),
+                    world.tuning.defence_k,
+                );
                 let crit_hit = combat::crit_damage(
                     hit,
                     player.crit_damage_pct.min(MAX_CRIT_DAMAGE_TOTAL_PCT),

@@ -165,7 +165,7 @@ fn a_place_node_opens_an_entry_with_the_nodes_numbers() {
         );
         assert_eq!((l.ticks, l.ticks_left), (60, 60));
         assert_eq!((l.rate_ticks, l.next_pulse), (15, 15));
-        assert_eq!(l.damage, attacks::phase_damage(&w, &s.runs[run]));
+        assert_eq!(l.damage, attacks::phase_damage(&w, &s, &s.runs[run]));
         assert!(l.damage > 0);
         assert_eq!(l.damage_pct, 50);
         assert_eq!(l.shape, ZoneShape::Circle { radius: Fx::px(40) });

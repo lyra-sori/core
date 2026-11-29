@@ -69,7 +69,7 @@ pub(super) fn open_linger(world: &World, s: &mut State, i: usize) {
     {
         return;
     }
-    let damage = super::attacks::phase_damage(world, r);
+    let damage = super::attacks::phase_damage(world, s, r);
     if damage == 0 {
         return;
     }
@@ -113,7 +113,7 @@ pub(super) fn open_linger(world: &World, s: &mut State, i: usize) {
         pull: node.pull.unwrap_or_default(),
         cuts_orbs: node.cuts_orbs,
         proc_pct: proc_pct.map(narrow),
-        damage_type: p.damage_type,
+        damage_type: super::element::type_of(world, s, r, p.damage_type),
     };
     // Cannot overflow: the check above refused an opening at `MAX_LINGERS_ALIVE`.
     s.lingers.push(linger);
@@ -204,6 +204,7 @@ fn ride_ram_damage(
         .then(|| attacks::capped_type_bonus(&s.match_ups, held));
     let damage = attacks::swing_damage(
         phase,
+        phase.damage_type,
         levels::attack(s, me, world.player.atk),
         100,
         atk_up,

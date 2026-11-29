@@ -166,7 +166,7 @@ pub(super) fn queue_repeats(world: &World, s: &mut State, i: usize) {
     let Some(h) = phase.hit_box() else {
         return;
     };
-    let damage = super::attacks::phase_damage(world, r);
+    let damage = super::attacks::phase_damage(world, s, r);
     let Some(owner) = s.find(r.owner) else {
         return;
     };
