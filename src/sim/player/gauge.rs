@@ -51,10 +51,15 @@ pub(in crate::sim) fn gauge_from_hits(
     if added == 0 {
         return;
     }
-    let c = &mut s.players[me].combat;
-    c.weapon_gauge += added;
-    c.gauge_step_fill += added;
-    gauge_filled(events, stage, s, me, added);
+    // The step's cap measures the hits' own fill; the spirit scales what lands on the bar.
+    s.players[me].combat.gauge_step_fill += added;
+    let room = g.max.saturating_sub(s.players[me].combat.weapon_gauge);
+    let landed = scaled(stage, s, me, added).min(room);
+    if landed == 0 {
+        return;
+    }
+    s.players[me].combat.weapon_gauge += landed;
+    gauge_filled(events, stage, s, me, landed);
 }
 
 /// A ram pulse of `me`'s ride damaged `foes` foes: the weapon gauge gains `per_ram_hit` for each,
@@ -73,12 +78,67 @@ pub(in crate::sim) fn ram_fill(
     };
     let room = g.max.saturating_sub(s.players[me].combat.weapon_gauge);
     let want = u64::from(foes.min(g.ram_cap)) * u64::from(g.per_ram_hit);
-    let added = u32::try_from(want.min(u64::from(room))).unwrap_or(room);
+    let base = u32::try_from(want.min(u64::from(room))).unwrap_or(room);
+    let added = scaled(stage, s, me, base).min(room);
     if added == 0 {
         return;
     }
     s.players[me].combat.weapon_gauge += added;
     gauge_filled(events, stage, s, me, added);
+}
+
+/// `added`, a fill the gauge kind makes on its own, at the spirit level `me` holds: `gauge_fill_pct`
+/// percent of it, floored (no minimum: a fill that scales to 0 adds nothing). The caller scales
+/// after the source's own caps and holds the result to the bar's room. The cull's and counter's
+/// percent-of-the-bar fills and `sweep_refund` never come here. One bool read without a spirit.
+pub(in crate::sim) fn scaled(stage: &World, s: &State, me: PlayerIdx, added: u32) -> u32 {
+    if !stage.has_spirit {
+        return added;
+    }
+    let level = s.players[me].combat.spirit_level;
+    let pct = stage
+        .spirit_of(s, me)
+        .and_then(|g| g.fx(level))
+        .map_or(0, |fx| fx.gauge_fill_pct);
+    if pct == 0 || pct == 100 {
+        return added;
+    }
+    u32::try_from(u64::from(added) * u64::from(pct) / 100).unwrap_or(u32::MAX)
+}
+
+/// A reaction `react` counted for `me`'s hit: the weapon gauge gains the style gauge's
+/// `per_reaction`, held to the bar's room (a `GaugeFilled` with what was added). It is no step
+/// fill: it ignores `step_cap` and adds nothing to `gauge_step_fill`. Nothing for a downed owner,
+/// a style with no gauge or no `per_reaction`, a full bar, or while the owner's full-gauge
+/// attack runs (as the smash fill never fills). Cold, like every gauge event.
+#[cold]
+#[inline(never)]
+pub(in crate::sim) fn reaction_fill(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    events: &mut Vec<DomainEvent>,
+) {
+    if !s.players[me].is_up() {
+        return;
+    }
+    let Some(g) = stage.gauge_of(s, me) else {
+        return;
+    };
+    let (max, per_reaction) = (g.max, g.per_reaction);
+    if per_reaction == 0
+        || s.runs
+            .iter()
+            .any(|r| crate::sim::hit_boxes::is_full_gauge_run(stage, s, me, r))
+    {
+        return;
+    }
+    let room = max.saturating_sub(s.players[me].combat.weapon_gauge);
+    let added = scaled(stage, s, me, per_reaction.min(room)).min(room);
+    if added > 0 {
+        s.players[me].combat.weapon_gauge += added;
+        gauge_filled(events, stage, s, me, added);
+    }
 }
 
 /// What a normal step's hits add this tick, inside the step's cap and the gauge's `max`.
@@ -189,7 +249,8 @@ pub(in crate::sim) fn gauge_from_damage(
     let share = u64::from(g.max) * u64::from(lost) * u64::from(g.from_damage_pct)
         / (u64::from(p.max_hp.max(1)) * 100);
     let room = g.max.saturating_sub(p.combat.weapon_gauge);
-    let added = u32::try_from(share.min(u64::from(room))).unwrap_or(room);
+    let base = u32::try_from(share.min(u64::from(room))).unwrap_or(room);
+    let added = scaled(stage, s, me, base).min(room);
     s.players[me].combat.weapon_gauge += added;
     if added > 0 {
         gauge_filled(events, stage, s, me, added);
@@ -841,10 +902,10 @@ pub(in crate::sim) fn harvest_fill(
         return;
     };
     let (max, per_soul) = (g.max, g.per_soul);
-    let c = &mut s.players[me].combat;
-    let added = per_soul.min(max.saturating_sub(c.weapon_gauge));
+    let room = max.saturating_sub(s.players[me].combat.weapon_gauge);
+    let added = scaled(stage, s, me, per_soul.min(room)).min(room);
     if added > 0 {
-        c.weapon_gauge += added;
+        s.players[me].combat.weapon_gauge += added;
         gauge_filled(events, stage, s, me, added);
     }
 }

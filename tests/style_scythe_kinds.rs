@@ -626,6 +626,9 @@ fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
                 | "reaction_poise"
                 | "weapon.element_cycle"
                 | "element_of"
+                | "smash_repeat.element"
+                | "gauge.per_reaction"
+                | "spirit.gauge_fill_pct"
                 | "crescendo"
                 | "smash_linger"
         );

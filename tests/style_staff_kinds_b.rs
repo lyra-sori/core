@@ -753,12 +753,9 @@ fn the_seven_names_are_dormant_and_listed_once_at_the_end() {
     for tag in SEVEN_TAGS {
         let found: Vec<_> = DormantName::ALL.iter().filter(|n| n.tag() == tag).collect();
         assert_eq!(found.len(), 1, "{tag}");
-        // The five style kinds ship with the reaction engine; the two gauge and spirit names wait.
-        assert_eq!(
-            found[0].shipped(),
-            !matches!(tag, "gauge.per_reaction" | "spirit.gauge_fill_pct"),
-            "{tag}: flip this when its rule ships"
-        );
+        // All seven ship: the five style kinds with the reaction engine, the gauge's fill where a
+        // reaction is counted and the spirit's percent on the gauge's own fills.
+        assert!(found[0].shipped(), "{tag}");
     }
     let n = DormantName::ALL.len();
     let tail: Vec<&str> = DormantName::ALL[n - 9..n - 2]
@@ -771,26 +768,10 @@ fn the_seven_names_are_dormant_and_listed_once_at_the_end() {
 }
 
 #[test]
-fn a_pack_naming_each_is_refused_at_its_path_alone() {
-    let cases: [(Vec<Value>, &str, &str); 2] = [
-        (
-            vec![gauge()],
-            ".kinds[0].per_reaction",
-            "the field per_reaction is not built yet",
-        ),
-        (
-            vec![gauge_with(0), values_spirit()],
-            ".kinds[1].levels[2][0]",
-            "the effect gauge_fill_pct is not built yet",
-        ),
-    ];
-    for (kinds, tail, message) in cases {
+fn a_pack_naming_each_loads_with_no_issue() {
+    for kinds in [vec![gauge()], vec![gauge_with(0), values_spirit()]] {
         let pack = hammer_pack([kinds, vec![], vec![], vec![]]);
-        let base = format!("$.weapons[{}].styles[0]", hammer_at(&pack));
-        assert_eq!(
-            export_issues(&pack),
-            vec![(format!("{base}{tail}"), message.to_owned())],
-        );
+        assert_eq!(pack_issues(&pack), vec![]);
     }
 }
 
@@ -803,29 +784,14 @@ fn located_lists_the_name_and_its_tail() {
             .map(|(n, at)| (n.tag(), at))
             .collect::<Vec<_>>()
     };
-    assert_eq!(
-        located(gauge()),
-        vec![("gauge.per_reaction", ".per_reaction".to_owned())]
-    );
+    assert!(located(gauge()).is_empty(), "per_reaction ships");
     assert!(located(gauge_with(0)).is_empty());
-    assert_eq!(
-        located(values_spirit()),
-        vec![("spirit.gauge_fill_pct", ".levels[2][0]".to_owned())]
-    );
+    assert!(located(values_spirit()).is_empty(), "gauge_fill_pct ships");
     assert!(located(plain_spirit()).is_empty());
-    // `smash_repeat.element` locates as it did.
+    // `smash_repeat.element` and `gauge_fill_pct` both ship: neither locates, beside the other.
     let repeat = spirit_with(json!([[{ "type": "smash_repeat", "repeats": [
         { "after_ticks": 20, "repeat_pct": 20, "element": "next" }] }, fill(150)]]));
-    assert_eq!(
-        located(repeat),
-        vec![
-            (
-                "smash_repeat.element",
-                ".levels[0][0].repeats[0].element".to_owned()
-            ),
-            ("spirit.gauge_fill_pct", ".levels[0][1]".to_owned()),
-        ]
-    );
+    assert!(located(repeat).is_empty(), "smash_repeat.element ships");
     // A shipped name has no tail to point at.
     for k in [
         reaction_pct(30),
@@ -839,7 +805,7 @@ fn located_lists_the_name_and_its_tail() {
 }
 
 #[test]
-fn a_pack_naming_each_style_kind_loads_and_the_other_two_stay_refused() {
+fn a_pack_naming_each_style_kind_loads() {
     for class in ["normals", "smashes", "rune", "area"] {
         let pack = hammer_pack([vec![aura(class, 50)], vec![], vec![], vec![]]);
         assert_eq!(pack_issues(&pack), vec![], "{class}");
@@ -865,8 +831,7 @@ fn a_pack_naming_each_style_kind_loads_and_the_other_two_stay_refused() {
     assert!(DormantName::located(&kind).is_empty());
     for tag in SEVEN_TAGS {
         let n = DormantName::ALL.iter().find(|n| n.tag() == tag).unwrap();
-        let waits = matches!(tag, "gauge.per_reaction" | "spirit.gauge_fill_pct");
-        assert_eq!(!n.shipped(), waits, "{tag}");
+        assert!(n.shipped(), "{tag}");
     }
 }
 
@@ -1230,7 +1195,7 @@ fn play_script(levels: [Vec<Value>; 4]) -> Played {
 /// A tick after load of a run whose style names all seven names allocates and frees as the same run
 /// naming none on every tick, and an idle tick nothing (T1b): no fold is read per tick. Both runs
 /// take all four tree points and play the same script, which lands hits, fills the gauge and spends
-/// it. Passes at once: nothing reads a grant.
+/// it. Passes at once: the script never reaches a rule that now reads a grant (below).
 #[test]
 fn a_run_naming_the_reactions_allocates_as_one_naming_none() {
     use stella_rain_core::event::DomainEvent;
@@ -1266,6 +1231,26 @@ fn a_run_naming_the_reactions_allocates_as_one_naming_none() {
             "the gauge is spent"
         );
     }
+    // The two names that now have rules stay out of reach of this script, so the equality is not
+    // vacuous: no reaction is set off (the bundled pack has no reaction row) and the spirit never
+    // reaches level 3, where `gauge_fill_pct` is named.
+    let top_spirit = named
+        .events
+        .iter()
+        .filter_map(|e| match e {
+            DomainEvent::SpiritRaised { level, .. } => Some(*level),
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0);
+    assert!(top_spirit < 3, "the spirit reached level {top_spirit}");
+    assert!(
+        !named
+            .events
+            .iter()
+            .any(|e| matches!(e, DomainEvent::Reaction { .. })),
+        "no reaction"
+    );
     assert_eq!(
         named.levels[0][2],
         json!({ "type": "reaction_pct", "pct": 30 })

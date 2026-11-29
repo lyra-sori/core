@@ -338,7 +338,7 @@ fn area() -> Value {
 fn named_setup() -> Setup {
     Setup::new(vec![
         gauge(),
-        spirit(Some(json!({ "type": "gauge_fill_pct", "pct": 200 }))),
+        spirit(Some(json!({ "type": "gauge_fill_pct", "pct": 100 }))),
         reaction_json(30),
     ])
     .level(
@@ -723,7 +723,7 @@ fn a_run_naming_the_reactions_plays_as_one_naming_none() {
             panic!("{case:?}: the dormant world holds the numbers");
         };
         assert_eq!(base.held, None, "{case:?}");
-        assert_eq!((fill, per_reaction), (200, 5), "{case:?}");
+        assert_eq!((fill, per_reaction), (100, 5), "{case:?}");
         assert_eq!(
             (grant.pct, grant.stagger_pct, grant.poise),
             (Some(30), Some(300), Some(20)),

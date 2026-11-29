@@ -2431,9 +2431,11 @@ impl DormantName {
     /// cooldown, scaled where a hit sets its cell), `ReactionForce`, `ReactionPct`,
     /// `ReactionStaggerPct` and `ReactionPoise` (the reaction engine: the hit forced through the
     /// cooldown, the burst's percent, the stun's stagger fill and the flinch of the enemies reached),
-    /// `Crescendo` (the combo path's presses widen a smash, lengthen its aura and enlarge its
-    /// stagger fill) and `SmashLinger` (a lingering area a listed smash leaves), `false` for the
-    /// others today.
+    /// `SmashRepeatElement` (a spirit's `smash_repeat` entry's second burst, dealt in the element
+    /// after the smash's own), `GaugePerReaction` (the gauge's fill where a reaction is counted),
+    /// `SpiritGaugeFillPct` (the percent of the gauge's own fills at a spirit level), `Crescendo`
+    /// (the combo path's presses widen a smash, lengthen its aura and enlarge its stagger fill)
+    /// and `SmashLinger` (a lingering area a listed smash leaves), `false` for the others today.
     pub fn shipped(self) -> bool {
         match self {
             DormantName::StatusApply => true,
@@ -2469,9 +2471,9 @@ impl DormantName {
             DormantName::RepeatMinCarried => true,
             DormantName::WeaponElementCycle => true,
             DormantName::ElementOf => true,
-            DormantName::SmashRepeatElement => false,
-            DormantName::GaugePerReaction => false,
-            DormantName::SpiritGaugeFillPct => false,
+            DormantName::SmashRepeatElement => true,
+            DormantName::GaugePerReaction => true,
+            DormantName::SpiritGaugeFillPct => true,
             DormantName::ReactionForce => true,
             DormantName::ReactionPct => true,
             DormantName::AuraCooldownPct => true,

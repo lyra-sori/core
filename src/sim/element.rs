@@ -154,3 +154,66 @@ pub(super) fn type_of(
     }
     run_element(world, s, r).or(own)
 }
+
+/// The byte a queued repeat stores for the element it deals: 0 is none, else the type's index plus
+/// one (`DamageType::ALL` has 10 entries, so the byte is 1 to 10).
+pub(super) fn stored(ty: DamageType) -> u8 {
+    u8::try_from(ty.index() + 1).unwrap_or(0)
+}
+
+/// The type a stored byte names: none for 0 and for a byte past `DamageType::ALL`, so a state
+/// that holds an unknown byte deals the phase's own type and never panics.
+pub(super) fn from_stored(n: u8) -> Option<DamageType> {
+    DamageType::ALL.get(usize::from(n).checked_sub(1)?).copied()
+}
+
+/// The list's element at `row`, read as a place (`row % len`); none for an empty list.
+fn at_row(elements: &[DamageType], row: u8) -> Option<DamageType> {
+    if elements.is_empty() {
+        return None;
+    }
+    elements.get(place(row, elements.len())).copied()
+}
+
+/// The element after the one the smash that is queuing took: the cycle's place the row stands at
+/// once the smash has moved it on. None when the world names no cycle.
+pub(super) fn next_after_advance(world: &World, s: &State, me: PlayerIdx) -> Option<DamageType> {
+    let cycle = world.element_cycle()?;
+    at_row(&cycle.elements, s.players[me].combat.element_cycle)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use DamageType as T;
+
+    #[test]
+    fn the_stored_byte_is_the_index_plus_one() {
+        assert_eq!(stored(T::Pyro), 4);
+        assert_eq!(stored(T::Hydro), 5);
+        assert_eq!(stored(T::Electro), 6);
+        assert_eq!(stored(T::Cryo), 7);
+        assert_eq!(stored(T::Geo), 9);
+        assert_eq!(from_stored(0), None);
+        assert_eq!(from_stored(4), Some(T::Pyro));
+        assert_eq!(from_stored(10), Some(T::Dendro));
+        assert_eq!(from_stored(11), None);
+        assert_eq!(from_stored(255), None);
+        for ty in T::ALL {
+            assert_eq!(from_stored(stored(ty)), Some(ty));
+        }
+    }
+
+    #[test]
+    fn the_next_element_is_read_modulo_the_list() {
+        let four = [T::Pyro, T::Hydro, T::Electro, T::Cryo];
+        assert_eq!(at_row(&four, 0), Some(T::Pyro));
+        assert_eq!(at_row(&four, 1), Some(T::Hydro));
+        assert_eq!(at_row(&four, 2), Some(T::Electro));
+        assert_eq!(at_row(&four, 3), Some(T::Cryo));
+        assert_eq!(at_row(&four, 9), Some(T::Hydro));
+        assert_eq!(at_row(&[T::Geo], 0), Some(T::Geo));
+        assert_eq!(at_row(&[T::Geo], 200), Some(T::Geo));
+        assert_eq!(at_row(&[], 3), None);
+    }
+}

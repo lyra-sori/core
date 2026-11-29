@@ -240,10 +240,22 @@ pub(in crate::sim) fn run_phase_kind(
 /// type the hit is dealt in (the run's element, else the phase's own; none for a neutral
 /// phase), both fixed at the attack's start.
 pub(in crate::sim) fn phase_damage(world: &World, s: &State, r: &AttackRun) -> u32 {
+    let own = compiled(world, r)[r.phase as usize].damage_type;
+    phase_damage_as(world, r, crate::sim::element::type_of(world, s, r, own))
+}
+
+/// `phase_damage` for a hit dealt in `damage_type`: the same attack, raised by the type bonus of
+/// that type in place of the one the run would take (none for a neutral hit).
+#[inline]
+pub(in crate::sim) fn phase_damage_as(
+    world: &World,
+    r: &AttackRun,
+    damage_type: Option<DamageType>,
+) -> u32 {
     let phase = &compiled(world, r)[r.phase as usize];
     swing_damage(
         phase,
-        crate::sim::element::type_of(world, s, r, phase.damage_type),
+        damage_type,
         r.base,
         r.damage_pct,
         r.atk_up_pct,
