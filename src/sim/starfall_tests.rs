@@ -405,6 +405,89 @@ fn a_pulls_resisted_fill_is_not_scaled_by_the_presses() {
     );
 }
 
+#[test]
+fn a_hit_that_is_no_combo_hit_during_a_live_smash_combo_fills_nothing() {
+    // AAAAB stands (four presses, a smash last), but the swing that lands is another slot's run
+    // (a rune's or a skill's attack), carrying the same phase fill of 25 and the rules' fill of a
+    // smash step: it is no combo hit and fills nothing, where the combo's own swing fills 55.
+    let wound = json!({ "inline": [
+        { "kind": "wind_up", "ticks": 6 },
+        { "kind": "active", "ticks": 3, "damage": 1000, "stagger": 25,
+          "hit_box": { "type": "circle", "radius": 25_600,
+                       "offset": { "forward": 0, "right": 0 } } },
+        { "kind": "recovery", "ticks": 10 }] });
+    let run = |other_slot: bool| {
+        let s = setup(vec![crescendo(0, 0, 30, 0)], None).attack("AAAAB", wound.clone());
+        let mut r = elite_rig(&s, 1, 10_000);
+        {
+            // The rules' fill of a smash step, which a non-combo swing would take as well.
+            let Run::V2 { world, .. } = r.e.run_mut() else {
+                panic!("the live rules");
+            };
+            std::sync::Arc::make_mut(world).tuning.stagger_smash = 20;
+        }
+        r.walk("AAAAB", 0);
+        if other_slot {
+            let other = crate::sim::player::COMBO_SLOT.wrapping_add(1);
+            with(&mut r, |_, s| {
+                let me = s.players.id(slot(0));
+                for x in s.runs.iter_mut().filter(|x| x.owner == me) {
+                    x.slot = other;
+                }
+            });
+        }
+        let before = r.dealt;
+        r.idle(40);
+        (elite_gauge(&mut r, 0).0, r.dealt > before)
+    };
+    assert_eq!(
+        run(false),
+        (25 * 220 / 100, true),
+        "the control: the combo's swing"
+    );
+    assert_eq!(
+        run(true),
+        (0, true),
+        "the other slot's swing hurts and fills nothing"
+    );
+}
+
+/// The gauge of an elite after AAAAB with the counter's and the accent's fill factors stamped on
+/// the smash step: a wind-up gives the tick to stamp them in.
+fn composed_gauge(crescendo_pct: u32) -> u32 {
+    let counter =
+        crate::sim::counter_tests::counter_kind(json!([{ "type": "stagger_pct", "pct": 150 }]));
+    let accent = super::beat_tests::accent_kind(4, 0, 30, vec![]);
+    let mut kinds = vec![super::beat_tests::beat_kind(30, 4, 6, 20), counter, accent];
+    if crescendo_pct > 0 {
+        kinds.push(crescendo(0, 0, crescendo_pct, 0));
+    }
+    let wound = json!({ "inline": [
+        { "kind": "wind_up", "ticks": 6 },
+        { "kind": "active", "ticks": 3, "damage": 1000, "stagger": 25,
+          "hit_box": { "type": "circle", "radius": 25_600,
+                       "offset": { "forward": 0, "right": 0 } } },
+        { "kind": "recovery", "ticks": 10 }] });
+    let s = setup(kinds, None).attack("AAAAB", wound);
+    let mut r = elite_rig(&s, 1, 10_000);
+    r.walk("AAAAB", 0);
+    {
+        let c = &mut st(&mut r.e).players[ME].combat;
+        c.step_flags |= crate::limits::STEP_FLAG_ACCENT;
+        c.counter_bonus_step = 1;
+    }
+    r.idle(40);
+    elite_gauge(&mut r, 0).0
+}
+
+#[test]
+fn the_other_fill_factors_compose_after_the_crescendo_each_truncated() {
+    // 25 x 220 / 100 = 55, x 150 / 100 = 82 (82.5), x 130 / 100 = 106 (106.6).
+    assert_eq!(composed_gauge(30), 106);
+    // The factors alone: 25 x 150 / 100 = 37, x 130 / 100 = 48.
+    assert_eq!(composed_gauge(0), 48);
+}
+
 // ---- smash_linger: the area a combo smash leaves ----
 
 fn linger_kind(steps: Value, ticks: u32, rate: u32, pct: u32) -> Value {
