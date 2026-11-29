@@ -196,6 +196,8 @@ mod beat_tests;
 mod element_tests;
 #[path = "marks_tests.rs"]
 mod marks_tests;
+#[path = "reaction_fill_tests.rs"]
+mod reaction_fill_tests;
 #[path = "reaction_tests.rs"]
 mod reaction_tests;
 #[path = "row_gate_tests.rs"]
