@@ -41,9 +41,36 @@ pub(super) struct Fire<'a> {
     pub class: usize,
 }
 
-/// Whether the hit forces its reaction through the owner's cooldown (`reaction_force`).
-pub(super) fn forced(_stage: &World, _s: &State, _me: PlayerIdx, _b: &Shot) -> bool {
-    false
+/// Whether the hit forces its reaction through the owner's cooldown (`reaction_force`): a combo
+/// hit of a player who is up, no rune's, that the style's selector names (`steps`, with
+/// `min_presses` presses before the last; or `full_gauge` while the owner's full-gauge attack
+/// runs), at the spirit level `min_spirit` asks. Cold: `aura::hit` asks only for a hit inside its
+/// cooldown on a pair with effects.
+pub(super) fn forced(stage: &World, s: &State, me: PlayerIdx, b: &Shot) -> bool {
+    let Some(g) = stage.reaction_of(s, me).and_then(|g| g.force.as_ref()) else {
+        return false;
+    };
+    if !b.combo || b.rune.is_some() || !s.players[me].is_up() {
+        return false;
+    }
+    let c = &s.players[me].combo;
+    let selected = match &g.steps {
+        Some(r) => {
+            r.names(c.path, c.depth, c.dash) && u32::from(c.depth) > u32::from(g.min_presses)
+        }
+        None => {
+            g.full_gauge
+                && s.runs
+                    .iter()
+                    .any(|r| super::hit_boxes::is_full_gauge_run(stage, s, me, r))
+        }
+    };
+    // The spirit level counts only for a style that names a spirit (as `player::spirit_level_of`
+    // reads it; that function is private to the player module).
+    selected
+        && (g.min_spirit == 0
+            || (stage.spirit_of(s, me).is_some()
+                && s.players[me].combat.spirit_level >= g.min_spirit))
 }
 
 /// Sets off `row` for `fire`: counts it, starts the owner's cooldown, ends the aura unless the row

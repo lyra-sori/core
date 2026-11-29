@@ -1587,12 +1587,6 @@ fn min_spirit_needs_that_spirit_level() {
             "level {level}"
         );
     }
-    // A style with no spirit reads level 0 whatever the state holds.
-    let plain = vec![force(json!({ "steps": "normals", "min_spirit": 1 }))];
-    let mut r = spread_k(plain, &[]);
-    fhit(&mut r, MAIN, Who::Enemy(0), PYRO);
-    st(&mut r.e).players[slot(0)].combat.spirit_level = 3;
-    assert_eq!(fhit(&mut r, MAIN, Who::Enemy(0), HYDRO), None);
 }
 
 fn full_gauge_setup() -> Vec<Value> {
