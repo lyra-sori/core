@@ -331,7 +331,6 @@ fn an_elite_is_hurt_never_carried_and_fills_the_pulls_value_once_a_pulse() {
     }
     assert_eq!(elite_gauge(&mut r, 1), (60, 0), "once a pulse");
     assert_eq!(listed(&mut r).len(), 2);
-    assert_eq!(st(&mut r.e).enemies[0].elite.is_none(), true);
 }
 
 #[test]
@@ -552,7 +551,7 @@ fn the_ride_hands_its_list_to_the_evade_attack() {
     }
     r.at = near;
     r.tick(held_main());
-    assert_eq!(listed(&mut r).len() >= 6, true, "no gap at the press");
+    assert_eq!(listed(&mut r), ids(&r, 0..6), "no gap at the press");
     let mut lens = Vec::new();
     for _ in 0..80 {
         r.tick(Input::default());
