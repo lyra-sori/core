@@ -627,6 +627,8 @@ fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
                 | "weapon.element_cycle"
                 | "element_of"
                 | "smash_repeat.element"
+                | "gauge.per_reaction"
+                | "spirit.gauge_fill_pct"
         );
         assert_eq!(
             a.shipped(),
