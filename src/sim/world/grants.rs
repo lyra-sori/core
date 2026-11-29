@@ -1974,7 +1974,7 @@ pub(super) fn grant_areas(
     out
 }
 
-/// The Staff's cycle, folded and clamped (ADR-SVC-1), read by no rule yet.
+/// The Staff's cycle, folded and clamped (ADR-SVC-1), read by `sim::element`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ElementCycleGrant {
     pub elements: Vec<crate::attack::DamageType>,
@@ -1995,7 +1995,7 @@ pub(in crate::sim) fn element_cycle_fold(
     (!elements.is_empty()).then_some(ElementCycleGrant { elements })
 }
 
-/// A style's `element_of` resolved once along its path, read by no rule yet.
+/// A style's `element_of` resolved once along its path, read by `sim::element`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ElementOfGrant {
     pub source: crate::expertise::ElementSource,

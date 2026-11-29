@@ -356,7 +356,7 @@ fn stage_issues(stage: &stella_rain_core::stage::Stage) -> Vec<(String, String)>
 }
 
 #[test]
-fn a_stage_weapon_naming_the_cycle_needs_version_two_and_meets_the_guard() {
+fn a_stage_weapon_naming_the_cycle_needs_version_two_and_then_loads() {
     let found = stage_issues(&inline_stage(1));
     assert!(
         found
@@ -364,16 +364,11 @@ fn a_stage_weapon_naming_the_cycle_needs_version_two_and_meets_the_guard() {
             .any(|(p, m)| p == STAGE_CYCLE && m.contains("needs sim_version 2")),
         "{found:?}"
     );
-    let found = stage_issues(&inline_stage(2));
+    // The cycle's rule has shipped: no guard speaks at version 2.
     assert!(
-        found.iter().any(
-            |(p, m)| p == STAGE_CYCLE && m.contains("the field element_cycle is not built yet")
-        ),
-        "{found:?}"
-    );
-    assert!(
-        !found.iter().any(|(_, m)| m.contains("needs sim_version 2")),
-        "{found:?}"
+        stella_rain_core::validate::validate(&inline_stage(2)).is_ok(),
+        "{:?}",
+        stella_rain_core::validate::validate(&inline_stage(2))
     );
 }
 
@@ -553,51 +548,37 @@ fn expect_issue(pack: &Value, path: &str, message: &str) {
 }
 
 #[test]
-fn this_tasks_two_names_are_dormant_and_listed_once() {
+fn this_tasks_two_names_have_shipped_and_are_listed_once() {
     for tag in ["weapon.element_cycle", "element_of"] {
         let found: Vec<_> = DormantName::ALL.iter().filter(|n| n.tag() == tag).collect();
         assert_eq!(found.len(), 1, "{tag}");
-        assert!(!found[0].shipped(), "{tag}: flip this when its rule ships");
+        assert!(found[0].shipped(), "{tag}");
     }
 }
 
 #[test]
-fn a_pack_naming_each_is_refused_at_its_path() {
-    let (w, at) = hammer_weapons(Some(values_cycle()));
+fn a_pack_naming_each_loads() {
+    let (w, _) = hammer_weapons(Some(values_cycle()));
     let mut pack: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
     pack["weapons"] = w;
-    expect_issue(
-        &pack,
-        &format!("$.weapons[{at}].trees[0].weapon.element_cycle"),
-        "the field element_cycle is not built yet",
-    );
-    // A kind with a fixed source needs no cycle: the guard speaks alone.
+    assert_eq!(pack_issues(&pack), Vec::new());
+    // A kind with a fixed source needs no cycle.
     let pack = hammer_pack([
         vec![of_steps(json!({ "fixed": "geo" }), json!("normals"))],
         vec![],
         vec![],
         vec![],
     ]);
-    let base = format!("$.weapons[{}].styles[0]", hammer_at(&pack));
-    expect_issue(
-        &pack,
-        &format!("{base}.kinds[0]"),
-        "the kind element_of is not built yet",
-    );
-    // The cycle source and the repeat's element cannot reach the pack's guard (a base tree with
-    // the cycle meets the weapon's guard first, one without meets the cross-check): each name is
-    // read off the closed list the guard walks.
+    assert_eq!(pack_issues(&pack), Vec::new());
+    // The cycle source needs the cycle on the base tree (the cross-check), and no guard names it
+    // any more: the closed list the guard walks finds nothing in it.
     let kind: StyleKind = serde_json::from_value(of_gauge(json!("cycle"))).unwrap();
     assert_eq!(
         DormantName::located(&kind)
             .into_iter()
             .map(|(n, at)| (n.tag(), n.message(), at))
             .collect::<Vec<_>>(),
-        vec![(
-            "element_of",
-            "the kind element_of is not built yet",
-            String::new()
-        )]
+        vec![]
     );
 }
 
@@ -639,8 +620,8 @@ fn pack_with_cycle(cycle: Option<Value>, levels: [Vec<Value>; 4]) -> Value {
 }
 
 /// The issues the pack's grant check finds, read through the content files' export: it checks the
-/// grants before the pack's own guard, which would otherwise refuse a base tree naming the cycle
-/// first. A pack the grant check passes ends at a guard refusal, never `Ok`.
+/// grants before the pack's own guard. A pack the check passes and that names no dormant name
+/// loads.
 fn check_issues(pack: &Value) -> Vec<(String, String)> {
     export_issues(pack)
         .into_iter()
@@ -660,7 +641,7 @@ fn export_issues(pack: &Value) -> Vec<(String, String)> {
             ..
         }) => issues.into_iter().map(|i| (i.path, i.message)).collect(),
         Err(e) => panic!("expected a file refusal, got {e:?}"),
-        Ok(_) => panic!("the dormant names cannot load"),
+        Ok(_) => Vec::new(),
     }
 }
 
@@ -1165,16 +1146,16 @@ fn a_pack_naming_the_repeat_element_meets_the_guard_with_a_cycle() {
     let (w, _) = hammer_weapons(Some(values_cycle()));
     pack["weapons"] = w;
     // With the cycle on the base tree the cross-check is satisfied (it names no issue), and the
-    // export fails on the weapon's own guard alone: the weapons file is refused before the
-    // expertise guard is reached, so the repeat's guard is read off `located` (above).
+    // export fails on the repeat element's guard alone, at its entry: the cycle's rule has
+    // shipped, the repeat's has not.
     assert_eq!(
         export_issues(&pack),
         vec![(
             format!(
-                "$.weapons[{}].trees[0].weapon.element_cycle",
+                "$.weapons[{}].styles[0].kinds[1].levels[1][0].repeats[0].element",
                 hammer_at(&pack)
             ),
-            "the field element_cycle is not built yet".to_owned()
+            "the field element is not built yet".to_owned()
         )]
     );
 }

@@ -2421,7 +2421,9 @@ impl DormantName {
     /// spend at a smash's first landed hit, the sweep refund and the full burst: one name for all
     /// three), the four song names (the base tree's `songs`, the gauge's `per_song`, the beat's
     /// `song_ticks` and `song_below`), `WeaponRide` and `RideKind` (the held-evade ride and the style
-    /// kind that lengthens it), `AuraCooldownPct` (the enemy aura's per-class application
+    /// kind that lengthens it), `WeaponElementCycle` and `ElementOf` (the base tree's cycle, moved on
+    /// at each combo smash, and the style kind that gives the steps it selects an element),
+    /// `AuraCooldownPct` (the enemy aura's per-class application
     /// cooldown, scaled where a hit sets its cell), `false` for the others today, the stored finisher's
     /// `counter_lull` and `with_full_gauge` among them.
     pub fn shipped(self) -> bool {
@@ -2457,8 +2459,8 @@ impl DormantName {
             DormantName::RideKind => true,
             DormantName::Drag => false,
             DormantName::RepeatMinCarried => false,
-            DormantName::WeaponElementCycle => false,
-            DormantName::ElementOf => false,
+            DormantName::WeaponElementCycle => true,
+            DormantName::ElementOf => true,
             DormantName::SmashRepeatElement => false,
             DormantName::GaugePerReaction => false,
             DormantName::SpiritGaugeFillPct => false,
