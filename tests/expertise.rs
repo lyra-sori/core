@@ -245,7 +245,10 @@ fn a_file_over_the_limit_is_not_parsed() {
 #[test]
 fn the_expertise_cap_is_512_kib_and_the_bundled_file_fits_with_room() {
     assert_eq!(MAX_EXPERTISE_BYTES, 524_288);
-    assert_eq!(MAX_EXPERTISE_BYTES, stella_rain_core::weapons::MAX_WEAPONS_BYTES);
+    assert_eq!(
+        MAX_EXPERTISE_BYTES,
+        stella_rain_core::weapons::MAX_WEAPONS_BYTES
+    );
     let bytes = common::bundled_file("expertise");
     assert!(
         bytes.len() * 2 < MAX_EXPERTISE_BYTES,
