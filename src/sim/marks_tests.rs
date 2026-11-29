@@ -940,6 +940,7 @@ fn doom_carries_the_burst_600_and_800_and_a_full_queue_drops_it() {
             stack_given: 0,
             queued: 0,
             from_burst: 0,
+            element: 0,
         });
     }
     hit(&mut r, 0, Who::Enemy(0), true, 1000);
@@ -988,6 +989,7 @@ fn a_party_members_smash_owns_the_burst_and_queues_the_doom_for_its_slot() {
     assert_eq!(reps.len(), before + 1);
     let q = reps.last().expect("the doom repeat");
     assert_eq!((q.owner, q.damage, q.from_burst), (1, 600, 1));
+    assert_eq!(q.element, 0, "the doom repeat's element stays none");
     assert_ne!(p0, p1);
 }
 
@@ -1422,7 +1424,7 @@ fn a_fight_on_the_live_table_marks_bursts_and_dooms_where_the_other_two_play_ali
 
 #[test]
 fn a_run_holding_marks_a_spread_and_a_doom_entry_survives_a_savepoint() {
-    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 21);
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 22);
     let setup = setup(marks_style());
     let mut a = rig(&setup, 3);
     with_run(&mut a);
@@ -1464,6 +1466,7 @@ fn a_run_holding_marks_a_spread_and_a_doom_entry_survives_a_savepoint() {
         stack_given: 0,
         queued: tick,
         from_burst: 1,
+        element: 0,
     });
     let mut b = restored_rig(&a, &setup);
     assert_eq!(a.e.state_hash(), b.e.state_hash());
@@ -1667,6 +1670,7 @@ fn a_plain_combo_repeat_is_not_a_burst_repeat() {
     let reps = st(&mut r.e).repeats.to_vec();
     assert!(!reps.is_empty(), "the style's repeat is queued");
     assert!(reps.iter().all(|q| q.from_burst == 0), "{reps:?}");
+    assert!(reps.iter().all(|q| q.element == 0), "{reps:?}");
 }
 
 #[test]
@@ -1817,6 +1821,7 @@ fn fill_repeats(r: &mut Rig, n: usize) {
             stack_given: 0,
             queued: 0,
             from_burst: 0,
+            element: 0,
         });
     }
 }

@@ -606,7 +606,7 @@ fn a_savepoint_keeps_the_row_and_the_element_of_a_smash_in_flight() {
     use crate::attack::PhaseKind;
     assert_eq!(
         crate::savepoint::SAVEPOINT_FORMAT,
-        21,
+        22,
         "no format step is taken"
     );
     let shape = json!({ "inline": [

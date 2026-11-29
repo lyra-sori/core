@@ -625,7 +625,7 @@ fn a_release_is_a_step_for_the_beat_and_leaves_the_encore() {
 #[test]
 fn a_savepoint_on_a_release_step_restores() {
     // `SAVEPOINT_FORMAT` as the merge has it: no format step is taken.
-    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 21);
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 22);
     let s = setup(2);
     let mut r = rig(&s, 1);
     r.idle(60);

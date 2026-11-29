@@ -307,6 +307,7 @@ fn a_repeat_past_its_attack_or_phase_is_refused() {
         stack_given: 0,
         queued: 0,
         from_burst: 0,
+        element: 0,
     };
     let last = attacks - 1;
     let edit = |r: Repeat| decode_edited(move |s| s.repeats = vec![r]).map(drop);
@@ -341,6 +342,7 @@ fn a_repeat_bleed_past_the_table_is_refused() {
         stack_given: 0,
         queued: 0,
         from_burst: 0,
+        element: 0,
     };
     let row = crate::weapon::RepeatBleed {
         stacks: 1,
@@ -360,6 +362,43 @@ fn a_repeat_bleed_past_the_table_is_refused() {
     assert!(load(1, 0).is_ok());
     assert_eq!(load(1, 2), invalid("repeat bleed out of range"));
     assert_eq!(load(0, 1), invalid("repeat bleed out of range"));
+}
+
+/// A queued repeat's element is saved: 4 loads back as 4 with the same repeat, 0 and the bound
+/// load, the bound plus one is refused.
+#[test]
+fn a_repeat_element_is_saved_and_held_at_its_bound() {
+    use crate::limits::MAX_REPEAT_ELEMENT;
+    use crate::sim::AttackIndex;
+    use crate::sim::state::{Repeat, RepeatAnchor};
+    let repeat = |element: u8| Repeat {
+        owner: 0,
+        due: 9,
+        percent: 50,
+        proc_pct: None,
+        anchor: RepeatAnchor::HitList(Default::default()),
+        attack: AttackIndex(0),
+        phase: 0,
+        damage: 10,
+        width_pct: 0,
+        bleed: 0,
+        stack_given: 0,
+        queued: 0,
+        from_burst: 0,
+        element,
+    };
+    let fresh = saved();
+    let mut edited = fresh.clone();
+    edited.run.live_mut().repeats = vec![repeat(4)];
+    let (state, _, _) = decode_state(&encode_state(&edited), &fresh).unwrap();
+    assert_eq!(state.repeats[0].element, 4);
+    assert_eq!(state.repeats, vec![repeat(4)]);
+    assert!(decode_edited(|s| s.repeats = vec![repeat(0)]).is_ok());
+    assert!(decode_edited(|s| s.repeats = vec![repeat(MAX_REPEAT_ELEMENT)]).is_ok());
+    assert_eq!(
+        decode_edited(|s| s.repeats = vec![repeat(MAX_REPEAT_ELEMENT + 1)]).map(drop),
+        invalid("repeat element past its bound")
+    );
 }
 
 /// The beat's anchor is a run tick: a savepoint taken at tick 300 loads with an anchor of 300 or 0

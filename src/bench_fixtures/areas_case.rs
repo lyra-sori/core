@@ -311,6 +311,7 @@ pub fn prepare_party(engine: &mut Engine, party: u8) {
             stack_given: 0,
             queued: 0,
             from_burst: 0,
+            element: 0,
         });
     }
     for e in &mut state.enemies {
