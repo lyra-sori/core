@@ -1362,6 +1362,30 @@ fn reaction_poise_flinches_none_a_burst_killed() {
     );
 }
 
+#[test]
+fn reaction_poise_flinches_the_target_alone_for_a_row_with_no_burst_or_a_radius_0_one() {
+    // `quicken` (dendro held, electro hit) has statuses and no burst.
+    let mut r = spread_k(vec![poise(100)], &[0, 30]);
+    set_poise(&mut r, 100);
+    held(&mut r, Who::Enemy(0), DENDRO);
+    let ids = ids_of(&mut r);
+    assert_eq!(
+        flinched(&normal(&mut r, Who::Enemy(0), ELECTRO)),
+        vec![ids[0]],
+        "no burst: the target alone"
+    );
+    // `vaporize` has a burst of radius 0: the neighbour at 30 px is not reached.
+    let mut r = spread_k(vec![poise(100)], &[30]);
+    set_poise(&mut r, 100);
+    held(&mut r, Who::Enemy(0), PYRO);
+    let ids = ids_of(&mut r);
+    assert_eq!(
+        flinched(&normal(&mut r, Who::Enemy(0), HYDRO)),
+        vec![ids[0]],
+        "radius 0: the target alone"
+    );
+}
+
 // ---- I. `reaction_stagger_pct` ----
 
 fn stagger_pct(p: u32) -> Value {
@@ -1371,9 +1395,13 @@ fn stagger_pct(p: u32) -> Value {
 /// The gauge an elite holds after a `freeze` (stagger value 100, the elite's stun share 50%) by a
 /// style naming `kinds`.
 fn elite_fill(kinds: Vec<Value>) -> u32 {
+    elite_fill_at(kinds, 50)
+}
+
+fn elite_fill_at(kinds: Vec<Value>, elite_pct: u32) -> u32 {
     let mut r = elite_rig(&kind_setup(kinds), 1, 1000);
     neutral(&mut r);
-    with(&mut r, |_, s| s.stun.elite_pct = 50);
+    with(&mut r, |_, s| s.stun.elite_pct = elite_pct);
     stagger_stun(&mut r, 100);
     held(&mut r, Who::Enemy(0), HYDRO);
     normal(&mut r, Who::Enemy(0), CRYO);
@@ -1402,6 +1430,14 @@ fn reaction_stagger_pct_scales_the_fill_of_the_reactions_stun_on_an_elite() {
     );
     assert_eq!(elite_fill(vec![stagger_pct(100)]), 50);
     assert_eq!(elite_fill(vec![stagger_pct(50)]), 50, "no reduction");
+}
+
+#[test]
+fn reaction_stagger_pct_reads_the_share_the_elite_resisted_not_the_share_it_took() {
+    // elite_pct 30: the stun fills 100 x 70% = 70; 300% adds 70 x 200 / 100 = 140.
+    assert_eq!(elite_fill_at(vec![], 30), 70);
+    assert_eq!(elite_fill_at(vec![stagger_pct(300)], 30), 210);
+    assert_eq!(elite_fill_at(vec![stagger_pct(100)], 30), 70);
 }
 
 #[test]
@@ -1549,6 +1585,24 @@ fn the_steps_select_only_their_path() {
 }
 
 #[test]
+fn a_dash_step_is_not_a_normal_or_a_smash_step() {
+    let kinds = vec![force(json!({ "steps": "normals" }))];
+    let mut r = spread_k(kinds, &[]);
+    let (w, s) = match r.e.run_mut() {
+        Run::V2 { world, state } => (world.clone(), state),
+        Run::V1 { .. } => panic!("the live rules"),
+    };
+    let me = slot(0);
+    let b = super::aura_tests::shot_of(s, 0, None, Who::Enemy(0), Some(HYDRO), Src::Normal, 1);
+    s.players[me].combo.path = 0;
+    s.players[me].combo.depth = 1;
+    s.players[me].combo.dash = false;
+    assert!(crate::sim::reactions::forced(&w, s, me, &b), "no dash");
+    s.players[me].combo.dash = true;
+    assert!(!crate::sim::reactions::forced(&w, s, me, &b), "a dash");
+}
+
+#[test]
 fn min_presses_needs_that_many_presses_before_the_last() {
     let kinds = vec![force(json!({ "steps": "normals", "min_presses": 1 }))];
     assert_eq!(
@@ -1576,7 +1630,7 @@ fn min_spirit_needs_that_spirit_level() {
         (0u8, None),
         (2, None),
         (3, Some(Laid::Reacted)),
-        (3, Some(Laid::Reacted)),
+        (4, Some(Laid::Reacted)),
     ] {
         let mut r = spread_k(kinds.clone(), &[]);
         fhit(&mut r, MAIN, Who::Enemy(0), PYRO);
@@ -1587,6 +1641,39 @@ fn min_spirit_needs_that_spirit_level() {
             "level {level}"
         );
     }
+}
+
+/// The validator refuses `min_spirit` on a style with no spirit, so the pack is built with one and
+/// the run's world then forgets it: `spirit_of` answers `None` for the owner.
+#[test]
+fn min_spirit_never_forces_for_a_style_with_no_spirit() {
+    let spirit = json!({ "type": "spirit", "decay_ticks": 1200, "levels": [[], [], []] });
+    let kinds = vec![
+        spirit,
+        force(json!({ "steps": "normals", "min_spirit": 3 })),
+    ];
+    let mut r = spread_k(kinds, &[]);
+    fhit(&mut r, MAIN, Who::Enemy(0), PYRO);
+    st(&mut r.e).players[slot(0)].combat.spirit_level = 3;
+    assert_eq!(
+        fhit(&mut r, MAIN, Who::Enemy(0), HYDRO),
+        Some(Laid::Reacted),
+        "with the spirit"
+    );
+    let mut r = spread_k(
+        vec![
+            json!({ "type": "spirit", "decay_ticks": 1200, "levels": [[], [], []] }),
+            force(json!({ "steps": "normals", "min_spirit": 3 })),
+        ],
+        &[],
+    );
+    fhit(&mut r, MAIN, Who::Enemy(0), PYRO);
+    st(&mut r.e).players[slot(0)].combat.spirit_level = 3;
+    let Run::V2 { world, .. } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    std::sync::Arc::make_mut(world).has_spirit = false;
+    assert_eq!(fhit(&mut r, MAIN, Who::Enemy(0), HYDRO), None, "no spirit");
 }
 
 fn full_gauge_setup() -> Vec<Value> {
@@ -1761,6 +1848,33 @@ fn element_script(setup: &Setup) -> Vec<(u64, Vec<String>)> {
     log
 }
 
+/// 600 ticks of a normal hit on enemy 0 every 10 ticks (inside the 60-tick cooldown), cycling
+/// Pyro, Hydro, Cryo, Electro.
+fn fast_script(setup: &Setup) -> Vec<(u64, Vec<String>)> {
+    let mut r = rig(setup, 1);
+    neutral(&mut r);
+    let elements = [PYRO, HYDRO, CRYO, ELECTRO];
+    let mut log = Vec::new();
+    for t in 0..600usize {
+        let mut text = Vec::new();
+        if t % 10 == 0 {
+            let ev = hit(
+                &mut r,
+                0,
+                Who::Enemy(0),
+                elements[(t / 10) % 4],
+                Src::Normal,
+                1000,
+            );
+            text.extend(ev.iter().map(|e| format!("{e:?}")));
+        }
+        r.tick(Input::default());
+        text.extend(events_text(&r));
+        log.push((r.e.state_hash(), text));
+    }
+    log
+}
+
 /// Reactions the script never meets: `quicken` (dendro held) and `dendro_cryo`.
 fn quiet() -> Vec<Value> {
     reactions()
@@ -1835,6 +1949,38 @@ fn each_reaction_kind_is_dormant_without_a_row_it_can_meet() {
         let with = element_script(&script_setup(vec![kind.clone()], quiet()));
         assert_eq!(with, none, "{kind}");
     }
+}
+
+#[test]
+fn each_reaction_kind_is_dormant_in_a_script_that_hits_inside_the_cooldown() {
+    let none = fast_script(&script_setup(vec![], quiet()));
+    let no_rows = fast_script(&script_setup(vec![], vec![]));
+    assert_eq!(none.len(), 600);
+    assert_eq!(none, no_rows, "the quiet rows change nothing");
+    for kind in [
+        force(json!({ "steps": "normals" })),
+        force(json!({ "steps": "normals", "min_presses": 1 })),
+        pct(30),
+        poise(100),
+        stagger_pct(300),
+    ] {
+        let with = fast_script(&script_setup(vec![kind.clone()], quiet()));
+        assert_eq!(with, none, "{kind}");
+        let bare = fast_script(&script_setup(vec![kind.clone()], vec![]));
+        assert_eq!(bare, none, "{kind} with no rows");
+    }
+    // Under the full table the same script meets pairs with effects inside the cooldown: there the
+    // kind is asked and the log moves, so the equality above is a statement about the quiet rows
+    // (`forced` is asked only for a pair with effects), not a script that never reaches it.
+    let full = fast_script(&script_setup(vec![], reactions()));
+    let forced = fast_script(&script_setup(
+        vec![force(json!({ "steps": "normals" }))],
+        reactions(),
+    ));
+    assert_ne!(
+        full, forced,
+        "forcing changes a script that meets reactions"
+    );
 }
 
 #[test]
