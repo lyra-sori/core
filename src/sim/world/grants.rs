@@ -2027,7 +2027,7 @@ pub(in crate::sim) fn element_of_fold(g: &mut Option<ElementOfGrant>, kind: &Sty
 }
 
 /// A style's `reaction_force` resolved once along its path, every number held again to its range.
-/// Read by no rule yet.
+/// Read by `reactions::forced`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ReactionForceGrant {
     pub steps: Option<crate::expertise::StepRef>,
@@ -2038,9 +2038,9 @@ pub(crate) struct ReactionForceGrant {
     pub min_presses: u8,
 }
 
-/// A style's reaction kinds resolved once along its path, read by no rule yet: the forced
-/// reaction, the percent more reaction damage, the stagger and poise numbers and each source
-/// class's application cooldown (in `AuraClass` order).
+/// A style's reaction kinds resolved once along its path: the forced reaction, the percent more
+/// reaction damage, the stagger and poise numbers (read by `reactions`) and each source class's
+/// application cooldown (in `AuraClass` order, read by `aura::hit`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ReactionGrant {
     pub force: Option<ReactionForceGrant>,

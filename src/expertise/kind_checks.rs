@@ -2424,7 +2424,10 @@ impl DormantName {
     /// three), the four song names (the base tree's `songs`, the gauge's `per_song`, the beat's
     /// `song_ticks` and `song_below`), `WeaponRide` and `RideKind` (the held-evade ride and the style
     /// kind that lengthens it), `AuraCooldownPct` (the enemy aura's per-class application
-    /// cooldown, scaled where a hit sets its cell), `false` for the others today.
+    /// cooldown, scaled where a hit sets its cell), `ReactionForce`, `ReactionPct`,
+    /// `ReactionStaggerPct` and `ReactionPoise` (the reaction engine: the hit forced through the
+    /// cooldown, the burst's percent, the stun's stagger fill and the flinch of the enemies reached),
+    /// `false` for the others today.
     pub fn shipped(self) -> bool {
         match self {
             DormantName::StatusApply => true,
@@ -2463,11 +2466,11 @@ impl DormantName {
             DormantName::SmashRepeatElement => false,
             DormantName::GaugePerReaction => false,
             DormantName::SpiritGaugeFillPct => false,
-            DormantName::ReactionForce => false,
-            DormantName::ReactionPct => false,
+            DormantName::ReactionForce => true,
+            DormantName::ReactionPct => true,
             DormantName::AuraCooldownPct => true,
-            DormantName::ReactionStaggerPct => false,
-            DormantName::ReactionPoise => false,
+            DormantName::ReactionStaggerPct => true,
+            DormantName::ReactionPoise => true,
             DormantName::Crescendo => false,
             DormantName::SmashLinger => false,
         }

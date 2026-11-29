@@ -1318,14 +1318,7 @@ fn a_forced_step_the_base_tree_has_meets_the_guard_alone() {
         json!("normals"),
     ] {
         let pack = hammer_pack([vec![force_steps(steps.clone())], vec![], vec![], vec![]]);
-        let base = format!("$.weapons[{}].styles[0]", hammer_at(&pack));
-        assert_eq!(
-            export_issues(&pack),
-            vec![(
-                format!("{base}.kinds[0]"),
-                "the kind reaction_force is not built yet".to_owned()
-            )],
-            "{steps}"
-        );
+        // The kind ships: a step the tree has meets the guard alone, so no issue is left.
+        assert_eq!(pack_issues(&pack), vec![], "{steps}");
     }
 }
