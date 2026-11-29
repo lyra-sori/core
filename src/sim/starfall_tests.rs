@@ -2,7 +2,7 @@
 //! combo path into a wider burst, a longer aura and a larger stagger fill. A child of
 //! `down_tests`, using its rig; every number is a test value, not content.
 
-use super::aura_tests::{ALL, setup_with};
+use super::aura_tests::{ALL, setup_with, with};
 use super::*;
 use crate::attack::{DamageType, ZoneShape};
 use crate::sim::state::{Linger, LingerAnchor};
@@ -524,4 +524,70 @@ fn an_owner_holds_four_smash_areas_and_the_fifth_is_dropped() {
         r.reset_combo();
     }
     assert_eq!(lingers(&mut r).len(), 4);
+}
+
+#[test]
+fn a_run_of_another_slot_of_the_owner_leaves_no_area() {
+    // The smash's own run opens the area; the same run read as a skill's or rune's (another slot)
+    // while the combo stands on the listed smash opens none.
+    let mut r = rig(&setup(vec![stars(&["AAAAB"])], None), 1);
+    r.walk("AAAAB", 0);
+    let other = crate::sim::player::COMBO_SLOT.wrapping_add(1);
+    with(&mut r, |w, s| {
+        let i = s
+            .runs
+            .iter()
+            .position(|x| crate::sim::attacks::is_combo(s, x))
+            .expect("the smash's run");
+        s.lingers.clear();
+        s.runs[i].slot = other;
+        crate::sim::zones::open_smash_linger(w, s, i);
+        assert_eq!(s.lingers.len(), 0, "another slot");
+        s.runs[i].slot = crate::sim::player::COMBO_SLOT;
+        crate::sim::zones::open_smash_linger(w, s, i);
+        assert_eq!(s.lingers.len(), 1, "the control: the combo run");
+    });
+}
+
+fn shaped_smash(hit_box: Value) -> Setup {
+    let phase = json!({ "kind": "active", "ticks": 3, "damage": 1000, "hit_box": hit_box });
+    let attack = json!({ "inline": [phase, { "kind": "recovery", "ticks": 10 }] });
+    setup(vec![stars(&["B", "AAAAB"]), crescendo(25, 0, 0, 0)], None)
+        .attack("B", attack.clone())
+        .attack("AAAAB", attack)
+}
+
+#[test]
+fn the_area_holds_to_the_largest_radius_and_takes_an_arcs_radius_and_a_lines_length() {
+    let at = json!({ "forward": 0, "right": 0 });
+    let area = |hit_box: Value, presses: &str| {
+        let mut r = rig(&shaped_smash(hit_box), 1);
+        r.walk(presses, 0);
+        lingers(&mut r)[0].shape
+    };
+    // A lone B takes no burst: the plain reach of each shape.
+    assert_eq!(
+        area(
+            json!({ "type": "arc", "radius": 20_000, "half_angle": 4_096, "offset": at }),
+            "B"
+        ),
+        ZoneShape::Circle { radius: Fx(20_000) }
+    );
+    assert_eq!(
+        area(
+            json!({ "type": "line", "length": 30_000, "width": 5_000, "offset": at }),
+            "B"
+        ),
+        ZoneShape::Circle { radius: Fx(30_000) }
+    );
+    // A radius near the bound widened by the burst of four presses (100 percent) is held to it.
+    assert_eq!(
+        area(
+            json!({ "type": "circle", "radius": 60_000, "offset": at }),
+            "AAAAB"
+        ),
+        ZoneShape::Circle {
+            radius: Fx(crate::validate::limits::MAX_RADIUS)
+        }
+    );
 }
