@@ -661,6 +661,46 @@ fn repeat_setups() -> (Setup, Setup) {
     (named, bare)
 }
 
+/// FNV-1a 64 of a text.
+fn fnv(t: &str) -> u64 {
+    t.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// The bare repeat script (`repeat_setups().1`, no cycle, `SMASHING`) as `interim` 7969466 played it:
+/// `(case, final hash, log digest, per-tick hash digest, log length)`.
+const PRE_RULE: [(&str, u64, u64, u64, usize); 4] = [
+    (
+        "Plain",
+        0x25c1_2f06_d924_f26d,
+        0xd8b5_9833_410f_2ae1,
+        0xa804_5802_bbe2_07da,
+        70,
+    ),
+    (
+        "Downed",
+        0x81c2_8b01_ef77_24d4,
+        0x8e70_449f_5e58_84ac,
+        0x0724_7d6c_5226_a006,
+        69,
+    ),
+    (
+        "Revived",
+        0x7c8a_8518_80b9_32ec,
+        0xd500_7360_9174_eada,
+        0x688f_509e_8ed7_bf30,
+        81,
+    ),
+    (
+        "Out",
+        0x4c85_9aac_22d0_9a97,
+        0x8e70_449f_5e58_84ac,
+        0x67eb_5d09_58cb_0cb9,
+        69,
+    ),
+];
+
 /// A spirit repeat naming `element` plays as the same repeat naming none in a world with no
 /// cycle: the same events (the repeat fires), hashes after every tick, streams. The script presses
 /// a smash, inside the repeat's cooldown, so the rule is reached.
@@ -686,6 +726,20 @@ fn a_repeat_naming_the_element_plays_as_one_naming_none() {
         // hits.
         assert!(hits(&base) > hits(&none), "{case:?}: the repeat fires");
         assert_eq!(hits(&dormant), hits(&base), "{case:?}");
+        // The bare script is the one before the rule: its hash, and digests of its log and of the
+        // hash after every tick, as `interim` 7969466 (before the element was dealt) played it.
+        let pin = PRE_RULE
+            .iter()
+            .find(|p| p.0 == format!("{case:?}"))
+            .unwrap();
+        assert_eq!(base.hash, pin.1, "{case:?}: the bare script's final hash");
+        assert_eq!(fnv(&format!("{:?}", base.log)), pin.2, "{case:?}: its log");
+        assert_eq!(
+            fnv(&format!("{:?}", base.ticks)),
+            pin.3,
+            "{case:?}: its ticks"
+        );
+        assert_eq!(base.log.len(), pin.4, "{case:?}: its log length");
         assert_eq!(dormant.log, base.log, "{case:?}");
         assert_eq!(dormant.parts, base.parts, "{case:?}");
         assert_eq!(dormant.hashes, base.hashes, "{case:?}");
