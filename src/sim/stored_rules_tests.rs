@@ -1016,3 +1016,133 @@ fn a_joined_release_stamps_its_knockdown_step() {
     p.tick(press(true));
     assert_eq!(p.rules_flags() & crate::limits::STEP_FLAG_KNOCKDOWN, 0);
 }
+
+// ---- Dormancy ----
+
+type Trace = Vec<(Vec<DomainEvent>, u64)>;
+
+fn traced(r: &mut Rig, input: Input, trace: &mut Trace) {
+    let from = r.log.len();
+    r.tick(input);
+    trace.push((
+        r.log[from..].iter().map(|(_, e)| e.clone()).collect(),
+        r.e.state_hash(),
+    ));
+}
+
+/// The presses of `presses` by hand, each one tick of input after a tick with the button up and
+/// the next waiting for the combo to take the step, as `Rig::walk` does, with every tick traced.
+fn typed(r: &mut Rig, presses: &str, trace: &mut Trace) {
+    let base = usize::from(r.depth());
+    for (i, p) in presses.chars().enumerate() {
+        traced(r, Input::default(), trace);
+        traced(r, press(p == 'B'), trace);
+        let mut waited = 0;
+        while usize::from(r.depth()) < base + i + 1 {
+            traced(r, Input::default(), trace);
+            waited += 1;
+            assert!(waited < 300, "the press {p} at {i} is never taken");
+        }
+    }
+}
+
+/// A gauge that never fills within a script, but is the gauge the joined release needs.
+fn slow_gauge_kind() -> Value {
+    let mut g = fed_gauge();
+    g["per_step"] = json!(1);
+    g
+}
+
+/// Stores `AAB` by hand, then releases it with a lone B, once per entry of `releases`; an entry
+/// sets the weapon gauge just before the press. Returns the trace of every tick (the events it
+/// reported and the state hash after it), the tick the last release was pressed on, and whether
+/// a run of the side slot was ever seen.
+fn play_releases(setup: &Setup, releases: &[Option<u32>]) -> (Trace, usize, bool) {
+    let mut r = rig(setup, 1);
+    let mut trace = Trace::new();
+    for _ in 0..60 {
+        traced(&mut r, Input::default(), &mut trace);
+    }
+    let (mut pressed, mut joined) = (0, false);
+    for gauge in releases {
+        typed(&mut r, "AAB", &mut trace);
+        for _ in 0..600 {
+            if r.depth() == 0 {
+                break;
+            }
+            traced(&mut r, Input::default(), &mut trace);
+        }
+        if let Some(g) = gauge {
+            st(&mut r.e).players[ME].combat.weapon_gauge = *g;
+        }
+        traced(&mut r, Input::default(), &mut trace);
+        pressed = trace.len();
+        traced(&mut r, press(true), &mut trace);
+        joined |= r.rules_runs(0).iter().any(|x| x.0 == FULL_GAUGE_SLOT);
+        for _ in 0..60 {
+            traced(&mut r, Input::default(), &mut trace);
+        }
+    }
+    (trace, pressed, joined)
+}
+
+fn first_difference(a: &Trace, b: &Trace) -> Option<usize> {
+    assert_eq!(a.len(), b.len());
+    a.iter().zip(b).position(|(x, y)| x != y)
+}
+
+/// D1: `counter_lull` is dormant where nothing counters: with and without the flag, in a world
+/// with a lull row, every tick reports the same events and hashes the same.
+#[test]
+fn counter_lull_changes_nothing_where_nothing_counters() {
+    let world = |lull| {
+        Setup::new(vec![kind(lull, false)])
+            .smash_effect(Value::Null)
+            .status_rows(table())
+            .unchecked()
+    };
+    let (with, _, _) = play_releases(&world(true), &[None, None]);
+    let (without, _, _) = play_releases(&world(false), &[None, None]);
+    assert_eq!(first_difference(&with, &without), None);
+    assert!(
+        with.iter().any(|(ev, _)| ev.iter().any(stored_smash)),
+        "the release ran"
+    );
+}
+
+/// D2: `with_full_gauge` is dormant below a full gauge: releases at 0, 50 and 99 of 100 give the
+/// same events and hashes with and without the flag.
+#[test]
+fn with_full_gauge_changes_nothing_below_a_full_gauge() {
+    let world = |flag| {
+        Setup::new(vec![slow_gauge_kind(), kind(false, flag)])
+            .smash_effect(Value::Null)
+            .unchecked()
+    };
+    let script = [Some(0), Some(50), Some(99)];
+    let (with, _, joined) = play_releases(&world(true), &script);
+    let (without, _, _) = play_releases(&world(false), &script);
+    assert!(!joined);
+    assert_eq!(first_difference(&with, &without), None);
+    assert!(
+        with.iter().any(|(ev, _)| ev.iter().any(stored_smash)),
+        "the releases ran"
+    );
+}
+
+/// D3: never vacuous: with a release at a full gauge the worlds are equal up to the press of that
+/// release and differ from it on, and the flagged world's release was joined.
+#[test]
+fn with_full_gauge_differs_exactly_from_the_full_gauge_release() {
+    let world = |flag| {
+        Setup::new(vec![slow_gauge_kind(), kind(false, flag)])
+            .smash_effect(Value::Null)
+            .unchecked()
+    };
+    let script = [Some(50), Some(100)];
+    let (with, pressed, joined) = play_releases(&world(true), &script);
+    let (without, _, joined_without) = play_releases(&world(false), &script);
+    assert!(joined);
+    assert!(!joined_without);
+    assert_eq!(first_difference(&with, &without), Some(pressed));
+}
