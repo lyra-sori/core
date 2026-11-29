@@ -876,6 +876,121 @@ fn the_area_holds_to_the_largest_radius_and_takes_an_arcs_radius_and_a_lines_len
     );
 }
 
+/// The area of a Pyro smash `B` left by the stars (aura row kept), a plain value to pulse with.
+fn pyro_area(table: Vec<Value>) -> Linger {
+    let kinds = vec![stars(&["B"])];
+    let s = setup_with(table, kinds).attack("B", smash_attack(Some("pyro")));
+    let mut r = rig(&s, 1);
+    r.at = vec![FAR];
+    r.walk("B", 0);
+    lingers(&mut r)[0]
+}
+
+/// One pulse of `l` on `target`, `dealt` 700, laid by `lay_area` alone.
+fn pulse_lay(r: &mut Rig, l: &Linger, target: Who) -> Vec<DomainEvent> {
+    with(r, |w, s| {
+        let mut ev = Vec::new();
+        crate::sim::aura::lay_area(w, s, slot(0), l, target, 700, &mut ev);
+        ev
+    })
+}
+
+#[test]
+fn a_pulse_refreshes_a_held_pyro_aura_with_the_owner_as_its_source() {
+    let l = pyro_area(aura_table());
+    assert_eq!(l.damage_type, Some(DamageType::Pyro));
+    let mut r = rig(&setup_with(aura_table(), Vec::new()), 1);
+    let me = super::aura_tests::id_of(&mut r, 0);
+    super::aura_tests::put_slot(
+        &mut r,
+        Who::Enemy(0),
+        super::aura_tests::slot_of(8, 3, EntityId(9_999), 100, 5),
+    );
+    let ev = pulse_lay(&mut r, &l, Who::Enemy(0));
+    let held = st(&mut r.e).enemies[0].statuses.content[0];
+    assert_eq!(
+        (
+            held.variant,
+            held.ticks_left,
+            held.total,
+            held.source,
+            held.power
+        ),
+        (3, 300, 300, me, 700),
+        "Pyro's index, the row's full length again, the owner, the pulse's damage"
+    );
+    assert_eq!(
+        st(&mut r.e).enemies[0].statuses.content.len(),
+        1,
+        "refreshed, not pushed"
+    );
+    assert_eq!(
+        st(&mut r.e).enemies[0].statuses.aura_cooldown[0][3],
+        30,
+        "the area's cell"
+    );
+    let applied: Vec<_> = ev
+        .iter()
+        .filter_map(|e| match e {
+            DomainEvent::StatusApplied {
+                duration_ticks,
+                source,
+                ..
+            } => Some((*duration_ticks, *source)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(applied, vec![(300, Some(me))]);
+}
+
+#[test]
+fn a_pulse_on_a_boss_part_lays_on_the_boss() {
+    let l = pyro_area(aura_table());
+    let s = setup_with(aura_table(), Vec::new());
+    let mut r = boss_rig(&s, 16, 1, 0, 0);
+    let ev = pulse_lay(&mut r, &l, Who::BossPart(0));
+    let boss = st(&mut r.e).boss.clone().expect("a boss");
+    assert_eq!(boss.statuses.content.len(), 1);
+    assert_eq!(
+        (
+            boss.statuses.content[0].variant,
+            boss.statuses.aura_cooldown[0][3]
+        ),
+        (3, 30)
+    );
+    assert!(
+        ev.iter()
+            .any(|e| matches!(e, DomainEvent::StatusApplied { target, .. } if *target == boss.id))
+    );
+}
+
+#[test]
+fn a_pulse_that_finds_the_six_places_full_counts_one_drop_and_lays_nothing() {
+    let mut table = aura_table();
+    for i in 1..=6 {
+        table.push(super::aura_tests::row(&format!("f{i}"), 100, &ALL));
+    }
+    let l = pyro_area(table.clone());
+    let mut r = rig(&setup_with(table, Vec::new()), 1);
+    let me = super::aura_tests::id_of(&mut r, 0);
+    for row in 9..15 {
+        super::aura_tests::put_slot(
+            &mut r,
+            Who::Enemy(0),
+            super::aura_tests::slot_of(row, 0, me, 100, 1),
+        );
+    }
+    let drops = st(&mut r.e).status_drops;
+    let ev = pulse_lay(&mut r, &l, Who::Enemy(0));
+    assert_eq!(st(&mut r.e).status_drops, drops + 1);
+    assert!(ev.is_empty(), "no event");
+    assert_eq!(
+        st(&mut r.e).enemies[0].statuses.aura_cooldown,
+        [[0; 4]; 3],
+        "no cell set"
+    );
+}
+
 // ---- the area lay: a pulse lays the aura of its element under the class area ----
 
 /// The `StatusApplied` aura events after a Pyro smash `B` that leaves the stars and 80 ticks:
