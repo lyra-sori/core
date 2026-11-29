@@ -618,6 +618,10 @@ fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
                 | "weapon.ride"
                 | "ride"
                 | "aura_cooldown_pct"
+                | "reaction_force"
+                | "reaction_pct"
+                | "reaction_stagger_pct"
+                | "reaction_poise"
         );
         assert_eq!(
             a.shipped(),
