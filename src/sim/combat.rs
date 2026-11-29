@@ -238,6 +238,22 @@ pub(super) fn queue_repeats(world: &World, s: &mut State, i: usize) {
         if entry.min_charge_level.is_some_and(|m| u32::from(level) < m) {
             continue;
         }
+        // `element: next` stores the element after the smash's own (the smash moved the cycle on
+        // at its first active tick, so the row already stands there) and raises the damage by that
+        // element's bonus; no `element`, or no cycle, stores none and keeps the smash's damage.
+        let wanted = match entry.element {
+            Some(crate::expertise::RepeatElement::Next) => {
+                super::element::next_after_advance(world, s, me)
+            }
+            None => None,
+        };
+        let (element, damage) = match wanted {
+            Some(ty) => (
+                super::element::stored(ty),
+                super::attacks::phase_damage_as(world, &s.runs[i], Some(ty)),
+            ),
+            None => (0, damage),
+        };
         s.repeats.push(Repeat {
             owner: slot,
             due: s.tick.saturating_add(entry.after_ticks),
@@ -255,7 +271,7 @@ pub(super) fn queue_repeats(world: &World, s: &mut State, i: usize) {
             stack_given: 0,
             queued: s.tick,
             from_burst: 0,
-            element: 0,
+            element,
         });
     }
 }
@@ -579,10 +595,14 @@ fn repeat_hit(
     if State::is_ally(target) || s.hp(target) == 0 || !super::damageable(s, target) {
         return false;
     }
-    let damage_type = stage.attacks[usize::from(e.attack.0)]
-        .phases
-        .get(usize::from(e.phase))
-        .and_then(|p| p.damage_type);
+    // The element the entry carries replaces the phase's own type, a typeless phase's too; its
+    // bonus is already in the queued damage.
+    let damage_type = super::element::from_stored(e.element).or_else(|| {
+        stage.attacks[usize::from(e.attack.0)]
+            .phases
+            .get(usize::from(e.phase))
+            .and_then(|p| p.damage_type)
+    });
     let vulnerable = super::entity::vulnerable_of(stage, s, target);
     let match_up =
         super::profile(stage, s, target).map_or(MatchUp::None, |p| p.match_up(damage_type));

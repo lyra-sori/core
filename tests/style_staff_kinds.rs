@@ -1116,13 +1116,13 @@ fn the_repeat_element_at_version_one_is_refused_with_the_kind() {
 }
 
 #[test]
-fn the_repeat_element_is_dormant_and_located_at_its_entry() {
+fn the_repeat_element_has_shipped_and_is_no_longer_located() {
     let found: Vec<_> = DormantName::ALL
         .iter()
         .filter(|n| n.tag() == "smash_repeat.element")
         .collect();
     assert_eq!(found.len(), 1);
-    assert!(!found[0].shipped(), "flip this when its rule ships");
+    assert!(found[0].shipped());
     // An intended pin of the closed list: the reactions' seven names and the Starfall kinds'
     // two follow it.
     assert_eq!(DormantName::ALL.len(), 43);
@@ -1132,30 +1132,16 @@ fn the_repeat_element_is_dormant_and_located_at_its_entry() {
     );
     assert_eq!(DormantName::ALL.last().unwrap().tag(), "smash_linger");
     let kind: StyleKind = serde_json::from_value(repeat_spirit(next_entry())).unwrap();
-    assert_eq!(
-        DormantName::located(&kind)
-            .into_iter()
-            .map(|(n, at)| (n.tag(), n.message(), at))
-            .collect::<Vec<_>>(),
-        vec![(
-            "smash_repeat.element",
-            "the field element is not built yet",
-            format!(".{SPIRIT_TAIL}")
-        )]
+    assert!(
+        DormantName::located(&kind).is_empty(),
+        "a shipped name has no tail"
     );
-    // A spirit naming no element raises none; a second entry names its own place.
     let kind: StyleKind = serde_json::from_value(repeat_spirit(plain_entry())).unwrap();
     assert!(DormantName::located(&kind).is_empty());
     let two = json!({ "type": "spirit", "decay_ticks": 1200, "levels": [
         [{ "type": "smash_repeat", "repeats": [plain_entry(), next_entry()] }]] });
     let kind: StyleKind = serde_json::from_value(two).unwrap();
-    assert_eq!(
-        DormantName::located(&kind)
-            .into_iter()
-            .map(|(_, at)| at)
-            .collect::<Vec<_>>(),
-        vec![".levels[0][0].repeats[1].element".to_owned()]
-    );
+    assert!(DormantName::located(&kind).is_empty());
 }
 
 #[test]
@@ -1168,19 +1154,9 @@ fn a_pack_naming_the_repeat_element_meets_the_guard_with_a_cycle() {
     ]);
     let (w, _) = hammer_weapons(Some(values_cycle()));
     pack["weapons"] = w;
-    // With the cycle on the base tree the cross-check is satisfied (it names no issue), and the
-    // export fails on the repeat element's guard alone, at its entry: the cycle's rule has
-    // shipped, the repeat's has not.
-    assert_eq!(
-        export_issues(&pack),
-        vec![(
-            format!(
-                "$.weapons[{}].styles[0].kinds[1].levels[1][0].repeats[0].element",
-                hammer_at(&pack)
-            ),
-            "the field element is not built yet".to_owned()
-        )]
-    );
+    // With the cycle on the base tree the cross-check is satisfied and the repeat's own rule has
+    // shipped: the export names no issue.
+    assert_eq!(export_issues(&pack), Vec::<(String, String)>::new());
 }
 
 #[test]
