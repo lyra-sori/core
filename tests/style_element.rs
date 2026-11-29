@@ -1,4 +1,4 @@
-//! The element cycle's allocations (T1b): a run whose weapon names the cycle allocates and frees
+//! The element cycle's allocations: a run whose weapon names the cycle allocates and frees
 //! what the same run naming none does on every tick, and an idle tick allocates nothing. The
 //! cycle's rule runs (the hashes differ); no state is added to the run.
 

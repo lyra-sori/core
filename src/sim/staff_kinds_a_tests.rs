@@ -318,6 +318,8 @@ fn a_run_naming_neither_has_none() {
 struct Played {
     log: Vec<(u32, DomainEvent)>,
     hashes: Vec<u64>,
+    /// The state hash after every tick of the script.
+    ticks: Vec<u64>,
     hash: u64,
     rng: String,
     parts: Vec<Vec<DomainEvent>>,
@@ -335,14 +337,31 @@ enum Case {
     Out,
 }
 
-/// `combat.element_cycle` and the view's stay 0: the script presses no smash.
+thread_local! {
+    /// The state hash after every tick `tick_c` ran since `play_script` began.
+    static TICK_HASHES: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// `combat.element_cycle` and the view's stay 0: the script presses no smash. On a world naming a
+/// cycle the row moves, and the view must show the state's row.
 fn empty(r: &mut Rig) {
+    let cycle = match r.e.run_mut() {
+        Run::V2 { world, .. } => world.element_cycle().is_some(),
+        _ => false,
+    };
     for i in 0..2 {
-        let p = &st(&mut r.e).players[slot(i)];
-        assert_eq!(p.combat.element_cycle, 0, "element_cycle");
+        let row = st(&mut r.e).players[slot(i)].combat.element_cycle;
+        if cycle {
+            let view = r.e.snapshot().players[usize::from(i)].element_cycle;
+            assert_eq!(view, row, "the view's element_cycle follows the state's");
+        } else {
+            assert_eq!(row, 0, "element_cycle");
+        }
     }
-    for p in &r.e.snapshot().players {
-        assert_eq!(p.element_cycle, 0, "the view's element_cycle");
+    if !cycle {
+        for p in &r.e.snapshot().players {
+            assert_eq!(p.element_cycle, 0, "the view's element_cycle");
+        }
     }
 }
 
@@ -350,6 +369,8 @@ fn empty(r: &mut Rig) {
 fn tick_c(r: &mut Rig, who: &[u8], input: Input) {
     r.tick_who(who, input);
     empty(r);
+    let h = r.e.state_hash();
+    TICK_HASHES.with(|t| t.borrow_mut().push(h));
 }
 
 fn idle_c(r: &mut Rig, ticks: u32) {
@@ -400,6 +421,7 @@ fn play_script(
     case: Case,
     script: [(&str, u32); 3],
 ) -> Played {
+    TICK_HASHES.with(|t| t.borrow_mut().clear());
     let mut r = rig_with(content, 1, 2);
     places(&mut r, 3);
     for i in 0..st(&mut r.e).players.len() {
@@ -478,6 +500,7 @@ fn play_script(
         grants,
         hash: r.e.state_hash(),
         hashes,
+        ticks: TICK_HASHES.with(|t| std::mem::take(&mut *t.borrow_mut())),
         parts,
         rng: format!("{:?}", st(&mut r.e).rng),
         log: r.log,
@@ -636,17 +659,17 @@ fn repeat_setups() -> (Setup, Setup) {
     (named, bare)
 }
 
-/// A spirit repeat naming `element` plays as the same repeat naming none, on a weapon with and
-/// naming none, on a weapon with no cycle: the same events (the repeat fires), hashes, streams; the
-/// cycle row stays 0. The script presses a smash, which a cycle would move on (`element_tests`).
+/// A spirit repeat naming `element` plays as the same repeat naming none, on a weapon naming the cycle: the same events (the
+/// repeat fires), hashes, streams;
+/// the repeat's element is inert there. The script presses a smash, which moves the cycle on.
 #[test]
 fn a_repeat_naming_the_element_plays_as_one_naming_none() {
     let (named, bare) = repeat_setups();
-    let named = named.content();
-    let bare = bare.content();
+    let named = content_with_cycle(&named, &CYCLE);
+    let bare = content_with_cycle(&bare, &CYCLE);
     let no_repeat = json!({ "type": "spirit", "decay_ticks": 1200, "levels": [
         [], [{ "type": "damage_pct", "pct": 1 }], []] });
-    let no_repeat = Setup::new(vec![gauge(), no_repeat]).unchecked().content();
+    let no_repeat = content_with_cycle(&Setup::new(vec![gauge(), no_repeat]).unchecked(), &CYCLE);
     for case in [Case::Plain, Case::Downed, Case::Revived, Case::Out] {
         let none = play_script(&no_repeat, case, SMASHING);
         let base = play_script(&bare, case, SMASHING);
@@ -664,6 +687,8 @@ fn a_repeat_naming_the_element_plays_as_one_naming_none() {
         assert_eq!(dormant.log, base.log, "{case:?}");
         assert_eq!(dormant.parts, base.parts, "{case:?}");
         assert_eq!(dormant.hashes, base.hashes, "{case:?}");
+        assert!(dormant.ticks.len() > 200, "{case:?}: every tick is hashed");
+        assert_eq!(dormant.ticks, base.ticks, "{case:?}: the hash every tick");
         assert_eq!(dormant.hash, base.hash, "{case:?}");
         assert_eq!(dormant.rng, base.rng, "{case:?}");
         assert_eq!(dormant.trouble, base.trouble, "{case:?}");
