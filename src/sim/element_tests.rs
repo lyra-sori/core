@@ -709,3 +709,214 @@ fn an_opened_area_takes_the_smashs_element_and_keeps_it() {
     let types: Vec<_> = st(&mut r.e).lingers.iter().map(|l| l.damage_type).collect();
     assert_eq!(types, vec![Some(T::Pyro), Some(T::Hydro)]);
 }
+
+// ---- Plan gaps: cancels, the dash branch, other runs, the aura and orbs ----
+
+/// A smash of a 6-tick wind-up, 4 active ticks and a recovery.
+fn long_wind_up() -> Value {
+    json!({ "inline": [
+        { "kind": "wind_up", "ticks": 6 }, active(4), { "kind": "recovery", "ticks": 4 }] })
+}
+
+fn evade() -> Input {
+    Input {
+        evade: true,
+        ..Input::default()
+    }
+}
+
+/// An evade in the smash's wind-up cancels it before the cycle moves; one after its first active
+/// tick finds the row already moved. Mutation: `advance_run` without its `Active` test moves the
+/// row at the wind-up (the first case reads 1).
+#[test]
+fn a_smash_cancelled_in_its_wind_up_leaves_row_0_and_after_its_first_active_tick_row_1() {
+    let setup = Setup::new(Vec::new())
+        .element_cycle(four())
+        .attack("B", long_wind_up())
+        .unchecked();
+    let mut r = rig(&setup, 1);
+    r.tick(Input::default());
+    r.tick(press(true));
+    r.tick(Input::default());
+    assert_eq!(row_of(&mut r, 0), 0, "in the wind-up");
+    r.tick(evade());
+    r.idle(60);
+    assert_eq!(row_of(&mut r, 0), 0, "cancelled in the wind-up");
+    assert!(hit_types(&r).is_empty(), "the smash never hit");
+
+    let mut r = rig(&setup, 1);
+    r.tick(Input::default());
+    r.tick(press(true));
+    let mut waited = 0;
+    while row_of(&mut r, 0) == 0 {
+        r.tick(Input::default());
+        waited += 1;
+        assert!(waited < 30, "the smash never goes active");
+    }
+    r.tick(evade());
+    r.idle(60);
+    assert_eq!(
+        row_of(&mut r, 0),
+        1,
+        "cancelled after its first active tick"
+    );
+}
+
+/// A smash taken in the dash branch moves the row and takes the element; a style's `steps`
+/// selector never selects a dash step, so it keeps the base smash's reading. Mutation: `selected`
+/// passing `false` for the dash flag gives the dash smash the fixed Geo.
+#[test]
+fn a_dash_smash_advances_the_row_and_element_of_never_selects_a_dash_step() {
+    let dash_smash = |r: &mut Rig| {
+        r.reset_combo();
+        {
+            let p = &mut st(&mut r.e).players[ME];
+            p.combo.dash_strike_left = 1_000;
+        }
+        let before = hit_types(r).len();
+        r.tick(Input::default());
+        r.tick(press(true));
+        assert!(
+            st(&mut r.e).players[ME].combo.dash,
+            "the smash is a dash step"
+        );
+        r.idle(80);
+        hit_types(r).split_off(before)
+    };
+    let mut r = cycle_rig(1);
+    assert_eq!(dash_smash(&mut r), vec![Some(T::Pyro)]);
+    assert_eq!(row_of(&mut r, 0), 1);
+    assert_eq!(dash_smash(&mut r), vec![Some(T::Hydro)]);
+    assert_eq!(row_of(&mut r, 0), 2);
+
+    let mut r = styled_rig(
+        four(),
+        vec![of(json!({ "fixed": "geo" }), json!("smashes"))],
+    );
+    assert_eq!(
+        smash(&mut r),
+        vec![Some(T::Geo)],
+        "a combo smash is selected"
+    );
+    assert_eq!(row_of(&mut r, 0), 1, "the base smash still moves the row");
+    assert_eq!(
+        dash_smash(&mut r),
+        vec![Some(T::Hydro)],
+        "a dash smash is not"
+    );
+    assert_eq!(row_of(&mut r, 0), 2);
+}
+
+/// A run that is not the player's combo step (another slot: a companion's or an on-hit rune's;
+/// an enemy's owner) neither advances the row nor takes the element. The control run, the same
+/// run untouched, does both. Mutations: dropping `is_combo`'s test in `read` gives the slot case
+/// the element and the row. (`of_id`'s `?` after it is not reachable on its own: `is_combo` already
+/// needs the owner to be a present player or slot 0, which cannot leave.)
+#[test]
+fn a_companion_a_rune_and_an_enemy_run_neither_advance_the_row_nor_change_type() {
+    use crate::sim::attacks::phase;
+    let mut r = cycle_rig(1);
+    r.reset_combo();
+    r.tick(Input::default());
+    r.tick(press(true));
+    let mut waited = 0;
+    while row_of(&mut r, 0) == 0 {
+        r.tick(Input::default());
+        waited += 1;
+        assert!(waited < 30, "the smash never goes active");
+    }
+    let foe = r.foes[0];
+    let slot_other = crate::sim::player::COMBO_SLOT.wrapping_add(1);
+    super::aura_tests::with(&mut r, |w, s| {
+        let i = s
+            .runs
+            .iter()
+            .position(|x| crate::sim::attacks::is_combo(s, x))
+            .expect("the smash's run");
+        assert_eq!(
+            phase(w, &s.runs[i], s.runs[i].phase as usize).kind,
+            crate::attack::PhaseKind::Active
+        );
+        let own = s.runs[i].clone();
+        // The control: the run reads the cycle's previous place and moves the row on again.
+        assert_eq!(crate::sim::element::run_element(w, s, &own), Some(T::Pyro));
+        s.players[ME].combat.element_cycle = 0;
+        crate::sim::element::advance(w, s, i);
+        assert_eq!(
+            s.players[ME].combat.element_cycle, 1,
+            "the control advances"
+        );
+        for (what, edit) in [
+            ("a companion's or rune's slot", 0u8),
+            ("an enemy's run", 1u8),
+        ] {
+            s.players[ME].combat.element_cycle = 0;
+            let mut run = own.clone();
+            if edit == 0 {
+                run.slot = slot_other;
+            } else {
+                run.owner = foe;
+            }
+            assert_eq!(crate::sim::element::run_element(w, s, &run), None, "{what}");
+            s.runs[i] = run;
+            crate::sim::element::advance(w, s, i);
+            assert_eq!(
+                s.players[ME].combat.element_cycle, 0,
+                "{what} moves nothing"
+            );
+            s.runs[i] = own.clone();
+        }
+    });
+}
+
+/// The aura's variant is the element's index: 3 (pyro) after the first smash, 4 (hydro) after the
+/// second. Mutation: `type_of` ignoring the run's element leaves the phase's own (none, no aura).
+#[test]
+fn the_aura_variant_is_3_after_the_first_smash_and_4_after_the_second() {
+    let setup = Setup::new(Vec::new())
+        .element_cycle(four())
+        .status_rows(super::aura_tests::table_of(
+            super::aura_tests::pub_row_aura(),
+            0,
+        ))
+        .unchecked();
+    let mut r = rig(&setup, 1);
+    let variant = |r: &mut Rig| -> Vec<u8> {
+        super::aura_tests::aura_of(r, crate::sim::entity::Who::Enemy(0))
+            .iter()
+            .map(|c| c.variant)
+            .collect()
+    };
+    smash(&mut r);
+    assert_eq!(variant(&mut r), vec![3]);
+    r.idle(120);
+    smash(&mut r);
+    assert_eq!(variant(&mut r), vec![4]);
+}
+
+/// A smash's wind-up that opens a zone reads the element the smash is about to take (the row has
+/// not moved yet): the first zone is pyro, and it keeps pyro when a second smash moves the row on
+/// and opens a hydro one. (A player's attack cannot fire an orb: the validator refuses it, so the
+/// zone is the spawned thing a wind-up can carry; the area's own pin is `an_opened_area_...`.)
+/// Mutation: dropping the `!moved` arm of `run_element` gives the first zone the place before the
+/// row (cryo).
+#[test]
+fn a_zone_opened_in_a_wind_up_takes_the_coming_element_and_keeps_it() {
+    let zone = json!({ "type": "zone", "shape": { "type": "circle", "radius": 4096 },
+        "wind_up_ticks": 0, "active_ticks": 600 });
+    let shot = json!({ "inline": [
+        { "kind": "wind_up", "ticks": 3, "damage": 10, "spawn": [zone] },
+        active(2), { "kind": "recovery", "ticks": 2 }] });
+    let setup = Setup::new(Vec::new())
+        .element_cycle(four())
+        .attack("B", shot)
+        .unchecked();
+    let mut r = rig(&setup, 1);
+    let kinds = |r: &mut Rig| -> Vec<Option<T>> {
+        st(&mut r.e).zones.iter().map(|z| z.damage_type).collect()
+    };
+    smash(&mut r);
+    assert_eq!(kinds(&mut r), vec![Some(T::Pyro)]);
+    smash(&mut r);
+    assert_eq!(kinds(&mut r), vec![Some(T::Pyro), Some(T::Hydro)]);
+}
