@@ -2112,7 +2112,6 @@ pub(crate) struct CrescendoGrant {
 impl CrescendoGrant {
     /// The totals for `presses` A presses: the presses held to `MAX_COUNTED_PRESSES`, each number
     /// times them and held to its own cap. The one place the press bound is written down.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub(crate) fn held_at(&self, presses: u32) -> CrescendoGrant {
         use crate::expertise::{MAX_COUNTED_PRESSES, MAX_HIT_STOP_TICKS};
         let n = presses.min(MAX_COUNTED_PRESSES);
