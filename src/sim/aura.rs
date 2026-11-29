@@ -58,25 +58,9 @@ fn class_of(s: &State, me: PlayerIdx, b: &Shot) -> Option<AuraClass> {
     }
 }
 
-/// A friendly hit `b` of player `me` that dealt `dealt` on `target`: lays, refreshes or replaces
-/// the aura of the foe it hit, unless a check fails (a plain hit, fail closed) or the owner's
-/// cooldown for the hit's class is running. Returns what it did to the slot.
-pub(super) fn hit(
-    stage: &World,
-    s: &mut State,
-    me: PlayerIdx,
-    b: &Shot,
-    target: Who,
-    dealt: u32,
-    events: &mut Vec<DomainEvent>,
-) -> Option<Laid> {
-    let rt = *stage.status_table.aura()?;
-    if !b.friendly || b.dot || b.chain {
-        return None;
-    }
-    // A companion's shot lays none: the owner is a present player.
-    let owner = s.players.of_id(b.owner)?;
-    let (holder, kind, standing) = match target {
+/// Where an aura of a hit on `target` is held, the kind of foe it is and whether it stands.
+fn holder_of(s: &State, target: Who) -> Option<(Who, u8, bool)> {
+    Some(match target {
         Who::Enemy(i) => (
             target,
             if s.enemies[i].elite.is_some() {
@@ -93,12 +77,52 @@ pub(super) fn hit(
             s.boss.as_ref().is_some_and(|boss| boss.hp > 0),
         ),
         Who::Player(_) | Who::Companion(_) => return None,
-    };
+    })
+}
+
+/// A friendly hit `b` of player `me` that dealt `dealt` on `target`: lays, refreshes or replaces
+/// the aura of the foe it hit, unless a check fails (a plain hit, fail closed) or the owner's
+/// cooldown for the hit's class is running. Returns what it did to the slot.
+pub(super) fn hit(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    b: &Shot,
+    target: Who,
+    dealt: u32,
+    events: &mut Vec<DomainEvent>,
+) -> Option<Laid> {
+    if !b.friendly || b.dot || b.chain {
+        return None;
+    }
+    let class = class_of(s, me, b)?;
+    lay(stage, s, me, b, class, target, dealt, events)
+}
+
+/// The lay of a hit `b` of class `class`, after `hit` found the class: the same checks, the
+/// cooldown of the class, and the reaction or the aura itself.
+#[allow(clippy::too_many_arguments)]
+fn lay(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    b: &Shot,
+    class: AuraClass,
+    target: Who,
+    dealt: u32,
+    events: &mut Vec<DomainEvent>,
+) -> Option<Laid> {
+    let rt = *stage.status_table.aura()?;
+    if !b.friendly || b.dot || b.chain {
+        return None;
+    }
+    // A companion's shot lays none: the owner is a present player.
+    let owner = s.players.of_id(b.owner)?;
+    let (holder, kind, standing) = holder_of(s, target)?;
     if !standing || !super::kills::damageable(s, target) || rt.targets & kind == 0 {
         return None;
     }
     let element = b.damage_type.filter(|e| rt.lays(*e))?;
-    let class = class_of(s, me, b)?;
     let base = match class {
         AuraClass::Normals => rt.normals,
         AuraClass::Smashes => rt.smashes,
