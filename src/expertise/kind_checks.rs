@@ -2428,7 +2428,10 @@ impl DormantName {
     /// `WeaponElementCycle` and `ElementOf` (the base tree's cycle, moved on
     /// at each combo smash, and the style kind that gives the steps it selects an element),
     /// `AuraCooldownPct` (the enemy aura's per-class application
-    /// cooldown, scaled where a hit sets its cell), `false` for the others today.
+    /// cooldown, scaled where a hit sets its cell), `ReactionForce`, `ReactionPct`,
+    /// `ReactionStaggerPct` and `ReactionPoise` (the reaction engine: the hit forced through the
+    /// cooldown, the burst's percent, the stun's stagger fill and the flinch of the enemies reached),
+    /// `false` for the others today.
     pub fn shipped(self) -> bool {
         match self {
             DormantName::StatusApply => true,
@@ -2467,11 +2470,11 @@ impl DormantName {
             DormantName::SmashRepeatElement => false,
             DormantName::GaugePerReaction => false,
             DormantName::SpiritGaugeFillPct => false,
-            DormantName::ReactionForce => false,
-            DormantName::ReactionPct => false,
+            DormantName::ReactionForce => true,
+            DormantName::ReactionPct => true,
             DormantName::AuraCooldownPct => true,
-            DormantName::ReactionStaggerPct => false,
-            DormantName::ReactionPoise => false,
+            DormantName::ReactionStaggerPct => true,
+            DormantName::ReactionPoise => true,
             DormantName::Crescendo => false,
             DormantName::SmashLinger => false,
         }

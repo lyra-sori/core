@@ -8,6 +8,7 @@ use super::aura_tests::{
 };
 use super::*;
 use crate::attack::DamageType;
+use crate::rune::Rune;
 use crate::sim::entity::Who;
 use serde_json::{Value, json};
 
@@ -1191,5 +1192,882 @@ fn a_status_listed_after_a_burst_that_kills_the_holder_lands_nothing() {
         assert_eq!(damages(&ev), vec![1000, 1500], "{element:?}");
         assert!(applied_all(&ev).is_empty(), "{element:?}: {ev:?}");
         assert!(st(&mut r.e).enemies[0].statuses.builtin.is_empty());
+    }
+}
+
+// ---- H. `reaction_pct` and `reaction_poise` ----
+
+fn kind_setup(kinds: Vec<Value>) -> Setup {
+    Setup::new(kinds)
+        .status_rows(rows())
+        .reactions(reactions())
+        .unchecked()
+}
+
+/// `near` foes beside enemy 0, as `spread`, for a player whose style names `kinds`.
+fn spread_k(kinds: Vec<Value>, near: &[i32]) -> Rig {
+    let mut r = rig(&kind_setup(kinds), 1 + u32::try_from(near.len()).unwrap());
+    neutral(&mut r);
+    let mut at = vec![REACH];
+    at.extend(near.iter().map(|d| REACH + d));
+    r.at = at;
+    r.place();
+    r
+}
+
+fn pct(p: u32) -> Value {
+    json!({ "type": "reaction_pct", "pct": p })
+}
+
+fn poise(damage: u32) -> Value {
+    json!({ "type": "reaction_poise", "damage": damage })
+}
+
+/// The damages of a hit of `element` on a `held` aura of enemy 0, for a style naming `kinds`.
+fn reacted(kinds: Vec<Value>, near: &[i32], (h, x): (DamageType, DamageType)) -> Vec<u32> {
+    let mut r = spread_k(kinds, near);
+    held(&mut r, Who::Enemy(0), h);
+    damages(&normal(&mut r, Who::Enemy(0), x))
+}
+
+#[test]
+fn reaction_pct_scales_a_burst_and_nothing_else() {
+    assert_eq!(reacted(vec![], &[], (PYRO, HYDRO)), vec![1000, 1500]);
+    assert_eq!(reacted(vec![pct(30)], &[], (PYRO, HYDRO)), vec![1000, 1950]);
+    // Every burst target: 800 x 1.3 = 1,040 on the target and the neighbour; the slow stays 40.
+    assert_eq!(
+        reacted(vec![pct(30)], &[30], (HYDRO, ELECTRO)),
+        vec![1000, 1040, 1040]
+    );
+    let mut r = spread_k(vec![pct(30)], &[]);
+    held(&mut r, Who::Enemy(0), HYDRO);
+    normal(&mut r, Who::Enemy(0), ELECTRO);
+    let slow = with(&mut r, |_, s| {
+        crate::sim::entity::status_pct(
+            &s.enemies[0].statuses.builtin,
+            crate::sim::state::StatusKind::Slow,
+        )
+    });
+    assert_eq!(slow, 40, "a status's number is not a burst");
+    // The aura's own lay damage is the hit's: the first hit of the script is unchanged.
+    let mut r = spread_k(vec![pct(30)], &[]);
+    assert_eq!(damages(&normal(&mut r, Who::Enemy(0), PYRO)), vec![1000]);
+}
+
+#[test]
+fn reaction_pct_truncates_clamps_and_keeps_the_at_least_one_rule() {
+    // 1 x 150% = 1; with 30 more: 1 x 150 / 100 = 1, x 130 / 100 = 1 (at least 1).
+    let mut r = spread_k(vec![pct(30)], &[]);
+    held(&mut r, Who::Enemy(0), PYRO);
+    let ev = hit(&mut r, 0, Who::Enemy(0), HYDRO, Src::Normal, 1);
+    assert_eq!(damages(&ev), vec![1, 1]);
+    let mut r = spread_k(vec![], &[]);
+    held(&mut r, Who::Enemy(0), PYRO);
+    let ev = hit(&mut r, 0, Who::Enemy(0), HYDRO, Src::Normal, 1);
+    assert_eq!(damages(&ev), vec![1, 1]);
+    // 1,000 x 150% = 1,500; 1,500 x (100 + 1,000) / 100 = 16,500 (the validator's top; the fold's clamp is `grants`').
+    assert_eq!(
+        reacted(vec![pct(1000)], &[], (PYRO, HYDRO)),
+        vec![1000, 16_500]
+    );
+    // Truncated: 1,500 x 101 / 100 = 1,515.
+    assert_eq!(reacted(vec![pct(1)], &[], (PYRO, HYDRO)), vec![1000, 1515]);
+}
+
+fn flinched(ev: &[DomainEvent]) -> Vec<EntityId> {
+    ev.iter()
+        .filter_map(|e| match e {
+            DomainEvent::StatusApplied { target, status, .. }
+                if status.as_str() == crate::sim::snapshot::FLINCH_ID.as_str() =>
+            {
+                Some(*target)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn set_poise(r: &mut Rig, p: u32) {
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let defs: Vec<_> = state.enemies.iter().map(|x| x.def).collect();
+    let w = std::sync::Arc::make_mut(world);
+    w.tuning.flinch_ticks = 20;
+    for d in defs {
+        w.defs.agent_mut(d).poise = Some(p);
+    }
+}
+
+#[test]
+fn reaction_poise_flinches_the_target_and_each_regular_enemy_reached_once() {
+    let mut r = spread_k(vec![poise(100)], &[30, 45, 100]);
+    set_poise(&mut r, 100);
+    held(&mut r, Who::Enemy(0), PYRO);
+    let ids = ids_of(&mut r);
+    let ev = normal(&mut r, Who::Enemy(0), ELECTRO);
+    assert_eq!(
+        flinched(&ev),
+        vec![ids[0], ids[1], ids[2]],
+        "not the 100 px one"
+    );
+    // Without the kind nothing flinches.
+    let mut r = spread_k(vec![], &[30, 45, 100]);
+    set_poise(&mut r, 100);
+    held(&mut r, Who::Enemy(0), PYRO);
+    assert!(flinched(&normal(&mut r, Who::Enemy(0), ELECTRO)).is_empty());
+}
+
+#[test]
+fn reaction_poise_needs_the_enemys_poise_at_or_below_its_damage() {
+    for (damage, own, n) in [(100, 100, 2), (100, 101, 0), (99, 100, 0), (101, 100, 2)] {
+        let mut r = spread_k(vec![poise(damage)], &[30]);
+        set_poise(&mut r, own);
+        held(&mut r, Who::Enemy(0), PYRO);
+        let ev = normal(&mut r, Who::Enemy(0), ELECTRO);
+        assert_eq!(flinched(&ev).len(), n, "damage {damage} on poise {own}");
+    }
+}
+
+#[test]
+fn reaction_poise_spares_an_elite_and_a_target_the_reactions_own_stun_holds() {
+    // An elite neighbour is not a regular enemy: it is not reached.
+    let mut r = spread_k(vec![poise(100)], &[30]);
+    set_poise(&mut r, 100);
+    make_elite(&mut r, 1);
+    held(&mut r, Who::Enemy(0), PYRO);
+    let ids = ids_of(&mut r);
+    assert_eq!(
+        flinched(&normal(&mut r, Who::Enemy(0), ELECTRO)),
+        vec![ids[0]]
+    );
+    // `freeze` stuns the target: only the neighbour flinches.
+    let mut r = spread_k(vec![poise(100)], &[30]);
+    set_poise(&mut r, 100);
+    held(&mut r, Who::Enemy(0), HYDRO);
+    let ids = ids_of(&mut r);
+    assert_eq!(flinched(&normal(&mut r, Who::Enemy(0), CRYO)), vec![ids[1]]);
+}
+
+#[test]
+fn reaction_poise_flinches_none_a_burst_killed() {
+    let mut r = spread_k(vec![poise(100)], &[30]);
+    set_poise(&mut r, 100);
+    held(&mut r, Who::Enemy(0), PYRO);
+    st(&mut r.e).enemies[1].hp = 1000;
+    let ids = ids_of(&mut r);
+    assert_eq!(
+        flinched(&normal(&mut r, Who::Enemy(0), ELECTRO)),
+        vec![ids[0]]
+    );
+}
+
+#[test]
+fn reaction_poise_flinches_the_target_alone_for_a_row_with_no_burst_or_a_radius_0_one() {
+    // `quicken` (dendro held, electro hit) has statuses and no burst.
+    let mut r = spread_k(vec![poise(100)], &[0, 30]);
+    set_poise(&mut r, 100);
+    held(&mut r, Who::Enemy(0), DENDRO);
+    let ids = ids_of(&mut r);
+    assert_eq!(
+        flinched(&normal(&mut r, Who::Enemy(0), ELECTRO)),
+        vec![ids[0]],
+        "no burst: the target alone"
+    );
+    // `vaporize` has a burst of radius 0: the neighbour at 30 px is not reached.
+    let mut r = spread_k(vec![poise(100)], &[30]);
+    set_poise(&mut r, 100);
+    held(&mut r, Who::Enemy(0), PYRO);
+    let ids = ids_of(&mut r);
+    assert_eq!(
+        flinched(&normal(&mut r, Who::Enemy(0), HYDRO)),
+        vec![ids[0]],
+        "radius 0: the target alone"
+    );
+}
+
+// ---- I. `reaction_stagger_pct` ----
+
+fn stagger_pct(p: u32) -> Value {
+    json!({ "type": "reaction_stagger_pct", "pct": p })
+}
+
+/// The gauge an elite holds after a `freeze` (stagger value 100, the elite's stun share 50%) by a
+/// style naming `kinds`.
+fn elite_fill(kinds: Vec<Value>) -> u32 {
+    elite_fill_at(kinds, 50)
+}
+
+fn elite_fill_at(kinds: Vec<Value>, elite_pct: u32) -> u32 {
+    let mut r = elite_rig(&kind_setup(kinds), 1, 1000);
+    neutral(&mut r);
+    with(&mut r, |_, s| s.stun.elite_pct = elite_pct);
+    stagger_stun(&mut r, 100);
+    held(&mut r, Who::Enemy(0), HYDRO);
+    normal(&mut r, Who::Enemy(0), CRYO);
+    elite_gauge(&mut r, 0).0
+}
+
+fn boss_fill(kinds: Vec<Value>, target: Who) -> u32 {
+    let mut b = boss_rig(&kind_setup(kinds), 16, 1, 0, 0);
+    neutral(&mut b);
+    stagger_stun(&mut b, 20);
+    held(&mut b, target, HYDRO);
+    let g0 = boss_gauge(&mut b);
+    normal(&mut b, target, CRYO);
+    boss_gauge(&mut b) - g0
+}
+
+#[test]
+fn reaction_stagger_pct_scales_the_fill_of_the_reactions_stun_on_an_elite() {
+    assert_eq!(elite_fill(vec![]), 50);
+    assert_eq!(elite_fill(vec![stagger_pct(300)]), 150, "50 and 100 more");
+    assert_eq!(elite_fill(vec![stagger_pct(150)]), 75);
+    assert_eq!(
+        elite_fill(vec![stagger_pct(101)]),
+        50,
+        "0.5 more truncates away"
+    );
+    assert_eq!(elite_fill(vec![stagger_pct(100)]), 50);
+    assert_eq!(elite_fill(vec![stagger_pct(50)]), 50, "no reduction");
+}
+
+#[test]
+fn reaction_stagger_pct_reads_the_share_the_elite_resisted_not_the_share_it_took() {
+    // elite_pct 30: the stun fills 100 x 70% = 70; 300% adds 70 x 200 / 100 = 140.
+    assert_eq!(elite_fill_at(vec![], 30), 70);
+    assert_eq!(elite_fill_at(vec![stagger_pct(300)], 30), 210);
+    assert_eq!(elite_fill_at(vec![stagger_pct(100)], 30), 70);
+}
+
+#[test]
+fn reaction_stagger_pct_scales_the_whole_stagger_value_on_the_boss_and_a_part() {
+    for target in [Who::Boss, Who::BossPart(0)] {
+        assert_eq!(boss_fill(vec![], target), 20, "{target:?}");
+        assert_eq!(boss_fill(vec![stagger_pct(300)], target), 60, "{target:?}");
+        assert_eq!(boss_fill(vec![stagger_pct(100)], target), 20, "{target:?}");
+        assert_eq!(boss_fill(vec![stagger_pct(50)], target), 20, "{target:?}");
+    }
+}
+
+#[test]
+fn reaction_stagger_pct_fills_nothing_for_a_regular_enemy_or_a_reaction_with_no_stun() {
+    let mut r = rig(&kind_setup(vec![stagger_pct(300)]), 1);
+    neutral(&mut r);
+    stagger_stun(&mut r, 100);
+    held(&mut r, Who::Enemy(0), HYDRO);
+    normal(&mut r, Who::Enemy(0), CRYO);
+    assert!(st(&mut r.e).enemies[0].elite.is_none());
+    // An elite and a reaction with no stun: `vaporize`.
+    let mut r = elite_rig(&kind_setup(vec![stagger_pct(300)]), 1, 1000);
+    neutral(&mut r);
+    stagger_stun(&mut r, 100);
+    held(&mut r, Who::Enemy(0), PYRO);
+    normal(&mut r, Who::Enemy(0), HYDRO);
+    assert_eq!(elite_gauge(&mut r, 0).0, 0);
+}
+
+#[test]
+fn a_gauge_the_reaction_fills_past_its_maximum_staggers_once() {
+    let mut r = elite_rig(&kind_setup(vec![stagger_pct(300)]), 1, 100);
+    neutral(&mut r);
+    with(&mut r, |_, s| s.stun.elite_pct = 0);
+    stagger_stun(&mut r, 100);
+    held(&mut r, Who::Enemy(0), HYDRO);
+    let ev = normal(&mut r, Who::Enemy(0), CRYO);
+    let staggers = applied_all(&ev)
+        .into_iter()
+        .filter(|a| a.0 == crate::sim::snapshot::STAGGERED_ID.as_str())
+        .count();
+    assert_eq!(staggers, 1, "{ev:?}");
+}
+
+// ---- J. `reaction_force` ----
+
+fn force(fields: Value) -> Value {
+    let mut k = json!({ "type": "reaction_force" });
+    for (name, v) in fields.as_object().expect("fields") {
+        k[name] = v.clone();
+    }
+    k
+}
+
+/// A combo hit of player 0 at `path` and `depth` (the presses before it counted), of `element`,
+/// through `aura::hit` alone: its answer. The class cell the hit reads is the normals' for a main
+/// press and the smashes' for a smash.
+fn fhit(r: &mut Rig, (path, depth): (u32, u8), who: Who, element: DamageType) -> Option<Laid> {
+    with(r, |w, s| {
+        let mut b = super::aura_tests::shot_of(s, 0, None, who, Some(element), Src::Normal, 1000);
+        b.combo = true;
+        let c = &mut s.players[slot(0)].combo;
+        c.path = path;
+        c.depth = depth;
+        let mut ev = Vec::new();
+        crate::sim::aura::hit(w, s, slot(0), &b, who, 1000, &mut ev)
+    })
+}
+
+/// Pyro laid by a combo hit at `at`, so the cell is running, then a Hydro hit at `then`.
+fn forced_pair(kinds: Vec<Value>, at: (u32, u8), then: (u32, u8)) -> (Option<Laid>, Vec<u8>, u8) {
+    let mut r = spread_k(kinds, &[]);
+    assert_eq!(fhit(&mut r, at, Who::Enemy(0), PYRO), Some(Laid::Pushed));
+    let laid = fhit(&mut r, then, Who::Enemy(0), HYDRO);
+    let held = aura_of(&mut r, Who::Enemy(0))
+        .iter()
+        .map(|c| c.variant)
+        .collect();
+    let cell = cells_of(&mut r, Who::Enemy(0))[0][0];
+    (laid, held, cell)
+}
+
+const MAIN: (u32, u8) = (0, 1);
+
+#[test]
+fn a_hit_inside_its_cooldown_does_nothing_without_the_kind_and_reacts_with_it() {
+    let (laid, held, cell) = forced_pair(vec![], MAIN, MAIN);
+    assert_eq!((laid, held, cell), (None, vec![3], 60));
+    let kinds = vec![force(json!({ "steps": "normals" }))];
+    let mut r = spread_k(kinds, &[]);
+    fhit(&mut r, MAIN, Who::Enemy(0), PYRO);
+    idle(&mut r, 10);
+    assert_eq!(cells_of(&mut r, Who::Enemy(0))[0][0], 50);
+    let ev = normal_force(&mut r);
+    assert_eq!(damages(&ev), vec![1000, 1500], "the hit, then the burst");
+    assert_eq!(reactions_fired(&ev).len(), 1);
+    assert!(aura_of(&mut r, Who::Enemy(0)).is_empty());
+    assert_eq!(
+        cells_of(&mut r, Who::Enemy(0))[0][0],
+        60,
+        "a forced one restarts it"
+    );
+    assert_eq!(count(&mut r), 1);
+}
+
+/// A real Hydro normal on enemy 0 through `damage()` (path 0, depth 1).
+fn normal_force(r: &mut Rig) -> Vec<DomainEvent> {
+    normal(r, Who::Enemy(0), HYDRO)
+}
+
+#[test]
+fn the_steps_select_only_their_path() {
+    let main_smash = vec![force(json!({ "steps": ["main", "smash"] }))];
+    // A then B: path bits 0b10, depth 2.
+    let on = (0b10, 2);
+    assert_eq!(
+        forced_pair(main_smash.clone(), on, on).0,
+        Some(Laid::Reacted)
+    );
+    for other in [
+        (0b00, 2),
+        (0b01, 2),
+        (0b11, 2),
+        (0b10, 3),
+        (0b0, 1),
+        (0b1, 1),
+    ] {
+        let (laid, held, _) = forced_pair(main_smash.clone(), other, other);
+        assert_eq!((laid, held), (None, vec![3]), "{other:?}");
+    }
+    let normals = vec![force(json!({ "steps": "normals" }))];
+    assert_eq!(
+        forced_pair(normals.clone(), MAIN, MAIN).0,
+        Some(Laid::Reacted)
+    );
+    assert_eq!(
+        forced_pair(normals.clone(), (0, 2), (0, 2)).0,
+        Some(Laid::Reacted)
+    );
+    assert_eq!(
+        forced_pair(normals, (1, 1), (1, 1)).0,
+        None,
+        "a smash is not a normal"
+    );
+}
+
+#[test]
+fn a_dash_step_is_not_a_normal_or_a_smash_step() {
+    let kinds = vec![force(json!({ "steps": "normals" }))];
+    let mut r = spread_k(kinds, &[]);
+    let (w, s) = match r.e.run_mut() {
+        Run::V2 { world, state } => (world.clone(), state),
+        Run::V1 { .. } => panic!("the live rules"),
+    };
+    let me = slot(0);
+    let b = super::aura_tests::shot_of(s, 0, None, Who::Enemy(0), Some(HYDRO), Src::Normal, 1);
+    s.players[me].combo.path = 0;
+    s.players[me].combo.depth = 1;
+    s.players[me].combo.dash = false;
+    assert!(crate::sim::reactions::forced(&w, s, me, &b), "no dash");
+    s.players[me].combo.dash = true;
+    assert!(!crate::sim::reactions::forced(&w, s, me, &b), "a dash");
+}
+
+#[test]
+fn min_presses_needs_that_many_presses_before_the_last() {
+    let kinds = vec![force(json!({ "steps": "normals", "min_presses": 1 }))];
+    assert_eq!(
+        forced_pair(kinds.clone(), (0, 1), (0, 1)).0,
+        None,
+        "no press before"
+    );
+    assert_eq!(
+        forced_pair(kinds.clone(), (0, 2), (0, 2)).0,
+        Some(Laid::Reacted)
+    );
+    let two = vec![force(json!({ "steps": "normals", "min_presses": 2 }))];
+    assert_eq!(forced_pair(two.clone(), (0, 2), (0, 2)).0, None);
+    assert_eq!(forced_pair(two, (0, 3), (0, 3)).0, Some(Laid::Reacted));
+}
+
+#[test]
+fn min_spirit_needs_that_spirit_level() {
+    let spirit = json!({ "type": "spirit", "decay_ticks": 1200, "levels": [[], [], []] });
+    let kinds = vec![
+        spirit,
+        force(json!({ "steps": "normals", "min_spirit": 3 })),
+    ];
+    for (level, want) in [
+        (0u8, None),
+        (2, None),
+        (3, Some(Laid::Reacted)),
+        (4, Some(Laid::Reacted)),
+    ] {
+        let mut r = spread_k(kinds.clone(), &[]);
+        fhit(&mut r, MAIN, Who::Enemy(0), PYRO);
+        st(&mut r.e).players[slot(0)].combat.spirit_level = level;
+        assert_eq!(
+            fhit(&mut r, MAIN, Who::Enemy(0), HYDRO),
+            want,
+            "level {level}"
+        );
+    }
+}
+
+/// The validator refuses `min_spirit` on a style with no spirit, so the pack is built with one and
+/// the run's world then forgets it: `spirit_of` answers `None` for the owner.
+#[test]
+fn min_spirit_never_forces_for_a_style_with_no_spirit() {
+    let spirit = json!({ "type": "spirit", "decay_ticks": 1200, "levels": [[], [], []] });
+    let kinds = vec![
+        spirit,
+        force(json!({ "steps": "normals", "min_spirit": 3 })),
+    ];
+    let mut r = spread_k(kinds, &[]);
+    fhit(&mut r, MAIN, Who::Enemy(0), PYRO);
+    st(&mut r.e).players[slot(0)].combat.spirit_level = 3;
+    assert_eq!(
+        fhit(&mut r, MAIN, Who::Enemy(0), HYDRO),
+        Some(Laid::Reacted),
+        "with the spirit"
+    );
+    let mut r = spread_k(
+        vec![
+            json!({ "type": "spirit", "decay_ticks": 1200, "levels": [[], [], []] }),
+            force(json!({ "steps": "normals", "min_spirit": 3 })),
+        ],
+        &[],
+    );
+    fhit(&mut r, MAIN, Who::Enemy(0), PYRO);
+    st(&mut r.e).players[slot(0)].combat.spirit_level = 3;
+    let Run::V2 { world, .. } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    std::sync::Arc::make_mut(world).has_spirit = false;
+    assert_eq!(fhit(&mut r, MAIN, Who::Enemy(0), HYDRO), None, "no spirit");
+}
+
+fn full_gauge_setup() -> Vec<Value> {
+    vec![
+        json!({ "type": "gauge", "max": 100, "step_cap": 1,
+            "spend": { "type": "full_smash", "attack": { "inline": [
+                { "kind": "wind_up", "ticks": 1 },
+                { "kind": "active", "ticks": 2, "type": "slash", "damage": 9000,
+                  "hit_box": { "type": "circle", "radius": 12000,
+                               "offset": { "forward": 0, "right": 0 } } },
+                { "kind": "recovery", "ticks": 6 }] } } }),
+        force(json!({ "full_gauge": true })),
+    ]
+}
+
+#[test]
+fn full_gauge_selects_a_hit_while_the_full_gauge_attack_runs_and_a_plain_hit_does_not() {
+    let setup = Setup::new(full_gauge_setup())
+        .smash_effect(Value::Null)
+        .status_rows(rows())
+        .reactions(reactions())
+        .unchecked();
+    // No full-gauge run: held.
+    let mut r = rig_party(&setup, 1, 1);
+    neutral(&mut r);
+    fhit(&mut r, MAIN, Who::Enemy(0), PYRO);
+    assert_eq!(fhit(&mut r, MAIN, Who::Enemy(0), HYDRO), None);
+    // The attack runs at a full bar: the same hit now forces.
+    let mut r = rig_party(&setup, 1, 1);
+    neutral(&mut r);
+    fhit(&mut r, MAIN, Who::Enemy(0), PYRO);
+    st(&mut r.e).players[slot(0)].combat.weapon_gauge = 100;
+    // The hand-built hit left a combo state behind: the real press starts from none.
+    st(&mut r.e).players[slot(0)].combo.depth = 0;
+    st(&mut r.e).players[slot(0)].combo.path = 0;
+    r.walk("B", 0);
+    let live = with(&mut r, |w, s| {
+        s.runs
+            .iter()
+            .any(|x| crate::sim::hit_boxes::is_full_gauge_run(w, s, slot(0), x))
+    });
+    assert!(live, "the full-gauge attack is running");
+    assert!(cells_of(&mut r, Who::Enemy(0))[0][0] > 0, "still cooling");
+    assert_eq!(
+        fhit(&mut r, MAIN, Who::Enemy(0), HYDRO),
+        Some(Laid::Reacted)
+    );
+}
+
+#[test]
+fn a_rune_a_non_combo_hit_and_a_downed_owner_are_never_forced() {
+    let kinds = vec![force(json!({ "steps": "normals" }))];
+    let mut r = spread_k(kinds, &[]);
+    let (w, s) = match r.e.run_mut() {
+        Run::V2 { world, state } => (world.clone(), state),
+        Run::V1 { .. } => panic!("the live rules"),
+    };
+    let me = slot(0);
+    let mut b = super::aura_tests::shot_of(s, 0, None, Who::Enemy(0), Some(HYDRO), Src::Normal, 1);
+    assert!(
+        crate::sim::reactions::forced(&w, s, me, &b),
+        "the selected hit"
+    );
+    b.combo = false;
+    assert!(!crate::sim::reactions::forced(&w, s, me, &b), "no combo");
+    b.combo = true;
+    b.rune = Some(Rune::Explosion);
+    assert!(
+        !crate::sim::reactions::forced(&w, s, me, &b),
+        "a rune's hit"
+    );
+    b.rune = None;
+    s.players[me].hp = 0;
+    assert!(
+        !crate::sim::reactions::forced(&w, s, me, &b),
+        "a downed owner"
+    );
+}
+
+#[test]
+fn a_pair_with_no_row_or_an_inert_one_is_not_forced_and_follows_the_normal_rules() {
+    let kinds = vec![force(json!({ "steps": "normals" }))];
+    for (held_el, hit_el, inside) in [(PYRO, CRYO, None), (DENDRO, CRYO, None)] {
+        let mut r = spread_k(kinds.clone(), &[]);
+        fhit(&mut r, MAIN, Who::Enemy(0), held_el);
+        assert_eq!(
+            fhit(&mut r, MAIN, Who::Enemy(0), hit_el),
+            inside,
+            "{held_el:?}"
+        );
+        assert_eq!(
+            aura_of(&mut r, Who::Enemy(0))[0].variant,
+            u8::try_from(held_el.index()).unwrap()
+        );
+        // Outside the cooldown the normal rules run: replace, or keep.
+        idle(&mut r, 61);
+        let want = if held_el == PYRO {
+            Some(Laid::Replaced { held: 3 })
+        } else {
+            Some(Laid::Kept)
+        };
+        assert_eq!(
+            fhit(&mut r, MAIN, Who::Enemy(0), hit_el),
+            want,
+            "{held_el:?} outside"
+        );
+    }
+}
+
+#[test]
+fn a_forced_reaction_counts_toward_the_cap_and_sets_the_cell() {
+    let kinds = vec![force(json!({ "steps": "normals" }))];
+    let mut r = rig(&kind_setup(kinds), 17);
+    neutral(&mut r);
+    for i in 0..17 {
+        assert_eq!(fhit(&mut r, MAIN, Who::Enemy(i), PYRO), Some(Laid::Pushed));
+    }
+    idle(&mut r, 10);
+    for i in 0..17 {
+        let want = if i < 16 { Laid::Reacted } else { Laid::Capped };
+        assert_eq!(
+            fhit(&mut r, MAIN, Who::Enemy(i), HYDRO),
+            Some(want),
+            "hit {i}"
+        );
+    }
+    for i in 0..17 {
+        let cell = cells_of(&mut r, Who::Enemy(i))[0][0];
+        assert_eq!(cell, if i < 16 { 60 } else { 50 }, "enemy {i}");
+        assert_eq!(
+            aura_of(&mut r, Who::Enemy(i)).len(),
+            usize::from(i == 16),
+            "enemy {i}"
+        );
+    }
+    assert_eq!(count(&mut r), 16);
+}
+
+// ---- L. Dormancy and the savepoint ----
+
+/// Every event of the last tick, as text.
+fn events_text(r: &Rig) -> Vec<String> {
+    r.e.events().iter().map(|e| format!("{e:?}")).collect()
+}
+
+/// 600 ticks of one script: every 70 ticks (past the 60-tick cooldown) a combo hit on enemy 0 of
+/// the next element of Pyro, Hydro, Pyro, Cryo, Hydro, so the held aura meets the pairs pyro-hydro,
+/// hydro-pyro, pyro-cryo and cryo-hydro. The state hash after every tick and every event, the
+/// hits' own included.
+fn element_script(setup: &Setup) -> Vec<(u64, Vec<String>)> {
+    let mut r = rig(setup, 1);
+    neutral(&mut r);
+    let elements = [PYRO, HYDRO, PYRO, CRYO, HYDRO];
+    let mut log = Vec::new();
+    for t in 0..600usize {
+        let mut text = Vec::new();
+        if t % 70 == 0 {
+            let ev = hit(
+                &mut r,
+                0,
+                Who::Enemy(0),
+                elements[(t / 70) % 5],
+                Src::Normal,
+                1000,
+            );
+            text.extend(ev.iter().map(|e| format!("{e:?}")));
+        }
+        r.tick(Input::default());
+        text.extend(events_text(&r));
+        log.push((r.e.state_hash(), text));
+    }
+    log
+}
+
+/// 600 ticks of a normal hit on enemy 0 every 10 ticks (inside the 60-tick cooldown), cycling
+/// Pyro, Hydro, Cryo, Electro.
+fn fast_script(setup: &Setup) -> Vec<(u64, Vec<String>)> {
+    let mut r = rig(setup, 1);
+    neutral(&mut r);
+    let elements = [PYRO, HYDRO, CRYO, ELECTRO];
+    let mut log = Vec::new();
+    for t in 0..600usize {
+        let mut text = Vec::new();
+        if t % 10 == 0 {
+            let ev = hit(
+                &mut r,
+                0,
+                Who::Enemy(0),
+                elements[(t / 10) % 4],
+                Src::Normal,
+                1000,
+            );
+            text.extend(ev.iter().map(|e| format!("{e:?}")));
+        }
+        r.tick(Input::default());
+        text.extend(events_text(&r));
+        log.push((r.e.state_hash(), text));
+    }
+    log
+}
+
+/// Reactions the script never meets: `quicken` (dendro held) and `dendro_cryo`.
+fn quiet() -> Vec<Value> {
+    reactions()
+        .into_iter()
+        .filter(|v| matches!(v["id"].as_str(), Some("quicken" | "dendro_cryo")))
+        .collect()
+}
+
+fn script_setup(kinds: Vec<Value>, rx: Vec<Value>) -> Setup {
+    Setup::new(kinds)
+        .status_rows(rows())
+        .reactions(rx)
+        .unchecked()
+}
+
+#[test]
+fn the_bundled_pack_plays_a_pyro_then_hydro_combo_with_no_slot_no_reaction_and_zero_cells() {
+    let mut r = rig(&Setup::new(vec![]).unchecked(), 1);
+    neutral(&mut r);
+    let first = normal(&mut r, Who::Enemy(0), PYRO);
+    idle(&mut r, 61);
+    let second = normal(&mut r, Who::Enemy(0), HYDRO);
+    assert_eq!(damages(&first), vec![1000]);
+    assert_eq!(damages(&second), vec![1000]);
+    assert!(aura_of(&mut r, Who::Enemy(0)).is_empty());
+    assert_eq!(cells_of(&mut r, Who::Enemy(0)), [[0; 4]; 3]);
+    assert!(reactions_fired(&first).is_empty() && reactions_fired(&second).is_empty());
+    assert_eq!(count(&mut r), 0);
+}
+
+#[test]
+fn reactions_a_script_never_meets_change_no_tick_of_it() {
+    let none = element_script(&script_setup(vec![], vec![]));
+    let quiet_rows = element_script(&script_setup(vec![], quiet()));
+    assert_eq!(none.len(), 600);
+    assert_eq!(none, quiet_rows, "every tick's hash and every event");
+    // The script does lay and replace auras: the comparison is not empty.
+    assert!(
+        none.iter()
+            .any(|(_, ev)| ev.iter().any(|e| e.contains("StatusApplied")))
+    );
+    assert!(
+        !none
+            .iter()
+            .any(|(_, ev)| ev.iter().any(|e| e.contains("Reaction")))
+    );
+}
+
+#[test]
+fn a_script_over_a_table_with_no_row_for_its_pairs_equals_the_table_less_pack() {
+    // `overload` (pyro-electro), `melt` (cryo held, pyro hit) and `burning` (dendro held): none is
+    // a pair the script plays, so every hit lays or replaces as the aura alone does.
+    let rx: Vec<Value> = reactions()
+        .into_iter()
+        .filter(|v| matches!(v["id"].as_str(), Some("overload" | "melt" | "burning")))
+        .collect();
+    let table = element_script(&script_setup(vec![], rx));
+    let none = element_script(&script_setup(vec![], vec![]));
+    assert_eq!(table, none);
+}
+
+#[test]
+fn each_reaction_kind_is_dormant_without_a_row_it_can_meet() {
+    let none = element_script(&script_setup(vec![], quiet()));
+    for kind in [
+        pct(30),
+        poise(100),
+        stagger_pct(300),
+        force(json!({ "steps": "normals" })),
+        force(json!({ "steps": "normals", "min_presses": 1 })),
+    ] {
+        let with = element_script(&script_setup(vec![kind.clone()], quiet()));
+        assert_eq!(with, none, "{kind}");
+    }
+}
+
+#[test]
+fn each_reaction_kind_is_dormant_in_a_script_that_hits_inside_the_cooldown() {
+    let none = fast_script(&script_setup(vec![], quiet()));
+    let no_rows = fast_script(&script_setup(vec![], vec![]));
+    assert_eq!(none.len(), 600);
+    assert_eq!(none, no_rows, "the quiet rows change nothing");
+    for kind in [
+        force(json!({ "steps": "normals" })),
+        force(json!({ "steps": "normals", "min_presses": 1 })),
+        pct(30),
+        poise(100),
+        stagger_pct(300),
+    ] {
+        let with = fast_script(&script_setup(vec![kind.clone()], quiet()));
+        assert_eq!(with, none, "{kind}");
+        let bare = fast_script(&script_setup(vec![kind.clone()], vec![]));
+        assert_eq!(bare, none, "{kind} with no rows");
+    }
+    // Under the full table the same script meets pairs with effects inside the cooldown: there the
+    // kind is asked and the log moves, so the equality above is a statement about the quiet rows
+    // (`forced` is asked only for a pair with effects), not a script that never reaches it.
+    let full = fast_script(&script_setup(vec![], reactions()));
+    let forced = fast_script(&script_setup(
+        vec![force(json!({ "steps": "normals" }))],
+        reactions(),
+    ));
+    assert_ne!(
+        full, forced,
+        "forcing changes a script that meets reactions"
+    );
+}
+
+#[test]
+fn the_aura_row_with_no_reaction_rows_replaces_as_before() {
+    let mut r = rig(&script_setup(vec![], vec![]), 1);
+    neutral(&mut r);
+    held(&mut r, Who::Enemy(0), PYRO);
+    assert_eq!(
+        lay(&mut r, 0, Who::Enemy(0), HYDRO, Src::Normal, 1000).0,
+        Some(Laid::Replaced { held: 3 })
+    );
+}
+
+#[test]
+fn a_savepoint_of_a_run_that_just_reacted_round_trips_and_the_count_restarts_at_zero() {
+    let setup = setup();
+    let mut a = boss_rig(&setup, 16, 1, 0, 0);
+    {
+        let s = st(&mut a.e);
+        let model = s.enemies.first().cloned().expect("a spawned enemy");
+        for k in 0..3u32 {
+            let mut f = model.clone();
+            f.id = EntityId(s.next_id + k);
+            f.hp = BIG;
+            f.max_hp = BIG;
+            f.defence = 0;
+            a.foes.push(f.id);
+            a.at.push(REACH);
+            s.enemies.push(f);
+        }
+        s.next_id += 3;
+    }
+    a.place();
+    neutral(&mut a);
+    let me = id_of(&mut a, 0);
+    let holders = [Who::Enemy(0), Who::Enemy(1), Who::Enemy(2), Who::Boss];
+    for (n, (who, cell)) in holders.into_iter().zip([60u8, 255, 1, 60]).enumerate() {
+        let variant = [3u8, 4, 5, 6][n];
+        let step = u32::try_from(n).expect("a small index");
+        super::aura_tests::put_slot(
+            &mut a,
+            who,
+            super::aura_tests::slot_of(8, variant, me, 300 - 50 * step, 700 + step),
+        );
+        let s = st(&mut a.e);
+        let store = match who {
+            Who::Enemy(i) => &mut s.enemies[i].statuses,
+            _ => &mut s.boss.as_mut().expect("a boss").statuses,
+        };
+        store.aura_cooldown[0][n % 3] = cell;
+    }
+    // Enemy 0 holds Pyro (variant 3), enemy 1 Hydro (4): a Hydro hit on enemy 0 reacts now.
+    let ev = hit(&mut a, 0, Who::Enemy(0), HYDRO, Src::Normal, 1000);
+    assert_eq!(
+        reactions_fired(&ev).len(),
+        0,
+        "enemy 0 is still cooling: its cell is 60"
+    );
+    st(&mut a.e).enemies[0].statuses.aura_cooldown = [[0; 4]; 3];
+    let ev = hit(&mut a, 0, Who::Enemy(0), HYDRO, Src::Normal, 1000);
+    assert_eq!(reactions_fired(&ev).len(), 1);
+    assert_eq!(count(&mut a), 1);
+    let replay = {
+        let run = RunSetup {
+            mode: "time_limit".into(),
+            weapon: "giant_sword".into(),
+            seed: 20_261_123,
+            ..RunSetup::default()
+        };
+        crate::run_replay::RunRecorder::start_with(&run, &setup.content())
+            .expect("a recorder")
+            .replay()
+    };
+    let bytes = crate::savepoint::save(&a.e, &replay);
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 21);
+    assert_eq!(&bytes[4..8], &21u32.to_le_bytes());
+    let mut b = restored_rig(&a, &setup);
+    assert_eq!(a.e.state_hash(), b.e.state_hash(), "restored hashes alike");
+    assert_eq!(count(&mut b), 0, "the count is not saved");
+    for who in holders {
+        assert_eq!(aura_of(&mut a, who), aura_of(&mut b, who), "{who:?}");
+        assert_eq!(cells_of(&mut a, who), cells_of(&mut b, who), "{who:?}");
+    }
+    for tick in 0..120 {
+        a.tick(Input::default());
+        b.tick(Input::default());
+        assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
+        assert_eq!(events_text(&a), events_text(&b), "tick {tick}");
     }
 }

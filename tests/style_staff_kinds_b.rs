@@ -753,10 +753,10 @@ fn the_seven_names_are_dormant_and_listed_once_at_the_end() {
     for tag in SEVEN_TAGS {
         let found: Vec<_> = DormantName::ALL.iter().filter(|n| n.tag() == tag).collect();
         assert_eq!(found.len(), 1, "{tag}");
-        // `aura_cooldown_pct` ships with the aura's application cooldown; the other six wait.
+        // The five style kinds ship with the reaction engine; the two gauge and spirit names wait.
         assert_eq!(
             found[0].shipped(),
-            tag == "aura_cooldown_pct",
+            !matches!(tag, "gauge.per_reaction" | "spirit.gauge_fill_pct"),
             "{tag}: flip this when its rule ships"
         );
     }
@@ -772,7 +772,7 @@ fn the_seven_names_are_dormant_and_listed_once_at_the_end() {
 
 #[test]
 fn a_pack_naming_each_is_refused_at_its_path_alone() {
-    let cases: [(Vec<Value>, &str, &str); 7] = [
+    let cases: [(Vec<Value>, &str, &str); 2] = [
         (
             vec![gauge()],
             ".kinds[0].per_reaction",
@@ -782,36 +782,6 @@ fn a_pack_naming_each_is_refused_at_its_path_alone() {
             vec![gauge_with(0), values_spirit()],
             ".kinds[1].levels[2][0]",
             "the effect gauge_fill_pct is not built yet",
-        ),
-        (
-            vec![
-                gauge_with(0),
-                plain_spirit(),
-                json!({ "type": "reaction_force",
-                "full_gauge": true, "min_spirit": 3 }),
-            ],
-            ".kinds[2]",
-            "the kind reaction_force is not built yet",
-        ),
-        (
-            vec![force_steps(json!("normals"))],
-            ".kinds[0]",
-            "the kind reaction_force is not built yet",
-        ),
-        (
-            vec![reaction_pct(30)],
-            ".kinds[0]",
-            "the kind reaction_pct is not built yet",
-        ),
-        (
-            vec![stagger_pct(300)],
-            ".kinds[0]",
-            "the kind reaction_stagger_pct is not built yet",
-        ),
-        (
-            vec![poise(20)],
-            ".kinds[0]",
-            "the kind reaction_poise is not built yet",
         ),
     ];
     for (kinds, tail, message) in cases {
@@ -856,28 +826,47 @@ fn located_lists_the_name_and_its_tail() {
             ("spirit.gauge_fill_pct", ".levels[0][1]".to_owned()),
         ]
     );
-    for (k, tag) in [
-        (reaction_pct(30), "reaction_pct"),
-        (stagger_pct(300), "reaction_stagger_pct"),
-        (poise(20), "reaction_poise"),
-        (force_gauge(), "reaction_force"),
+    // A shipped name has no tail to point at.
+    for k in [
+        reaction_pct(30),
+        stagger_pct(300),
+        poise(20),
+        force_gauge(),
+        force_steps(json!("normals")),
     ] {
-        assert_eq!(located(k), vec![(tag, String::new())]);
+        assert!(located(k).is_empty());
     }
 }
 
 #[test]
-fn a_pack_naming_aura_cooldown_pct_loads_and_the_other_six_stay_refused() {
+fn a_pack_naming_each_style_kind_loads_and_the_other_two_stay_refused() {
     for class in ["normals", "smashes", "rune", "area"] {
         let pack = hammer_pack([vec![aura(class, 50)], vec![], vec![], vec![]]);
         assert_eq!(pack_issues(&pack), vec![], "{class}");
     }
-    // Located lists unshipped names only: the shipped one has no tail to point at.
+    for kind in [
+        reaction_pct(30),
+        stagger_pct(300),
+        poise(20),
+        force_steps(json!("normals")),
+        force_steps(json!(["main", "smash"])),
+    ] {
+        let pack = hammer_pack([vec![kind.clone()], vec![], vec![], vec![]]);
+        assert_eq!(pack_issues(&pack), vec![], "{kind}");
+    }
+    let pack = hammer_pack([vec![gauge_with(0), force_gauge()], vec![], vec![], vec![]]);
+    assert_eq!(
+        pack_issues(&pack),
+        vec![],
+        "a full-gauge force after a gauge"
+    );
+    // Located lists unshipped names only: a shipped one has no tail to point at.
     let kind: StyleKind = serde_json::from_value(aura("area", 90)).unwrap();
     assert!(DormantName::located(&kind).is_empty());
-    for tag in SEVEN_TAGS.iter().filter(|t| **t != "aura_cooldown_pct") {
-        let n = DormantName::ALL.iter().find(|n| n.tag() == *tag).unwrap();
-        assert!(!n.shipped(), "{tag} is still refused");
+    for tag in SEVEN_TAGS {
+        let n = DormantName::ALL.iter().find(|n| n.tag() == tag).unwrap();
+        let waits = matches!(tag, "gauge.per_reaction" | "spirit.gauge_fill_pct");
+        assert_eq!(!n.shipped(), waits, "{tag}");
     }
 }
 
@@ -899,12 +888,7 @@ fn the_pack_check_reads_the_kinds_as_kinds_that_change_no_step() {
         vec![],
         vec![reaction_pct(40)],
     ]);
-    let issues = pack_issues(&pack);
-    assert!(!issues.is_empty());
-    assert!(
-        issues.iter().all(|(_, m)| m.contains("not built yet")),
-        "{issues:?}"
-    );
+    assert_eq!(pack_issues(&pack), vec![]);
 }
 
 #[test]
@@ -1334,14 +1318,7 @@ fn a_forced_step_the_base_tree_has_meets_the_guard_alone() {
         json!("normals"),
     ] {
         let pack = hammer_pack([vec![force_steps(steps.clone())], vec![], vec![], vec![]]);
-        let base = format!("$.weapons[{}].styles[0]", hammer_at(&pack));
-        assert_eq!(
-            export_issues(&pack),
-            vec![(
-                format!("{base}.kinds[0]"),
-                "the kind reaction_force is not built yet".to_owned()
-            )],
-            "{steps}"
-        );
+        // The kind ships: a step the tree has meets the guard alone, so no issue is left.
+        assert_eq!(pack_issues(&pack), vec![], "{steps}");
     }
 }
