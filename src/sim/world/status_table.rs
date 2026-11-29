@@ -178,6 +178,8 @@ pub(crate) struct StatusTable {
     rows: Vec<ContentRow>,
     /// Some row's `control` is `sleep`.
     sleep: bool,
+    /// The table index of the first sleep row (the lull a stored release's counter puts on).
+    sleep_row: Option<u8>,
     /// The table index of the mark row (the first row with a `detonate` hook).
     mark: Option<u8>,
     /// The aura row.
@@ -242,6 +244,10 @@ impl StatusTable {
             })
             .collect();
         let sleep = rows.iter().any(|r| r.control.is_some());
+        let sleep_row = rows
+            .iter()
+            .position(|r| r.control.is_some())
+            .and_then(|at| u8::try_from(MAX_BUILTIN_SLOTS + at).ok());
         let mark = rows
             .iter()
             .position(|r| r.detonate.is_some())
@@ -297,6 +303,7 @@ impl StatusTable {
         StatusTable {
             rows,
             sleep,
+            sleep_row,
             mark,
             aura,
             reactions: pairs,
@@ -340,6 +347,11 @@ impl StatusTable {
     pub(crate) fn get(&self, row: u8) -> Option<&ContentRow> {
         self.rows
             .get(usize::from(row).checked_sub(MAX_BUILTIN_SLOTS)?)
+    }
+
+    /// The table index of the first content row whose `control` is some: the lull row.
+    pub(crate) fn sleep_row(&self) -> Option<u8> {
+        self.sleep_row
     }
 
     /// The table index of the mark row: the first content row with a `detonate` hook.

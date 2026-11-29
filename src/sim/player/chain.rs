@@ -21,10 +21,14 @@ pub(in crate::sim) const COMBO_SLOT: u8 = 0;
 /// The attack slot of the giant trigger's end ring: past the runes' slots (34 to 40) and below
 /// the homing missiles' (64 up), so `runes::of_run` takes it for neither.
 pub(in crate::sim) const TRIGGER_RING_SLOT: u8 = 41;
+/// The attack slot of the full-gauge soundwave a stored release plays with its stored smash
+/// (`with_full_gauge`): past the trigger ring's. Runs of it are that soundwave only.
+pub(in crate::sim) const FULL_GAUGE_SLOT: u8 = 42;
 const _: () = assert!(
     TRIGGER_RING_SLOT as usize
         >= super::super::runes::FIRST_SLOT as usize + crate::rune::Rune::ALL.len()
-        && TRIGGER_RING_SLOT < super::super::runes::MISSILE_SLOT
+        && FULL_GAUGE_SLOT > TRIGGER_RING_SLOT
+        && FULL_GAUGE_SLOT < super::super::runes::MISSILE_SLOT
 );
 
 fn press_of(smash: bool) -> Press {
@@ -430,14 +434,18 @@ fn take_step(
     }
     // The level before the gauge's spend: the surge asks whether the press raised it.
     let level_before = s.players[me].combat.spirit_level;
-    let spent =
-        smash && stage.has_gauge && spend_gauge(stage, s, me, input.assist || !by_hand, events);
+    // A release at a full gauge spends into the side slot and goes on to play its stored smash.
+    let slot = if release { FULL_GAUGE_SLOT } else { COMBO_SLOT };
+    let spent = smash
+        && stage.has_gauge
+        && spend_gauge(stage, s, me, input.assist || !by_hand, slot, events);
+    let joined = release && spent;
     // After the spend, whose `restart_step()` would wipe an earlier stamp.
     if stage.has_spirit {
         crate::sim::runes::surge_owed(stage, s, me, level_before);
     }
-    // Likewise after it: the full-gauge attack is no knockdown step.
-    if !spent && stage.has_down_grant {
+    // Likewise after it: the full-gauge attack is no knockdown step (the stored smash is).
+    if (!spent || joined) && stage.has_down_grant {
         stamp_knockdown(stage, s, me);
     }
     // The beat's stamp too: a step the full-gauge spend played was stamped inside it.
@@ -451,7 +459,7 @@ fn take_step(
     } else if !spent && stage.has_stored {
         stamp_stored(stage, s, me);
     }
-    if spent {
+    if spent && !joined {
         if smash {
             tempo_on_smash(stage, s, me, events);
         }
@@ -538,6 +546,21 @@ pub(super) fn strike(
     stage: &World,
     s: &mut State,
     me: PlayerIdx,
+    attack: &AttackRef,
+    bonus_pct: u32,
+    aim: bool,
+    events: &mut Vec<DomainEvent>,
+) {
+    strike_in(stage, s, me, COMBO_SLOT, attack, bonus_pct, aim, events);
+}
+
+/// `strike` in `slot`: only a start in the combo slot is the running combo step.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn strike_in(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    slot: u8,
     attack: &AttackRef,
     bonus_pct: u32,
     aim: bool,
@@ -634,9 +657,10 @@ pub(super) fn strike(
     };
     let facing = s.players[me].facing;
     let damage = levels::attack(s, me, stage.player.atk);
-    s.players[me].combo.running = attacks::start_player(
-        stage, s, me, COMBO_SLOT, facing, attack, damage, strike, events,
-    );
+    let started = attacks::start_player(stage, s, me, slot, facing, attack, damage, strike, events);
+    if slot == COMBO_SLOT {
+        s.players[me].combo.running = started;
+    }
 }
 
 /// The attack speed percent a step starts with: the levels' own, plus the style's terms under the
@@ -777,11 +801,16 @@ pub(in crate::sim) fn store_step(
 }
 
 /// Whether the front slot can be released now: there is one, the weapon's tree has its step, and
-/// the gauge does not spend (a lone B at a full gauge plays the full-gauge attack and keeps the
-/// slot). Cold: the caller has checked `World::has_stored` and the press.
+/// the gauge does not spend, or spends into the release (`with_full_gauge`, the side slot free):
+/// otherwise a lone B at a full gauge plays the full-gauge attack and keeps the slot. Cold: the
+/// caller has checked `World::has_stored` and the press.
 #[inline(never)]
 fn release_slot(stage: &World, s: &State, me: PlayerIdx, main: &Weapon) -> bool {
-    if stage.has_gauge && super::gauge::gauge_full(stage, s, me) {
+    if stage.has_gauge
+        && super::gauge::gauge_full(stage, s, me)
+        && !(super::gauge::joins_full_gauge(stage, s, me)
+            && !attacks::busy(s, s.id_of(Who::Player(me)), FULL_GAUGE_SLOT))
+    {
         return false;
     }
     let Some(front) = s.players[me].stored.first() else {
