@@ -109,6 +109,40 @@
         ]
       },
       "vulnerable_pct": 20
+    },
+    {
+      "id": "mark",
+      "targets": [
+        "regular",
+        "elite",
+        "boss"
+      ],
+      "stack_cap": 3,
+      "ticks": 300,
+      "detonate": {
+        "by": "smash_hit",
+        "pct_per_stack": 20,
+        "boss_pct": 100
+      },
+      "on_death": {
+        "spread": {
+          "count": 2,
+          "radius": 48,
+          "stacks": "carry"
+        }
+      }
+    },
+    {
+      "id": "sleep",
+      "targets": [
+        "regular"
+      ],
+      "stack_cap": 1,
+      "ticks": 180,
+      "control": {
+        "type": "sleep",
+        "breaks_on_hit": true
+      }
     }
   ],
   "reactions": []
