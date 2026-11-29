@@ -237,10 +237,13 @@ pub(in crate::sim) fn run_phase_kind(
 
 /// The damage of run `r`'s current phase, for its hit box and the orbs it spawns: the
 /// phase's own, or else the starter's, raised by the atk-up and by the type bonus of the
-/// phase's damage type (none for a neutral phase), both fixed at the attack's start.
-pub(in crate::sim) fn phase_damage(world: &World, r: &AttackRun) -> u32 {
+/// type the hit is dealt in (the run's element, else the phase's own; none for a neutral
+/// phase), both fixed at the attack's start.
+pub(in crate::sim) fn phase_damage(world: &World, s: &State, r: &AttackRun) -> u32 {
+    let phase = &compiled(world, r)[r.phase as usize];
     swing_damage(
-        &compiled(world, r)[r.phase as usize],
+        phase,
+        crate::sim::element::type_of(world, s, r, phase.damage_type),
         r.base,
         r.damage_pct,
         r.atk_up_pct,
@@ -251,17 +254,18 @@ pub(in crate::sim) fn phase_damage(world: &World, r: &AttackRun) -> u32 {
 
 /// The damage of one hit of `phase` for an attack of `base` damage: the phase's own damage or
 /// else `base`, at `damage_pct` percent, raised by `atk_up_pct` and by the bonus held for the
-/// phase's damage type (none for a neutral phase, or with no bonus held).
+/// type the hit is dealt in, `damage_type` (none for a neutral hit, or with no bonus held).
 #[inline]
 pub(in crate::sim) fn swing_damage(
     phase: &AttackPhase,
+    damage_type: Option<DamageType>,
     base: u32,
     damage_pct: u32,
     atk_up_pct: u32,
     type_bonus_pct: Option<&[u32; DamageType::ALL.len()]>,
     defence_k: u64,
 ) -> u32 {
-    let type_bonus = match (phase.damage_type, type_bonus_pct) {
+    let type_bonus = match (damage_type, type_bonus_pct) {
         (Some(ty), Some(pct)) => pct[ty.index()],
         _ => 0,
     };
@@ -297,6 +301,7 @@ pub(in crate::sim) fn is_combo(s: &State, r: &AttackRun) -> bool {
 /// starts a new hit list (unless it `keeps_hits`, the ring's growing phases), and the phase's
 /// nodes start as a task (unless too many attacks are going already).
 pub(super) fn begin_phase(world: &World, s: &mut State, i: usize, events: &mut Vec<DomainEvent>) {
+    crate::sim::element::advance(world, s, i);
     let r = &s.runs[i];
     let keeps = phase(world, r, r.phase as usize).keeps_hits;
     if compiled(world, r)[r.phase as usize].kind == PhaseKind::Active && !keeps {
@@ -334,8 +339,8 @@ pub(super) fn begin_phase(world: &World, s: &mut State, i: usize, events: &mut V
         origin: r.at.map_or(Origin::Owner, Origin::At),
         aim: r.aim,
         friendly: r.friendly,
-        damage: phase_damage(world, r),
-        damage_type: p.damage_type,
+        damage: phase_damage(world, s, r),
+        damage_type: crate::sim::element::type_of(world, s, r, p.damage_type),
         breaks_charge: p.breaks_charge,
         smash: r.smash,
         combo: is_combo(s, r),

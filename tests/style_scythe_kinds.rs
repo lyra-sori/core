@@ -624,6 +624,8 @@ fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
                 | "reaction_pct"
                 | "reaction_stagger_pct"
                 | "reaction_poise"
+                | "weapon.element_cycle"
+                | "element_of"
         );
         assert_eq!(
             a.shipped(),

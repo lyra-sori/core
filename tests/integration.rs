@@ -200,6 +200,7 @@ mod style_bike_kinds;
 mod style_bike_kinds_b;
 mod style_counter_effects;
 mod style_cull;
+mod style_element;
 mod style_encore_down_area;
 mod style_gauge_fills;
 mod style_grants;

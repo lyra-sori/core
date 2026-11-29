@@ -289,13 +289,10 @@ pub(crate) struct World {
     /// index; empty when no style names one. Read by no rule yet.
     grant_drags: Vec<Option<DragGrant>>,
     pub has_drags: bool,
-    /// The base weapon's element cycle, folded; none for a base tree that names none. Read by no
-    /// rule yet.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    /// The base weapon's element cycle, folded; none for a base tree that names none.
     element_cycle: Option<ElementCycleGrant>,
     /// The element grant each of those copies has (the `element_of` kinds along the path,
-    /// folded), at the same index; empty when no style names one. Read by no rule yet.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    /// folded), at the same index; empty when no style names one.
     grant_element_ofs: Vec<Option<ElementOfGrant>>,
     /// The reaction grant each of those copies has (the reaction kinds along the path, folded), at
     /// the same index; empty when no style names one. Read by no rule yet.
@@ -311,7 +308,6 @@ pub(crate) struct World {
     /// Some style folds to a reaction grant: one bool test before the lookup.
     pub has_reactions: bool,
     /// Some style folds to an element grant: one bool test before the lookup.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub has_element_of: bool,
     /// Some style names a beat, an accent or a stored finisher: one bool test each.
     pub has_beat: bool,
@@ -574,14 +570,12 @@ impl World {
     }
 
     /// The base weapon's element cycle, folded; none for a base tree that names none.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub(crate) fn element_cycle(&self) -> Option<&ElementCycleGrant> {
         self.element_cycle.as_ref()
     }
 
     /// The element grant player `me`'s style gives; none after one bool test for a run that names
     /// none.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub(crate) fn element_of(
         &self,
         s: &super::state::State,

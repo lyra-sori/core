@@ -192,6 +192,8 @@ mod staff_kinds_c_tests;
 mod aura_tests;
 #[path = "beat_tests.rs"]
 mod beat_tests;
+#[path = "element_tests.rs"]
+mod element_tests;
 #[path = "marks_tests.rs"]
 mod marks_tests;
 #[path = "reaction_tests.rs"]
@@ -275,6 +277,8 @@ struct Setup {
     songs: Option<Value>,
     /// The Sword's base-tree `ride`: refused by the pack check until its rule ships too.
     ride: Option<Value>,
+    /// The Sword's base-tree `element_cycle`: refused by the pack check until its rule ships too.
+    cycle: Option<Value>,
     sleep: Option<u32>,
 }
 
@@ -330,6 +334,12 @@ impl Setup {
         self
     }
 
+    /// The Sword's base tree names `element_cycle` (an unchecked setup only).
+    fn element_cycle(mut self, cycle: Value) -> Setup {
+        self.cycle = Some(cycle);
+        self
+    }
+
     /// The rules name `stagger_values.sleep` (an unchecked setup only).
     fn sleep(mut self, sleep: u32) -> Setup {
         self.sleep = Some(sleep);
@@ -366,7 +376,7 @@ impl Setup {
                 .expect("the expertise");
         let mut content = bare.pack().content().clone().with_expertise(expertise);
         let versions = crate::version::Versions::CURRENT;
-        if self.songs.is_some() || self.ride.is_some() {
+        if self.songs.is_some() || self.ride.is_some() || self.cycle.is_some() {
             let mut weapons = bare.value()["weapons"].clone();
             let w = weapons["weapons"]
                 .as_array_mut()
@@ -379,6 +389,9 @@ impl Setup {
             }
             if let Some(ride) = &self.ride {
                 w["trees"][0]["weapon"]["ride"] = ride.clone();
+            }
+            if let Some(cycle) = &self.cycle {
+                w["trees"][0]["weapon"]["element_cycle"] = cycle.clone();
             }
             let bytes = serde_json::to_vec(&weapons).unwrap();
             content = content.with_weapons(
