@@ -23,11 +23,6 @@ fn beat_plain() -> Value {
     with(beat(), "effects", json!([]))
 }
 
-/// A stored finisher with no `song_pct`, for the same reason.
-fn stored_plain() -> Value {
-    without(stored(), "song_pct")
-}
-
 fn accent() -> Value {
     json!({ "type": "accent", "every": 4, "counts": "on_beat", "range_pct": 60,
         "stagger_pct": 100,
@@ -546,8 +541,8 @@ fn the_beat_names_the_spin_and_the_song_names_ship() {
         ("accent", true),
         ("combo_tempo_pct.on_beat_only", true),
         ("stored_finisher", true),
-        ("stored_finisher.counter_lull", false),
-        ("stored_finisher.with_full_gauge", false),
+        ("stored_finisher.counter_lull", true),
+        ("stored_finisher.with_full_gauge", true),
         ("beat.song_ticks", true),
         ("beat.song_below", true),
         ("accent.spin", true),
@@ -569,19 +564,6 @@ fn a_pack_naming_an_unbuilt_effect_or_kind_is_refused_at_its_path() {
         // tree names no songs), and the guard's own names are asserted below.
         (vec![beat()], "[0].effects[0]", "names no songs"),
         (vec![beat()], "[0].effects[1]", "names no songs"),
-        (
-            vec![gauge(), with(stored_plain(), "counter_lull", json!(true))],
-            "[1].counter_lull",
-            "the field counter_lull is not built yet",
-        ),
-        (
-            vec![
-                gauge(),
-                with(stored_plain(), "with_full_gauge", json!(true)),
-            ],
-            "[1].with_full_gauge",
-            "the field with_full_gauge is not built yet",
-        ),
     ];
     for (kinds, tail, message) in cases {
         let pack = hammer_pack(kinds);
@@ -597,6 +579,53 @@ fn a_pack_naming_an_unbuilt_effect_or_kind_is_refused_at_its_path() {
     }
 }
 
+/// A stored finisher naming the two flags as asked, and no song.
+fn stored_with(lull: bool, full_gauge: bool) -> Value {
+    let mut k = stored_bare();
+    if lull {
+        k["counter_lull"] = json!(true);
+    }
+    if full_gauge {
+        k["with_full_gauge"] = json!(true);
+    }
+    k
+}
+
+/// The pack with a sleep row at the end of its statuses table.
+fn with_sleep_row(mut pack: Value) -> Value {
+    pack["statuses"]["rows"].as_array_mut().unwrap().push(
+        json!({ "id": "sleep", "targets": ["regular"], "stack_cap": 1, "ticks": 180,
+            "control": { "type": "sleep", "breaks_on_hit": true } }),
+    );
+    pack
+}
+
+/// P1 to P4: `counter_lull` needs a sleep row in the statuses table; `with_full_gauge` ships
+/// with its gauge check alone.
+#[test]
+fn counter_lull_needs_a_sleep_row_and_with_full_gauge_loads() {
+    let path = |pack: &Value, tail: &str| {
+        format!("$.weapons[{}].styles[0].kinds[1]{tail}", hammer_at(pack))
+    };
+    // P1: no sleep row, refused at the field.
+    let pack = hammer_pack(vec![gauge(), stored_with(true, false)]);
+    let issues = pack_issues(&pack);
+    assert_eq!(issues.len(), 1, "{issues:?}");
+    assert_eq!(issues[0].0, path(&pack, ".counter_lull"));
+    assert!(issues[0].1.contains("needs a sleep row"), "{}", issues[0].1);
+    // P2: the same pack with a sleep row loads.
+    assert_eq!(pack_issues(&with_sleep_row(pack)), vec![]);
+    // P3: `with_full_gauge` with a gauge loads (it was refused as not built yet).
+    let pack = hammer_pack(vec![gauge(), stored_with(false, true)]);
+    assert_eq!(pack_issues(&pack), vec![]);
+    // P4: both and no sleep row: only the lull is refused.
+    let pack = hammer_pack(vec![gauge(), stored_with(true, true)]);
+    let issues = pack_issues(&pack);
+    assert_eq!(issues.len(), 1, "{issues:?}");
+    assert_eq!(issues[0].0, path(&pack, ".counter_lull"));
+    assert_eq!(pack_issues(&with_sleep_row(pack)), vec![]);
+}
+
 /// The guard names no song effect any more, nor the spin: they ship.
 #[test]
 fn the_guard_names_no_song_effect_now_they_ship() {
@@ -606,20 +635,8 @@ fn the_guard_names_no_song_effect_now_they_ship() {
     let located = |v: Value| -> Vec<(DormantName, String)> { DormantName::located(&kind(v)) };
     assert!(located(beat()).is_empty(), "the song effects ship");
     assert!(located(accent()).is_empty(), "the spin ships");
-    let named = |tag: &str| *DormantName::ALL.iter().find(|n| n.tag() == tag).unwrap();
-    assert_eq!(
-        located(stored()),
-        [
-            (
-                named("stored_finisher.counter_lull"),
-                ".counter_lull".to_owned()
-            ),
-            (
-                named("stored_finisher.with_full_gauge"),
-                ".with_full_gauge".to_owned()
-            ),
-        ]
-    );
+    assert_eq!(DormantName::ALL.len(), 43);
+    assert!(located(stored()).is_empty(), "both fields ship");
     assert!(located(stored_bare()).is_empty(), "the kind ships");
     assert!(located(beat_plain()).is_empty());
     assert!(located(with(accent(), "effects", json!([]))).is_empty());

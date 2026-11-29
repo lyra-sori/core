@@ -1,6 +1,6 @@
 //! The weapon gauge, spirit and the giant trigger of the player's tick.
 
-use super::{TRIGGER_RING_SLOT, last_press_smash, strike};
+use super::{TRIGGER_RING_SLOT, last_press_smash};
 use crate::event::DomainEvent;
 use crate::expertise::Gauge;
 use crate::id::EntityId;
@@ -467,14 +467,24 @@ pub(in crate::sim) fn spirit_bleed_stacks(stage: &World, s: &State, me: PlayerId
         .map_or(0, |fx| fx.bleed_stacks)
 }
 
-/// A B step taken at a full gauge: spends it and plays the style's full-gauge attack in place of
-/// the step's own, which starts no charge and no hold. True when it played. The one place a kind
+/// Whether a stored release at a full gauge plays the full-gauge soundwave too: the style's
+/// stored finisher names `with_full_gauge` (the pack check gives such a style a gauge). Cold: the
+/// caller has checked the gauge is full.
+#[inline(never)]
+pub(super) fn joins_full_gauge(stage: &World, s: &State, me: PlayerIdx) -> bool {
+    stage.has_stored && stage.stored_of(s, me).is_some_and(|g| g.with_full_gauge)
+}
+
+/// A B step taken at a full gauge: spends it and plays the style's full-gauge attack in `slot`
+/// in place of the step's own, which starts no charge and no hold (a stored release plays it in
+/// the side slot and goes on to its stored smash). True when it played. The one place a kind
 /// that reacts to a spent gauge adds its line.
 pub(super) fn spend_gauge(
     stage: &World,
     s: &mut State,
     me: PlayerIdx,
     aim: bool,
+    slot: u8,
     events: &mut Vec<DomainEvent>,
 ) -> bool {
     if !gauge_full(stage, s, me) {
@@ -502,7 +512,7 @@ pub(super) fn spend_gauge(
         // The raise is at the press, so the smash's own hits carry the new level.
         spirit_raise(stage, s, me, events);
     }
-    strike(stage, s, me, attack, 0, aim, events);
+    super::chain::strike_in(stage, s, me, slot, attack, 0, aim, events);
     if stage.has_trigger
         && trigger_starts_from(stage, s, me, crate::expertise::TriggerStart::FullGauge)
     {

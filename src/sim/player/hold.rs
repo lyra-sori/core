@@ -318,6 +318,10 @@ pub(in crate::sim) fn stand_down(
 pub(super) fn cancel(stage: &World, s: &mut State, me: PlayerIdx, events: &mut Vec<DomainEvent>) {
     let me_id = s.id_of(Who::Player(me));
     attacks::end_run(stage, s, me_id, COMBO_SLOT);
+    if stage.has_stored {
+        // A joined release's soundwave ends with its step.
+        attacks::end_run(stage, s, me_id, super::chain::FULL_GAUGE_SLOT);
+    }
     let c = &mut s.players[me].combo;
     if c.charge.take().is_some() {
         events.push(DomainEvent::ChargeBroken);

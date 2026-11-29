@@ -598,6 +598,8 @@ fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
                 | "accent"
                 | "accent.spin"
                 | "stored_finisher"
+                | "stored_finisher.counter_lull"
+                | "stored_finisher.with_full_gauge"
                 | "combo_tempo_pct.on_beat_only"
                 | "giant_trigger.speed_pct"
                 | "giant_trigger.harvest_extend"

@@ -169,8 +169,8 @@ pub(crate) use chain::combo_view;
 #[cfg(test)]
 pub(super) use chain::counted_presses;
 pub(super) use chain::{
-    COMBO_SLOT, TRIGGER_RING_SLOT, combo_proc, initial_combo, last_press_smash, level_of, step_at,
-    stored_clear, toward,
+    COMBO_SLOT, FULL_GAUGE_SLOT, TRIGGER_RING_SLOT, combo_proc, initial_combo, last_press_smash,
+    level_of, step_at, stored_clear, toward,
 };
 use chain::{Reset, combo, combo_reset, press_of_pressed, stamp_beat, strike, with_level};
 #[cfg(test)]

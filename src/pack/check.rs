@@ -1200,6 +1200,16 @@ pub(super) fn check_status_rows(
                         } if content_row(row.as_str()).is_none() => {
                             issues.push(not_content(format!("{at}.effect.row")));
                         }
+                        StyleKind::StoredFinisher(sf)
+                            if sf.counter_lull && !rows.iter().any(|r| r.control.is_some()) =>
+                        {
+                            issues.push(validate::Issue {
+                                path: format!("{at}.counter_lull"),
+                                message: "needs a sleep row: no content row of the statuses \
+                                          table has a sleep control"
+                                    .into(),
+                            });
+                        }
                         StyleKind::MarkCap(m) => {
                             for (e, effect) in m.effects.iter().enumerate() {
                                 if let crate::expertise::MarkEffect::VsStatus { row, .. } = effect

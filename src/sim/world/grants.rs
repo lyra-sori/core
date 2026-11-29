@@ -221,8 +221,10 @@ pub(crate) struct StoredGrant {
     pub path: u32,
     pub depth: u8,
     pub slots: u8,
+    /// The release's counter puts a regular enemy to sleep (`stun::counter`).
     pub counter_lull: bool,
     pub song_pct: u32,
+    /// A release at a full gauge also plays the soundwave (`chain::release_slot`).
     pub with_full_gauge: bool,
 }
 
