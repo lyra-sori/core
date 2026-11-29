@@ -1088,3 +1088,77 @@ fn a_style_repeat_beside_the_element_entry_keeps_no_element() {
         ]
     );
 }
+
+/// Two Swords of one party, each holding the spirit's level 2 with `entries`, player 0's cycle row
+/// at 0 and player 1's at 2; the bonuses differ: player 0 Pyro 90, Hydro 30; player 1 Cryo 40,
+/// Electro 70.
+fn pair_rig(entries: Value) -> Rig {
+    let spirit = json!({ "type": "spirit", "decay_ticks": 1200, "levels": [
+        [], [{ "type": "smash_repeat", "repeats": entries }], []] });
+    let content = content_with_cycle(&Setup::new(vec![gauge(), spirit]).unchecked(), &CYCLE);
+    let mut r = rig_with(&content, 1, 2);
+    places(&mut r, 3);
+    let s = st(&mut r.e);
+    for (i, row) in [(0u8, 0u8), (1, 2)] {
+        let me = slot(i);
+        if let Some(g) = s.players.career_mut(me).expertise.as_mut() {
+            g.path = vec![0; 3].into_iter().collect();
+        }
+        let p = &mut s.players[me];
+        p.combat.spirit_level = 2;
+        p.combat.spirit_decay = 1200;
+        p.combat.element_cycle = row;
+    }
+    s.players[slot(0)].type_bonus_pct[DamageType::Pyro.index()] = 90;
+    s.players[slot(0)].type_bonus_pct[DamageType::Hydro.index()] = 30;
+    s.players[slot(1)].type_bonus_pct[DamageType::Cryo.index()] = 40;
+    s.players[slot(1)].type_bonus_pct[DamageType::Electro.index()] = 70;
+    r.lead = 1;
+    r
+}
+
+/// A smash of player 1 alone, ticked until its repeat is queued; the entries then in the queue.
+fn pair_smash_queues(r: &mut Rig) -> Vec<Repeat> {
+    r.tick_who(&[1], Input::default());
+    r.tick_who(&[1], press(true));
+    for _ in 0..300 {
+        r.tick_who(&[1], Input::default());
+        let s = st(&mut r.e);
+        if !s.repeats.is_empty() {
+            return s.repeats.to_vec();
+        }
+    }
+    panic!("no repeat was queued");
+}
+
+/// The owner index: player 1, its row at place 2 (player 0's at 0), smashes: its row moves to 3
+/// and its repeat stores Cryo (7, the place after Electro, which the smash took) and is dealt
+/// Cryo at player 1's own bonus; reading player 0's row would store Pyro (4), and the bonus of
+/// player 0.
+#[test]
+fn a_repeat_reads_the_cycle_row_of_the_player_that_smashed() {
+    let mut r = pair_rig(json!([next_entry()]));
+    let q = pair_smash_queues(&mut r);
+    assert_eq!(q.len(), 1);
+    assert_eq!((q[0].owner, q[0].element), (1, 7));
+    assert_eq!(q[0].damage, 1624);
+    assert_eq!(st(&mut r.e).players[slot(1)].combat.element_cycle, 3);
+    assert_eq!(st(&mut r.e).players[slot(0)].combat.element_cycle, 0);
+    r.idle(60);
+    let hits: Vec<_> = r
+        .log
+        .iter()
+        .filter_map(|(_, e)| match e {
+            DomainEvent::Hit {
+                damage,
+                damage_type,
+                repeat: true,
+                ..
+            } => Some((*damage, *damage_type)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].1, Some(DamageType::Cryo));
+    assert_eq!(hits[0].0, 1624, "no weakness to Cryo, player 1's bonus 40");
+}
