@@ -1724,3 +1724,204 @@ fn a_forced_reaction_counts_toward_the_cap_and_sets_the_cell() {
     }
     assert_eq!(count(&mut r), 16);
 }
+
+// ---- L. Dormancy and the savepoint ----
+
+/// Every event of the last tick, as text.
+fn events_text(r: &Rig) -> Vec<String> {
+    r.e.events().iter().map(|e| format!("{e:?}")).collect()
+}
+
+/// 600 ticks of one script: every 70 ticks (past the 60-tick cooldown) a combo hit on enemy 0 of
+/// the next element of Pyro, Hydro, Pyro, Cryo, Hydro, so the held aura meets the pairs pyro-hydro,
+/// hydro-pyro, pyro-cryo and cryo-hydro. The state hash after every tick and every event, the
+/// hits' own included.
+fn element_script(setup: &Setup) -> Vec<(u64, Vec<String>)> {
+    let mut r = rig(setup, 1);
+    neutral(&mut r);
+    let elements = [PYRO, HYDRO, PYRO, CRYO, HYDRO];
+    let mut log = Vec::new();
+    for t in 0..600usize {
+        let mut text = Vec::new();
+        if t % 70 == 0 {
+            let ev = hit(
+                &mut r,
+                0,
+                Who::Enemy(0),
+                elements[(t / 70) % 5],
+                Src::Normal,
+                1000,
+            );
+            text.extend(ev.iter().map(|e| format!("{e:?}")));
+        }
+        r.tick(Input::default());
+        text.extend(events_text(&r));
+        log.push((r.e.state_hash(), text));
+    }
+    log
+}
+
+/// Reactions the script never meets: `quicken` (dendro held) and `dendro_cryo`.
+fn quiet() -> Vec<Value> {
+    reactions()
+        .into_iter()
+        .filter(|v| matches!(v["id"].as_str(), Some("quicken" | "dendro_cryo")))
+        .collect()
+}
+
+fn script_setup(kinds: Vec<Value>, rx: Vec<Value>) -> Setup {
+    Setup::new(kinds)
+        .status_rows(rows())
+        .reactions(rx)
+        .unchecked()
+}
+
+#[test]
+fn the_bundled_pack_plays_a_pyro_then_hydro_combo_with_no_slot_no_reaction_and_zero_cells() {
+    let mut r = rig(&Setup::new(vec![]).unchecked(), 1);
+    neutral(&mut r);
+    let first = normal(&mut r, Who::Enemy(0), PYRO);
+    idle(&mut r, 61);
+    let second = normal(&mut r, Who::Enemy(0), HYDRO);
+    assert_eq!(damages(&first), vec![1000]);
+    assert_eq!(damages(&second), vec![1000]);
+    assert!(aura_of(&mut r, Who::Enemy(0)).is_empty());
+    assert_eq!(cells_of(&mut r, Who::Enemy(0)), [[0; 4]; 3]);
+    assert!(reactions_fired(&first).is_empty() && reactions_fired(&second).is_empty());
+    assert_eq!(count(&mut r), 0);
+}
+
+#[test]
+fn reactions_a_script_never_meets_change_no_tick_of_it() {
+    let none = element_script(&script_setup(vec![], vec![]));
+    let quiet_rows = element_script(&script_setup(vec![], quiet()));
+    assert_eq!(none.len(), 600);
+    assert_eq!(none, quiet_rows, "every tick's hash and every event");
+    // The script does lay and replace auras: the comparison is not empty.
+    assert!(
+        none.iter()
+            .any(|(_, ev)| ev.iter().any(|e| e.contains("StatusApplied")))
+    );
+    assert!(
+        !none
+            .iter()
+            .any(|(_, ev)| ev.iter().any(|e| e.contains("Reaction")))
+    );
+}
+
+#[test]
+fn a_script_over_a_table_with_no_row_for_its_pairs_equals_the_table_less_pack() {
+    // `overload` (pyro-electro), `melt` (cryo held, pyro hit) and `burning` (dendro held): none is
+    // a pair the script plays, so every hit lays or replaces as the aura alone does.
+    let rx: Vec<Value> = reactions()
+        .into_iter()
+        .filter(|v| matches!(v["id"].as_str(), Some("overload" | "melt" | "burning")))
+        .collect();
+    let table = element_script(&script_setup(vec![], rx));
+    let none = element_script(&script_setup(vec![], vec![]));
+    assert_eq!(table, none);
+}
+
+#[test]
+fn each_reaction_kind_is_dormant_without_a_row_it_can_meet() {
+    let none = element_script(&script_setup(vec![], quiet()));
+    for kind in [
+        pct(30),
+        poise(100),
+        stagger_pct(300),
+        force(json!({ "steps": "normals" })),
+        force(json!({ "steps": "normals", "min_presses": 1 })),
+    ] {
+        let with = element_script(&script_setup(vec![kind.clone()], quiet()));
+        assert_eq!(with, none, "{kind}");
+    }
+}
+
+#[test]
+fn the_aura_row_with_no_reaction_rows_replaces_as_before() {
+    let mut r = rig(&script_setup(vec![], vec![]), 1);
+    neutral(&mut r);
+    held(&mut r, Who::Enemy(0), PYRO);
+    assert_eq!(
+        lay(&mut r, 0, Who::Enemy(0), HYDRO, Src::Normal, 1000).0,
+        Some(Laid::Replaced { held: 3 })
+    );
+}
+
+#[test]
+fn a_savepoint_of_a_run_that_just_reacted_round_trips_and_the_count_restarts_at_zero() {
+    let setup = setup();
+    let mut a = boss_rig(&setup, 16, 1, 0, 0);
+    {
+        let s = st(&mut a.e);
+        let model = s.enemies.first().cloned().expect("a spawned enemy");
+        for k in 0..3u32 {
+            let mut f = model.clone();
+            f.id = EntityId(s.next_id + k);
+            f.hp = BIG;
+            f.max_hp = BIG;
+            f.defence = 0;
+            a.foes.push(f.id);
+            a.at.push(REACH);
+            s.enemies.push(f);
+        }
+        s.next_id += 3;
+    }
+    a.place();
+    neutral(&mut a);
+    let me = id_of(&mut a, 0);
+    let holders = [Who::Enemy(0), Who::Enemy(1), Who::Enemy(2), Who::Boss];
+    for (n, (who, cell)) in holders.into_iter().zip([60u8, 255, 1, 60]).enumerate() {
+        let variant = [3u8, 4, 5, 6][n];
+        let step = u32::try_from(n).expect("a small index");
+        super::aura_tests::put_slot(
+            &mut a,
+            who,
+            super::aura_tests::slot_of(8, variant, me, 300 - 50 * step, 700 + step),
+        );
+        let s = st(&mut a.e);
+        let store = match who {
+            Who::Enemy(i) => &mut s.enemies[i].statuses,
+            _ => &mut s.boss.as_mut().expect("a boss").statuses,
+        };
+        store.aura_cooldown[0][n % 3] = cell;
+    }
+    // Enemy 0 holds Pyro (variant 3), enemy 1 Hydro (4): a Hydro hit on enemy 0 reacts now.
+    let ev = hit(&mut a, 0, Who::Enemy(0), HYDRO, Src::Normal, 1000);
+    assert_eq!(
+        reactions_fired(&ev).len(),
+        0,
+        "enemy 0 is still cooling: its cell is 60"
+    );
+    st(&mut a.e).enemies[0].statuses.aura_cooldown = [[0; 4]; 3];
+    let ev = hit(&mut a, 0, Who::Enemy(0), HYDRO, Src::Normal, 1000);
+    assert_eq!(reactions_fired(&ev).len(), 1);
+    assert_eq!(count(&mut a), 1);
+    let replay = {
+        let run = RunSetup {
+            mode: "time_limit".into(),
+            weapon: "giant_sword".into(),
+            seed: 20_261_123,
+            ..RunSetup::default()
+        };
+        crate::run_replay::RunRecorder::start_with(&run, &setup.content())
+            .expect("a recorder")
+            .replay()
+    };
+    let bytes = crate::savepoint::save(&a.e, &replay);
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 21);
+    assert_eq!(&bytes[4..8], &21u32.to_le_bytes());
+    let mut b = restored_rig(&a, &setup);
+    assert_eq!(a.e.state_hash(), b.e.state_hash(), "restored hashes alike");
+    assert_eq!(count(&mut b), 0, "the count is not saved");
+    for who in holders {
+        assert_eq!(aura_of(&mut a, who), aura_of(&mut b, who), "{who:?}");
+        assert_eq!(cells_of(&mut a, who), cells_of(&mut b, who), "{who:?}");
+    }
+    for tick in 0..120 {
+        a.tick(Input::default());
+        b.tick(Input::default());
+        assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
+        assert_eq!(events_text(&a), events_text(&b), "tick {tick}");
+    }
+}
