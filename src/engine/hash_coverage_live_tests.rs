@@ -876,6 +876,7 @@ pub(super) fn live_full_state(e: &Engine) -> State {
         stack_given: 1,
         queued: 2,
         from_burst: 1,
+        element: 0,
     }];
     s.lingers = [Linger {
         owner: 0,
@@ -1047,7 +1048,7 @@ fn every_state_field_moves_the_hash_or_is_listed_as_content() {
         content: []);
     each_field_moves_the_hash!(p, Repeat, |s| &mut s.repeats[0],
         moves: [owner, due, percent, proc_pct, anchor, attack, phase, damage, width_pct, bleed, stack_given, queued, from_burst],
-        not_hashed: [],
+        not_hashed: [element],
         content: []);
     each_field_moves_the_hash!(p, StatusBurst, |s| &mut s.status_bursts[0],
         moves: [applier, row, at, power, radius, damage_pct, spread_count, spread_radius, spread_stacks],

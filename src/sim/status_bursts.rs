@@ -286,6 +286,7 @@ fn queue_doom(
         stack_given: 0,
         queued: s.tick,
         from_burst: 1,
+        element: 0,
     });
 }
 

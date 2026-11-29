@@ -48,6 +48,7 @@ impl Encode for Repeat {
             stack_given,
             queued,
             from_burst,
+            element: _,
         } = self;
         owner.encode(w);
         due.encode(w);
@@ -348,6 +349,7 @@ impl Decode for Repeat {
             stack_given,
             queued,
             from_burst,
+            element: 0,
         })
     }
 }

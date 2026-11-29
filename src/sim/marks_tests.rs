@@ -940,6 +940,7 @@ fn doom_carries_the_burst_600_and_800_and_a_full_queue_drops_it() {
             stack_given: 0,
             queued: 0,
             from_burst: 0,
+            element: 0,
         });
     }
     hit(&mut r, 0, Who::Enemy(0), true, 1000);
@@ -1464,6 +1465,7 @@ fn a_run_holding_marks_a_spread_and_a_doom_entry_survives_a_savepoint() {
         stack_given: 0,
         queued: tick,
         from_burst: 1,
+        element: 0,
     });
     let mut b = restored_rig(&a, &setup);
     assert_eq!(a.e.state_hash(), b.e.state_hash());
@@ -1817,6 +1819,7 @@ fn fill_repeats(r: &mut Rig, n: usize) {
             stack_given: 0,
             queued: 0,
             from_burst: 0,
+            element: 0,
         });
     }
 }

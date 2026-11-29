@@ -393,7 +393,8 @@ fn every_agent_boss_and_status_field_moves_the_encoding() {
     each_field_moves_the_encoding!(failures, base, DotState, |s| s.players[PlayerIdx::SOLO].statuses[0].dot.as_mut().unwrap(),
         fields: [damage, damage_type, atk_up_pct, type_bonus_pct, interval, next_in]);
     each_field_moves_the_encoding!(failures, base, Repeat, |s| &mut s.repeats[0],
-        fields: [owner, due, percent, proc_pct, anchor, attack, phase, damage, width_pct, bleed, stack_given, queued, from_burst]);
+        fields: [owner, due, percent, proc_pct, anchor, attack, phase, damage, width_pct, bleed, stack_given, queued, from_burst],
+        rebuilt: [element]);
     each_field_moves_the_encoding!(failures, base, StatusBurst, |s| &mut s.status_bursts[0],
         fields: [applier, row, at, power, radius, damage_pct, spread_count, spread_radius, spread_stacks]);
     each_field_moves_the_encoding!(failures, base, Linger, |s| &mut s.lingers[0],
@@ -1040,6 +1041,7 @@ fn the_repeat_queue_is_bounded_at_decode() {
         stack_given: MAX_STACK_GIVEN,
         queued: 9,
         from_burst: MAX_FROM_BURST,
+        element: 0,
     };
     round_trip_hashed(&place);
     let full = Repeat {
@@ -1944,6 +1946,7 @@ fn a_list_row_is_refused_out_of_range() {
 fn a_repeat_from_burst_past_its_bound_is_refused() {
     use crate::sim::state::{Repeat, RepeatAnchor};
     let repeat = |from_burst: u8| Repeat {
+        element: 0,
         owner: 0,
         due: 9,
         percent: 50,
