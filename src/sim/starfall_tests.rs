@@ -591,3 +591,102 @@ fn the_area_holds_to_the_largest_radius_and_takes_an_arcs_radius_and_a_lines_len
         }
     );
 }
+
+// ---- the area lay: a pulse lays the aura of its element under the class area ----
+
+/// The `StatusApplied` aura events after a Pyro smash `B` that leaves the stars and 80 ticks:
+/// the smash's own lay and the pulses'.
+fn aura_lays(kinds: Vec<Value>, table: Vec<Value>) -> Vec<(u32, DomainEvent)> {
+    let mut kinds = kinds;
+    kinds.push(stars(&["B"]));
+    let mut s = setup_with(table, kinds);
+    s = s.attack("B", smash_attack(Some("pyro")));
+    let mut r = rig(&s, 1);
+    r.walk("B", 80);
+    r.log
+        .into_iter()
+        .filter(|(_, e)| matches!(e, DomainEvent::StatusApplied { status, .. } if status.as_str() == "aura"))
+        .collect()
+}
+
+fn pct(class: &str, pct: u32) -> Value {
+    json!({ "type": "aura_cooldown_pct", "class": class, "pct": pct })
+}
+
+#[test]
+fn the_pulses_lay_the_aura_under_the_area_cooldown() {
+    // The smash lays at its hit (cell smashes 60); the area's cell is its own 30: the pulse at
+    // the 15th tick of the life lays, the next two find the cell running, the 45th lays again.
+    let lays = aura_lays(Vec::new(), aura_table());
+    assert_eq!(lays.len(), 3, "the smash and two pulses");
+    let ticks: Vec<u32> = lays.iter().map(|(t, _)| *t).collect();
+    assert_eq!(ticks[2] - ticks[1], 30);
+    for (_, e) in &lays {
+        if let DomainEvent::StatusApplied {
+            duration_ticks,
+            source,
+            ..
+        } = e
+        {
+            assert_eq!(*duration_ticks, 300, "the row's length");
+            assert!(source.is_some(), "the owner laid it");
+        }
+    }
+}
+
+#[test]
+fn the_area_cooldown_percent_scales_the_cell_of_the_pulses() {
+    // 200 percent: cell 60, so the pulses at 15 and 60 lay; 50 percent: cell 15, every pulse lays.
+    assert_eq!(aura_lays(vec![pct("area", 200)], aura_table()).len(), 1 + 2);
+    assert_eq!(aura_lays(vec![pct("area", 50)], aura_table()).len(), 1 + 4);
+    // A percent that scales the cell to 0 holds it at 1: still a lay per pulse.
+    assert_eq!(aura_lays(vec![pct("area", 1)], aura_table()).len(), 1 + 4);
+}
+
+#[test]
+fn a_pulse_lays_nothing_for_an_element_the_row_does_not_list() {
+    let mut t = aura_table();
+    t[0]["aura"]["elements"] = json!(["hydro", "electro", "cryo", "dendro"]);
+    assert_eq!(
+        aura_lays(Vec::new(), t).len(),
+        0,
+        "pyro is unlisted: the smash lays none either"
+    );
+    let mut s = setup_with(aura_table(), vec![stars(&["B"])]).attack("B", smash_attack(None));
+    s = s.unchecked();
+    let mut r = rig(&s, 1);
+    r.walk("B", 80);
+    assert!(
+        !r.log
+            .iter()
+            .any(|(_, e)| matches!(e, DomainEvent::StatusApplied { .. })),
+        "a typeless smash's stars lay nothing"
+    );
+}
+
+#[test]
+fn a_pulse_lays_nothing_on_a_foe_the_rows_mask_excludes() {
+    let mut t = aura_table();
+    t[0]["targets"] = json!(["elite"]);
+    assert_eq!(
+        aura_lays(Vec::new(), t).len(),
+        0,
+        "the foe is a regular enemy"
+    );
+}
+
+#[test]
+fn a_table_with_no_aura_row_leaves_the_pulses_damage_and_lays_nothing() {
+    let play = |table: Vec<Value>| {
+        let mut s = setup_with(table, vec![stars(&["B"])]);
+        s = s.attack("B", smash_attack(Some("pyro")));
+        let mut r = rig(&s, 1);
+        r.trace = Some(Vec::new());
+        r.walk("B", 80);
+        (r.dealt, r.log.len(), r.trace.take().unwrap())
+    };
+    let none = play(Vec::new());
+    let with_row = play(aura_table());
+    assert_eq!(none.0, with_row.0, "the same damage");
+    assert!(none.1 < with_row.1, "only the row's world has the lays");
+}
