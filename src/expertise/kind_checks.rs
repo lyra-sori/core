@@ -2431,6 +2431,8 @@ impl DormantName {
     /// cooldown, scaled where a hit sets its cell), `ReactionForce`, `ReactionPct`,
     /// `ReactionStaggerPct` and `ReactionPoise` (the reaction engine: the hit forced through the
     /// cooldown, the burst's percent, the stun's stagger fill and the flinch of the enemies reached),
+    /// `SmashRepeatElement` (a spirit's `smash_repeat` entry's second burst, dealt in the element
+    /// after the smash's own),
     /// `false` for the others today.
     pub fn shipped(self) -> bool {
         match self {
@@ -2467,7 +2469,7 @@ impl DormantName {
             DormantName::RepeatMinCarried => true,
             DormantName::WeaponElementCycle => true,
             DormantName::ElementOf => true,
-            DormantName::SmashRepeatElement => false,
+            DormantName::SmashRepeatElement => true,
             DormantName::GaugePerReaction => false,
             DormantName::SpiritGaugeFillPct => false,
             DormantName::ReactionForce => true,
