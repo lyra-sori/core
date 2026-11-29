@@ -29,6 +29,9 @@ pub(in crate::sim) fn resolve(
     let mut swings = std::mem::take(&mut s.scratch.swings);
     let mut found = std::mem::take(&mut s.scratch.found);
     let mut bits = std::mem::take(&mut s.scratch.found_bits);
+    if stage.has_drags {
+        drop_carried(stage, s, events);
+    }
     active_swings(stage, s, &mut swings);
     sort_swings(&mut swings);
     // The zones land after the hit boxes, in the order they were placed.
@@ -49,6 +52,126 @@ pub(in crate::sim) fn resolve(
     s.scratch.swings = swings;
     s.scratch.found = found;
     s.scratch.found_bits = bits;
+}
+
+/// Puts enemy `id` in `me`'s carried list (ascending, at most `cap` and `MAX_DRAGGED`) unless the
+/// list holds it, is full, or a lower player index already carries it; a higher index's hold is
+/// taken over (ADR-SIM-9: the lowest player wins a contest). Cold: only a drag grant gets here.
+#[inline(never)]
+pub(in crate::sim) fn drag_join(s: &mut State, me: PlayerIdx, id: crate::id::EntityId, cap: u8) {
+    let n = id.0;
+    if s.players[me].dragged.binary_search(&n).is_ok() {
+        return;
+    }
+    if s.players
+        .indices()
+        .any(|o| o.get() < me.get() && s.players[o].dragged.binary_search(&n).is_ok())
+    {
+        return;
+    }
+    let room = usize::from(cap.min(crate::limits::MAX_DRAGGED));
+    if s.players[me].dragged.len() >= room {
+        return;
+    }
+    for o in s.players.indices().filter(|o| o.get() > me.get()) {
+        if let Ok(at) = s.players[o].dragged.binary_search(&n) {
+            s.players[o].dragged.remove(at);
+        }
+    }
+    let list = &mut s.players[me].dragged;
+    list.push(n);
+    let mut k = list.len() - 1;
+    while k > 0 && list[k - 1] > list[k] {
+        list.swap(k - 1, k);
+        k -= 1;
+    }
+}
+
+/// Whether `me` is carrying this tick: the ride runs, or the owner's evade attack (a combo run of a
+/// path that began in the dash branch) has a hit-box active phase not yet finished. Read where the
+/// carry is made (the end of `player::update`) and where the list is dropped (`resolve`), after
+/// the tick's release, `ends_on` and press have run, so a press of A or B hands the ride's list
+/// to the swing with no gap. A style with no drag, a downed or an out player carries nobody.
+pub(in crate::sim) fn carrying(stage: &World, s: &State, me: PlayerIdx) -> bool {
+    let p = &s.players[me];
+    if !p.is_up() || stage.drag_of(s, me).is_none() {
+        return false;
+    }
+    if p.combat.ride_left > 0 {
+        return true;
+    }
+    let owner = s.players.id(me);
+    p.combo.dash
+        && s.runs.iter().any(|r| {
+            r.owner == owner
+                && r.slot == crate::sim::player::COMBO_SLOT
+                && (r.phase as usize..super::attacks::phase_count(stage, r)).any(|i| {
+                    let phase = super::attacks::phase(stage, r, i);
+                    phase.kind == PhaseKind::Active && phase.hit_box().is_some()
+                })
+        })
+}
+
+/// Moves each enemy `me` carries by the rider's displacement of this tick (`from` is where the
+/// rider stood at the start of `update`), held to the map. Only while `carrying`: on the tick a
+/// ride ends the rider walks off alone and the foes stay where the tick before left them.
+#[inline(never)]
+pub(in crate::sim) fn carry_dragged(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    from: crate::fixed::Point,
+) {
+    if !carrying(stage, s, me) {
+        return;
+    }
+    let at = s.players[me].at;
+    let (dx, dy) = (Fx(at.x.0 - from.x.0), Fx(at.y.0 - from.y.0));
+    for k in 0..s.players[me].dragged.len() {
+        let n = s.players[me].dragged[k];
+        if let Some(crate::sim::entity::Who::Enemy(i)) = s.find(crate::id::EntityId(n)) {
+            let e = &mut s.enemies[i];
+            e.at = stage.map().clamp(crate::fixed::Point {
+                x: e.at.x.saturating_add(dx),
+                y: e.at.y.saturating_add(dy),
+            });
+        }
+    }
+}
+
+/// The top of the hit pass: each carried list loses the enemies that are dead or gone, and is
+/// dropped, the foes where they stand, when its player is no longer carrying; with `drop_down`,
+/// an up rider knocks each living one down (the rules' knockdown, C09). Cold: runs only when a
+/// style names a drag, and does nothing for an empty list.
+#[inline(never)]
+fn drop_carried(stage: &World, s: &mut State, events: &mut Vec<DomainEvent>) {
+    for me in s.players.indices() {
+        if s.players[me].dragged.is_empty() {
+            continue;
+        }
+        let mut list = s.players[me].dragged;
+        list.retain(|n| {
+            matches!(s.find(crate::id::EntityId(*n)),
+                Some(crate::sim::entity::Who::Enemy(i)) if s.enemies[i].hp > 0)
+        });
+        s.players[me].dragged = list;
+        if carrying(stage, s, me) {
+            continue;
+        }
+        let knock = s.players[me].is_up()
+            && stage.has_down
+            && stage.drag_of(s, me).is_some_and(|g| g.drop_down);
+        if knock {
+            for k in 0..list.len() {
+                if let Some(crate::sim::entity::Who::Enemy(i)) =
+                    s.find(crate::id::EntityId(list[k]))
+                {
+                    super::stun::knock_down(stage, s, me, i, events);
+                }
+            }
+        }
+        s.players[me].dragged.clear();
+    }
 }
 
 /// The cage beams, then every swing, one after another over the runs the pass collected them
