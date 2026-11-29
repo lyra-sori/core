@@ -15,7 +15,7 @@ const AURA: u8 = super::aura_tests::AURA;
 /// The variant of a Pyro aura in the test table (the aura of `reaction_tests`).
 const PYRO_VARIANT: u8 = 3;
 
-fn spend() -> Value {
+pub(super) fn spend() -> Value {
     json!({ "type": "full_smash", "attack": { "inline": [
         { "kind": "wind_up", "ticks": 1 },
         { "kind": "active", "ticks": 2, "type": "slash", "damage": 9000,
@@ -30,7 +30,7 @@ pub(super) fn gauge(per_reaction: u32) -> Value {
         "spend": spend() })
 }
 
-fn setup_with(kinds: Vec<Value>, rx: Vec<Value>) -> Setup {
+pub(super) fn setup_with(kinds: Vec<Value>, rx: Vec<Value>) -> Setup {
     Setup::new(kinds)
         .smash_effect(Value::Null)
         .status_rows(rows())
@@ -39,7 +39,7 @@ fn setup_with(kinds: Vec<Value>, rx: Vec<Value>) -> Setup {
 }
 
 /// `foes` foes standing at `REACH`, every match-up neutral, for `players` players.
-fn rig_k(kinds: Vec<Value>, foes: u32, players: u8) -> Rig {
+pub(super) fn rig_k(kinds: Vec<Value>, foes: u32, players: u8) -> Rig {
     let mut r = rig_party(&setup_with(kinds, reactions()), foes, players);
     r.at = vec![REACH; foes as usize];
     r.place();
@@ -89,7 +89,7 @@ fn labels(ev: &[DomainEvent]) -> Vec<String> {
         .collect()
 }
 
-fn filled(ev: &[DomainEvent]) -> Vec<(u32, u32, bool)> {
+pub(super) fn filled(ev: &[DomainEvent]) -> Vec<(u32, u32, bool)> {
     ev.iter()
         .filter_map(|e| match e {
             DomainEvent::GaugeFilled {
@@ -104,7 +104,7 @@ fn filled(ev: &[DomainEvent]) -> Vec<(u32, u32, bool)> {
 }
 
 /// Player 0's Hydro normal on enemy `i`'s Pyro aura (laid first): the events.
-fn vaporize(r: &mut Rig, i: usize) -> Vec<DomainEvent> {
+pub(super) fn vaporize(r: &mut Rig, i: usize) -> Vec<DomainEvent> {
     pyro_on(r, i, 0);
     hit(r, 0, Who::Enemy(i), HYDRO, Src::Normal, 1000)
 }

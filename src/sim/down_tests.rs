@@ -194,6 +194,8 @@ mod aura_tests;
 mod beat_tests;
 #[path = "element_tests.rs"]
 mod element_tests;
+#[path = "fill_pct_tests.rs"]
+mod fill_pct_tests;
 #[path = "marks_tests.rs"]
 mod marks_tests;
 #[path = "reaction_fill_tests.rs"]
