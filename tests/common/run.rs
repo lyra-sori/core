@@ -156,6 +156,9 @@ pub const SCISSORS_TICKS: u32 = 14_400;
 /// How long the three Giant Scythe run cases run: 4 minutes, as the Scissors'.
 pub const SCYTHE_TICKS: u32 = 14_400;
 
+/// How long the three Giant Recorder run cases run: 4 minutes, as the Scythe's.
+pub const RECORDER_TICKS: u32 = 14_400;
+
 /// The seed of the runes reroll test: the first seed under R1's streams where the first offer
 /// after the reroll holds the three other rewards.
 pub const RUNES_REROLL_SEED: u32 = 9;

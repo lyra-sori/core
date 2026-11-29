@@ -43,6 +43,7 @@ mod corpus_gen;
 mod corpus_hammer;
 mod corpus_keeps;
 mod corpus_pins;
+mod corpus_recorder;
 mod corpus_scissors;
 mod corpus_scythe;
 mod corpus_seeds;
