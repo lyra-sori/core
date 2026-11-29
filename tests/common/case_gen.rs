@@ -126,7 +126,7 @@ pub const STYLE_CASES: &[StyleCase] = &[
         ticks: crate::common::run::RECORDER_TICKS,
         steer: Steer::Shared,
         seed: 1,
-        bot_seed: 1,
+        bot_seed: 12,
         effect: Some(crate::corpus_recorder::beat_effect),
     },
     StyleCase {
@@ -135,8 +135,8 @@ pub const STYLE_CASES: &[StyleCase] = &[
         style: "doom_notes",
         ticks: crate::common::run::RECORDER_TICKS,
         steer: Steer::Shared,
-        seed: 1,
-        bot_seed: 1,
+        seed: 2,
+        bot_seed: 3,
         effect: Some(crate::corpus_recorder::doom_notes_effect),
     },
 ];
