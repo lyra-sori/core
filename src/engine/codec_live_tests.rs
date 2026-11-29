@@ -393,8 +393,7 @@ fn every_agent_boss_and_status_field_moves_the_encoding() {
     each_field_moves_the_encoding!(failures, base, DotState, |s| s.players[PlayerIdx::SOLO].statuses[0].dot.as_mut().unwrap(),
         fields: [damage, damage_type, atk_up_pct, type_bonus_pct, interval, next_in]);
     each_field_moves_the_encoding!(failures, base, Repeat, |s| &mut s.repeats[0],
-        fields: [owner, due, percent, proc_pct, anchor, attack, phase, damage, width_pct, bleed, stack_given, queued, from_burst],
-        rebuilt: [element]);
+        fields: [owner, due, percent, proc_pct, anchor, attack, phase, damage, width_pct, bleed, stack_given, queued, from_burst, element]);
     each_field_moves_the_encoding!(failures, base, StatusBurst, |s| &mut s.status_bursts[0],
         fields: [applier, row, at, power, radius, damage_pct, spread_count, spread_radius, spread_stacks]);
     each_field_moves_the_encoding!(failures, base, Linger, |s| &mut s.lingers[0],
@@ -1071,16 +1070,20 @@ fn the_repeat_queue_is_bounded_at_decode() {
         width_pct: crate::rewards::MAX_RANGE_PCT + 1,
         ..place
     });
-    // `stack_given`, `queued` and `from_burst` come after `bleed`: the bleed byte is the seventh
-    // from the end.
-    let placed = to_bytes(&place);
-    assert_eq!(placed[placed.len() - 7], 3);
-    assert_eq!(placed[placed.len() - 6], 1);
+    // `stack_given`, `queued`, `from_burst` and `element` come after `bleed`: the element byte is
+    // the last, and the bleed byte is the eighth from the end.
+    let placed = to_bytes(&Repeat {
+        element: 4,
+        ..place
+    });
+    assert_eq!(placed[placed.len() - 8], 3);
+    assert_eq!(placed[placed.len() - 7], 1);
     assert_eq!(
-        placed[placed.len() - 5..placed.len() - 1],
+        placed[placed.len() - 6..placed.len() - 2],
         9u32.to_le_bytes()
     );
-    assert_eq!(placed[placed.len() - 1], 1);
+    assert_eq!(placed[placed.len() - 2], 1);
+    assert_eq!(placed[placed.len() - 1], 4);
     refused(&Repeat {
         stack_given: MAX_STACK_GIVEN + 1,
         ..place
@@ -2009,4 +2012,96 @@ fn the_player_block_ends_sweep_hits_dragged_stored_in_that_order() {
     want.extend([3u8, 2u8]);
     let got = to_bytes(&p);
     assert_eq!(&got[got.len() - want.len()..], &want[..], "filled lists");
+}
+
+/// `element` is the repeat's last field: 0 (none), a place of `DamageType::ALL` + 1 and the bound
+/// itself round-trip (bytes and hash); the bound is the number of damage types.
+#[test]
+fn a_repeat_element_round_trips_and_moves_the_hash() {
+    use crate::attack::DamageType;
+    use crate::limits::MAX_REPEAT_ELEMENT;
+    use crate::sim::state::{Repeat, RepeatAnchor};
+    let place = Repeat {
+        owner: 0,
+        due: 9,
+        percent: 50,
+        proc_pct: None,
+        anchor: RepeatAnchor::HitList(Default::default()),
+        attack: crate::sim::AttackIndex(0),
+        phase: 0,
+        damage: 10,
+        width_pct: 0,
+        bleed: 0,
+        stack_given: 0,
+        queued: 0,
+        from_burst: 0,
+        element: 0,
+    };
+    for element in [0, 1, 4, MAX_REPEAT_ELEMENT] {
+        let r = Repeat { element, ..place };
+        round_trip_hashed(&r);
+        assert_eq!(
+            from_bytes::<Repeat>(&to_bytes(&r)).unwrap().element,
+            element
+        );
+        assert_eq!(*to_bytes(&r).last().unwrap(), element);
+    }
+    assert_eq!(
+        to_bytes(&Repeat {
+            element: 0,
+            ..place
+        })
+        .len(),
+        to_bytes(&Repeat {
+            element: 4,
+            ..place
+        })
+        .len()
+    );
+    assert_ne!(
+        hash_of(&Repeat {
+            element: 0,
+            ..place
+        }),
+        hash_of(&Repeat {
+            element: 4,
+            ..place
+        })
+    );
+    assert_eq!(
+        MAX_REPEAT_ELEMENT,
+        u8::try_from(DamageType::ALL.len()).unwrap()
+    );
+    assert_eq!(MAX_REPEAT_ELEMENT, 10);
+}
+
+/// The element is held at decode: the bound and 0 load, one past it and 255 are refused.
+#[test]
+fn a_repeat_element_past_its_bound_is_refused() {
+    use crate::limits::MAX_REPEAT_ELEMENT;
+    use crate::sim::state::{Repeat, RepeatAnchor};
+    let repeat = |element: u8| Repeat {
+        owner: 0,
+        due: 9,
+        percent: 50,
+        proc_pct: None,
+        anchor: RepeatAnchor::HitList(Default::default()),
+        attack: crate::sim::AttackIndex(0),
+        phase: 0,
+        damage: 10,
+        width_pct: 0,
+        bleed: 0,
+        stack_given: 0,
+        queued: 0,
+        from_burst: 0,
+        element,
+    };
+    assert!(from_bytes::<Repeat>(&to_bytes(&repeat(0))).is_ok());
+    assert!(from_bytes::<Repeat>(&to_bytes(&repeat(MAX_REPEAT_ELEMENT))).is_ok());
+    for bad in [MAX_REPEAT_ELEMENT + 1, 255] {
+        assert_eq!(
+            from_bytes::<Repeat>(&to_bytes(&repeat(bad))),
+            Err(DecodeError::Invalid("repeat element past its bound"))
+        );
+    }
 }

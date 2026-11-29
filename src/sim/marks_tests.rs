@@ -989,6 +989,7 @@ fn a_party_members_smash_owns_the_burst_and_queues_the_doom_for_its_slot() {
     assert_eq!(reps.len(), before + 1);
     let q = reps.last().expect("the doom repeat");
     assert_eq!((q.owner, q.damage, q.from_burst), (1, 600, 1));
+    assert_eq!(q.element, 0, "the doom repeat's element stays none");
     assert_ne!(p0, p1);
 }
 
@@ -1669,6 +1670,7 @@ fn a_plain_combo_repeat_is_not_a_burst_repeat() {
     let reps = st(&mut r.e).repeats.to_vec();
     assert!(!reps.is_empty(), "the style's repeat is queued");
     assert!(reps.iter().all(|q| q.from_burst == 0), "{reps:?}");
+    assert!(reps.iter().all(|q| q.element == 0), "{reps:?}");
 }
 
 #[test]

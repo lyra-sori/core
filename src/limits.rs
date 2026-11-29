@@ -222,6 +222,9 @@ pub const MAX_DRAGGED: u8 = 12;
 pub const MAX_STORED_SLOTS: u8 = 2;
 /// Whether a queued repeat came from a burst (a flag).
 pub const MAX_FROM_BURST: u8 = 1;
+/// The element a queued repeat deals: 0 none, else the `DamageType` place + 1 (the number of damage
+/// types; a unit test keeps them equal).
+pub const MAX_REPEAT_ELEMENT: u8 = 10;
 /// Lingering areas alive at once; held below `MAX_ZONES_ALIVE`, inside which the placement check
 /// will count them once a rule opens one.
 pub const MAX_LINGERS_ALIVE: usize = 16;
@@ -411,6 +414,7 @@ pub const LIMITS: &[LimitEntry] = &[
     LimitEntry::new("MAX_DRAGGED", "12", "entries", "ADR-SIM-5"),
     LimitEntry::new("MAX_STORED_SLOTS", "2", "entries", "ADR-SIM-5"),
     LimitEntry::new("MAX_FROM_BURST", "1", "flag", "ADR-SIM-5"),
+    LimitEntry::new("MAX_REPEAT_ELEMENT", "10", "index", "ADR-SIM-5"),
     LimitEntry::new("MAX_LINGERS_ALIVE", "16", "entries", "ADR-SIM-5"),
     LimitEntry::new("MAX_LINGERS_PER_OWNER", "4", "entries", "ADR-SIM-5"),
     LimitEntry::new("MAX_LINGER_TICKS", "1800", "ticks", "ADR-SIM-5"),
@@ -656,6 +660,7 @@ mod tests {
             ("MAX_DRAGGED", "12", "entries"),
             ("MAX_STORED_SLOTS", "2", "entries"),
             ("MAX_FROM_BURST", "1", "flag"),
+            ("MAX_REPEAT_ELEMENT", "10", "index"),
             ("MAX_LINGERS_ALIVE", "16", "entries"),
             ("MAX_LINGERS_PER_OWNER", "4", "entries"),
             ("MAX_LINGER_TICKS", "1800", "ticks"),

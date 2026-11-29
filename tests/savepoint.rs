@@ -535,14 +535,14 @@ fn record_of(stats: &stella_rain_core::ledger::PlayerStats) -> Vec<u8> {
 }
 
 #[test]
-fn format_twenty_one_is_written_and_an_older_file_is_refused() {
+fn format_twenty_two_is_written_and_an_older_file_is_refused() {
     let rec = run(300);
     let good = rec.replay();
     let bytes = rec.save();
-    assert_eq!(bytes[4..8], 21u32.to_le_bytes());
-    assert_eq!(SAVEPOINT_FORMAT, 21);
+    assert_eq!(bytes[4..8], 22u32.to_le_bytes());
+    assert_eq!(SAVEPOINT_FORMAT, 22);
     for older in [
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
     ] {
         let mut old = bytes.clone();
         put_u32(&mut old, 4, older);

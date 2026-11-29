@@ -1047,8 +1047,8 @@ fn every_state_field_moves_the_hash_or_is_listed_as_content() {
         not_hashed: [],
         content: []);
     each_field_moves_the_hash!(p, Repeat, |s| &mut s.repeats[0],
-        moves: [owner, due, percent, proc_pct, anchor, attack, phase, damage, width_pct, bleed, stack_given, queued, from_burst],
-        not_hashed: [element],
+        moves: [owner, due, percent, proc_pct, anchor, attack, phase, damage, width_pct, bleed, stack_given, queued, from_burst, element],
+        not_hashed: [],
         content: []);
     each_field_moves_the_hash!(p, StatusBurst, |s| &mut s.status_bursts[0],
         moves: [applier, row, at, power, radius, damage_pct, spread_count, spread_radius, spread_stacks],
