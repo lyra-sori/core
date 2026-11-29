@@ -369,3 +369,23 @@ fn with_no_sleep_row_the_counter_stuns() {
     assert_eq!(r.stuns(0), vec![40]);
     assert_eq!(r.hard_controls(0), 1);
 }
+
+/// The lull row is the first content row whose `control` is some; none when no row has one.
+#[test]
+fn the_sleep_row_is_the_first_row_with_a_control() {
+    let plain = json!({ "id": "plain", "targets": ["regular"], "stack_cap": 1, "ticks": 100 });
+    let rows = |rows: Vec<Value>| {
+        let mut r = rig(&setup(true).status_rows(rows), 1);
+        match r.e.run_mut() {
+            Run::V2 { world, .. } => world.status_table.sleep_row(),
+            Run::V1 { .. } => panic!("the live rules"),
+        }
+    };
+    assert_eq!(
+        rows(vec![plain.clone(), row("lull", true), row("deep", false)]),
+        Some(FIRST + 1)
+    );
+    assert_eq!(rows(table()), Some(FIRST));
+    assert_eq!(rows(vec![plain]), None);
+    assert_eq!(rows(Vec::new()), None);
+}
