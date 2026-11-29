@@ -248,6 +248,24 @@ fn area() -> Value {
     json!({ "type": "area_bonus", "ticks_pct": 10 })
 }
 
+/// The path of `named_setup` with a crescendo that names only the presentation number: no outcome
+/// reads `hit_stop_ticks`, and a `smash_linger` that lists smashes the script never presses (AAB,
+/// AAAB) opens nothing, so the world plays as one naming neither.
+fn quiet_setup() -> Setup {
+    let stop = json!({ "type": "crescendo", "burst_pct": 0, "aura_pct": 0,
+        "stagger_pct": 0, "hit_stop_ticks": 2 });
+    Setup::new(vec![stop.clone()])
+        .level(0, vec![stop])
+        .level(
+            1,
+            vec![
+                json!({ "type": "smash_linger", "steps": [["main", "main", "smash"], ["main", "main", "main", "smash"]],
+            "ticks": 60, "rate_ticks": 15, "damage_pct": 50 }),
+            ],
+        )
+        .unchecked()
+}
+
 /// The same path naming neither kind: every non-dormant part byte for byte, a neutral kind in
 /// place of each dormant kind.
 fn baseline_setup() -> Setup {
@@ -499,7 +517,7 @@ fn play(setup: &Setup, case: Case) -> Played {
 fn a_run_naming_the_starfall_kinds_plays_as_one_naming_neither() {
     for case in [Case::Plain, Case::Hit, Case::Downed, Case::Revived] {
         let base = play(&baseline_setup(), case);
-        let dormant = play(&named_setup(), case);
+        let dormant = play(&quiet_setup(), case);
         assert!(dormant.log == base.log, "{case:?}: the same events");
         assert_eq!(
             dormant.parts, base.parts,
@@ -531,7 +549,7 @@ fn a_run_naming_the_starfall_kinds_plays_as_one_naming_neither() {
             .expect("the dormant world holds the numbers");
         assert_eq!(
             grant.crescendo,
-            Some(crescendo_grant(12, 40, 40, 2)),
+            Some(crescendo_grant(0, 0, 0, 2)),
             "{case:?}"
         );
         assert_eq!(grant.linger.map(|l| l.steps.len()), Some(2), "{case:?}");

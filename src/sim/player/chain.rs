@@ -616,6 +616,11 @@ pub(super) fn strike_in(
             range_pct = range_pct.saturating_add(fx.range_pct);
         }
     }
+    // The Staff's crescendo widens a combo smash's boxes; the sum of range terms is held where
+    // the box is built.
+    if let Some(held) = crescendo_held(stage, s, me) {
+        range_pct = range_pct.saturating_add(held.burst_pct);
+    }
     if let Some(fx) = counter_taken(stage, s, me) {
         bonus_pct = bonus_pct.saturating_add(fx.damage_pct);
     }
@@ -661,6 +666,23 @@ pub(super) fn strike_in(
     if slot == COMBO_SLOT {
         s.players[me].combo.running = started;
     }
+}
+
+/// The totals of the Staff's crescendo for player `me`'s combo smash: the style's per-press
+/// numbers times the A presses of the combo path (the spirit's and the encore's extra presses are
+/// not counted), each held to its cap. None for a normal step, a style with no crescendo and a
+/// run that names none (one bool test).
+pub(in crate::sim) fn crescendo_held(
+    stage: &World,
+    s: &State,
+    me: PlayerIdx,
+) -> Option<crate::sim::world::CrescendoGrant> {
+    let combo = &s.players[me].combo;
+    if !last_press_smash(combo) {
+        return None;
+    }
+    let grant = stage.starfall_of(s, me)?.crescendo?;
+    Some(grant.held_at(counted_presses(combo, 0)))
 }
 
 /// The attack speed percent a step starts with: the levels' own, plus the style's terms under the

@@ -216,6 +216,7 @@ mod style_spirit_effects;
 mod style_staff_kinds;
 mod style_staff_kinds_b;
 mod style_staff_kinds_c;
+mod style_starfall;
 mod style_step_groups;
 mod style_sweep_event;
 mod swap_rating;

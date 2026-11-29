@@ -593,6 +593,14 @@ fn stagger_by(
         } else {
             0
         });
+    // The Staff's crescendo enlarges a combo smash's own fill, before the fill's other factors.
+    let value = match super::player::crescendo_held(stage, s, me) {
+        Some(held) => u32::try_from(
+            u64::from(value) * u64::from(100u32.saturating_add(held.stagger_pct)) / 100,
+        )
+        .unwrap_or(u32::MAX),
+        None => value,
+    };
     super::stun::fill(stage, s, target, me, value, w.damage, events);
 }
 
