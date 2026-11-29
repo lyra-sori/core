@@ -1264,13 +1264,9 @@ fn reaction_pct_truncates_clamps_and_keeps_the_at_least_one_rule() {
     held(&mut r, Who::Enemy(0), PYRO);
     let ev = hit(&mut r, 0, Who::Enemy(0), HYDRO, Src::Normal, 1);
     assert_eq!(damages(&ev), vec![1, 1]);
-    // 1,000 x 150% = 1,500; 1,500 x (100 + 1,000) / 100 = 16,500 (the fold's own clamp).
+    // 1,000 x 150% = 1,500; 1,500 x (100 + 1,000) / 100 = 16,500 (the validator's top; the fold's clamp is `grants`').
     assert_eq!(
         reacted(vec![pct(1000)], &[], (PYRO, HYDRO)),
-        vec![1000, 16_500]
-    );
-    assert_eq!(
-        reacted(vec![pct(5000)], &[], (PYRO, HYDRO)),
         vec![1000, 16_500]
     );
     // Truncated: 1,500 x 101 / 100 = 1,515.

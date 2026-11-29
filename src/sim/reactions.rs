@@ -90,6 +90,12 @@ pub(super) fn react(
             knockback(stage, s, &fire, row, *distance_px);
         }
     }
+    if let Some(damage) = stage.reaction_of(s, owner).and_then(|g| g.poise) {
+        let (list, n) = reached(stage, s, &fire, row);
+        for &j in &list[..n] {
+            super::stun::flinch(stage, s, j, damage, fire.shot.owner, events);
+        }
+    }
     Laid::Reacted
 }
 
@@ -231,8 +237,12 @@ fn burst(
     damage_pct: u32,
     events: &mut Vec<DomainEvent>,
 ) {
-    let mut damage =
-        u32::try_from(u64::from(fire.dealt) * u64::from(damage_pct) / 100).unwrap_or(u32::MAX);
+    let mut damage = u64::from(fire.dealt) * u64::from(damage_pct) / 100;
+    // `reaction_pct`: x (100 + pct) / 100, truncated, on bursts only.
+    if let Some(more) = stage.reaction_of(s, fire.me).and_then(|g| g.pct) {
+        damage = damage * (100 + u64::from(more)) / 100;
+    }
+    let mut damage = u32::try_from(damage).unwrap_or(u32::MAX);
     if fire.dealt > 0 {
         damage = damage.max(1);
     }
