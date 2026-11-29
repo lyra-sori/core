@@ -1236,3 +1236,119 @@ fn a_table_with_no_aura_row_leaves_the_pulses_damage_and_lays_nothing() {
     assert_eq!(none.0, with_row.0, "the same damage");
     assert!(none.1 < with_row.1, "only the row's world has the lays");
 }
+
+// ---- the area lay over a held aura of another element ----
+
+/// A world of the aura row and the one pair `vaporize` (Pyro held, Hydro hit, either order),
+/// whose only effect is a burst.
+fn vaporizing(kinds: Vec<Value>) -> Setup {
+    setup_with(aura_table(), kinds).reactions(vec![super::reaction_tests::reaction(
+        "vaporize",
+        ("pyro", "hydro"),
+        true,
+        vec![super::reaction_tests::burst(0, 150)],
+        false,
+    )])
+}
+
+/// The area of a Hydro smash `B` the stars leave in `setup`.
+fn hydro_area(setup: Setup) -> Linger {
+    let mut r = rig(&setup.attack("B", smash_attack(Some("hydro"))), 1);
+    r.at = vec![FAR];
+    r.walk("B", 0);
+    lingers(&mut r)[0]
+}
+
+/// A rig with a Pyro aura held by enemy 0 (laid by player 0).
+fn holding_pyro(setup: &Setup) -> Rig {
+    let mut r = rig(setup, 1);
+    let me = super::aura_tests::id_of(&mut r, 0);
+    super::aura_tests::put_slot(
+        &mut r,
+        Who::Enemy(0),
+        super::aura_tests::slot_of(8, 3, me, 100, 5),
+    );
+    r
+}
+
+#[test]
+fn a_hydro_pulse_over_a_pyro_aura_sets_off_the_pair_under_the_area_class() {
+    let s = vaporizing(vec![stars(&["B"])]);
+    let l = hydro_area(s.clone());
+    assert_eq!(l.damage_type, Some(DamageType::Hydro));
+    let mut r = holding_pyro(&s);
+    let ev = pulse_lay(&mut r, &l, Who::Enemy(0));
+    let fired = super::reaction_tests::reactions_fired(&ev);
+    assert_eq!(fired.len(), 1, "one reaction");
+    assert_eq!(fired[0].0, "vaporize");
+    assert_eq!(fired[0].2, super::aura_tests::id_of(&mut r, 0), "the owner");
+    assert!(
+        super::aura_tests::aura_of(&mut r, Who::Enemy(0)).is_empty(),
+        "the aura is spent"
+    );
+    assert_eq!(
+        super::aura_tests::cells_of(&mut r, Who::Enemy(0)),
+        [[0, 0, 0, 30], [0; 4], [0; 4]],
+        "only the area's cell of the owner, the row's 30"
+    );
+    assert_eq!(
+        st(&mut r.e).scratch.reactions,
+        1,
+        "counted in the tick's cap"
+    );
+}
+
+#[test]
+fn a_pulse_inside_its_cell_never_forces_the_pair_through_the_cooldown() {
+    // The style's `reaction_force` names the owner's normals and the owner stands on one; a combo
+    // hit inside its cooldown then reacts (the control), a pulse does not.
+    let force = json!({ "type": "reaction_force", "steps": "normals" });
+    let s = vaporizing(vec![stars(&["B"]), force]);
+    let l = hydro_area(s.clone());
+    let prepared = || {
+        let mut r = holding_pyro(&s);
+        with(&mut r, |_, st| {
+            let c = &mut st.players[slot(0)].combo;
+            c.path = 0;
+            c.depth = 1;
+            st.enemies[0].statuses.aura_cooldown[0][3] = 10;
+            st.enemies[0].statuses.aura_cooldown[0][0] = 10;
+        });
+        r
+    };
+    let mut r = prepared();
+    let ev = pulse_lay(&mut r, &l, Who::Enemy(0));
+    assert!(ev.is_empty(), "the cell runs: nothing");
+    assert_eq!(
+        super::aura_tests::aura_of(&mut r, Who::Enemy(0))[0].variant,
+        3,
+        "the Pyro aura stays"
+    );
+    assert_eq!(
+        super::aura_tests::cells_of(&mut r, Who::Enemy(0))[0][3],
+        10,
+        "the cell is as it was"
+    );
+    // The control: the same hit as a combo hit is forced through.
+    let mut r = prepared();
+    let ev = with(&mut r, |w, st| {
+        let mut b = shot_of(
+            st,
+            0,
+            None,
+            Who::Enemy(0),
+            Some(DamageType::Hydro),
+            Src::Normal,
+            700,
+        );
+        b.combo = true;
+        let mut ev = Vec::new();
+        crate::sim::aura::hit(w, st, slot(0), &b, Who::Enemy(0), 700, &mut ev);
+        ev
+    });
+    assert_eq!(
+        super::reaction_tests::reactions_fired(&ev).len(),
+        1,
+        "the combo hit is forced through its own running cell"
+    );
+}
