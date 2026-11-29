@@ -621,11 +621,15 @@ fn every_name_is_refused_at_version_one_with_the_kinds() {
 // ---- The guard and the pack ----
 
 #[test]
-fn the_names_are_dormant_and_listed_once_at_the_end() {
+fn the_names_are_listed_once_at_the_end_and_crescendo_has_shipped() {
     for tag in NEW_TAGS {
         let found: Vec<_> = DormantName::ALL.iter().filter(|n| n.tag() == tag).collect();
         assert_eq!(found.len(), 1, "{tag}");
-        assert!(!found[0].shipped(), "{tag}: flip this when its rule ships");
+        assert_eq!(
+            found[0].shipped(),
+            tag == "crescendo",
+            "{tag}: flip this when its rule ships"
+        );
     }
     let n = DormantName::ALL.len();
     let tail: Vec<&str> = DormantName::ALL[n - 2..].iter().map(|d| d.tag()).collect();
@@ -636,10 +640,10 @@ fn the_names_are_dormant_and_listed_once_at_the_end() {
 
 #[test]
 fn a_pack_naming_each_is_refused_at_its_path_alone() {
-    for (kind, message) in [
-        (values_crescendo(), "the kind crescendo is not built yet"),
-        (values_linger(), "the kind smash_linger is not built yet"),
-    ] {
+    // `crescendo` has shipped and loads.
+    let loaded = hammer_pack([vec![values_crescendo()], vec![], vec![], vec![]]);
+    assert_eq!(pack_issues(&loaded), vec![]);
+    for (kind, message) in [(values_linger(), "the kind smash_linger is not built yet")] {
         let pack = hammer_pack([vec![kind], vec![], vec![], vec![]]);
         let base = format!("$.weapons[{}].styles[0]", hammer_at(&pack));
         assert_eq!(
@@ -660,7 +664,13 @@ fn located_lists_the_name_and_the_whole_kind() {
             .into_iter()
             .map(|(n, at)| (n.tag(), at))
             .collect();
-        assert_eq!(found, vec![(tag, String::new())]);
+        // A shipped name has no tail to point at.
+        let want = if tag == "crescendo" {
+            vec![]
+        } else {
+            vec![(tag, String::new())]
+        };
+        assert_eq!(found, want);
     }
 }
 
@@ -894,9 +904,10 @@ fn a_run_naming_the_starfall_kinds_allocates_as_one_naming_neither() {
         vec![area.clone()],
         vec![],
     ]);
+    // The crescendo names only its presentation number: no outcome reads it.
     let named = play_script([
-        vec![values_crescendo()],
-        vec![crescendo(12, 40, 40, 2)],
+        vec![crescendo(0, 0, 0, 2)],
+        vec![crescendo(0, 0, 0, 2)],
         vec![values_linger()],
         vec![],
     ]);

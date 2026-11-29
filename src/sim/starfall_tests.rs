@@ -237,7 +237,62 @@ fn a_normal_step_lays_the_plain_length() {
     assert_eq!(c.total, 300);
 }
 
-#[allow(unused)]
-fn unused(r: &mut Rig) {
-    with(r, |_, _| ());
+/// The every-tick record of a script of presses: the events and the hash after each tick.
+fn played(setup: &Setup, presses: &[&str]) -> (Vec<(u32, DomainEvent)>, Vec<u64>) {
+    let mut r = elite_rig(setup, 1, 10_000);
+    r.trace = Some(Vec::new());
+    r.idle(80);
+    for p in presses {
+        r.reset_combo();
+        r.walk(p, 120);
+    }
+    (r.log, r.trace.unwrap_or_default())
+}
+
+const SCRIPT: [&str; 4] = ["B", "AAAAB", "AB", "AAAAAB"];
+
+#[test]
+fn a_crescendo_naming_only_the_stop_moves_nothing() {
+    let none = played(&aura_setup(Vec::new(), 300, "pyro"), &SCRIPT);
+    let stop = played(
+        &aura_setup(vec![crescendo(0, 0, 0, 30)], 300, "pyro"),
+        &SCRIPT,
+    );
+    assert!(none.0 == stop.0, "the same events");
+    assert_eq!(none.1, stop.1, "the same hash every tick");
+}
+
+#[test]
+fn a_crescendo_with_no_a_press_before_a_smash_moves_nothing() {
+    let none = played(&aura_setup(Vec::new(), 300, "pyro"), &["B", "B"]);
+    let named = played(
+        &aura_setup(vec![crescendo(25, 250, 250, 7)], 300, "pyro"),
+        &["B", "B"],
+    );
+    assert!(none.0 == named.0, "the same events");
+    assert_eq!(none.1, named.1, "the same hash every tick");
+}
+
+#[test]
+fn a_crescendo_with_a_press_before_a_smash_moves_the_run() {
+    let none = played(&aura_setup(Vec::new(), 300, "pyro"), &SCRIPT);
+    let named = played(
+        &aura_setup(vec![crescendo(10, 30, 30, 2)], 300, "pyro"),
+        &SCRIPT,
+    );
+    assert!(none.0 != named.0, "the events differ (the aura length)");
+    let first = none.1.iter().zip(&named.1).position(|(a, b)| a != b);
+    assert!(first.is_some(), "the hash moves");
+}
+
+#[test]
+fn the_encore_wave_presses_do_not_count_for_the_burst() {
+    // An encore window running with a wave of 3 presses: the burst still counts the path's four.
+    let encore = json!({ "type": "encore", "step": ["main", "main", "main", "main", "main", "smash"],
+        "skip_presses": 3, "ticks": 300, "speed_pct": 25, "wave_presses": 3 });
+    let kinds = vec![crescendo(10, 0, 0, 0), encore];
+    let none = width_in(Vec::new(), "B");
+    let mut r = rig(&setup(kinds, None), 1);
+    st(&mut r.e).players[slot(0)].combat.encore_ticks = 200;
+    assert_eq!(width_of(&mut r, "AAAAB"), none + 40, "not 70");
 }

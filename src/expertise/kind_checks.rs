@@ -2431,7 +2431,8 @@ impl DormantName {
     /// cooldown, scaled where a hit sets its cell), `ReactionForce`, `ReactionPct`,
     /// `ReactionStaggerPct` and `ReactionPoise` (the reaction engine: the hit forced through the
     /// cooldown, the burst's percent, the stun's stagger fill and the flinch of the enemies reached),
-    /// `false` for the others today.
+    /// `Crescendo` (the combo path's presses widen a smash, lengthen its aura and enlarge its
+    /// stagger fill), `false` for the others today.
     pub fn shipped(self) -> bool {
         match self {
             DormantName::StatusApply => true,
@@ -2475,7 +2476,7 @@ impl DormantName {
             DormantName::AuraCooldownPct => true,
             DormantName::ReactionStaggerPct => true,
             DormantName::ReactionPoise => true,
-            DormantName::Crescendo => false,
+            DormantName::Crescendo => true,
             DormantName::SmashLinger => false,
         }
     }

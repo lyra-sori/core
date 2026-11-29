@@ -626,6 +626,7 @@ fn only_the_shipped_names_are_shipped_and_every_name_is_listed_once() {
                 | "reaction_poise"
                 | "weapon.element_cycle"
                 | "element_of"
+                | "crescendo"
         );
         assert_eq!(
             a.shipped(),
