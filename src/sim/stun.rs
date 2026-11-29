@@ -190,7 +190,8 @@ fn apply_hit(
 /// during a `counterable` wind-up of `attack` (found before the hit by `attacks::counterable_run`).
 /// The attack is cancelled (the one cancel every control uses), `Countered` is reported, a regular
 /// enemy or an elite is stunned for the rules' `counter_stun_ticks` through `apply` (the elite's
-/// share, the control list and `vulnerable` all apply), and an elite or the boss gains
+/// share, the control list and `vulnerable` all apply; the counter of a stored release whose
+/// style names `counter_lull` puts a regular enemy to sleep through the sleep row instead), and an elite or the boss gains
 /// `stagger_values.counter`. A target the hit killed is not countered.
 #[inline(never)]
 pub(super) fn counter(
@@ -219,11 +220,36 @@ pub(super) fn counter(
     });
     let t = &stage.tuning;
     if matches!(target, Who::Enemy(_)) && stun_ticks > 0 {
-        apply_hit(stage, s, target, source, (stun_ticks, hit), events);
+        if let Some(row) = release_lull(stage, s, me, target) {
+            // In place of the stun; a lull the row engine refuses leaves the enemy as it is.
+            let by = super::entity::Applier { source, power: hit };
+            let _ = s.apply_content_row(stage, target, row, 1, by, events);
+        } else {
+            apply_hit(stage, s, target, source, (stun_ticks, hit), events);
+        }
     }
     if t.stagger_counter > 0 {
         fill(stage, s, target, me, t.stagger_counter, hit, events);
     }
+}
+
+/// The sleep row that the counter of a stored release puts on `target` in place of the stun: the
+/// style's stored finisher names `counter_lull`, the step is the release (`step_flags` bit 8), the
+/// target is a regular enemy and the statuses table has a sleep row. Cold: `World::has_stored`
+/// gates it.
+#[inline(never)]
+fn release_lull(stage: &World, s: &State, me: PlayerIdx, target: Who) -> Option<u8> {
+    let Who::Enemy(i) = target else {
+        return None;
+    };
+    if !stage.has_stored
+        || s.players[me].combat.step_flags & crate::limits::STEP_FLAG_STORED_RELEASE == 0
+        || stage.defs.agent(s.enemies[i].def).elite.is_some()
+        || !stage.stored_of(s, me).is_some_and(|g| g.counter_lull)
+    {
+        return None;
+    }
+    stage.status_table.sleep_row()
 }
 
 /// What a combo hit of `me` on `target` does after the damage: the counter of a counterable

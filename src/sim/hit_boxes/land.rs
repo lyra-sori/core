@@ -384,7 +384,10 @@ pub(in crate::sim) fn is_full_gauge_run(
     r: &super::state::AttackRun,
 ) -> bool {
     // The cheap tests first: most runs of a tick are not this player's combo run.
-    if r.owner != s.players.id(me) || r.slot != super::player::COMBO_SLOT {
+    // The soundwave of a joined stored release runs in the side slot.
+    if r.owner != s.players.id(me)
+        || (r.slot != super::player::COMBO_SLOT && r.slot != super::player::FULL_GAUGE_SLOT)
+    {
         return false;
     }
     let Some(crate::expertise::Gauge {
