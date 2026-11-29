@@ -696,3 +696,352 @@ fn a_repeat_naming_the_element_plays_as_one_naming_none() {
         assert_eq!(dormant.trouble, base.trouble, "{case:?}");
     }
 }
+
+// ---- The queued repeat's element ----
+
+use crate::sim::state::Repeat;
+
+fn next_entry() -> Value {
+    json!({ "after_ticks": 20, "repeat_pct": 100, "element": "next" })
+}
+
+/// A rig of one Sword whose spirit holds level 2 with `entries` as its `smash_repeat`, the cycle
+/// of `cycle` (none: a world with no cycle), the main character holding Hydro 30 and Electro 50.
+fn element_rig(entries: Value, cycle: Option<&[&str]>) -> Rig {
+    let spirit = json!({ "type": "spirit", "decay_ticks": 1200, "levels": [
+        [], [{ "type": "smash_repeat", "repeats": entries }], []] });
+    let setup = Setup::new(vec![gauge(), spirit]).unchecked();
+    let content = match cycle {
+        Some(c) => content_with_cycle(&setup, c),
+        None => setup.content(),
+    };
+    let mut r = rig_with(&content, 1, 1);
+    places(&mut r, 3);
+    let s = st(&mut r.e);
+    if let Some(g) = s.players.career_mut(ME).expertise.as_mut() {
+        g.path = vec![0; 3].into_iter().collect();
+    }
+    let p = &mut s.players[ME];
+    p.combat.spirit_level = 2;
+    p.combat.spirit_decay = 1200;
+    p.type_bonus_pct[DamageType::Hydro.index()] = 30;
+    p.type_bonus_pct[DamageType::Electro.index()] = 50;
+    r
+}
+
+/// One smash from the root; ticks until a repeat is queued and returns the entries the queue
+/// then holds (the new ones last), with the cycle row at that tick.
+fn smash_queues(r: &mut Rig) -> (Vec<Repeat>, u8) {
+    r.reset_combo();
+    let before = st(&mut r.e).repeats.len();
+    r.tick(Input::default());
+    r.tick(press(true));
+    for _ in 0..300 {
+        r.tick(Input::default());
+        let s = st(&mut r.e);
+        if s.repeats.len() > before {
+            return (s.repeats.to_vec(), s.players[ME].combat.element_cycle);
+        }
+    }
+    panic!("no repeat was queued");
+}
+
+/// Ticks `n` more and returns every `Hit` of a repeat so far as `(damage, type)`.
+fn repeat_hits(r: &mut Rig, n: u32) -> Vec<(u32, Option<DamageType>)> {
+    r.idle(n);
+    r.log
+        .iter()
+        .filter_map(|(_, e)| match e {
+            DomainEvent::Hit {
+                damage,
+                damage_type,
+                repeat: true,
+                ..
+            } => Some((*damage, *damage_type)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// E1: the queued entry stores the element after the smash's own, and the row is where the
+/// smash left it: 1, 2, 3, 0.
+#[test]
+fn the_queued_repeat_stores_the_element_after_the_smashs_own() {
+    let mut r = element_rig(json!([next_entry()]), Some(&CYCLE));
+    let mut got = Vec::new();
+    for _ in 0..4 {
+        let (q, row) = smash_queues(&mut r);
+        got.push((q.last().unwrap().element, row));
+        r.idle(40);
+    }
+    assert_eq!(got, vec![(5, 1), (6, 2), (7, 3), (4, 0)]);
+}
+
+/// E2: the repeat is dealt in the stored element with that element's bonus in its damage: 1,508
+/// (Hydro 30), not the phase's type's 1,392 nor the smash's own 1,160.
+#[test]
+fn the_repeat_is_dealt_in_the_stored_element_at_its_bonus() {
+    let mut r = element_rig(json!([next_entry()]), Some(&CYCLE));
+    let (q, _) = smash_queues(&mut r);
+    assert_eq!(q.last().unwrap().damage, 1508);
+    assert_eq!(
+        repeat_hits(&mut r, 60),
+        vec![(1508, Some(DamageType::Hydro))]
+    );
+}
+
+/// A rig where smash 1's repeat is due only after smash 2 has begun.
+fn late_rig() -> Rig {
+    let late = json!({ "after_ticks": 200, "repeat_pct": 100, "element": "next" });
+    element_rig(json!([late]), Some(&CYCLE))
+}
+
+/// E3: each queued entry keeps the byte it was queued with: smash 1's repeat is dealt Hydro 1,508
+/// at a tick when the row has already moved on to 2, and smash 2's is dealt Electro 1,740.
+#[test]
+fn each_queued_repeat_keeps_its_own_element_until_its_deal() {
+    let mut r = late_rig();
+    let (first, _) = smash_queues(&mut r);
+    assert_eq!(first.len(), 1);
+    let due = first[0].due;
+    let (both, row) = smash_queues(&mut r);
+    assert_eq!(
+        both.iter().map(|e| e.element).collect::<Vec<_>>(),
+        vec![5, 6]
+    );
+    assert!(
+        st(&mut r.e).tick < due,
+        "smash 2 began before smash 1's repeat is due"
+    );
+    assert_eq!(row, 2, "the row is past smash 1's own element at its deal");
+    let hits = repeat_hits(&mut r, 400);
+    assert_eq!(
+        hits,
+        vec![
+            (1508, Some(DamageType::Hydro)),
+            (1740, Some(DamageType::Electro))
+        ]
+    );
+}
+
+/// The hits of the repeats of the rig `r` after a smash, with the entry written as `entry`.
+fn deals(entry: Value, cycle: Option<&[&str]>) -> (Vec<Repeat>, Vec<(u32, Option<DamageType>)>) {
+    let mut r = element_rig(json!([entry]), cycle);
+    let (q, _) = smash_queues(&mut r);
+    let hits = repeat_hits(&mut r, 60);
+    (q, hits)
+}
+
+/// E4: no cycle: `element: next` queues 0 and plays as the entry naming none.
+#[test]
+fn an_element_with_no_cycle_stores_none_and_deals_as_none() {
+    let none = json!({ "after_ticks": 20, "repeat_pct": 100 });
+    let (q, hits) = deals(next_entry(), None);
+    let (q0, hits0) = deals(none, None);
+    assert_eq!(q.last().unwrap().element, 0);
+    assert_eq!(q.last().unwrap().damage, 1160);
+    assert_eq!(hits, hits0);
+    assert_eq!(q0.last().unwrap().damage, 1160);
+    assert_eq!(hits.len(), 1);
+}
+
+/// E5: an entry without `element` in a world with a cycle queues 0 and deals the phase's own
+/// type (Slash 1,160 raised by the foe's 20% weakness to it: 1,392).
+#[test]
+fn an_entry_naming_no_element_deals_the_phases_type() {
+    let none = json!({ "after_ticks": 20, "repeat_pct": 100 });
+    let (q, hits) = deals(none, Some(&CYCLE));
+    assert_eq!(q.last().unwrap().element, 0);
+    assert_eq!(q.last().unwrap().damage, 1160);
+    assert_eq!(hits, vec![(1392, Some(DamageType::Slash))]);
+}
+
+/// E6: a one-entry list stores that element; a row restored past the list is read modulo it
+/// (row 9 on four entries: the smash moves it to place 2, so Electro is next).
+#[test]
+fn a_short_list_and_a_row_past_the_list_store_a_place_of_it() {
+    let mut r = element_rig(json!([next_entry()]), Some(&["geo"]));
+    let (q, row) = smash_queues(&mut r);
+    assert_eq!((q.last().unwrap().element, row), (9, 0));
+    let mut r = element_rig(json!([next_entry()]), Some(&CYCLE));
+    st(&mut r.e).players[ME].combat.element_cycle = 9;
+    let (q, row) = smash_queues(&mut r);
+    assert_eq!((q.last().unwrap().element, row), (6, 2));
+}
+
+/// E7: a byte past the table (11, 255) or 0 deals the phase's own type and never panics.
+#[test]
+fn an_unknown_element_byte_deals_the_phases_type() {
+    let mut dealt = Vec::new();
+    for byte in [0u8, 11, 255] {
+        let mut r = element_rig(json!([next_entry()]), Some(&CYCLE));
+        smash_queues(&mut r);
+        st(&mut r.e).repeats[0].element = byte;
+        dealt.push(repeat_hits(&mut r, 60));
+    }
+    // The damage queued at Hydro's bonus (1,508), the foe weak to Slash by 20%.
+    assert_eq!(dealt[0], vec![(1809, Some(DamageType::Slash))]);
+    assert_eq!(dealt[1], dealt[0]);
+    assert_eq!(dealt[2], dealt[0]);
+}
+
+/// E8: a repeat makes no orb, area or aura: the same script with and without the element leaves
+/// them as they are at every tick.
+#[test]
+fn a_repeat_naming_an_element_makes_no_orb_area_or_aura() {
+    let none = json!({ "after_ticks": 20, "repeat_pct": 100 });
+    let seen = |entry: Value| {
+        let mut r = element_rig(json!([entry]), Some(&CYCLE));
+        r.reset_combo();
+        let mut out = Vec::new();
+        r.tick(Input::default());
+        r.tick(press(true));
+        for _ in 0..90 {
+            r.tick(Input::default());
+            let s = st(&mut r.e);
+            out.push(format!(
+                "{:?} {:?} {:?} {:?}",
+                s.orbs,
+                s.lingers,
+                s.zones,
+                s.enemies.iter().map(|e| &e.statuses).collect::<Vec<_>>()
+            ));
+        }
+        out
+    };
+    assert_eq!(seen(next_entry()), seen(none));
+}
+
+/// E9: a phase with no type is dealt in the stored element too.
+#[test]
+fn a_typeless_phase_is_dealt_in_the_stored_element() {
+    let mut r = element_rig(json!([next_entry()]), Some(&CYCLE));
+    let (q, _) = smash_queues(&mut r);
+    let e = q[0];
+    if let Run::V2 { world, .. } = r.e.run_mut() {
+        std::sync::Arc::make_mut(world).attacks[usize::from(e.attack.0)].phases
+            [usize::from(e.phase)]
+        .damage_type = None;
+    }
+    assert_eq!(
+        repeat_hits(&mut r, 60),
+        vec![(1508, Some(DamageType::Hydro))]
+    );
+}
+
+/// E12: two entries of one smash queue in order with the bytes 5 and 0.
+#[test]
+fn two_entries_of_one_smash_carry_their_own_bytes() {
+    let none = json!({ "after_ticks": 20, "repeat_pct": 50 });
+    let mut r = element_rig(json!([next_entry(), none]), Some(&CYCLE));
+    let (q, _) = smash_queues(&mut r);
+    assert_eq!(
+        q.iter().map(|e| (e.element, e.percent)).collect::<Vec<_>>(),
+        vec![(5, 100), (0, 50)]
+    );
+    assert_eq!(q[0].damage, 1508);
+    assert_eq!(q[1].damage, 1160);
+}
+
+/// E11: a gate not reached queues nothing and leaves the row the smash's.
+#[test]
+fn a_gated_entry_not_reached_queues_nothing_and_the_row_stays_the_smashs() {
+    let gated = json!({ "after_ticks": 20, "repeat_pct": 100, "element": "next",
+        "min_charge_level": 3 });
+    let mut r = element_rig(json!([gated]), Some(&CYCLE));
+    r.reset_combo();
+    r.tick(Input::default());
+    r.tick(press(true));
+    r.idle(120);
+    assert_eq!(st(&mut r.e).repeats.len(), 0);
+    assert_eq!(st(&mut r.e).players[ME].combat.element_cycle, 1);
+}
+
+/// E11: a full queue drops the entry like any other.
+#[test]
+fn a_full_queue_drops_an_element_entry() {
+    let mut r = element_rig(json!([next_entry()]), Some(&CYCLE));
+    let filler = {
+        smash_queues(&mut r);
+        st(&mut r.e).repeats[0]
+    };
+    let s = st(&mut r.e);
+    s.repeats.clear();
+    for _ in 0..crate::limits::MAX_REPEATS_QUEUED {
+        s.repeats.push(Repeat {
+            due: u32::MAX,
+            ..filler
+        });
+    }
+    r.reset_combo();
+    r.tick(Input::default());
+    r.tick(press(true));
+    r.idle(30);
+    let s = st(&mut r.e);
+    assert_eq!(s.repeats.len(), crate::limits::MAX_REPEATS_QUEUED);
+    assert!(s.repeats.iter().all(|e| e.element == filler.element));
+}
+
+/// E13: a savepoint with a queued element entry restores and deals the same hit, with the same
+/// hash every tick.
+#[test]
+fn a_savepoint_keeps_the_queued_element_entry() {
+    let mut a = late_rig();
+    smash_queues(&mut a);
+    let content = {
+        let spirit = json!({ "type": "spirit", "decay_ticks": 1200, "levels": [
+            [], [{ "type": "smash_repeat", "repeats": [
+                { "after_ticks": 200, "repeat_pct": 100, "element": "next" }] }], []] });
+        content_with_cycle(&Setup::new(vec![gauge(), spirit]).unchecked(), &CYCLE)
+    };
+    let run = RunSetup {
+        mode: "time_limit".into(),
+        weapon: "giant_sword".into(),
+        seed: 20_261_123,
+        ..RunSetup::default()
+    };
+    let fresh = Engine::start_party_with(&run, &content, 1).expect("a run");
+    let bytes = crate::savepoint::encode_state(&a.e);
+    let (state, ledger, counted, stats) =
+        crate::savepoint::decode_state(&bytes, &fresh).expect("the state decodes");
+    let mut b = Rig {
+        e: fresh.with_saved(state, ledger, counted, stats),
+        at: a.at.clone(),
+        lead: 0,
+        foes: a.foes.clone(),
+        boss: a.boss,
+        flags: Vec::new(),
+        hurt: 0,
+        steps: Vec::new(),
+        dealt: 0,
+        log: Vec::new(),
+        ticks: 0,
+        hp_cap: None,
+        hps: Vec::new(),
+        trace: None,
+    };
+    assert_eq!(st(&mut b.e).repeats[0].element, 5);
+    assert_eq!(a.e.state_hash(), b.e.state_hash());
+    a.log.clear();
+    for tick in 0..260 {
+        a.tick(Input::default());
+        b.tick(Input::default());
+        assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
+    }
+    let hits = |r: &Rig| {
+        r.log
+            .iter()
+            .filter_map(|(_, e)| match e {
+                DomainEvent::Hit {
+                    damage,
+                    damage_type,
+                    repeat: true,
+                    ..
+                } => Some((*damage, *damage_type)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(hits(&a), vec![(1508, Some(DamageType::Hydro))]);
+    assert_eq!(hits(&a), hits(&b));
+}
