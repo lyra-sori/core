@@ -147,10 +147,10 @@ fn fill(world: &World, s: &mut State, me: PlayerIdx, events: &mut Vec<DomainEven
         return;
     };
     let (max, per_song) = (g.max, g.per_song);
-    let c = &mut s.players[me].combat;
-    let added = per_song.min(max.saturating_sub(c.weapon_gauge));
+    let room = max.saturating_sub(s.players[me].combat.weapon_gauge);
+    let added = super::scaled(world, s, me, per_song.min(room)).min(room);
     if added > 0 {
-        c.weapon_gauge += added;
+        s.players[me].combat.weapon_gauge += added;
         super::gauge_filled(events, world, s, me, added);
     }
 }
