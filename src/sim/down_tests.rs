@@ -192,6 +192,8 @@ mod aura_tests;
 mod beat_tests;
 #[path = "marks_tests.rs"]
 mod marks_tests;
+#[path = "reaction_tests.rs"]
+mod reaction_tests;
 #[path = "row_gate_tests.rs"]
 mod row_gate_tests;
 #[path = "segments_tests.rs"]
@@ -264,6 +266,8 @@ struct Setup {
     /// Content rows of the statuses table, after the eight built-ins: `None` keeps the bundled
     /// table, `Some` replaces its content rows with these.
     rows: Option<Vec<Value>>,
+    /// The reactions of the statuses file (`None` keeps the bundled, empty list).
+    reactions: Option<Vec<Value>>,
     /// The Sword's base-tree `songs` and the rules' `stagger_values.sleep`: both are refused by the
     /// pack check until their rules ship, so `content` lays them over the unchecked content last.
     songs: Option<Value>,
@@ -333,6 +337,12 @@ impl Setup {
     /// Content rows pushed onto the statuses table, so the pack names them.
     fn status_rows(mut self, rows: Vec<Value>) -> Setup {
         self.rows = Some(rows);
+        self
+    }
+
+    /// The statuses file's `reactions`.
+    fn reactions(mut self, reactions: Vec<Value>) -> Setup {
+        self.reactions = Some(reactions);
         self
     }
 
@@ -479,6 +489,9 @@ impl Setup {
             let table = v["statuses"]["rows"].as_array_mut().unwrap();
             table.truncate(crate::limits::MAX_BUILTIN_SLOTS);
             table.extend(rows.iter().cloned());
+        }
+        if let Some(reactions) = &self.reactions {
+            v["statuses"]["reactions"] = json!(reactions);
         }
         v
     }

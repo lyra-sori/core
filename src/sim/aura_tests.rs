@@ -14,13 +14,17 @@ use crate::statuses::{StatusRow, Statuses};
 use serde_json::{Value, json};
 
 /// First content row of the table (after the eight built-ins): the aura.
-const AURA: u8 = 8;
+pub(super) const AURA: u8 = 8;
 
-fn row(id: &str, ticks: u32, targets: &[&str]) -> Value {
+pub(super) fn row(id: &str, ticks: u32, targets: &[&str]) -> Value {
     json!({ "id": id, "targets": targets, "stack_cap": 1, "ticks": ticks })
 }
 
-const ALL: [&str; 3] = ["regular", "elite", "boss"];
+pub(super) const ALL: [&str; 3] = ["regular", "elite", "boss"];
+
+pub(super) fn pub_row_aura() -> Value {
+    aura_row(&ALL, 60)
+}
 
 /// The aura row: five elements, cooldowns `normals`, `smashes` and 30 for the area.
 fn aura_row(targets: &[&str], normals: u16) -> Value {
@@ -33,7 +37,7 @@ fn aura_row(targets: &[&str], normals: u16) -> Value {
 }
 
 /// The test table: the aura at table index 8, then `fillers` rows `f1`, `f2`, ...
-fn table_of(aura: Value, fillers: usize) -> Vec<Value> {
+pub(super) fn table_of(aura: Value, fillers: usize) -> Vec<Value> {
     let mut rows = vec![aura];
     for i in 1..=fillers {
         rows.push(row(&format!("f{i}"), 100, &ALL));
@@ -45,7 +49,7 @@ fn table() -> Vec<Value> {
     table_of(aura_row(&ALL, 60), 0)
 }
 
-fn setup_with(rows: Vec<Value>, own: Vec<Value>) -> Setup {
+pub(super) fn setup_with(rows: Vec<Value>, own: Vec<Value>) -> Setup {
     Setup::new(own).status_rows(rows).unchecked()
 }
 
@@ -53,20 +57,20 @@ fn setup() -> Setup {
     setup_with(table(), vec![])
 }
 
-fn with<R>(r: &mut Rig, f: impl FnOnce(&World, &mut State) -> R) -> R {
+pub(super) fn with<R>(r: &mut Rig, f: impl FnOnce(&World, &mut State) -> R) -> R {
     match r.e.run_mut() {
         Run::V2 { world, state } => f(world, state),
         Run::V1 { .. } => panic!("the live rules"),
     }
 }
 
-fn id_of(r: &mut Rig, player: u8) -> EntityId {
+pub(super) fn id_of(r: &mut Rig, player: u8) -> EntityId {
     st(&mut r.e).players.id(slot(player))
 }
 
 /// What kind of hit a test lands.
 #[derive(Clone, Copy)]
-enum Src {
+pub(super) enum Src {
     /// A combo step's normal press.
     Normal,
     /// A combo step's smash press.
@@ -85,7 +89,7 @@ enum Src {
 
 /// The shot of a hit of `damage` by player `who`, owned by `owner` (default: the player), on
 /// `target`, of `element`, from `src`.
-fn shot_of(
+pub(super) fn shot_of(
     s: &mut State,
     who: u8,
     owner: Option<EntityId>,
@@ -118,7 +122,7 @@ fn shot_of(
 }
 
 /// A hit by player `who` through `damage()`. The events it reported.
-fn hit_as(
+pub(super) fn hit_as(
     r: &mut Rig,
     who: u8,
     owner: Option<EntityId>,
@@ -136,7 +140,7 @@ fn hit_as(
 }
 
 /// The lay alone (no damage), with the answer of `aura::hit` and its events.
-fn lay(
+pub(super) fn lay(
     r: &mut Rig,
     who: u8,
     target: Who,
@@ -152,7 +156,7 @@ fn lay(
     })
 }
 
-fn hit(
+pub(super) fn hit(
     r: &mut Rig,
     who: u8,
     target: Who,
@@ -163,7 +167,7 @@ fn hit(
     hit_as(r, who, None, target, Some(element), src, damage)
 }
 
-fn store_of(s: &State, who: Who) -> &crate::sim::state::StatusStore {
+pub(super) fn store_of(s: &State, who: Who) -> &crate::sim::state::StatusStore {
     match who {
         Who::Enemy(i) => &s.enemies[i].statuses,
         Who::Boss => &s.boss.as_ref().expect("a boss").statuses,
@@ -173,7 +177,7 @@ fn store_of(s: &State, who: Who) -> &crate::sim::state::StatusStore {
 }
 
 /// The content slots of `who`.
-fn aura_of(r: &mut Rig, who: Who) -> Vec<ContentStatus> {
+pub(super) fn aura_of(r: &mut Rig, who: Who) -> Vec<ContentStatus> {
     store_of(st(&mut r.e), who)
         .content
         .iter()
@@ -182,18 +186,18 @@ fn aura_of(r: &mut Rig, who: Who) -> Vec<ContentStatus> {
 }
 
 /// The aura cooldown cells of `who`: per player slot, per class.
-fn cells_of(r: &mut Rig, who: Who) -> [[u8; 4]; 3] {
+pub(super) fn cells_of(r: &mut Rig, who: Who) -> [[u8; 4]; 3] {
     store_of(st(&mut r.e), who).aura_cooldown
 }
 
 /// `n` ticks with no input.
-fn idle(r: &mut Rig, n: u32) {
+pub(super) fn idle(r: &mut Rig, n: u32) {
     for _ in 0..n {
         r.tick(Input::default());
     }
 }
 
-fn damages(ev: &[DomainEvent]) -> Vec<u32> {
+pub(super) fn damages(ev: &[DomainEvent]) -> Vec<u32> {
     ev.iter()
         .filter_map(|e| match e {
             DomainEvent::Hit { damage, .. } => Some(*damage),
@@ -232,7 +236,7 @@ fn the_rig_lands_a_shot_at_its_exact_damage_and_the_bundled_table_has_no_aura() 
     assert!(Statuses::bundled().rows().iter().all(|x| x.aura.is_none()));
 }
 
-fn rows_of(values: Vec<Value>) -> Vec<StatusRow> {
+pub(super) fn rows_of(values: Vec<Value>) -> Vec<StatusRow> {
     let mut rows: Vec<StatusRow> = (0..crate::limits::MAX_BUILTIN_SLOTS)
         .map(|i| {
             serde_json::from_value(row(&format!("built_in_{i}"), 10, &ALL)).expect("a status row")
@@ -246,7 +250,7 @@ fn rows_of(values: Vec<Value>) -> Vec<StatusRow> {
     rows
 }
 
-fn put_slot(r: &mut Rig, who: Who, c: ContentStatus) {
+pub(super) fn put_slot(r: &mut Rig, who: Who, c: ContentStatus) {
     let s = st(&mut r.e);
     let store = match who {
         Who::Enemy(i) => &mut s.enemies[i].statuses,
@@ -256,7 +260,13 @@ fn put_slot(r: &mut Rig, who: Who, c: ContentStatus) {
     assert!(store.content.try_push(c));
 }
 
-fn slot_of(row: u8, variant: u8, source: EntityId, ticks: u32, power: u32) -> ContentStatus {
+pub(super) fn slot_of(
+    row: u8,
+    variant: u8,
+    source: EntityId,
+    ticks: u32,
+    power: u32,
+) -> ContentStatus {
     ContentStatus {
         row,
         stacks: 1,
@@ -270,8 +280,8 @@ fn slot_of(row: u8, variant: u8, source: EntityId, ticks: u32, power: u32) -> Co
     }
 }
 
-const PYRO: DamageType = DamageType::Pyro;
-const HYDRO: DamageType = DamageType::Hydro;
+pub(super) const PYRO: DamageType = DamageType::Pyro;
+pub(super) const HYDRO: DamageType = DamageType::Hydro;
 
 // ---- A. The table ----
 
