@@ -442,3 +442,270 @@ fn a_plain_step_keeps_the_bonus_of_its_own_type() {
     walked(&mut r, "A");
     assert_eq!(first_damage(&r), want);
 }
+
+// ---- Repeats ----
+
+fn repeat_kind() -> Value {
+    json!({ "type": "repeat", "step": "smashes", "after_ticks": 10, "repeat_pct": 100,
+        "anchor": "hit_list" })
+}
+
+/// A smash's queued repeat carries the element's bonus in its damage and is dealt in the phase's
+/// own type (the rule does not touch what a repeat is dealt in).
+#[test]
+fn a_repeat_of_a_pyro_smash_carries_the_pyro_bonus_and_deals_the_phases_type() {
+    let setup = Setup::new(vec![repeat_kind()])
+        .element_cycle(four())
+        .smash_effect(Value::Null)
+        .unchecked();
+    let mut r = rig(&setup, 1);
+    st(&mut r.e).players[ME].type_bonus_pct[T::Pyro.index()] = 30;
+    r.walk("B", 0);
+    r.idle(60);
+    let hits: Vec<(u32, Option<T>)> = r
+        .log
+        .iter()
+        .filter_map(|(_, e)| match e {
+            DomainEvent::Hit {
+                source,
+                damage,
+                damage_type,
+                rune: None,
+                ..
+            } if crate::id::player_of(*source).is_some() => Some((*damage, *damage_type)),
+            _ => None,
+        })
+        .collect();
+    // The repeat carries 1,508 (the Pyro smash's damage) and the foe is weak to Slash by 20% at
+    // the deal: 1,809.
+    assert_eq!(hits, vec![(1508, Some(T::Pyro)), (1809, Some(T::Slash))]);
+}
+
+#[test]
+fn one_hit_has_one_type_and_one_match_up() {
+    let mut r = cycle_rig(1);
+    smash(&mut r);
+    smash(&mut r);
+    let seen: Vec<(Option<T>, crate::attack::MatchUp)> = r
+        .log
+        .iter()
+        .filter_map(|(_, e)| match e {
+            DomainEvent::Hit {
+                source,
+                damage_type,
+                match_up,
+                rune: None,
+                ..
+            } if crate::id::player_of(*source).is_some() => Some((*damage_type, *match_up)),
+            _ => None,
+        })
+        .collect();
+    use crate::attack::MatchUp as M;
+    assert_eq!(
+        seen,
+        vec![(Some(T::Pyro), M::None), (Some(T::Hydro), M::Weak)]
+    );
+}
+
+// ---- Dormancy ----
+
+/// Every tick's state hash and events of a 600-tick script of `presses` pressed in turn from the
+/// root, on a rig made by `setup`.
+fn trace(setup: &Setup, script: &str) -> Vec<(u64, Vec<DomainEvent>)> {
+    let mut r = rig(setup, 1);
+    let mut out = Vec::new();
+    let presses: Vec<bool> = script.chars().map(|c| c == 'B').collect();
+    for t in 0..600u32 {
+        let input = match presses.get((t / 40) as usize) {
+            Some(smash) if t % 40 == 1 => press(*smash),
+            _ => Input::default(),
+        };
+        r.tick(input);
+        out.push((r.e.state_hash(), r.e.events().to_vec()));
+    }
+    out
+}
+
+fn same_every_tick(none: &Setup, named: &Setup, script: &str, what: &str) {
+    let (a, b) = (trace(none, script), trace(named, script));
+    let first = a.iter().zip(&b).position(|(x, y)| x != y);
+    assert_eq!(first, None, "{what}: the same hash and events every tick");
+}
+
+#[test]
+fn a_world_naming_the_rule_runs_as_one_naming_none_until_the_rule_is_reached() {
+    let none = Setup::new(vec![gauge()]).unchecked();
+    let cycle = Setup::new(vec![gauge()]).element_cycle(four()).unchecked();
+    same_every_tick(&none, &cycle, "AAAA", "the cycle, A presses only");
+    let never = of(
+        json!({ "fixed": "geo" }),
+        json!(["smash", "smash", "smash", "smash", "smash", "smash"]),
+    );
+    let fixed = Setup::new(vec![gauge(), never])
+        .element_cycle(four())
+        .unchecked();
+    same_every_tick(
+        &cycle,
+        &fixed,
+        "AAAA",
+        "a fixed source on a path never pressed",
+    );
+    for source in [json!("cycle"), json!("last_smash")] {
+        let named = Setup::new(vec![gauge(), of(source.clone(), json!("normals"))]).unchecked();
+        same_every_tick(&none, &named, "AAAA", &format!("{source} with no cycle"));
+        same_every_tick(&none, &named, "AB", &format!("{source} with no cycle, B"));
+    }
+    let beam_named = Setup::new(vec![gauge(), of_beam(json!("cycle"))])
+        .element_cycle(four())
+        .unchecked();
+    same_every_tick(
+        &cycle,
+        &beam_named,
+        "AAAA",
+        "full_gauge with the gauge never full",
+    );
+}
+
+#[test]
+fn the_same_script_with_a_smash_moves_the_hash_and_only_the_smashs_type() {
+    let none = Setup::new(vec![gauge()]).unchecked();
+    let cycle = Setup::new(vec![gauge()]).element_cycle(four()).unchecked();
+    let (a, b) = (trace(&none, "AAB"), trace(&cycle, "AAB"));
+    assert!(a.iter().zip(&b).any(|(x, y)| x.0 != y.0), "the hash moves");
+    let hits = |t: &[(u64, Vec<DomainEvent>)]| -> Vec<(u32, u32)> {
+        t.iter()
+            .flat_map(|(_, ev)| ev)
+            .filter_map(|e| match e {
+                DomainEvent::Hit {
+                    source,
+                    target,
+                    damage,
+                    rune: None,
+                    ..
+                } if crate::id::player_of(*source).is_some() => Some((target.0, *damage)),
+                _ => None,
+            })
+            .collect()
+    };
+    let (ha, hb) = (hits(&a), hits(&b));
+    assert_eq!(ha.len(), hb.len(), "the same hits");
+    assert_eq!(
+        ha[..ha.len() - 1],
+        hb[..hb.len() - 1],
+        "the normals are the same"
+    );
+}
+
+// ---- Savepoints ----
+
+#[test]
+fn a_savepoint_keeps_the_row_and_the_element_of_a_smash_in_flight() {
+    assert_eq!(
+        crate::savepoint::SAVEPOINT_FORMAT,
+        21,
+        "no format step is taken"
+    );
+    let setup = Setup::new(Vec::new()).element_cycle(four()).unchecked();
+    for extra in [0u32, 2, 40] {
+        let mut r = rig(&setup, 1);
+        smash(&mut r);
+        r.reset_combo();
+        r.tick(Input::default());
+        r.tick(press(true));
+        while row_of(&mut r, 0) != 2 {
+            r.tick(Input::default());
+        }
+        r.idle(extra);
+        let mut back = restored_rig(&r, &setup);
+        assert_eq!(
+            back.e.state_hash(),
+            r.e.state_hash(),
+            "restored at +{extra}"
+        );
+        for t in 0..120 {
+            r.tick(Input::default());
+            back.tick(Input::default());
+            assert_eq!(back.e.state_hash(), r.e.state_hash(), "+{extra} tick {t}");
+        }
+        assert_eq!(
+            hit_types(&back),
+            hit_types(&r).split_off(hit_types(&r).len() - hit_types(&back).len())
+        );
+        assert_eq!(row_of(&mut back, 0), 2);
+    }
+}
+
+#[test]
+fn a_row_past_a_shorter_list_loads_and_the_next_smash_reads_it_modulo() {
+    let setup = Setup::new(Vec::new())
+        .element_cycle(json!({ "elements": ["pyro", "hydro"] }))
+        .unchecked();
+    let mut r = rig(&setup, 1);
+    st(&mut r.e).players[ME].combat.element_cycle = 3;
+    let mut back = restored_rig(&r, &setup);
+    assert_eq!(row_of(&mut back, 0), 3);
+    assert_eq!(smash(&mut back), vec![Some(T::Hydro)]);
+    assert_eq!(row_of(&mut back, 0), 0);
+}
+
+// ---- Shapes of a smash's attack ----
+
+fn active(ticks: u32) -> Value {
+    json!({ "kind": "active", "ticks": ticks, "type": "slash", "damage": 10, "rehit_ticks": 1,
+        "hit_box": { "type": "circle", "radius": 20_000,
+                     "offset": { "forward": 0, "right": 0 } } })
+}
+
+/// Two active phases with a wind-up between them move the row once, and both deal the element.
+#[test]
+fn a_second_active_phase_after_a_gap_does_not_advance_again() {
+    let two = json!({ "inline": [
+        { "kind": "wind_up", "ticks": 1 }, active(4), { "kind": "wind_up", "ticks": 4 },
+        active(4), { "kind": "recovery", "ticks": 4 }] });
+    let setup = Setup::new(Vec::new())
+        .element_cycle(four())
+        .attack("B", two)
+        .unchecked();
+    let mut r = rig(&setup, 1);
+    assert_eq!(walked(&mut r, "B"), vec![Some(T::Pyro)]);
+    assert_eq!(row_of(&mut r, 0), 1);
+}
+
+/// A smash with no wind-up moves the row on its press tick.
+#[test]
+fn a_smash_with_no_wind_up_advances_on_its_press_tick() {
+    let one = json!({ "inline": [active(4), { "kind": "recovery", "ticks": 4 }] });
+    let setup = Setup::new(Vec::new())
+        .element_cycle(four())
+        .attack("B", one)
+        .unchecked();
+    let mut r = rig(&setup, 1);
+    r.tick(Input::default());
+    assert_eq!(row_of(&mut r, 0), 0);
+    r.tick(press(true));
+    assert_eq!(row_of(&mut r, 0), 1);
+}
+
+/// The area a smash's phase opens is in the smash's element and keeps it after the row moves on.
+#[test]
+fn an_opened_area_takes_the_smashs_element_and_keeps_it() {
+    let node = json!({ "anchor": "place", "ticks": 600, "rate_ticks": 5,
+        "shape": { "type": "circle", "radius": 20 * 256 }, "damage_pct": 100 });
+    let lingering = json!({ "inline": [
+        { "kind": "wind_up", "ticks": 1 },
+        { "kind": "active", "type": "strike", "ticks": 2, "linger": node,
+          "hit_box": { "type": "circle", "radius": 20 * 256,
+                       "offset": { "forward": 0, "right": 0 } } },
+        { "kind": "recovery", "ticks": 3 }] });
+    let setup = Setup::new(Vec::new())
+        .element_cycle(four())
+        .attack("B", lingering)
+        .unchecked();
+    let mut r = rig(&setup, 1);
+    r.walk("B", 0);
+    r.idle(5);
+    assert_eq!(st(&mut r.e).lingers[0].damage_type, Some(T::Pyro));
+    smash(&mut r);
+    let types: Vec<_> = st(&mut r.e).lingers.iter().map(|l| l.damage_type).collect();
+    assert_eq!(types, vec![Some(T::Pyro), Some(T::Hydro)]);
+}
