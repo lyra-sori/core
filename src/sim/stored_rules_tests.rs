@@ -172,7 +172,7 @@ fn countered_rig(setup: &Setup) -> Rig {
 
 // ---- counter_lull ----
 
-/// L1: the release's counter puts the regular enemy to sleep, in place of the stun.
+/// the release's counter puts the regular enemy to sleep, in place of the stun.
 #[test]
 fn a_release_counter_puts_a_regular_enemy_to_sleep() {
     let mut r = countered_rig(&setup(true));
@@ -192,7 +192,7 @@ fn a_release_counter_puts_a_regular_enemy_to_sleep() {
     assert_eq!(r.slots(0)[0].ticks_left, 170);
 }
 
-/// L2: without the kind's flag the same counter stuns for 40 ticks.
+/// without the kind's flag the same counter stuns for 40 ticks.
 #[test]
 fn without_the_flag_the_release_counter_stuns() {
     let mut r = countered_rig(&setup(false));
@@ -203,7 +203,7 @@ fn without_the_flag_the_release_counter_stuns() {
     assert_eq!(r.hard_controls(0), 1);
 }
 
-/// L3: a typed `AAB` smash (no bit 8) counters as before, with the kind named.
+/// a typed `AAB` smash (no bit 8) counters as before, with the kind named.
 #[test]
 fn a_typed_smash_counter_still_stuns() {
     let mut r = rig(&setup(true), 1);
@@ -227,7 +227,7 @@ fn a_typed_smash_counter_still_stuns() {
     assert_eq!(r.stuns(0), vec![40]);
 }
 
-/// L4: an elite takes the stun's share and no lull; the boss takes neither, as without the kind.
+/// an elite takes the stun's share and no lull; the boss takes neither, as without the kind.
 #[test]
 fn an_elite_keeps_its_stun_share_and_the_boss_takes_no_sleep() {
     let mut r = rig(&setup(true), 1);
@@ -268,7 +268,7 @@ fn an_elite_keeps_its_stun_share_and_the_boss_takes_no_sleep() {
     );
 }
 
-/// L5: a lull the row engine refuses leaves the enemy as it is: no stun in its place.
+/// a lull the row engine refuses leaves the enemy as it is: no stun in its place.
 #[test]
 fn a_refused_lull_leaves_the_enemy_alone() {
     // Already stunned.
@@ -317,7 +317,7 @@ fn a_refused_lull_leaves_the_enemy_alone() {
     assert_eq!(r.runs_of(Who::Enemy(0)), 0);
 }
 
-/// L6: a taken counter bonus beside the release: the lull lands and its 45-tick stun does not.
+/// a taken counter bonus beside the release: the lull lands and its 45-tick stun does not.
 #[test]
 fn a_taken_counter_bonus_stun_is_skipped_after_the_lull() {
     let bonus = crate::sim::counter_tests::counter_kind(json!([
@@ -338,7 +338,7 @@ fn a_taken_counter_bonus_stun_is_skipped_after_the_lull() {
     assert_eq!(r.hard_controls(0), 1);
 }
 
-/// L7: a base smash that lulls does so first; the counter's lull is refused: one sleep, no stun.
+/// a base smash that lulls does so first; the counter's lull is refused: one sleep, no stun.
 #[test]
 fn a_smash_that_lulls_leaves_the_counter_nothing_to_add() {
     let s = setup(true).smash_effect(json!({ "type": "apply_row", "row": "lull", "stacks": 1 }));
@@ -357,7 +357,7 @@ fn a_smash_that_lulls_leaves_the_counter_nothing_to_add() {
     assert_eq!(r.stuns(0), Vec::<u32>::new());
 }
 
-/// L8: a world naming the kind with no sleep row stuns as without it (the pack check refuses
+/// a world naming the kind with no sleep row stuns as without it (the pack check refuses
 /// such a pack; this pins the rule's own fail-closed read).
 #[test]
 fn with_no_sleep_row_the_counter_stuns() {
@@ -534,7 +534,7 @@ fn script(setup: &Setup, gauge: u32) -> (Vec<DomainEvent>, Vec<u64>) {
     (r.log.iter().map(|(_, e)| e.clone()).collect(), hashes)
 }
 
-/// W1: without the flag a lone B at a full gauge plays the full-gauge attack and keeps the slot;
+/// without the flag a lone B at a full gauge plays the full-gauge attack and keeps the slot;
 /// with the flag and a gauge that is not full it releases exactly as without it.
 #[test]
 fn without_the_flag_a_full_gauge_keeps_the_slot() {
@@ -559,7 +559,7 @@ fn without_the_flag_a_full_gauge_keeps_the_slot() {
     assert_eq!(script(&fg_setup(true), 0), script(&fg_setup(false), 0));
 }
 
-/// W2: the joined release: the stored smash's step, the spend, `stored` emptied, bit 8, and two
+/// the joined release: the stored smash's step, the spend, `stored` emptied, bit 8, and two
 /// runs, the soundwave in the side slot first, the stored smash in the combo slot second.
 #[test]
 fn a_full_gauge_release_plays_the_soundwave_and_the_stored_smash() {
@@ -573,6 +573,19 @@ fn a_full_gauge_release_plays_the_soundwave_and_the_stored_smash() {
     assert_eq!(log.iter().filter(|e| gauge_spent(e)).count(), 1);
     assert!(step < spent);
     assert_eq!(r.steps.last(), Some(&(Press::Smash, 3)));
+    let mains = log
+        .iter()
+        .filter(|e| {
+            matches!(
+                e,
+                DomainEvent::ComboStep {
+                    press: Press::Main,
+                    ..
+                }
+            )
+        })
+        .count();
+    assert_eq!(mains, 0, "the release is no normal step");
     assert_eq!(st(&mut r.e).players[ME].combat.weapon_gauge, 0);
     assert_eq!(r.rules_stored(), 0);
     assert_eq!(
@@ -584,7 +597,7 @@ fn a_full_gauge_release_plays_the_soundwave_and_the_stored_smash() {
     assert!(st(&mut r.e).players[ME].combo.running);
 }
 
-/// W3: the predicates keep their two meanings.
+/// the predicates keep their two meanings.
 #[test]
 fn the_soundwave_is_the_full_gauge_attack_and_no_combo_swing() {
     let mut r = Rig::full_release_rig(&fg_setup(true));
@@ -612,7 +625,7 @@ fn the_soundwave_is_the_full_gauge_attack_and_no_combo_swing() {
     ));
 }
 
-/// W4: the hits come soundwave first; the wave's damage is a plain full-gauge B's, uncounted by
+/// the hits come soundwave first; the wave's damage is a plain full-gauge B's, uncounted by
 /// presses unless the weapon names a factor, when it takes the release's two counted presses.
 #[test]
 fn the_soundwave_hits_first_and_takes_the_counted_presses() {
@@ -674,7 +687,7 @@ fn accent_kind() -> Value {
         "stagger_pct": 100, "effects": [] })
 }
 
-/// W5: one step, one stamp: the beat counts the joined release once.
+/// one step, one stamp: the beat counts the joined release once.
 #[test]
 fn the_joined_release_is_one_step_for_the_beat() {
     let setup = Setup::new(vec![
@@ -709,7 +722,7 @@ fn the_joined_release_is_one_step_for_the_beat() {
     assert_eq!(st(&mut r.e).players[ME].combat.accent_count, count + 1);
 }
 
-/// W5b: the trigger the spend starts goes to the stored smash, not the soundwave that struck
+/// the trigger the spend starts goes to the stored smash, not the soundwave that struck
 /// before it: it starts once, and only the stored run is wider.
 #[test]
 fn the_trigger_the_spend_starts_widens_the_stored_smash_only() {
@@ -772,7 +785,7 @@ fn slow_wave(ticks: u32) -> Setup {
         .unchecked()
 }
 
-/// W6: the combo ends once, the tick after the later of the two runs ends.
+/// the combo ends once, the tick after the later of the two runs ends.
 #[test]
 fn the_combo_ends_with_the_stored_smash() {
     for setup in [fg_setup(true), slow_wave(300)] {
@@ -788,7 +801,7 @@ fn the_combo_ends_with_the_stored_smash() {
     assert_eq!(st(&mut r.e).players[ME].combo.window_left, 0);
 }
 
-/// W7: an evade during the soundwave ends both runs; a down ends both and leaves a teammate's.
+/// an evade during the soundwave ends both runs; a down ends both and leaves a teammate's.
 #[test]
 fn an_evade_or_a_down_ends_the_whole_release() {
     let mut r = Rig::full_release_rig(&fg_setup(true));
@@ -855,7 +868,7 @@ fn occupy(r: &mut Rig, slot: u8) {
     ));
 }
 
-/// W8: a busy side slot refuses the joined release as today; two held slots each play joined.
+/// a busy side slot refuses the joined release as today; two held slots each play joined.
 #[test]
 fn a_busy_side_slot_refuses_and_two_slots_release_twice() {
     let mut r = rig(&fg_setup(true), 1);
@@ -900,7 +913,7 @@ fn a_busy_side_slot_refuses_and_two_slots_release_twice() {
     }
 }
 
-/// W9: the soundwave breaks the orbs around the player at its first active tick, as the plain
+/// the soundwave breaks the orbs around the player at its first active tick, as the plain
 /// full-gauge attack does.
 #[test]
 fn the_soundwave_clears_the_orbs() {
@@ -955,7 +968,7 @@ fn the_soundwave_clears_the_orbs() {
     assert_eq!(broken(true), (1, 1));
 }
 
-/// W10: with a lull row and a mark row, an enemy both runs hit ends asleep once, and the mark is
+/// with a lull row and a mark row, an enemy both runs hit ends asleep once, and the mark is
 /// detonated by the stored smash alone.
 #[test]
 fn the_stored_smash_alone_lulls_and_detonates() {
@@ -996,7 +1009,7 @@ fn the_stored_smash_alone_lulls_and_detonates() {
     assert!(asleep);
 }
 
-/// W11: the stored step of a joined release is a real step: the style's knockdown stamp runs for
+/// the stored step of a joined release is a real step: the style's knockdown stamp runs for
 /// it, which the plain full-gauge attack never gets.
 #[test]
 fn a_joined_release_stamps_its_knockdown_step() {
@@ -1091,7 +1104,7 @@ fn first_difference(a: &Trace, b: &Trace) -> Option<usize> {
     a.iter().zip(b).position(|(x, y)| x != y)
 }
 
-/// D1: `counter_lull` is dormant where nothing counters: with and without the flag, in a world
+/// `counter_lull` is dormant where nothing counters: with and without the flag, in a world
 /// with a lull row, every tick reports the same events and hashes the same.
 #[test]
 fn counter_lull_changes_nothing_where_nothing_counters() {
@@ -1110,7 +1123,7 @@ fn counter_lull_changes_nothing_where_nothing_counters() {
     );
 }
 
-/// D2: `with_full_gauge` is dormant below a full gauge: releases at 0, 50 and 99 of 100 give the
+/// `with_full_gauge` is dormant below a full gauge: releases at 0, 50 and 99 of 100 give the
 /// same events and hashes with and without the flag.
 #[test]
 fn with_full_gauge_changes_nothing_below_a_full_gauge() {
@@ -1130,7 +1143,7 @@ fn with_full_gauge_changes_nothing_below_a_full_gauge() {
     );
 }
 
-/// D3: never vacuous: with a release at a full gauge the worlds are equal up to the press of that
+/// never vacuous: with a release at a full gauge the worlds are equal up to the press of that
 /// release and differ from it on, and the flagged world's release was joined.
 #[test]
 fn with_full_gauge_differs_exactly_from_the_full_gauge_release() {
@@ -1145,4 +1158,101 @@ fn with_full_gauge_differs_exactly_from_the_full_gauge_release() {
     assert!(joined);
     assert!(!joined_without);
     assert_eq!(first_difference(&with, &without), Some(pressed));
+}
+
+/// The boss's stagger meter after the release's counter, with and without `counter_lull`.
+fn boss_meter(lull: bool) -> (u32, u16) {
+    let mut b = boss_rig(&setup(lull), REACH, 0, 0, 0);
+    b.idle(60);
+    arm(&mut b, Who::Boss);
+    b.release_until_countered();
+    let boss = st(&mut b.e).boss.as_ref().expect("a boss");
+    (boss.stagger.gauge, boss.stagger.staggered)
+}
+
+/// The boss takes the counter's stagger fill whether or not the style names `counter_lull`.
+#[test]
+fn the_boss_counter_fills_its_meter_as_without_the_flag() {
+    assert_eq!(boss_meter(true), boss_meter(false));
+}
+
+/// The soundwave adds no gauge fill, tempo stack or expertise point: after a joined release these
+/// equal those of the same release below a full gauge, where the stored smash plays alone.
+#[test]
+fn the_soundwave_adds_no_gauge_tempo_or_expertise() {
+    let gauge = json!({ "type": "gauge", "max": 100, "per_step": 7, "per_hit": 5, "step_cap": 100,
+        "spend": { "type": "full_smash", "attack": aab_attack() } });
+    let tempo = json!({ "type": "combo_tempo_pct", "max_stacks": 3,
+        "effects": [{ "type": "speed_pct", "pct": 5 }] });
+    let play = |gauge_at_press: u32| {
+        let s = Setup::new(vec![gauge.clone(), kind(false, true), tempo.clone()])
+            .smash_effect(Value::Null)
+            .attack("AAB", aab_attack())
+            .unchecked();
+        let mut r = rig(&s, 1);
+        r.idle(60);
+        {
+            let Run::V2 { world, state } = r.e.run_mut() else {
+                panic!("the live rules");
+            };
+            let w = Arc::make_mut(world);
+            for wave in &mut w.stage.waves {
+                wave.expertise = Some(crate::stage::ExpertisePoints { hit: 3, kill: 0 });
+            }
+            let _ = state;
+        }
+        r.rules_give(1);
+        r.reset_combo();
+        st(&mut r.e).players[ME].combat.weapon_gauge = gauge_at_press;
+        r.idle(1);
+        r.tick(press(true));
+        let joined = r.rules_runs(0).iter().any(|x| x.0 == FULL_GAUGE_SLOT);
+        r.idle(12);
+        let s = st(&mut r.e);
+        let points = s
+            .players
+            .career_mut(ME)
+            .expertise
+            .as_ref()
+            .map_or(0, |g| g.points);
+        let c = &s.players[ME].combat;
+        (joined, c.weapon_gauge, c.combo_tempo, points)
+    };
+    let (joined, gauge_j, tempo_j, points_j) = play(100);
+    let (alone, gauge_a, tempo_a, points_a) = play(0);
+    assert!(joined && !alone);
+    assert_eq!((gauge_j, tempo_j, points_j), (gauge_a, tempo_a, points_a));
+    // A release fills no gauge and raises no tempo stack in either world; the expertise credit is
+    // the stored smash's one hit (3), and a wave counted as a combo swing would double it.
+    assert_eq!((gauge_a, tempo_a, points_a), (0, 0, 3));
+}
+
+/// A downed player's release deals no hit after the down; the same release left alone does.
+#[test]
+fn a_downed_player_deals_no_hit_after_the_release() {
+    let hits_after = |down: bool| {
+        let mut p = rig_party(&fg_setup(true), 1, 2);
+        p.idle(60);
+        let me = &mut st(&mut p.e).players[slot(0)];
+        me.stored.clear();
+        me.stored.push(aab());
+        me.combat.weapon_gauge = 100;
+        p.tick_who(&[0], press(true));
+        if down {
+            if let Run::V2 { world, state } = p.e.run_mut() {
+                crate::sim::player::stand_down(world, state, slot(0), &mut Vec::new());
+            }
+        }
+        let from = p.log.len();
+        for _ in 0..30 {
+            p.tick_who(&[0], Input::default());
+        }
+        p.rules_hits(from)
+    };
+    assert_eq!(hits_after(true), vec![]);
+    assert_eq!(
+        hits_after(false).len(),
+        2,
+        "the wave's hit and the stored smash's"
+    );
 }
