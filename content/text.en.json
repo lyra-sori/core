@@ -19,6 +19,22 @@
     "description": "Attacks 10 percent faster",
     "title": "Attack Speed"
   },
+  "expertise/beat": {
+    "description": "Steps on the beat hit 20% harder, and a press just before the beat waits for it",
+    "title": "Beat"
+  },
+  "expertise/beat_cap": {
+    "description": "A smash on the beat also plays the song one step shorter",
+    "title": "Beat Capstone"
+  },
+  "expertise/beat_up_1": {
+    "description": "Every fourth step on the beat is an accent: a wider reach and a heavier stagger",
+    "title": "Beat I"
+  },
+  "expertise/beat_up_2": {
+    "description": "A smash on the beat plays its song 60 ticks longer",
+    "title": "Beat II"
+  },
   "expertise/big_top": {
     "description": "Charge the smash, fill the spool and raise spirit levels with the full-gauge vortex",
     "title": "Big Top"
@@ -134,6 +150,22 @@
   "expertise/death_trance_up_2": {
     "description": "Souls add 0.2 seconds to the form (up to 5 seconds), and hits taken become a rally",
     "title": "Death Trance II"
+  },
+  "expertise/doom_notes": {
+    "description": "Hits leave marks that a smash sets off, and a fallen enemy passes its marks on",
+    "title": "Doom Notes"
+  },
+  "expertise/doom_notes_cap": {
+    "description": "A kill puts two marks on every enemy close by",
+    "title": "Doom Notes Capstone"
+  },
+  "expertise/doom_notes_up_1": {
+    "description": "A smash's burst repeats a second later at half strength",
+    "title": "Doom Notes I"
+  },
+  "expertise/doom_notes_up_2": {
+    "description": "Marks burst 50% harder on a sleeping enemy",
+    "title": "Doom Notes II"
   },
   "expertise/down_specialist": {
     "description": "The deep smashes' waves knock enemies down, and downed enemies take more from smashes",
@@ -314,6 +346,22 @@
   "expertise/spring_tide_up_2": {
     "description": "The full-gauge surge raises two spirit levels",
     "title": "Spring Tide II"
+  },
+  "expertise/stocked_song": {
+    "description": "Fill the weapon gauge to unleash a soundwave, and store the five-step finisher to release with a single smash",
+    "title": "Stocked Song"
+  },
+  "expertise/stocked_song_cap": {
+    "description": "A full weapon gauge keeps the stored finisher while the soundwave plays",
+    "title": "Stocked Song Capstone"
+  },
+  "expertise/stocked_song_up_1": {
+    "description": "The release also lulls the foes it meets to sleep until they are hit",
+    "title": "Stocked Song I"
+  },
+  "expertise/stocked_song_up_2": {
+    "description": "Store two finishers at once, and the release plays its song 50% longer",
+    "title": "Stocked Song II"
   },
   "expertise/swiftness": {
     "description": "5 percent faster movement",
@@ -1007,6 +1055,10 @@
     "description": "Bursts when it dies and spreads to the nearest enemies",
     "title": "Infection"
   },
+  "statuses/mark": {
+    "description": "Marked by notes: a smash sets the marks off, and a fallen enemy passes them on",
+    "title": "Mark"
+  },
   "statuses/poison": {
     "description": "Takes poison damage over time, and stacks",
     "title": "Poison"
@@ -1014,6 +1066,10 @@
   "statuses/repeat_bleed": {
     "description": "Bleeding left by repeated hits",
     "title": "Repeat Bleed"
+  },
+  "statuses/sleep": {
+    "description": "Asleep until it is hit",
+    "title": "Sleep"
   },
   "statuses/slow": {
     "description": "Moves slower",
@@ -1029,6 +1085,9 @@
   },
   "weapons/giant_hammer": {
     "title": "Giant Hammer"
+  },
+  "weapons/giant_recorder": {
+    "title": "Giant Recorder"
   },
   "weapons/giant_scissors": {
     "title": "Giant Scissors"

@@ -19,6 +19,22 @@
     "description": "공격이 10% 빨라져요",
     "title": "공격 속도"
   },
+  "expertise/beat": {
+    "description": "박자에 맞춘 공격은 20% 더 세고, 박자 직전에 누르면 박자를 기다려요",
+    "title": "박자"
+  },
+  "expertise/beat_cap": {
+    "description": "박자에 맞춘 강타는 한 단계 짧은 경로의 노래도 함께 연주해요",
+    "title": "박자 정점"
+  },
+  "expertise/beat_up_1": {
+    "description": "박자에 맞춘 네 번째 공격마다 강세가 붙어 범위가 넓어지고 더 크게 휘청여요",
+    "title": "박자 Ⅰ"
+  },
+  "expertise/beat_up_2": {
+    "description": "박자에 맞춘 강타의 노래가 60틱 더 오래가요",
+    "title": "박자 Ⅱ"
+  },
   "expertise/big_top": {
     "description": "강타를 모아 치고, 실패를 채워 꽉 찬 소용돌이로 정령 단계를 올려요",
     "title": "빅탑"
@@ -134,6 +150,22 @@
   "expertise/death_trance_up_2": {
     "description": "영혼마다 0.2초씩 늘어나고(최대 5초), 받은 피해가 반격 회복으로 바뀌어요",
     "title": "죽음의 무아지경 Ⅱ"
+  },
+  "expertise/doom_notes": {
+    "description": "공격이 표식을 남기고 강타가 터뜨려요. 쓰러진 적은 표식을 옮겨요",
+    "title": "파멸의 음표"
+  },
+  "expertise/doom_notes_cap": {
+    "description": "적을 쓰러뜨리면 가까운 모든 적에게 표식을 두 개씩 남겨요",
+    "title": "파멸의 음표 정점"
+  },
+  "expertise/doom_notes_up_1": {
+    "description": "강타가 터뜨린 표식이 1초 뒤 절반의 힘으로 한 번 더 터져요",
+    "title": "파멸의 음표 Ⅰ"
+  },
+  "expertise/doom_notes_up_2": {
+    "description": "잠든 적에게는 표식이 50% 더 세게 터져요",
+    "title": "파멸의 음표 Ⅱ"
   },
   "expertise/down_specialist": {
     "description": "깊은 강타의 파동이 적을 쓰러뜨리고, 쓰러진 적은 강타에 더 큰 피해를 받아요",
@@ -314,6 +346,22 @@
   "expertise/spring_tide_up_2": {
     "description": "꽉 찬 일격이 정령 단계를 두 단계 올려요",
     "title": "한사리 Ⅱ"
+  },
+  "expertise/stocked_song": {
+    "description": "무기 게이지를 채워 음파를 터뜨리고, 다섯 번째 공격 뒤의 강타를 저장해 한 번에 풀어요",
+    "title": "저장된 노래"
+  },
+  "expertise/stocked_song_cap": {
+    "description": "무기 게이지가 가득 차 있어도 음파가 울리는 동안 저장한 강타가 남아요",
+    "title": "저장된 노래 정점"
+  },
+  "expertise/stocked_song_up_1": {
+    "description": "저장한 강타를 풀면 맞은 적이 맞기 전까지 잠들어요",
+    "title": "저장된 노래 Ⅰ"
+  },
+  "expertise/stocked_song_up_2": {
+    "description": "강타를 두 개까지 저장하고, 풀 때 노래가 50% 더 오래가요",
+    "title": "저장된 노래 Ⅱ"
   },
   "expertise/swiftness": {
     "description": "이동 속도가 5% 빨라져요",
@@ -1007,6 +1055,10 @@
     "description": "죽을 때 폭발하고 가까운 적에게 퍼져요",
     "title": "감염"
   },
+  "statuses/mark": {
+    "description": "음표가 남긴 표식이에요. 강타가 표식을 터뜨리고, 쓰러지면 가까운 적에게 옮겨 가요",
+    "title": "표식"
+  },
   "statuses/poison": {
     "description": "시간이 지날수록 독 피해를 입고, 겹쳐 쌓여요",
     "title": "중독"
@@ -1014,6 +1066,10 @@
   "statuses/repeat_bleed": {
     "description": "반복되는 타격이 남기는 출혈이에요",
     "title": "연속 출혈"
+  },
+  "statuses/sleep": {
+    "description": "잠들어 있다가 맞으면 깨어나요",
+    "title": "수면"
   },
   "statuses/slow": {
     "description": "움직임이 느려져요",
@@ -1029,6 +1085,9 @@
   },
   "weapons/giant_hammer": {
     "title": "거대 망치"
+  },
+  "weapons/giant_recorder": {
+    "title": "거대 리코더"
   },
   "weapons/giant_scissors": {
     "title": "거대 가위"
