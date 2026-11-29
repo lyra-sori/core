@@ -23,7 +23,7 @@
 //! What it does not do yet: a zone has no combo credit or smash of its own; a friendly zone
 //! hurts as a plain hit.
 
-use crate::attack::{HitBox, LingerAt, MatchUp};
+use crate::attack::{HitBox, LingerAt, LingerNode, MatchUp};
 use crate::event::DomainEvent;
 use crate::fixed::{Fx, Point};
 use crate::id::EntityId;
@@ -52,6 +52,15 @@ pub(super) fn open_linger(world: &World, s: &mut State, i: usize) {
     let Some(node) = p.linger.as_ref() else {
         return;
     };
+    open_from_node(world, s, i, node);
+}
+
+/// The opening both a phase's `linger` node and a style's own areas share: the owner, the caps,
+/// the damage, the anchor, the style's area bonus and the push, for the node `node` of run `i`'s
+/// current phase (the rules of `open_linger`, unchanged).
+pub(super) fn open_from_node(world: &World, s: &mut State, i: usize, node: &LingerNode) {
+    let r = &s.runs[i];
+    let p = super::attacks::phase(world, r, r.phase as usize);
     let Some(me) = s
         .players
         .of_id(r.owner)
