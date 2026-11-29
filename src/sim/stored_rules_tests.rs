@@ -389,3 +389,593 @@ fn the_sleep_row_is_the_first_row_with_a_control() {
     assert_eq!(rows(vec![plain]), None);
     assert_eq!(rows(Vec::new()), None);
 }
+
+// ---- with_full_gauge ----
+
+/// Step 3 of the build: the soundwave's slot, until the rule names it.
+const FULL_GAUGE_SLOT: u8 = 42;
+use super::recorder_kinds_tests::fed_gauge;
+use crate::event::Press;
+use crate::sim::state::ComboState;
+use crate::sim::state::OrbState;
+
+/// The tree's `AAB` and the full-gauge attack run the same three phases (1 wind-up, 2 active,
+/// 6 recovery) so their first hits land on one tick; the stored one deals 100, the wave 9000.
+fn aab_attack() -> Value {
+    json!({ "inline": [
+        { "kind": "wind_up", "ticks": 1 },
+        { "kind": "active", "ticks": 2, "damage": 100,
+          "hit_box": { "type": "circle", "radius": 12000, "offset": { "forward": 0, "right": 0 } } },
+        { "kind": "recovery", "ticks": 6 }] })
+}
+
+fn fg_setup(flag: bool) -> Setup {
+    Setup::new(vec![fed_gauge(), kind(false, flag)])
+        .smash_effect(Value::Null)
+        .attack("AAB", aab_attack())
+        .unchecked()
+}
+
+fn gauge_spent(e: &DomainEvent) -> bool {
+    matches!(e, DomainEvent::GaugeSpent { .. })
+}
+
+fn combo_reset(e: &DomainEvent) -> bool {
+    matches!(e, DomainEvent::ComboReset)
+}
+
+fn stored_smash(e: &DomainEvent) -> bool {
+    matches!(
+        e,
+        DomainEvent::ComboStep {
+            press: Press::Smash,
+            depth: 3
+        }
+    )
+}
+
+impl Rig {
+    /// A rig with the stored `AAB` and a full gauge, one idle tick before the press.
+    fn full_release_rig(setup: &Setup) -> Rig {
+        let mut r = rig(setup, 1);
+        r.idle(60);
+        r.rules_give(1);
+        r.reset_combo();
+        st(&mut r.e).players[ME].combat.weapon_gauge = 100;
+        r.idle(1);
+        r
+    }
+
+    fn rules_give(&mut self, n: usize) {
+        let stored = &mut st(&mut self.e).players[ME].stored;
+        stored.clear();
+        for _ in 0..n {
+            stored.push(aab());
+        }
+    }
+
+    fn rules_stored(&mut self) -> usize {
+        st(&mut self.e).players[ME].stored.len()
+    }
+
+    fn rules_flags(&mut self) -> u16 {
+        st(&mut self.e).players[ME].combat.step_flags
+    }
+
+    /// `(slot, attack)` of the lead's runs, in the order they run.
+    fn rules_runs(&mut self, i: u8) -> Vec<(u8, crate::sim::world::AttackIndex)> {
+        let s = st(&mut self.e);
+        let id = s.players.id(slot(i));
+        s.runs
+            .iter()
+            .filter(|x| x.owner == id)
+            .map(|x| (x.slot, x.attack))
+            .collect()
+    }
+
+    /// The full-gauge attack's index and the tree's `AAB` step attack's.
+    fn rules_indexes(
+        &mut self,
+    ) -> (
+        crate::sim::world::AttackIndex,
+        crate::sim::world::AttackIndex,
+    ) {
+        let Run::V2 { world, state } = self.e.run_mut() else {
+            panic!("the live rules");
+        };
+        let Some(crate::expertise::Gauge {
+            spend: crate::expertise::GaugeSpend::FullSmash { attack },
+            ..
+        }) = world.gauge_of(state, ME)
+        else {
+            panic!("a gauge");
+        };
+        let full = world.attack_index(attack, None);
+        let main = world.weapon_of(state, ME).expect("the weapon");
+        let probe = ComboState {
+            path: 0b100,
+            depth: 3,
+            ..ComboState::default()
+        };
+        let step = crate::sim::player::step_at(main, &probe).expect("AAB");
+        (full, world.attack_index(&step.attack, None))
+    }
+
+    /// `(tick, damage)` of every hit from log entry `from` on.
+    fn rules_hits(&self, from: usize) -> Vec<(u32, u32)> {
+        self.log[from..]
+            .iter()
+            .filter_map(|(t, e)| match e {
+                DomainEvent::Hit {
+                    damage,
+                    repeat: false,
+                    ..
+                } => Some((*t, *damage)),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// Every event and the state hash after every tick of a release script.
+fn script(setup: &Setup, gauge: u32) -> (Vec<DomainEvent>, Vec<u64>) {
+    let mut r = rig(setup, 1);
+    r.idle(60);
+    r.rules_give(1);
+    r.reset_combo();
+    st(&mut r.e).players[ME].combat.weapon_gauge = gauge;
+    r.idle(1);
+    let mut hashes = Vec::new();
+    r.tick(press(true));
+    hashes.push(r.e.state_hash());
+    for _ in 0..40 {
+        r.tick(Input::default());
+        hashes.push(r.e.state_hash());
+    }
+    (r.log.iter().map(|(_, e)| e.clone()).collect(), hashes)
+}
+
+/// W1: without the flag a lone B at a full gauge plays the full-gauge attack and keeps the slot;
+/// with the flag and a gauge that is not full it releases exactly as without it.
+#[test]
+fn without_the_flag_a_full_gauge_keeps_the_slot() {
+    let mut r = Rig::full_release_rig(&fg_setup(false));
+    let from = r.log.len();
+    r.tick(press(true));
+    assert_eq!(
+        r.log[from..].iter().filter(|(_, e)| gauge_spent(e)).count(),
+        1
+    );
+    assert_eq!(
+        r.log[from..]
+            .iter()
+            .filter(|(_, e)| stored_smash(e))
+            .count(),
+        0
+    );
+    assert_eq!(r.rules_flags() & STEP_FLAG_STORED_RELEASE, 0);
+    assert_eq!(r.rules_stored(), 1);
+    let (full, _) = r.rules_indexes();
+    assert_eq!(r.rules_runs(0), vec![(0, full)]);
+    assert_eq!(script(&fg_setup(true), 0), script(&fg_setup(false), 0));
+}
+
+/// W2: the joined release: the stored smash's step, the spend, `stored` emptied, bit 8, and two
+/// runs, the soundwave in the side slot first, the stored smash in the combo slot second.
+#[test]
+fn a_full_gauge_release_plays_the_soundwave_and_the_stored_smash() {
+    let mut r = Rig::full_release_rig(&fg_setup(true));
+    let from = r.log.len();
+    r.tick(press(true));
+    let log: Vec<&DomainEvent> = r.log[from..].iter().map(|(_, e)| e).collect();
+    let step = log.iter().position(|e| stored_smash(e)).expect("the step");
+    let spent = log.iter().position(|e| gauge_spent(e)).expect("the spend");
+    assert_eq!(log.iter().filter(|e| stored_smash(e)).count(), 1);
+    assert_eq!(log.iter().filter(|e| gauge_spent(e)).count(), 1);
+    assert!(step < spent);
+    assert_eq!(r.steps.last(), Some(&(Press::Smash, 3)));
+    assert_eq!(st(&mut r.e).players[ME].combat.weapon_gauge, 0);
+    assert_eq!(r.rules_stored(), 0);
+    assert_eq!(
+        r.rules_flags() & STEP_FLAG_STORED_RELEASE,
+        STEP_FLAG_STORED_RELEASE
+    );
+    let (full, stored) = r.rules_indexes();
+    assert_eq!(r.rules_runs(0), vec![(FULL_GAUGE_SLOT, full), (0, stored)]);
+    assert!(st(&mut r.e).players[ME].combo.running);
+}
+
+/// W3: the predicates keep their two meanings.
+#[test]
+fn the_soundwave_is_the_full_gauge_attack_and_no_combo_swing() {
+    let mut r = Rig::full_release_rig(&fg_setup(true));
+    r.tick(press(true));
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let (wave, stored) = (state.runs[0].clone(), state.runs[1].clone());
+    assert_eq!((wave.slot, stored.slot), (FULL_GAUGE_SLOT, 0));
+    assert!(!crate::sim::attacks::is_combo(state, &wave));
+    assert!(crate::sim::attacks::is_combo(state, &stored));
+    let full = |s: &State, run| crate::sim::hit_boxes::is_full_gauge_run(world, s, ME, run);
+    assert!(full(state, &wave));
+    assert!(!full(state, &stored));
+    // A plain full-gauge B's run, in the combo slot, still is.
+    let mut p = Rig::full_release_rig(&fg_setup(false));
+    p.tick(press(true));
+    let Run::V2 { world, state } = p.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let run = state.runs[0].clone();
+    assert_eq!(run.slot, 0);
+    assert!(crate::sim::hit_boxes::is_full_gauge_run(
+        world, state, ME, &run
+    ));
+}
+
+/// W4: the hits come soundwave first; the wave's damage is a plain full-gauge B's, uncounted by
+/// presses unless the weapon names a factor, when it takes the release's two counted presses.
+#[test]
+fn the_soundwave_hits_first_and_takes_the_counted_presses() {
+    let hits = |setup: &Setup| {
+        let mut r = Rig::full_release_rig(setup);
+        let from = r.log.len();
+        r.tick(press(true));
+        r.idle(12);
+        r.rules_hits(from)
+    };
+    let plain = {
+        let mut r = Rig::full_release_rig(&fg_setup(false));
+        let from = r.log.len();
+        r.tick(press(true));
+        r.idle(12);
+        r.rules_hits(from)
+    };
+    assert_eq!(plain.len(), 1);
+    let joined = hits(&fg_setup(true));
+    assert_eq!(joined.len(), 2);
+    assert_eq!(joined[0].0, joined[1].0, "one tick");
+    assert_eq!(joined[0].1, plain[0].1, "the wave: a plain full-gauge B's");
+    // The stored smash deals what the typed AAB's last step deals.
+    let typed = Setup::new(vec![kind(false, false)])
+        .smash_effect(Value::Null)
+        .attack("AAB", aab_attack())
+        .unchecked();
+    let mut t = rig(&typed, 1);
+    t.idle(60);
+    t.walk("AA", 0);
+    let from = t
+        .log
+        .iter()
+        .position(|(_, e)| stored_smash(e))
+        .unwrap_or(t.log.len());
+    t.walk("B", 20);
+    let typed_b = t.rules_hits(from).last().copied().expect("typed B hit");
+    assert_eq!(joined[1].1, typed_b.1, "the stored smash: the typed AAB's");
+    // With a press factor the wave is strictly larger, the stored smash is as counted.
+    let mut counted = fg_setup(true);
+    counted.factor = Some(10);
+    let c = hits(&counted);
+    assert!(c[0].1 > joined[0].1);
+    assert_eq!(c[0].1, joined[0].1 + joined[0].1 * 2 * 10 / 100);
+}
+
+fn trigger_kind() -> Value {
+    json!({ "type": "giant_trigger", "ticks": 300, "start": "full_gauge",
+        "effects": [{ "type": "range_pct", "pct": 100 }] })
+}
+
+fn beat_kind() -> Value {
+    json!({ "type": "beat", "period_ticks": 30, "window_ticks": 4,
+        "snap_ticks": 6, "on_beat_pct": 20, "effects": [] })
+}
+
+fn accent_kind() -> Value {
+    json!({ "type": "accent", "every": 4, "counts": "on_beat", "range_pct": 0,
+        "stagger_pct": 100, "effects": [] })
+}
+
+/// W5: one step, one stamp: the beat counts the press once, and the trigger the spend starts
+/// goes to the stored smash, not the soundwave that struck before it.
+#[test]
+fn the_joined_release_is_one_step_for_the_beat_and_the_trigger() {
+    let setup = Setup::new(vec![
+        fed_gauge(),
+        kind(false, true),
+        beat_kind(),
+        accent_kind(),
+    ])
+    .level(0, vec![trigger_kind()])
+    .smash_effect(Value::Null)
+    .unchecked();
+    let mut r = rig(&setup, 1);
+    r.idle(200);
+    r.rules_give(1);
+    r.reset_combo();
+    st(&mut r.e).players[ME].combat.weapon_gauge = 100;
+    let next = st(&mut r.e).tick + 1;
+    st(&mut r.e).players[ME].combat.beat_anchor = (next + 30 * 4 - 24) % 30;
+    let count = st(&mut r.e).players[ME].combat.accent_count;
+    let from = r.log.len();
+    r.tick(press(true));
+    for _ in 0..12 {
+        if r.rules_stored() == 0 {
+            break;
+        }
+        r.tick(Input::default());
+    }
+    assert_eq!(r.rules_stored(), 0);
+    let on_beat = crate::limits::STEP_FLAG_ON_BEAT;
+    assert_eq!(
+        r.rules_flags() & (on_beat | STEP_FLAG_STORED_RELEASE),
+        on_beat | STEP_FLAG_STORED_RELEASE
+    );
+    assert_eq!(st(&mut r.e).players[ME].combat.accent_count, count + 1);
+    let started = r.log[from..]
+        .iter()
+        .filter(|(_, e)| matches!(e, DomainEvent::TriggerStarted { ticks: 300, .. }))
+        .count();
+    assert_eq!(started, 1);
+    let s = st(&mut r.e);
+    let id = s.players.id(ME);
+    let widths: Vec<(u8, u32)> = s
+        .runs
+        .iter()
+        .filter(|x| x.owner == id)
+        .map(|x| (x.slot, x.width_pct))
+        .collect();
+    assert_eq!(widths.len(), 2);
+    assert_eq!(widths[0].0, FULL_GAUGE_SLOT);
+    assert_eq!(
+        widths[1].1,
+        widths[0].1 + 100,
+        "the range is the stored smash's alone"
+    );
+}
+
+/// The tick the combo resets, and the last tick a run of the player's (either slot) was alive.
+fn reset_and_last_run(setup: &Setup) -> (u32, u32) {
+    let mut r = Rig::full_release_rig(setup);
+    let from = r.log.len();
+    r.tick(press(true));
+    let mut last = r.ticks;
+    for _ in 0..500 {
+        r.tick(Input::default());
+        if !r.rules_runs(0).is_empty() {
+            last = r.ticks;
+        }
+    }
+    let resets: Vec<u32> = r.log[from..]
+        .iter()
+        .filter(|(_, e)| combo_reset(e))
+        .map(|(t, _)| *t)
+        .collect();
+    assert_eq!(resets.len(), 1);
+    (resets[0], last)
+}
+
+/// A world whose soundwave recovers for `ticks` ticks, so it outlasts the stored smash.
+fn slow_wave(ticks: u32) -> Setup {
+    let mut g = fed_gauge();
+    g["spend"]["attack"]["inline"][2]["ticks"] = json!(ticks);
+    Setup::new(vec![g, kind(false, true)])
+        .smash_effect(Value::Null)
+        .attack("AAB", aab_attack())
+        .unchecked()
+}
+
+/// W6: the combo ends once, the tick after the later of the two runs ends.
+#[test]
+fn the_combo_ends_when_the_later_run_ends() {
+    for setup in [fg_setup(true), slow_wave(300)] {
+        let (reset, last) = reset_and_last_run(&setup);
+        assert_eq!(reset, last + 1);
+    }
+    // The soundwave is the later run in the second world.
+    let mut r = Rig::full_release_rig(&slow_wave(300));
+    r.tick(press(true));
+    r.idle(60);
+    let (full, _) = r.rules_indexes();
+    assert_eq!(r.rules_runs(0), vec![(FULL_GAUGE_SLOT, full)]);
+    assert_eq!(st(&mut r.e).players[ME].combo.window_left, 0);
+}
+
+/// W7: an evade during the soundwave ends both runs; a down ends both and leaves a teammate's.
+#[test]
+fn an_evade_or_a_down_ends_the_whole_release() {
+    let mut r = Rig::full_release_rig(&fg_setup(true));
+    r.tick(press(true));
+    assert_eq!(r.rules_runs(0).len(), 2);
+    r.tick(Input {
+        evade: true,
+        ..Input::default()
+    });
+    assert_eq!(r.rules_runs(0), vec![]);
+
+    let mut p = rig_party(&fg_setup(true), 1, 2);
+    p.idle(60);
+    for i in 0..2 {
+        let me = &mut st(&mut p.e).players[slot(i)];
+        me.stored.clear();
+        me.stored.push(aab());
+        me.combat.weapon_gauge = 100;
+    }
+    p.tick_who(&[0, 1], press(true));
+    assert_eq!(p.rules_runs(0).len(), 2);
+    assert_eq!(p.rules_runs(1).len(), 2);
+    st(&mut p.e).players[slot(0)].hp = 0;
+    p.tick_who(&[0, 1], Input::default());
+    assert_eq!(p.rules_runs(0), vec![]);
+    let kept = p.rules_runs(1);
+    assert_eq!(kept.len(), 2);
+    assert_eq!(kept[0].0, FULL_GAUGE_SLOT);
+    p.idle(10);
+    assert_eq!(p.rules_runs(0), vec![]);
+}
+
+/// A run in `slot` of the lead's that outlasts the test.
+fn occupy(r: &mut Rig, slot: u8) {
+    let attack: AttackRef =
+        serde_json::from_value(json!({ "inline": [{ "kind": "wind_up", "ticks": 600 }] })).unwrap();
+    let Run::V2 { world, state } = r.e.run_mut() else {
+        panic!("the live rules");
+    };
+    let w = Arc::make_mut(world);
+    w.compile_attack(&attack, None).expect("compiles");
+    let facing = state.players[ME].facing;
+    let strike = crate::sim::attacks::Strike {
+        bonus_pct: 0,
+        speed_pct: 0,
+        range_pct: 0,
+        smash: None,
+        damage_pct: None,
+    };
+    assert!(crate::sim::attacks::start_player(
+        w,
+        state,
+        ME,
+        slot,
+        facing,
+        &attack,
+        1,
+        strike,
+        &mut Vec::new()
+    ));
+}
+
+/// W8: a busy side slot refuses the joined release as today; two held slots each play joined.
+#[test]
+fn a_busy_side_slot_refuses_and_two_slots_release_twice() {
+    let mut r = rig(&fg_setup(true), 1);
+    r.idle(60);
+    r.rules_give(1);
+    r.reset_combo();
+    st(&mut r.e).players[ME].combat.weapon_gauge = 100;
+    occupy(&mut r, FULL_GAUGE_SLOT);
+    r.idle(1);
+    let from = r.log.len();
+    r.tick(press(true));
+    assert_eq!(
+        r.log[from..].iter().filter(|(_, e)| gauge_spent(e)).count(),
+        1
+    );
+    assert_eq!(
+        r.log[from..]
+            .iter()
+            .filter(|(_, e)| stored_smash(e))
+            .count(),
+        0
+    );
+    assert_eq!(r.rules_stored(), 1);
+    assert_eq!(r.rules_flags() & STEP_FLAG_STORED_RELEASE, 0);
+    let (full, _) = r.rules_indexes();
+    let runs = r.rules_runs(0);
+    assert_eq!(runs.len(), 2);
+    assert_eq!(runs[1], (0, full));
+
+    let mut r = rig(&fg_setup(true), 1);
+    r.idle(60);
+    r.rules_give(2);
+    for n in 1..=2 {
+        r.reset_combo();
+        st(&mut r.e).players[ME].combat.weapon_gauge = 100;
+        r.idle(1);
+        r.tick(press(true));
+        assert_eq!(r.rules_stored(), 2 - n);
+        assert_eq!(r.rules_runs(0).len(), 2, "release {n}");
+        assert_eq!(r.log.iter().filter(|(_, e)| stored_smash(e)).count(), n);
+        assert_eq!(r.log.iter().filter(|(_, e)| gauge_spent(e)).count(), n);
+    }
+}
+
+/// W9: the soundwave breaks the orbs around the player at its first active tick, as the plain
+/// full-gauge attack does.
+#[test]
+fn the_soundwave_clears_the_orbs() {
+    let orb = |at: crate::fixed::Point| OrbState {
+        at,
+        vx: Fx(0),
+        vy: Fx(0),
+        dir: crate::sim::state::Dir::DOWN,
+        style: 0,
+        owner: EntityId(5000),
+        damage: 0,
+        damage_type: None,
+        breaks_charge: false,
+        smash: None,
+        combo: false,
+        hook: None,
+        breakable: true,
+        life: 600,
+        stop: Some(0),
+        link: None,
+        program: crate::sim::ProgramIndex(0),
+    };
+    let broken = |flag: bool| {
+        let setup = fg_setup(flag).rule("orb_clear_radius", json!(100 * 256));
+        let mut r = Rig::full_release_rig(&setup);
+        let me = st(&mut r.e).players[ME].at;
+        let near = crate::fixed::Point {
+            x: Fx(me.x.0 + Fx::px(50).0),
+            y: me.y,
+        };
+        let far = crate::fixed::Point {
+            x: Fx(me.x.0 + Fx::px(150).0),
+            y: me.y,
+        };
+        st(&mut r.e).orbs.push(orb(near));
+        st(&mut r.e).orbs.push(orb(far));
+        let from = r.log.len();
+        r.tick(press(true));
+        let wave = r.rules_runs(0).iter().any(|x| x.0 == FULL_GAUGE_SLOT);
+        assert_eq!(
+            wave, flag,
+            "the soundwave runs in the side slot only when joined"
+        );
+        r.idle(5);
+        let n = r.log[from..]
+            .iter()
+            .filter(|(_, e)| matches!(e, DomainEvent::OrbBroken { .. }))
+            .count();
+        (n, st(&mut r.e).orbs.len())
+    };
+    assert_eq!(broken(false), (1, 1));
+    assert_eq!(broken(true), (1, 1));
+}
+
+/// W10: with a lull row and a mark row, an enemy both runs hit ends asleep once, and the mark is
+/// detonated by the stored smash alone.
+#[test]
+fn the_stored_smash_alone_lulls_and_detonates() {
+    let mut mark = json!({ "id": "mark", "targets": ["regular"], "stack_cap": 3, "ticks": 300 });
+    mark["detonate"] = json!({ "by": "smash_hit", "pct_per_stack": 20, "boss_pct": 1 });
+    let rows = vec![mark, row("lull", true)];
+    let apply = json!({ "type": "apply_row", "row": "lull", "stacks": 1 });
+    let play = |marked: bool| {
+        let s = fg_setup(true)
+            .status_rows(rows.clone())
+            .smash_effect(apply.clone());
+        let mut r = Rig::full_release_rig(&s);
+        if marked {
+            r.put_row(0, FIRST);
+        }
+        let from = r.log.len();
+        r.tick(press(true));
+        r.idle(6);
+        let hits = r.rules_hits(from);
+        let slots: Vec<(u8, u32, u32)> = r
+            .slots(0)
+            .iter()
+            .map(|c| (c.row, c.total, c.stacks.into()))
+            .collect();
+        (hits, slots, r.hard_controls(0), r.asleep(0))
+    };
+    let (plain, _, _, _) = play(false);
+    let (hits, slots, hard, asleep) = play(true);
+    assert_eq!(hits.len(), 2);
+    assert_eq!(hits[0], plain[0], "the soundwave takes no detonation");
+    assert!(hits[1].1 > plain[1].1, "the stored smash does");
+    assert_eq!(slots, vec![(FIRST + 1, 180, 1)]);
+    assert_eq!(hard, 1);
+    assert!(asleep);
+}
