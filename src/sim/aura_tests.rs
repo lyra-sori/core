@@ -339,7 +339,8 @@ fn a_table_with_no_aura_hook_and_the_bundled_table_have_none() {
     assert!(!plain.has_aura());
     assert!(plain.aura().is_none());
     let bundled = StatusTable::of(Statuses::bundled().rows());
-    assert_eq!(Statuses::bundled().rows().len(), 9);
+    // The eight built-ins and the content rows `infection`, `mark` and `sleep`.
+    assert_eq!(Statuses::bundled().rows().len(), 11);
     assert!(!bundled.has_aura());
     let two = StatusTable::of(&rows_of(table_of(aura_row(&["regular", "boss"], 255), 1)));
     let a = two.aura().expect("an aura row");
