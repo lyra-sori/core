@@ -402,8 +402,8 @@ fn the_header_is_read_before_the_payload() {
 /// format 16 adds `PlayerCombat::step_flags`, a bitset held to `MAX_STEP_FLAGS`; format 17 adds
 /// `FoeControl::exposed`; format 18 adds the status store's content slots and the aura's
 /// cooldowns to every entity and the run's `status_bursts`; format 19 adds the player's mode state, widens
-/// the step flags to 16 bits and moves `exposed` into the status store; format 22 adds `Repeat.element`
-/// (`v22.sha256`); formats 1 to 21 are refused.
+/// the step flags to 16 bits and moves `exposed` into the status store; format 20 adds the run's `status_drops`; format 21 adds the
+/// `LingerAnchor::Ride` anchor tag; format 22 adds `Repeat.element` (`v22.sha256`); formats 1 to 21 are refused.
 /// The golden test of the frozen `trial` run reproduces the newest pin; the byte pin of the live
 /// format is `sim::players_pin_tests` in `src/`.
 #[test]
