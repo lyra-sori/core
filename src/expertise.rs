@@ -40,10 +40,11 @@ use crate::pack::Pack;
 use crate::validate::Error;
 use crate::version::{self, Versions};
 
-/// The largest expertise file read (a tuning value; ADR-SVC-1 decides that one exists): 256 KiB,
-/// raised from 64 KiB when the third weapon's styles brought the pretty-printed file past it. The
-/// whole pack stays bounded by `Pack::MAX_BYTES`.
-pub const MAX_EXPERTISE_BYTES: usize = 256 * 1024;
+/// The largest expertise file read (a tuning value; ADR-SVC-1 decides that one exists): 512 KiB,
+/// the weapons file's cap. It was 64 KiB, then 256 KiB; the Recorder's styles brought the
+/// pretty-printed file past half of 256 KiB, the room the bundled file keeps. The whole pack stays
+/// bounded by `Pack::MAX_BYTES`.
+pub const MAX_EXPERTISE_BYTES: usize = 512 * 1024;
 /// The levels whose thresholds the file lists: 1 to 10, so far as the style path's last level
 /// (`stage::MAX_STYLE_LEVEL`).
 pub const TABLE_LEVELS: usize = 10;

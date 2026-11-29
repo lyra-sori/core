@@ -223,27 +223,29 @@ fn a_valid_file_parses_and_keeps_its_order() {
 
 #[test]
 fn a_file_over_the_limit_is_not_parsed() {
-    let big = vec![b' '; MAX_EXPERTISE_BYTES + 1];
+    // The literal numbers: a cap raised or lowered fails here, not only in the pin test below.
+    let big = vec![b' '; 524_289];
     assert_eq!(
         Expertise::parse(&big, Versions::CURRENT),
         Err(Error::TooLarge {
-            size: MAX_EXPERTISE_BYTES + 1,
-            limit: MAX_EXPERTISE_BYTES
+            size: 524_289,
+            limit: 524_288
         })
     );
     let mut padded = file().to_string().into_bytes();
-    padded.resize(MAX_EXPERTISE_BYTES, b' ');
+    padded.resize(524_288, b' ');
     assert!(
         Expertise::parse(&padded, Versions::CURRENT).is_ok(),
         "at the limit it parses"
     );
 }
 
-/// The cap is 256 KiB (a tuning value, ADR-SVC-1): the bundled file, pretty-printed with three
+/// The cap is 512 KiB, the weapons file's cap (a tuning value, ADR-SVC-1): the bundled file, pretty-printed with three
 /// weapons' styles and then more, must fit, and the whole pack is still bounded by its own limit.
 #[test]
-fn the_expertise_cap_is_256_kib_and_the_bundled_file_fits_with_room() {
-    assert_eq!(MAX_EXPERTISE_BYTES, 256 * 1024);
+fn the_expertise_cap_is_512_kib_and_the_bundled_file_fits_with_room() {
+    assert_eq!(MAX_EXPERTISE_BYTES, 524_288);
+    assert_eq!(MAX_EXPERTISE_BYTES, stella_rain_core::weapons::MAX_WEAPONS_BYTES);
     let bytes = common::bundled_file("expertise");
     assert!(
         bytes.len() * 2 < MAX_EXPERTISE_BYTES,
