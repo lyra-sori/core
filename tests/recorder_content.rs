@@ -122,7 +122,14 @@ const STEPS: [Row; 11] = [
     ("AAB", 14336, 15360, Some(12000), [14, 4, 24], [21, 6, 36]),
     ("AAAB", 15360, 15360, Some(14000), [15, 5, 26], [23, 8, 39]),
     ("AAAAB", 16384, 15360, Some(17000), [16, 5, 28], [24, 8, 42]),
-    ("AAAAAB", 18432, 15360, Some(22000), [18, 5, 32], [27, 8, 48]),
+    (
+        "AAAAAB",
+        18432,
+        15360,
+        Some(22000),
+        [18, 5, 32],
+        [27, 8, 48],
+    ),
 ];
 
 #[test]
@@ -162,7 +169,10 @@ fn the_weapons_file_lists_the_recorder_second_and_its_tree_holds_no_charge_hold_
     for key in ["charge", "hold", "size_stacks", "press_factor", "ride"] {
         assert!(t.get(key).is_none(), "{key} on the tree");
     }
-    assert_eq!(t["smash"], json!({ "type": "apply_row", "row": "sleep", "stacks": 1 }));
+    assert_eq!(
+        t["smash"],
+        json!({ "type": "apply_row", "row": "sleep", "stacks": 1 })
+    );
     assert_eq!(t["window_ticks"], 36);
     assert_eq!(t["dash_strike_ticks"], 10);
     assert_eq!(t["assist_range"], 40960);
@@ -190,7 +200,11 @@ fn the_steps_are_the_shipped_tempo_table_and_are_three_halves_of_the_placeholder
         assert_eq!(a["hit_box"]["type"], "arc", "{path}");
         assert_eq!(a["hit_box"]["radius"], radius, "{path}");
         assert_eq!(a["hit_box"]["half_angle"], half, "{path}");
-        assert_eq!(a["hit_box"]["offset"], json!({ "forward": 0, "right": 0 }), "{path}");
+        assert_eq!(
+            a["hit_box"]["offset"],
+            json!({ "forward": 0, "right": 0 }),
+            "{path}"
+        );
         assert_eq!(a.get("damage").and_then(Value::as_u64), damage, "{path}");
         assert!(a.get("advance").is_none(), "{path}");
     }
@@ -205,8 +219,11 @@ fn the_steps_are_the_shipped_tempo_table_and_are_three_halves_of_the_placeholder
         assert_eq!(ticks_of(s), want, "dash {key}");
         let a = active(s);
         assert_eq!(a["type"], "strike");
-        assert_eq!(a["hit_box"], json!({ "type": "circle", "radius": circle,
-            "offset": { "forward": fwd, "right": 0 } }));
+        assert_eq!(
+            a["hit_box"],
+            json!({ "type": "circle", "radius": circle,
+            "offset": { "forward": fwd, "right": 0 } })
+        );
         assert_eq!(a.get("damage").and_then(Value::as_u64), damage);
         assert!(a.get("advance").is_none());
     }
@@ -291,34 +308,62 @@ fn the_styles_name_exactly_the_planned_kinds_at_each_level() {
         all(&s),
         [
             json!([marks(json!([])), { "type": "mark_spread", "count": 2, "radius": 48 }]),
-            json!([marks(json!([{ "type": "doom", "delay_ticks": 60, "pct": 50 }]))]),
-            json!([marks(json!([{ "type": "vs_status", "row": "sleep", "pct": 50 }]))]),
-            json!([marks(json!([{ "type": "kill_marks", "radius": 64, "stacks": 2 }]))]),
+            json!([marks(
+                json!([{ "type": "doom", "delay_ticks": 60, "pct": 50 }])
+            )]),
+            json!([marks(
+                json!([{ "type": "vs_status", "row": "sleep", "pct": 50 }])
+            )]),
+            json!([marks(
+                json!([{ "type": "kill_marks", "radius": 64, "stacks": 2 }])
+            )]),
         ]
     );
     for id in STYLES {
         let s = style(id);
         assert_eq!(s["effect"], "none", "{id}");
-        for (which, suffix) in [("upgrade_1", "_up_1"), ("upgrade_2", "_up_2"), ("capstone", "_cap")] {
+        for (which, suffix) in [
+            ("upgrade_1", "_up_1"),
+            ("upgrade_2", "_up_2"),
+            ("capstone", "_cap"),
+        ] {
             let l = level(&s, which);
             assert_eq!(l["id"], format!("{id}{suffix}"));
             assert_eq!(l["effect"], "none");
         }
         for k in all(&s) {
-            assert!(k.as_array().unwrap().len() <= 4, "{id}: at most four kinds a level");
+            assert!(
+                k.as_array().unwrap().len() <= 4,
+                "{id}: at most four kinds a level"
+            );
         }
     }
     let notes = style("doom_notes");
-    assert_eq!(level(&notes, "upgrade_1")["kinds"][0]["effects"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        level(&notes, "upgrade_1")["kinds"][0]["effects"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
 }
 
 #[test]
 fn each_style_takes_the_stats_of_its_type_and_the_weapon_the_common_rows() {
     let all = bundled("expertise");
     let weapons = all["weapons"].as_array().unwrap();
-    let sword = weapons.iter().find(|w| w["weapon"] == "giant_sword").unwrap();
+    let sword = weapons
+        .iter()
+        .find(|w| w["weapon"] == "giant_sword")
+        .unwrap();
     let sword_style = |id: &str| -> Value {
-        sword["styles"].as_array().unwrap().iter().find(|s| s["id"] == id).unwrap()["stats"].clone()
+        sword["styles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == id)
+            .unwrap()["stats"]
+            .clone()
     };
     assert_eq!(style("stocked_song")["stats"], sword_style("spirit_blade"));
     assert_eq!(style("beat")["stats"], sword_style("foresight_counter"));
@@ -328,7 +373,10 @@ fn each_style_takes_the_stats_of_its_type_and_the_weapon_the_common_rows() {
         assert_eq!(w["common"], rec["common"], "{}", w["weapon"]);
         assert_eq!(w["base"], rec["base"], "{}", w["weapon"]);
     }
-    let order: Vec<&str> = weapons.iter().map(|w| w["weapon"].as_str().unwrap()).collect();
+    let order: Vec<&str> = weapons
+        .iter()
+        .map(|w| w["weapon"].as_str().unwrap())
+        .collect();
     assert_eq!(order[..3], ["giant_hammer", WEAPON, "giant_scissors"]);
 }
 
@@ -365,20 +413,32 @@ fn counter_lull_slots_two_song_pct_and_with_full_gauge_come_in_order() {
     ];
     let has = |k: &Value, f: &str| k.get(f).is_some();
     assert_eq!(
-        levels.iter().map(|k| has(k, "counter_lull")).collect::<Vec<_>>(),
+        levels
+            .iter()
+            .map(|k| has(k, "counter_lull"))
+            .collect::<Vec<_>>(),
         [false, true, false, false],
         "counter_lull from upgrade 1 only"
     );
     assert_eq!(
-        levels.iter().map(|k| k["slots"].as_u64().unwrap()).collect::<Vec<_>>(),
+        levels
+            .iter()
+            .map(|k| k["slots"].as_u64().unwrap())
+            .collect::<Vec<_>>(),
         [1, 1, 2, 2]
     );
     assert_eq!(
-        levels.iter().map(|k| has(k, "song_pct")).collect::<Vec<_>>(),
+        levels
+            .iter()
+            .map(|k| has(k, "song_pct"))
+            .collect::<Vec<_>>(),
         [false, false, true, false]
     );
     assert_eq!(
-        levels.iter().map(|k| has(k, "with_full_gauge")).collect::<Vec<_>>(),
+        levels
+            .iter()
+            .map(|k| has(k, "with_full_gauge"))
+            .collect::<Vec<_>>(),
         [false, false, false, true]
     );
 }
@@ -391,8 +451,14 @@ fn the_wave_ends_its_last_active_phase_before_the_stored_smash_and_fits_inside_i
     let w = phases(&json!({ "attack": wave() }));
     let stored_step = step(&t, "AAAAAB");
     let s = phases(stored_step);
-    let (w_wind, w_act) = (w[0]["ticks"].as_u64().unwrap(), w[1]["ticks"].as_u64().unwrap());
-    let (s_wind, s_act) = (s[0]["ticks"].as_u64().unwrap(), s[1]["ticks"].as_u64().unwrap());
+    let (w_wind, w_act) = (
+        w[0]["ticks"].as_u64().unwrap(),
+        w[1]["ticks"].as_u64().unwrap(),
+    );
+    let (s_wind, s_act) = (
+        s[0]["ticks"].as_u64().unwrap(),
+        s[1]["ticks"].as_u64().unwrap(),
+    );
     assert_eq!((w_wind + w_act, s_wind + s_act), (18, 35));
     assert!(w_wind + w_act < s_wind + s_act);
     let total = |p: &[Value]| p.iter().map(|x| x["ticks"].as_u64().unwrap()).sum::<u64>();
@@ -416,7 +482,11 @@ fn no_bundled_style_names_a_beat_with_a_stored_finisher_and_the_wave_is_its_own_
             s["kinds"].as_array().unwrap().iter().for_each(&mut push);
             for f in ["upgrade_1", "upgrade_2", "capstone"] {
                 for o in s[f].as_array().unwrap() {
-                    o["kinds"].as_array().into_iter().flatten().for_each(&mut push);
+                    o["kinds"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .for_each(&mut push);
                 }
             }
             assert!(
@@ -441,8 +511,15 @@ fn no_bundled_style_names_a_beat_with_a_stored_finisher_and_the_wave_is_its_own_
     }
     let s = style("stocked_song");
     let mut full = 0;
-    for k in std::iter::once(&s["kinds"]).chain(["upgrade_1", "upgrade_2", "capstone"].map(|f| &s[f][0]["kinds"])) {
-        full += k.as_array().unwrap().iter().filter(|k| k["spend"]["type"] == "full_smash").count();
+    for k in std::iter::once(&s["kinds"])
+        .chain(["upgrade_1", "upgrade_2", "capstone"].map(|f| &s[f][0]["kinds"]))
+    {
+        full += k
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|k| k["spend"]["type"] == "full_smash")
+            .count();
     }
     assert_eq!(full, 1, "the wave is the only full_smash");
 }
@@ -476,7 +553,11 @@ fn counter_lull_lands_on_nothing_a_run_meets_and_the_table_holds_its_sleep_row()
     };
     let mut hits = Vec::new();
     counterable(&read("content/attack_presets.json"), "presets", &mut hits);
-    assert!(hits.iter().all(|h| h.contains("elite_slam") || h.starts_with("presets")), "{hits:?}");
+    assert!(
+        hits.iter()
+            .all(|h| h.contains("elite_slam") || h.starts_with("presets")),
+        "{hits:?}"
+    );
     for mode in ["trial", "tutorial", "time_limit"] {
         let mut h = Vec::new();
         counterable(&read(&format!("modes/{mode}.json")), mode, &mut h);
@@ -484,13 +565,22 @@ fn counter_lull_lands_on_nothing_a_run_meets_and_the_table_holds_its_sleep_row()
     }
     let lull = level(&style("stocked_song"), "upgrade_1");
     assert_eq!(lull["kinds"][0]["counter_lull"], true);
-    assert!(Statuses::bundled().rows().iter().any(|r| r.id.as_str() == "sleep"));
+    assert!(
+        Statuses::bundled()
+            .rows()
+            .iter()
+            .any(|r| r.id.as_str() == "sleep")
+    );
 }
 
 #[test]
 fn the_pack_holds_the_mark_and_sleep_rows_and_the_sleep_stagger_key() {
     let s = Statuses::bundled();
-    assert_eq!(s.rows().len(), 11, "eight built-ins, infection, mark and sleep");
+    assert_eq!(
+        s.rows().len(),
+        11,
+        "eight built-ins, infection, mark and sleep"
+    );
     assert!(s.reactions().is_empty());
     let rows = bundled("statuses");
     let all = rows["rows"].as_array().unwrap();
@@ -507,7 +597,10 @@ fn the_pack_holds_the_mark_and_sleep_rows_and_the_sleep_stagger_key() {
         json!({ "id": "sleep", "targets": ["regular"], "stack_cap": 1, "ticks": 180,
             "control": { "type": "sleep", "breaks_on_hit": true } })
     );
-    assert_eq!(all.iter().filter(|r| r.get("detonate").is_some()).count(), 1);
+    assert_eq!(
+        all.iter().filter(|r| r.get("detonate").is_some()).count(),
+        1
+    );
     assert_eq!(rows["reactions"], json!([]));
     let rules = bundled("rules");
     assert_eq!(rules["stagger_values"]["sleep"], 30);
@@ -529,7 +622,10 @@ fn the_star_chart_sells_the_weapon_and_each_style() {
             { "id": "beat", "price": 25000 },
             { "id": "doom_notes", "price": 25000 } ] })
     );
-    assert!(rows.iter().all(|r| r["styles"].as_array().unwrap().len() == 3));
+    assert!(
+        rows.iter()
+            .all(|r| r["styles"].as_array().unwrap().len() == 3)
+    );
 }
 
 fn fifteen_keys() -> Vec<String> {
@@ -555,15 +651,23 @@ fn the_ids_have_text_in_both_languages_and_are_introduced_at_2() {
         let table: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
         for key in fifteen_keys() {
             let e = &table[&key];
-            let title = e["title"].as_str().unwrap_or_else(|| panic!("{locale} {key} title"));
-            assert!(!title.is_empty() && title.chars().count() <= 32, "{locale} {key}");
+            let title = e["title"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{locale} {key} title"));
+            assert!(
+                !title.is_empty() && title.chars().count() <= 32,
+                "{locale} {key}"
+            );
             if key == "weapons/giant_recorder" {
                 assert!(e.get("description").is_none(), "{locale}: title only");
             } else {
                 let desc = e["description"]
                     .as_str()
                     .unwrap_or_else(|| panic!("{locale} {key} description"));
-                assert!(!desc.is_empty() && desc.chars().count() <= 160, "{locale} {key}");
+                assert!(
+                    !desc.is_empty() && desc.chars().count() <= 160,
+                    "{locale} {key}"
+                );
             }
         }
         assert_eq!(table.as_object().unwrap().len(), 279, "{locale}");
@@ -576,7 +680,10 @@ fn the_ids_have_text_in_both_languages_and_are_introduced_at_2() {
         .iter()
         .find(|w| w.weapon.as_str() == WEAPON)
         .expect("the weapon in the introduced table");
-    for key in fifteen_keys().iter().filter_map(|k| k.strip_prefix("expertise/")) {
+    for key in fifteen_keys()
+        .iter()
+        .filter_map(|k| k.strip_prefix("expertise/"))
+    {
         let e = w
             .ids
             .iter()
@@ -593,8 +700,16 @@ fn the_text_keys_equal_the_shown_keys() {
     for locale in ["en", "ko"] {
         let table = TextSet::bundled().table(locale).expect(locale);
         let got: BTreeSet<String> = table.entries().keys().cloned().collect();
-        assert_eq!(got.difference(&want).count(), 0, "{locale}: keys nothing shows");
-        assert_eq!(want.difference(&got).count(), 0, "{locale}: shown keys without text");
+        assert_eq!(
+            got.difference(&want).count(),
+            0,
+            "{locale}: keys nothing shows"
+        );
+        assert_eq!(
+            want.difference(&got).count(),
+            0,
+            "{locale}: shown keys without text"
+        );
     }
 }
 
@@ -635,7 +750,10 @@ fn the_recorder_names_no_unshipped_dormant_name() {
     words(&bundled("statuses")["rows"][9], &mut named);
     words(&bundled("statuses")["rows"][10], &mut named);
     let mut checked = 0;
-    let unshipped = DormantName::ALL.into_iter().filter(|n| !n.shipped()).count();
+    let unshipped = DormantName::ALL
+        .into_iter()
+        .filter(|n| !n.shipped())
+        .count();
     for name in DormantName::ALL.into_iter().filter(|n| !n.shipped()) {
         let word = name.tag().rsplit('.').next().unwrap();
         assert!(!named.contains(word), "the Recorder names `{}`", name.tag());

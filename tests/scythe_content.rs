@@ -435,7 +435,11 @@ fn the_loaded_pack_folds_the_levels() {
 #[test]
 fn the_pack_holds_the_infection_row_and_the_soul_heal_key() {
     let s = Statuses::bundled();
-    assert_eq!(s.rows().len(), 11, "eight built-ins, infection, mark and sleep");
+    assert_eq!(
+        s.rows().len(),
+        11,
+        "eight built-ins, infection, mark and sleep"
+    );
     let rows = bundled("statuses");
     assert_eq!(
         rows["rows"][8],
