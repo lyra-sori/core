@@ -2416,14 +2416,15 @@ impl DormantName {
     /// the six names of the reaper form (the trigger's `speed_pct`, `harvest_extend`, `rally` and
     /// `soul_heal_pct`, the counter start and `harvest_on_kill`) and `Beat`, `Accent` and
     /// `TempoOnBeatOnly` (the shared beat), `AccentSpin` (the accent's ring at its first landed hit),
-    /// `StoredFinisher` (the kind: its slots and release), `StaggerSleep` (the lull), `MarkCap` and
+    /// `StoredFinisher` (the kind: its slots and release) with its `StoredCounterLull` (the release's
+    /// counter lulls a regular enemy) and `StoredWithFullGauge` (a release at a full gauge plays
+    /// the soundwave too), `StaggerSleep` (the lull), `MarkCap` and
     /// `MarkSpread` (the mark row's marking, detonation, effects and spread), `SegmentBurst` (the
     /// spend at a smash's first landed hit, the sweep refund and the full burst: one name for all
     /// three), the four song names (the base tree's `songs`, the gauge's `per_song`, the beat's
     /// `song_ticks` and `song_below`), `WeaponRide` and `RideKind` (the held-evade ride and the style
     /// kind that lengthens it), `AuraCooldownPct` (the enemy aura's per-class application
-    /// cooldown, scaled where a hit sets its cell), `false` for the others today, the stored finisher's
-    /// `counter_lull` and `with_full_gauge` among them.
+    /// cooldown, scaled where a hit sets its cell), `false` for the others today.
     pub fn shipped(self) -> bool {
         match self {
             DormantName::StatusApply => true,
@@ -2449,8 +2450,8 @@ impl DormantName {
             DormantName::BeatSongTicks => true,
             DormantName::BeatSongBelow => true,
             DormantName::AccentSpin => true,
-            DormantName::StoredCounterLull => false,
-            DormantName::StoredWithFullGauge => false,
+            DormantName::StoredCounterLull => true,
+            DormantName::StoredWithFullGauge => true,
             DormantName::GaugePerRamHit => false,
             DormantName::SegmentBurst => true,
             DormantName::WeaponRide => true,
