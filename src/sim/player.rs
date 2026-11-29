@@ -157,7 +157,7 @@ pub(super) use gauge::{
     sweep_refund, trigger_extend, trigger_soul_pct,
 };
 use gauge::{
-    gauge_filled, spend_gauge, spirit_restart, spirit_tick, trigger_armoured, trigger_end,
+    gauge_filled, scaled, spend_gauge, spirit_restart, spirit_tick, trigger_armoured, trigger_end,
     trigger_hold_pct, trigger_tick,
 };
 mod hold;
