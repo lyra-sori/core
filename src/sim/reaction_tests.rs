@@ -8,6 +8,7 @@ use super::aura_tests::{
 };
 use super::*;
 use crate::attack::DamageType;
+use crate::rune::Rune;
 use crate::sim::entity::Who;
 use serde_json::{Value, json};
 
@@ -1443,4 +1444,293 @@ fn a_gauge_the_reaction_fills_past_its_maximum_staggers_once() {
         .filter(|a| a.0 == crate::sim::snapshot::STAGGERED_ID.as_str())
         .count();
     assert_eq!(staggers, 1, "{ev:?}");
+}
+
+// ---- J. `reaction_force` ----
+
+fn force(fields: Value) -> Value {
+    let mut k = json!({ "type": "reaction_force" });
+    for (name, v) in fields.as_object().expect("fields") {
+        k[name] = v.clone();
+    }
+    k
+}
+
+/// A combo hit of player 0 at `path` and `depth` (the presses before it counted), of `element`,
+/// through `aura::hit` alone: its answer. The class cell the hit reads is the normals' for a main
+/// press and the smashes' for a smash.
+fn fhit(r: &mut Rig, (path, depth): (u32, u8), who: Who, element: DamageType) -> Option<Laid> {
+    with(r, |w, s| {
+        let mut b = super::aura_tests::shot_of(s, 0, None, who, Some(element), Src::Normal, 1000);
+        b.combo = true;
+        let c = &mut s.players[slot(0)].combo;
+        c.path = path;
+        c.depth = depth;
+        let mut ev = Vec::new();
+        crate::sim::aura::hit(w, s, slot(0), &b, who, 1000, &mut ev)
+    })
+}
+
+/// Pyro laid by a combo hit at `at`, so the cell is running, then a Hydro hit at `then`.
+fn forced_pair(kinds: Vec<Value>, at: (u32, u8), then: (u32, u8)) -> (Option<Laid>, Vec<u8>, u8) {
+    let mut r = spread_k(kinds, &[]);
+    assert_eq!(fhit(&mut r, at, Who::Enemy(0), PYRO), Some(Laid::Pushed));
+    let laid = fhit(&mut r, then, Who::Enemy(0), HYDRO);
+    let held = aura_of(&mut r, Who::Enemy(0))
+        .iter()
+        .map(|c| c.variant)
+        .collect();
+    let cell = cells_of(&mut r, Who::Enemy(0))[0][0];
+    (laid, held, cell)
+}
+
+const MAIN: (u32, u8) = (0, 1);
+
+#[test]
+fn a_hit_inside_its_cooldown_does_nothing_without_the_kind_and_reacts_with_it() {
+    let (laid, held, cell) = forced_pair(vec![], MAIN, MAIN);
+    assert_eq!((laid, held, cell), (None, vec![3], 60));
+    let kinds = vec![force(json!({ "steps": "normals" }))];
+    let mut r = spread_k(kinds, &[]);
+    fhit(&mut r, MAIN, Who::Enemy(0), PYRO);
+    idle(&mut r, 10);
+    assert_eq!(cells_of(&mut r, Who::Enemy(0))[0][0], 50);
+    let ev = normal_force(&mut r);
+    assert_eq!(damages(&ev), vec![1000, 1500], "the hit, then the burst");
+    assert_eq!(reactions_fired(&ev).len(), 1);
+    assert!(aura_of(&mut r, Who::Enemy(0)).is_empty());
+    assert_eq!(
+        cells_of(&mut r, Who::Enemy(0))[0][0],
+        60,
+        "a forced one restarts it"
+    );
+    assert_eq!(count(&mut r), 1);
+}
+
+/// A real Hydro normal on enemy 0 through `damage()` (path 0, depth 1).
+fn normal_force(r: &mut Rig) -> Vec<DomainEvent> {
+    normal(r, Who::Enemy(0), HYDRO)
+}
+
+#[test]
+fn the_steps_select_only_their_path() {
+    let main_smash = vec![force(json!({ "steps": ["main", "smash"] }))];
+    // A then B: path bits 0b10, depth 2.
+    let on = (0b10, 2);
+    assert_eq!(
+        forced_pair(main_smash.clone(), on, on).0,
+        Some(Laid::Reacted)
+    );
+    for other in [
+        (0b00, 2),
+        (0b01, 2),
+        (0b11, 2),
+        (0b10, 3),
+        (0b0, 1),
+        (0b1, 1),
+    ] {
+        let (laid, held, _) = forced_pair(main_smash.clone(), other, other);
+        assert_eq!((laid, held), (None, vec![3]), "{other:?}");
+    }
+    let normals = vec![force(json!({ "steps": "normals" }))];
+    assert_eq!(
+        forced_pair(normals.clone(), MAIN, MAIN).0,
+        Some(Laid::Reacted)
+    );
+    assert_eq!(
+        forced_pair(normals.clone(), (0, 2), (0, 2)).0,
+        Some(Laid::Reacted)
+    );
+    assert_eq!(
+        forced_pair(normals, (1, 1), (1, 1)).0,
+        None,
+        "a smash is not a normal"
+    );
+}
+
+#[test]
+fn min_presses_needs_that_many_presses_before_the_last() {
+    let kinds = vec![force(json!({ "steps": "normals", "min_presses": 1 }))];
+    assert_eq!(
+        forced_pair(kinds.clone(), (0, 1), (0, 1)).0,
+        None,
+        "no press before"
+    );
+    assert_eq!(
+        forced_pair(kinds.clone(), (0, 2), (0, 2)).0,
+        Some(Laid::Reacted)
+    );
+    let two = vec![force(json!({ "steps": "normals", "min_presses": 2 }))];
+    assert_eq!(forced_pair(two.clone(), (0, 2), (0, 2)).0, None);
+    assert_eq!(forced_pair(two, (0, 3), (0, 3)).0, Some(Laid::Reacted));
+}
+
+#[test]
+fn min_spirit_needs_that_spirit_level() {
+    let spirit = json!({ "type": "spirit", "decay_ticks": 1200, "levels": [[], [], []] });
+    let kinds = vec![
+        spirit,
+        force(json!({ "steps": "normals", "min_spirit": 3 })),
+    ];
+    for (level, want) in [
+        (0u8, None),
+        (2, None),
+        (3, Some(Laid::Reacted)),
+        (3, Some(Laid::Reacted)),
+    ] {
+        let mut r = spread_k(kinds.clone(), &[]);
+        fhit(&mut r, MAIN, Who::Enemy(0), PYRO);
+        st(&mut r.e).players[slot(0)].combat.spirit_level = level;
+        assert_eq!(
+            fhit(&mut r, MAIN, Who::Enemy(0), HYDRO),
+            want,
+            "level {level}"
+        );
+    }
+    // A style with no spirit reads level 0 whatever the state holds.
+    let plain = vec![force(json!({ "steps": "normals", "min_spirit": 1 }))];
+    let mut r = spread_k(plain, &[]);
+    fhit(&mut r, MAIN, Who::Enemy(0), PYRO);
+    st(&mut r.e).players[slot(0)].combat.spirit_level = 3;
+    assert_eq!(fhit(&mut r, MAIN, Who::Enemy(0), HYDRO), None);
+}
+
+fn full_gauge_setup() -> Vec<Value> {
+    vec![
+        json!({ "type": "gauge", "max": 100, "step_cap": 1,
+            "spend": { "type": "full_smash", "attack": { "inline": [
+                { "kind": "wind_up", "ticks": 1 },
+                { "kind": "active", "ticks": 2, "type": "slash", "damage": 9000,
+                  "hit_box": { "type": "circle", "radius": 12000,
+                               "offset": { "forward": 0, "right": 0 } } },
+                { "kind": "recovery", "ticks": 6 }] } } }),
+        force(json!({ "full_gauge": true })),
+    ]
+}
+
+#[test]
+fn full_gauge_selects_a_hit_while_the_full_gauge_attack_runs_and_a_plain_hit_does_not() {
+    let setup = Setup::new(full_gauge_setup())
+        .smash_effect(Value::Null)
+        .status_rows(rows())
+        .reactions(reactions())
+        .unchecked();
+    // No full-gauge run: held.
+    let mut r = rig_party(&setup, 1, 1);
+    neutral(&mut r);
+    fhit(&mut r, MAIN, Who::Enemy(0), PYRO);
+    assert_eq!(fhit(&mut r, MAIN, Who::Enemy(0), HYDRO), None);
+    // The attack runs at a full bar: the same hit now forces.
+    let mut r = rig_party(&setup, 1, 1);
+    neutral(&mut r);
+    fhit(&mut r, MAIN, Who::Enemy(0), PYRO);
+    st(&mut r.e).players[slot(0)].combat.weapon_gauge = 100;
+    // The hand-built hit left a combo state behind: the real press starts from none.
+    st(&mut r.e).players[slot(0)].combo.depth = 0;
+    st(&mut r.e).players[slot(0)].combo.path = 0;
+    r.walk("B", 0);
+    let live = with(&mut r, |w, s| {
+        s.runs
+            .iter()
+            .any(|x| crate::sim::hit_boxes::is_full_gauge_run(w, s, slot(0), x))
+    });
+    assert!(live, "the full-gauge attack is running");
+    assert_eq!(
+        cells_of(&mut r, Who::Enemy(0))[0][0] > 0,
+        true,
+        "still cooling"
+    );
+    assert_eq!(
+        fhit(&mut r, MAIN, Who::Enemy(0), HYDRO),
+        Some(Laid::Reacted)
+    );
+}
+
+#[test]
+fn a_rune_a_non_combo_hit_and_a_downed_owner_are_never_forced() {
+    let kinds = vec![force(json!({ "steps": "normals" }))];
+    let mut r = spread_k(kinds, &[]);
+    let (w, s) = match r.e.run_mut() {
+        Run::V2 { world, state } => (world.clone(), state),
+        Run::V1 { .. } => panic!("the live rules"),
+    };
+    let me = slot(0);
+    let mut b = super::aura_tests::shot_of(s, 0, None, Who::Enemy(0), Some(HYDRO), Src::Normal, 1);
+    assert!(
+        crate::sim::reactions::forced(&w, s, me, &b),
+        "the selected hit"
+    );
+    b.combo = false;
+    assert!(!crate::sim::reactions::forced(&w, s, me, &b), "no combo");
+    b.combo = true;
+    b.rune = Some(Rune::Explosion);
+    assert!(
+        !crate::sim::reactions::forced(&w, s, me, &b),
+        "a rune's hit"
+    );
+    b.rune = None;
+    s.players[me].hp = 0;
+    assert!(
+        !crate::sim::reactions::forced(&w, s, me, &b),
+        "a downed owner"
+    );
+}
+
+#[test]
+fn a_pair_with_no_row_or_an_inert_one_is_not_forced_and_follows_the_normal_rules() {
+    let kinds = vec![force(json!({ "steps": "normals" }))];
+    for (held_el, hit_el, inside) in [(PYRO, CRYO, None), (DENDRO, CRYO, None)] {
+        let mut r = spread_k(kinds.clone(), &[]);
+        fhit(&mut r, MAIN, Who::Enemy(0), held_el);
+        assert_eq!(
+            fhit(&mut r, MAIN, Who::Enemy(0), hit_el),
+            inside,
+            "{held_el:?}"
+        );
+        assert_eq!(
+            aura_of(&mut r, Who::Enemy(0))[0].variant,
+            u8::try_from(held_el.index()).unwrap()
+        );
+        // Outside the cooldown the normal rules run: replace, or keep.
+        idle(&mut r, 61);
+        let want = if held_el == PYRO {
+            Some(Laid::Replaced { held: 3 })
+        } else {
+            Some(Laid::Kept)
+        };
+        assert_eq!(
+            fhit(&mut r, MAIN, Who::Enemy(0), hit_el),
+            want,
+            "{held_el:?} outside"
+        );
+    }
+}
+
+#[test]
+fn a_forced_reaction_counts_toward_the_cap_and_sets_the_cell() {
+    let kinds = vec![force(json!({ "steps": "normals" }))];
+    let mut r = rig(&kind_setup(kinds), 17);
+    neutral(&mut r);
+    for i in 0..17 {
+        assert_eq!(fhit(&mut r, MAIN, Who::Enemy(i), PYRO), Some(Laid::Pushed));
+    }
+    idle(&mut r, 10);
+    for i in 0..17 {
+        let want = if i < 16 { Laid::Reacted } else { Laid::Capped };
+        assert_eq!(
+            fhit(&mut r, MAIN, Who::Enemy(i), HYDRO),
+            Some(want),
+            "hit {i}"
+        );
+    }
+    for i in 0..17 {
+        let cell = cells_of(&mut r, Who::Enemy(i))[0][0];
+        assert_eq!(cell, if i < 16 { 60 } else { 50 }, "enemy {i}");
+        assert_eq!(
+            aura_of(&mut r, Who::Enemy(i)).len(),
+            usize::from(i == 16),
+            "enemy {i}"
+        );
+    }
+    assert_eq!(count(&mut r), 16);
 }
