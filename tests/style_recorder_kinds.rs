@@ -635,10 +635,8 @@ fn the_guard_names_no_song_effect_now_they_ship() {
     let located = |v: Value| -> Vec<(DormantName, String)> { DormantName::located(&kind(v)) };
     assert!(located(beat()).is_empty(), "the song effects ship");
     assert!(located(accent()).is_empty(), "the spin ships");
-    let named = |tag: &str| *DormantName::ALL.iter().find(|n| n.tag() == tag).unwrap();
     assert_eq!(DormantName::ALL.len(), 43);
     assert!(located(stored()).is_empty(), "both fields ship");
-    let _ = named;
     assert!(located(stored_bare()).is_empty(), "the kind ships");
     assert!(located(beat_plain()).is_empty());
     assert!(located(with(accent(), "effects", json!([]))).is_empty());
