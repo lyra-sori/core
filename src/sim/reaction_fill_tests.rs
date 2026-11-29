@@ -3,7 +3,7 @@
 //! child of `down_tests` beside `reaction_tests`, on its rig and its nine-reaction table; every
 //! number is a test value. "Gauge" is `weapon_gauge`.
 
-use super::aura_tests::{HYDRO, PYRO, Src, hit, id_of, idle, put_slot, slot_of, with};
+use super::aura_tests::{HYDRO, PYRO, Src, hit, hit_as, id_of, idle, put_slot, slot_of, with};
 use super::reaction_tests::{reactions, rows};
 use super::*;
 use crate::attack::DamageType;
@@ -247,6 +247,26 @@ fn only_a_reaction_react_counts_is_credited() {
         assert_eq!(filled(&ev), [], "held {held_variant}");
         assert_eq!(gauge_of(&mut r, 0), 0);
     }
+    // A companion's hit on a Pyro aura the player laid: no reaction, no credit, to nobody.
+    let mut r = rig_k(vec![gauge(5)], 2, 2);
+    let mut c = st(&mut r.e).enemies[1].clone();
+    c.id = EntityId(st(&mut r.e).next_id);
+    st(&mut r.e).next_id += 1;
+    let cid = c.id;
+    st(&mut r.e).companions.push(c);
+    pyro_on(&mut r, 0, 0);
+    let ev = hit_as(
+        &mut r,
+        0,
+        Some(cid),
+        Who::Enemy(0),
+        Some(HYDRO),
+        Src::Normal,
+        1000,
+    );
+    assert_eq!(filled(&ev), [], "a companion's hit");
+    assert!(!labels(&ev).contains(&"reaction".to_string()));
+    assert_eq!((gauge_of(&mut r, 0), gauge_of(&mut r, 1)), (0, 0));
 }
 
 #[test]
@@ -338,6 +358,57 @@ fn the_full_gauge_attack_running_credits_none_and_the_same_reaction_after_it_cre
     let before = gauge_of(&mut r, 0);
     let ev = vaporize(&mut r, 0);
     assert_eq!(filled(&ev), [(5, before + 5, false)]);
+}
+
+/// Whether player `i` is running its full-gauge attack.
+fn live(r: &mut Rig, i: u8) -> bool {
+    with(r, |w, s| {
+        s.runs
+            .iter()
+            .any(|x| crate::sim::hit_boxes::is_full_gauge_run(w, s, slot(i), x))
+    })
+}
+
+/// Player `i` is running its full-gauge attack: the bar full, a smash pressed by `i` alone (the
+/// combo helpers read slot 0's depth).
+fn running(r: &mut Rig, i: u8) {
+    st(&mut r.e).players[slot(i)].combat.weapon_gauge = 100;
+    r.tick_who(&[i], Input::default());
+    r.tick_who(&[i], super::press(true));
+    for _ in 0..30 {
+        if live(r, i) {
+            break;
+        }
+        r.tick_who(&[i], Input::default());
+    }
+    assert!(live(r, i), "player {i}'s full-gauge attack is running");
+}
+
+/// Player `who`'s Hydro normal on enemy 0's Pyro aura (player 0's): the events.
+fn react_as(r: &mut Rig, who: u8) -> Vec<DomainEvent> {
+    pyro_on(r, 0, who);
+    hit(r, who, Who::Enemy(0), HYDRO, Src::Normal, 1000)
+}
+
+#[test]
+fn the_full_gauge_guard_is_the_owners_own_run() {
+    for (runner, reactor) in [(1u8, 0u8), (0, 1)] {
+        let mut r = rig_k(vec![gauge(5)], 1, 2);
+        running(&mut r, runner);
+        let spent = gauge_of(&mut r, runner);
+        let ev = react_as(&mut r, reactor);
+        assert_eq!(
+            filled(&ev),
+            [(5, 5, false)],
+            "player {reactor} credits 5 while player {runner} runs its attack"
+        );
+        assert_eq!(gauge_of(&mut r, reactor), 5);
+        assert_eq!(
+            gauge_of(&mut r, runner),
+            spent,
+            "the runner is not credited"
+        );
+    }
 }
 
 // ---- dormancy ----
