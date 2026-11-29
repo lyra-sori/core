@@ -1583,3 +1583,136 @@ fn a_later_levels_smash_linger_replaces_the_earlier_and_an_open_area_keeps_its_n
     let l = lingers(&mut r)[0];
     assert_eq!((l.ticks, l.rate_ticks, l.damage_pct), (60, 15, 50));
 }
+
+// ---- dormancy and path-ran proofs: every log entry and the hash after every tick ----
+
+/// The events and the hash after every tick of `drive` on an elite rig of `setup`, 80 ticks in.
+fn trace_of(setup: &Setup, drive: impl FnOnce(&mut Rig)) -> (Vec<(u32, DomainEvent)>, Vec<u64>) {
+    let mut r = elite_rig(setup, 1, 10_000);
+    r.trace = Some(Vec::new());
+    r.idle(80);
+    drive(&mut r);
+    (r.log, r.trace.unwrap_or_default())
+}
+
+/// A smash pressed as a dash strike after three A presses (its own root restarts the count).
+fn dash_drive(r: &mut Rig) {
+    r.walk("AAA", 0);
+    st(&mut r.e).players[ME].combo.dash_strike_left = 1_000;
+    for _ in 0..100 {
+        r.tick(press(true));
+        r.tick(Input::default());
+        if st(&mut r.e).players[ME].combo.dash {
+            break;
+        }
+    }
+    assert!(st(&mut r.e).players[ME].combo.dash, "a dash step");
+    r.idle(120);
+}
+
+/// The full-gauge attack pressed after four A presses.
+fn gauge_drive(r: &mut Rig) {
+    r.walk("AAAA", 0);
+    st(&mut r.e).players[ME].combat.weapon_gauge = 1_000;
+    for _ in 0..100 {
+        r.tick(press(true));
+        if st(&mut r.e).players[ME].combat.weapon_gauge == 0 {
+            break;
+        }
+    }
+    assert_eq!(st(&mut r.e).players[ME].combat.weapon_gauge, 0, "spent");
+    r.idle(120);
+}
+
+fn same_run(a: &(Vec<(u32, DomainEvent)>, Vec<u64>), b: &(Vec<(u32, DomainEvent)>, Vec<u64>)) {
+    assert!(a.0 == b.0, "the same events");
+    assert_eq!(a.1.len(), b.1.len());
+    assert_eq!(a.1, b.1, "the same hash every tick");
+}
+
+/// The areas standing at the end of `drive`.
+fn standing_after(setup: &Setup, drive: impl FnOnce(&mut Rig)) -> usize {
+    let mut r = elite_rig(setup, 1, 10_000);
+    r.idle(80);
+    drive(&mut r);
+    lingers(&mut r).len()
+}
+
+#[test]
+fn smash_linger_on_steps_the_script_never_presses_moves_nothing() {
+    let named = || aura_setup(vec![stars(&["AAAAAB"])], 300, "pyro");
+    let script = ["B", "AAAAB", "AB", "AAB"];
+    let none = played(&aura_setup(Vec::new(), 300, "pyro"), &script);
+    same_run(&none, &played(&named(), &script));
+    // The same script with the listed step pressed does open an area.
+    assert_eq!(
+        standing_after(&named(), |r| {
+            r.reset_combo();
+            r.walk("AAAAAB", 1);
+        }),
+        1,
+        "the rule is reached"
+    );
+}
+
+#[test]
+fn smash_linger_on_steps_pressed_only_as_a_dash_smash_or_the_full_gauge_attack_moves_nothing() {
+    // Four listed steps (the grant's cap): B for the dash's own root, AAAAB for the full-gauge
+    // attack's path.
+    let kinds = || vec![stars(&["B", "AB", "AAB", "AAAAB"])];
+    let build = |k: Vec<Value>| {
+        let mut s = aura_setup(k, 300, "pyro");
+        s.own.push(full_gauge_kind());
+        s
+    };
+    for (n, drive) in [dash_drive as fn(&mut Rig), gauge_drive]
+        .into_iter()
+        .enumerate()
+    {
+        let none = trace_of(&build(Vec::new()), drive);
+        let named = trace_of(&build(kinds()), drive);
+        if none.0 != named.0 {
+            let extra: Vec<_> = named
+                .0
+                .iter()
+                .filter(|e| !none.0.contains(e))
+                .take(3)
+                .collect();
+            panic!("drive {n}: {extra:?}");
+        }
+        same_run(&none, &named);
+        assert_eq!(standing_after(&build(kinds()), drive), 0, "no area stands");
+    }
+    // The control: the same names do open an area for a plain combo smash.
+    assert_eq!(
+        standing_after(&build(kinds()), |r| r.walk("AAAAB", 1)),
+        1,
+        "the rule is reached by a plain smash"
+    );
+}
+
+#[test]
+fn the_kinds_in_a_world_with_no_aura_row_lay_nothing_and_the_rest_runs_on() {
+    let plain = |k: Vec<Value>| setup(k, Some("pyro"));
+    let script = ["B", "AAAAB", "AB", "AAAAAB"];
+    // A crescendo that only lengthens the aura (nothing else to read) moves nothing with no row.
+    same_run(
+        &played(&plain(Vec::new()), &script),
+        &played(&plain(vec![crescendo(0, 250, 0, 0)]), &script),
+    );
+    // The stars still open and pulse, but no aura is laid: their events add only Hits.
+    let none = played(&plain(Vec::new()), &script);
+    let named = played(&plain(vec![stars(&["AAAAB"])]), &script);
+    assert!(
+        none.0.iter().all(|e| named.0.contains(e)),
+        "nothing of the none-world is lost"
+    );
+    let extras: Vec<_> = named.0.iter().filter(|e| !none.0.contains(e)).collect();
+    assert!(!extras.is_empty());
+    assert!(
+        extras
+            .iter()
+            .all(|(_, e)| matches!(e, DomainEvent::Hit { .. })),
+        "only the area's hits, no StatusApplied: {extras:?}"
+    );
+}
