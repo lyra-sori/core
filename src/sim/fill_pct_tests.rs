@@ -484,3 +484,99 @@ fn the_percent_changes_no_tick_below_its_level_and_doubles_the_fills_at_it() {
         "100 equals the unnamed world"
     );
 }
+
+// ---- the room, the player and the level, outside `gauge_from_hits` ----
+
+type Src = fn(&mut Rig, u8) -> Vec<Fill>;
+
+fn by_soul(r: &mut Rig, i: u8) -> Vec<Fill> {
+    filled(&cold(r, |w, s, ev| {
+        crate::sim::player::harvest_fill(w, s, slot(i), ev);
+    }))
+}
+
+fn by_reaction(r: &mut Rig, i: u8) -> Vec<Fill> {
+    filled(&cold(r, |w, s, ev| {
+        crate::sim::player::reaction_fill(w, s, slot(i), ev);
+    }))
+}
+
+fn by_ram(r: &mut Rig, i: u8) -> Vec<Fill> {
+    filled(&cold(r, |w, s, ev| {
+        crate::sim::player::ram_fill(w, s, slot(i), 1, ev);
+    }))
+}
+
+fn by_damage(r: &mut Rig, i: u8) -> Vec<Fill> {
+    st(&mut r.e).players[slot(i)].max_hp = 100;
+    filled(&cold(r, |w, s, ev| {
+        crate::sim::player::gauge_from_damage(w, s, slot(i), 10, ev);
+    }))
+}
+
+/// Each source with its gauge fields and the unscaled amount it adds on an empty bar.
+fn sources() -> Vec<(&'static str, Src, Value, u32)> {
+    vec![
+        ("soul", by_soul, json!({ "per_soul": 10 }), 10),
+        ("reaction", by_reaction, json!({ "per_reaction": 7 }), 7),
+        ("ram", by_ram, json!({ "per_ram_hit": 6, "ram_cap": 5 }), 6),
+        ("damage", by_damage, json!({ "from_damage_pct": 50 }), 5),
+    ]
+}
+
+#[test]
+fn a_scaled_fill_is_held_to_the_room_in_every_source() {
+    // The gauge at 90 (98 for the reaction): the doubled fill passes the room and lands as the
+    // room. Doubled, the soul's 10 is 20, the reaction's 7 is 14, the ram's 6 is 12, the damage's 5
+    // is 10 (the damage case starts at 96, so its room is 4).
+    for (name, src, fields, _) in sources() {
+        let (start, room) = match name {
+            "reaction" => (98, 2),
+            "damage" => (96, 4),
+            _ => (90, 10),
+        };
+        let mut r = rig_p(fields, Some(spirit(Some(200))), 3, 1);
+        set_gauge(&mut r, 0, start);
+        assert_eq!(src(&mut r, 0), [(room, 100, true)], "{name}");
+        assert_eq!(state_of(&mut r, 0).0, 100, "{name}");
+    }
+}
+
+#[test]
+fn a_scaled_fill_goes_to_the_player_at_the_level_in_every_source() {
+    // Only player 0 at level 3, then only player 1: the other gets the unscaled amount.
+    for (name, src, fields, base) in sources() {
+        for scaled_one in [0u8, 1] {
+            let mut r = rig_p(fields.clone(), Some(spirit(Some(200))), 0, 2);
+            st(&mut r.e).players[slot(0)].combat.spirit_level = 0;
+            st(&mut r.e).players[slot(scaled_one)].combat.spirit_level = 3;
+            let other = 1 - scaled_one;
+            assert_eq!(
+                src(&mut r, other),
+                [(base, base, false)],
+                "{name}: player {other} is unscaled"
+            );
+            let mut r = rig_p(fields.clone(), Some(spirit(Some(200))), 0, 2);
+            st(&mut r.e).players[slot(scaled_one)].combat.spirit_level = 3;
+            assert_eq!(
+                src(&mut r, scaled_one),
+                [(base * 2, base * 2, false)],
+                "{name}: player {scaled_one} is doubled"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_scaled_fill_needs_the_level_in_every_source() {
+    for (name, src, fields, base) in sources() {
+        for level in [0u8, 1, 2] {
+            let mut r = rig_p(fields.clone(), Some(spirit(Some(200))), level, 1);
+            assert_eq!(
+                src(&mut r, 0),
+                [(base, base, false)],
+                "{name} at level {level}"
+            );
+        }
+    }
+}
