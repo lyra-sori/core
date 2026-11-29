@@ -23,7 +23,7 @@
 //! What it does not do yet: a zone has no combo credit or smash of its own; a friendly zone
 //! hurts as a plain hit.
 
-use crate::attack::{HitBox, LingerAt, LingerNode, MatchUp};
+use crate::attack::{HitBox, LingerAt, LingerNode, MatchUp, ZoneShape};
 use crate::event::DomainEvent;
 use crate::fixed::{Fx, Point};
 use crate::id::EntityId;
@@ -132,6 +132,68 @@ pub(super) fn open_from_node(world: &World, s: &mut State, i: usize, node: &Ling
     // opening while a fire is owed (a spirit's surge, a second area) leaves it at 1.
     if node.opens_with_runes && super::attacks::is_combo(s, &s.runs[i]) {
         s.players[me].combat.rune_fire_owed = 1;
+    }
+}
+
+/// Opens the stars a combo smash leaves (the Staff's `smash_linger`), as run `i` begins a phase:
+/// one `place` area at the first active phase of a combo smash the style lists, hit or miss. The
+/// area is a circle of the reach of the phase's hit box as this run builds it (widened by the
+/// run's range and the burst), in the element the run takes, pulsing for the grant's percent of
+/// the swing's damage; every rule of a node's area applies through `open_from_node`. A dash
+/// smash, the full-gauge attack, a normal step and every run that is no player's combo run open
+/// nothing.
+pub(super) fn open_smash_linger(world: &World, s: &mut State, i: usize) {
+    let r = &s.runs[i];
+    if !attacks::is_combo(s, r) {
+        return;
+    }
+    let Some(me) = s.players.of_id(r.owner) else {
+        return;
+    };
+    let Some(g) = world.starfall_of(s, me).and_then(|g| g.linger.as_ref()) else {
+        return;
+    };
+    let c = &s.players[me].combo;
+    if !super::player::last_press_smash(c)
+        || !g.steps.iter().any(|x| x.names(c.path, c.depth, c.dash))
+        || super::hit_boxes::is_full_gauge_run(world, s, me, r)
+    {
+        return;
+    }
+    // Only the run's first active phase: none of the phases before this one is active.
+    let kind = |k: usize| attacks::phase(world, r, k).kind;
+    let at = r.phase as usize;
+    if kind(at) != crate::attack::PhaseKind::Active
+        || (0..at).any(|k| kind(k) == crate::attack::PhaseKind::Active)
+    {
+        return;
+    }
+    let Some(shape) = attacks::phase(world, r, at).hit_box().map(star_shape) else {
+        return;
+    };
+    let node = LingerNode {
+        anchor: LingerAt::Place,
+        ticks: g.ticks,
+        rate_ticks: g.rate_ticks,
+        shape,
+        damage_pct: g.damage_pct,
+        pull: None,
+        cuts_orbs: false,
+        proc_pct: None,
+        opens_with_runes: false,
+    };
+    open_from_node(world, s, i, &node);
+}
+
+/// The round area of a hit box: its circle's or arc's radius or its line's length, held to
+/// `MAX_RADIUS` (the half angle and the line's width are dropped).
+fn star_shape(h: &HitBox) -> ZoneShape {
+    let reach = match h {
+        HitBox::Circle { radius, .. } | HitBox::Arc { radius, .. } => radius.0,
+        HitBox::Line { length, .. } => length.0,
+    };
+    ZoneShape::Circle {
+        radius: Fx(reach.clamp(1, crate::validate::limits::MAX_RADIUS)),
     }
 }
 

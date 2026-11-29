@@ -2,8 +2,10 @@
 //! combo path into a wider burst, a longer aura and a larger stagger fill. A child of
 //! `down_tests`, using its rig; every number is a test value, not content.
 
-use super::aura_tests::{ALL, setup_with, with};
+use super::aura_tests::{ALL, setup_with};
 use super::*;
+use crate::attack::{DamageType, ZoneShape};
+use crate::sim::state::{Linger, LingerAnchor};
 use crate::sim::world::CrescendoGrant;
 
 fn crescendo(burst: u32, aura: u32, stagger: u32, stop: u32) -> Value {
@@ -296,4 +298,230 @@ fn the_encore_wave_presses_do_not_count_for_the_burst() {
     let mut r = rig(&setup(kinds, None), 1);
     st(&mut r.e).players[slot(0)].combat.encore_ticks = 200;
     assert_eq!(width_of(&mut r, "AAAAB"), none + 40, "not 70");
+}
+
+// ---- smash_linger: the area a combo smash leaves ----
+
+fn linger_kind(steps: Value, ticks: u32, rate: u32, pct: u32) -> Value {
+    json!({ "type": "smash_linger", "steps": steps, "ticks": ticks, "rate_ticks": rate,
+        "damage_pct": pct })
+}
+
+/// The kind of the plan's test values: ticks 60, rate 15, 50 percent, on the listed smash steps.
+fn stars(steps: &[&str]) -> Value {
+    linger_kind(
+        json!(steps.iter().map(|p| path(p)).collect::<Vec<_>>()),
+        60,
+        15,
+        50,
+    )
+}
+
+fn lingers(r: &mut Rig) -> Vec<Linger> {
+    st(&mut r.e).lingers.iter().copied().collect()
+}
+
+/// The areas standing after `presses` are walked with `tail` ticks after the last.
+fn areas_after(kinds: Vec<Value>, presses: &str, tail: u32) -> Vec<Linger> {
+    let mut r = rig(&setup(kinds, None), 1);
+    r.walk(presses, tail);
+    lingers(&mut r)
+}
+
+#[test]
+fn a_listed_smash_leaves_one_area_with_the_numbers_of_the_grant_and_the_swing() {
+    let mut r = rig(&setup(vec![stars(&["AAAAB"])], Some("pyro")), 1);
+    r.at = vec![FAR];
+    r.walk("AAAAB", 0);
+    let l = lingers(&mut r);
+    assert_eq!(l.len(), 1, "it opens with no foe in reach");
+    let l = l[0];
+    assert!(matches!(l.anchor, LingerAnchor::Place { .. }));
+    assert_eq!((l.ticks, l.rate_ticks, l.damage_pct), (60, 15, 50));
+    assert_eq!(
+        (l.ticks_left, l.next_pulse),
+        (59, 14),
+        "the opening tick is counted"
+    );
+    assert!(matches!(l.shape, ZoneShape::Circle { .. }));
+    assert_eq!(l.damage_type, Some(DamageType::Pyro));
+    assert_eq!(l.pull, Fx(0));
+    assert!(!l.cuts_orbs);
+    assert_eq!(l.proc_pct, None);
+    assert_eq!(st(&mut r.e).players[ME].combat.rune_fire_owed, 0);
+}
+
+#[test]
+fn only_the_listed_smash_steps_leave_an_area() {
+    let k = || vec![stars(&["AAAAB", "AAAAAB"])];
+    assert_eq!(areas_after(k(), "AAAB", 0).len(), 0, "not listed");
+    assert_eq!(areas_after(k(), "AB", 0).len(), 0);
+    assert_eq!(areas_after(k(), "B", 0).len(), 0);
+    assert_eq!(
+        areas_after(k(), "AAAAAB", 0).len(),
+        1,
+        "the second listed step"
+    );
+    assert_eq!(areas_after(k(), "AAAA", 0).len(), 0, "a normal step");
+    let group = || vec![stars(&["B", "AB", "AAB", "AAAB"])];
+    assert_eq!(
+        areas_after(group(), "B", 0).len(),
+        1,
+        "a depth-1 B is listable"
+    );
+    assert_eq!(areas_after(group(), "AAB", 0).len(), 1);
+    assert_eq!(areas_after(group(), "AAAA", 0).len(), 0, "never a normal");
+}
+
+#[test]
+fn a_dash_smash_leaves_no_area() {
+    let mut r = rig(&setup(vec![stars(&["B", "AB", "AAB", "AAAB"])], None), 1);
+    r.reset_combo();
+    st(&mut r.e).players[ME].combo.dash_strike_left = 1_000;
+    r.tick(Input::default());
+    r.tick(press(true));
+    assert!(
+        st(&mut r.e).players[ME].combo.dash,
+        "the smash is a dash step"
+    );
+    r.idle(10);
+    assert_eq!(lingers(&mut r).len(), 0);
+}
+
+#[test]
+fn the_full_gauge_attack_leaves_no_area() {
+    let mut s = setup(vec![stars(&["B", "AB", "AAB", "AAAB"])], None);
+    s.own.push(full_gauge_kind());
+    let mut r = rig(&s, 1);
+    st(&mut r.e).players[ME].combat.weapon_gauge = 1000;
+    r.tick(Input::default());
+    r.tick(press(true));
+    r.idle(4);
+    assert_eq!(
+        st(&mut r.e).players[ME].combat.weapon_gauge,
+        0,
+        "the gauge was spent"
+    );
+    assert_eq!(lingers(&mut r).len(), 0);
+}
+
+#[test]
+fn a_smash_opens_one_area_at_its_first_active_phase_only() {
+    // A wind-up of 12 ticks, the press tick the first: the area opens 11 ticks after it.
+    let wound = json!({ "inline": [
+        { "kind": "wind_up", "ticks": 12 },
+        { "kind": "active", "ticks": 2, "damage": 1000,
+          "hit_box": { "type": "circle", "radius": 25_600,
+                       "offset": { "forward": 0, "right": 0 } } },
+        { "kind": "recovery", "ticks": 3 },
+        { "kind": "active", "ticks": 2, "damage": 1000,
+          "hit_box": { "type": "circle", "radius": 25_600,
+                       "offset": { "forward": 0, "right": 0 } } },
+        { "kind": "recovery", "ticks": 10 }] });
+    let s = setup(vec![stars(&["B"])], None).attack("B", wound);
+    let mut r = rig(&s, 1);
+    r.at = vec![FAR];
+    r.tick(Input::default());
+    r.tick(press(true));
+    let mut waited = 0;
+    while lingers(&mut r).is_empty() {
+        r.tick(Input::default());
+        waited += 1;
+        assert!(waited < 40, "it never opens");
+    }
+    assert_eq!(waited, 11, "the press tick is the wind-up's first of 12");
+    r.idle(12);
+    assert_eq!(
+        lingers(&mut r).len(),
+        1,
+        "the second active phase opens no other"
+    );
+}
+
+#[test]
+fn a_smash_phase_with_no_hit_box_leaves_no_area() {
+    let boxless = json!({ "inline": [
+        { "kind": "active", "ticks": 3, "damage": 1000 }, { "kind": "recovery", "ticks": 10 }] });
+    for a in [boxless] {
+        let s = setup(vec![stars(&["B"])], None).attack("B", a);
+        let mut r = rig(&s, 1);
+        r.walk("B", 5);
+        assert_eq!(lingers(&mut r).len(), 0);
+    }
+}
+
+fn radius_of(l: &Linger) -> i32 {
+    match l.shape {
+        ZoneShape::Circle { radius } | ZoneShape::Arc { radius, .. } => radius.0,
+        ZoneShape::Line { length, .. } => length.0,
+    }
+}
+
+#[test]
+fn the_area_takes_the_smashes_burst_as_its_circle() {
+    // 100 px circle: 25_600 units. Crescendo burst 10 x 4 presses widens it by 40 percent.
+    let plain = areas_after(vec![stars(&["AAAAB"])], "AAAAB", 0);
+    assert_eq!(radius_of(&plain[0]), 25_600);
+    let wide = areas_after(vec![stars(&["AAAAB"]), crescendo(10, 0, 0, 0)], "AAAAB", 0);
+    assert_eq!(radius_of(&wide[0]), 25_600 * 140 / 100);
+    let bonus = json!({ "type": "area_bonus", "range_pct": 50 });
+    let both = areas_after(
+        vec![stars(&["AAAAB"]), crescendo(10, 0, 0, 0), bonus],
+        "AAAAB",
+        0,
+    );
+    assert_eq!(radius_of(&both[0]), 25_600 * 140 / 100 * 150 / 100);
+}
+
+#[test]
+fn the_area_takes_the_element_the_smash_took_and_keeps_it() {
+    let s =
+        setup(vec![stars(&["B"])], None).element_cycle(json!({ "elements": ["pyro", "hydro"] }));
+    let mut r = rig(&s, 1);
+    r.walk("B", 0);
+    r.reset_combo();
+    r.walk("B", 0);
+    let types: Vec<_> = lingers(&mut r).iter().map(|l| l.damage_type).collect();
+    assert_eq!(types, vec![Some(DamageType::Pyro), Some(DamageType::Hydro)]);
+}
+
+#[test]
+fn a_typeless_smash_with_no_cycle_leaves_a_neutral_area() {
+    let l = areas_after(vec![stars(&["B"])], "B", 0);
+    assert_eq!(l[0].damage_type, None);
+}
+
+#[test]
+fn the_area_pulses_for_a_percent_of_the_swing_on_each_rate() {
+    let mut r = rig(
+        &setup(vec![stars(&["B"])], None).attack(
+            "B",
+            json!({ "inline": [
+        { "kind": "active", "ticks": 1, "damage": 1000,
+          "hit_box": { "type": "circle", "radius": 25_600,
+                       "offset": { "forward": 0, "right": 0 } } },
+        { "kind": "recovery", "ticks": 5 }] }),
+        ),
+        1,
+    );
+    r.at = vec![FAR];
+    r.walk("B", 0);
+    let dmg = lingers(&mut r)[0].damage;
+    r.at = vec![REACH];
+    let before = r.dealt;
+    r.idle(80);
+    // Four pulses of damage x 50 / 100 on the 15th, 30th, 45th and 60th tick of the life.
+    assert_eq!(r.dealt - before, u64::from(dmg * 50 / 100) * 4);
+    assert!(lingers(&mut r).is_empty(), "gone after the last pulse");
+}
+
+#[test]
+fn an_owner_holds_four_smash_areas_and_the_fifth_is_dropped() {
+    let k = || vec![linger_kind(json!([path("B")]), 600, 15, 50)];
+    let mut r = rig(&setup(k(), None), 1);
+    for _ in 0..5 {
+        r.walk("B", 0);
+        r.reset_combo();
+    }
+    assert_eq!(lingers(&mut r).len(), 4);
 }
