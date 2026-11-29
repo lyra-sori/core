@@ -98,6 +98,7 @@ pub(super) fn react(
         target: s.id_of(fire.holder),
         source: s.players.id(owner),
     });
+    super::player::reaction_fill(stage, s, owner, events);
     for effect in &row.effects {
         match effect {
             Effect::Burst {
