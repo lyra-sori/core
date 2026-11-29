@@ -831,7 +831,10 @@ fn a_run_naming_the_drag_plays_as_one_naming_none() {
             dormant.hashes, base.hashes,
             "{case:?}: the same hash per part"
         );
-        assert_eq!(dormant.ticks, base.ticks, "{case:?}: the same hash per tick");
+        assert_eq!(
+            dormant.ticks, base.ticks,
+            "{case:?}: the same hash per tick"
+        );
         assert!(dormant.ticks.len() > 300, "{case:?}: every tick is hashed");
         assert_eq!(dormant.hash, base.hash, "{case:?}: the same final hash");
         assert_eq!(dormant.rng, base.rng, "{case:?}: the same streams");
