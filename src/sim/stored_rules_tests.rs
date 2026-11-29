@@ -392,10 +392,9 @@ fn the_sleep_row_is_the_first_row_with_a_control() {
 
 // ---- with_full_gauge ----
 
-/// Step 3 of the build: the soundwave's slot, until the rule names it.
-const FULL_GAUGE_SLOT: u8 = 42;
 use super::recorder_kinds_tests::fed_gauge;
 use crate::event::Press;
+use crate::sim::player::FULL_GAUGE_SLOT;
 use crate::sim::state::ComboState;
 use crate::sim::state::OrbState;
 
@@ -675,17 +674,15 @@ fn accent_kind() -> Value {
         "stagger_pct": 100, "effects": [] })
 }
 
-/// W5: one step, one stamp: the beat counts the press once, and the trigger the spend starts
-/// goes to the stored smash, not the soundwave that struck before it.
+/// W5: one step, one stamp: the beat counts the joined release once.
 #[test]
-fn the_joined_release_is_one_step_for_the_beat_and_the_trigger() {
+fn the_joined_release_is_one_step_for_the_beat() {
     let setup = Setup::new(vec![
         fed_gauge(),
         kind(false, true),
         beat_kind(),
         accent_kind(),
     ])
-    .level(0, vec![trigger_kind()])
     .smash_effect(Value::Null)
     .unchecked();
     let mut r = rig(&setup, 1);
@@ -696,7 +693,6 @@ fn the_joined_release_is_one_step_for_the_beat_and_the_trigger() {
     let next = st(&mut r.e).tick + 1;
     st(&mut r.e).players[ME].combat.beat_anchor = (next + 30 * 4 - 24) % 30;
     let count = st(&mut r.e).players[ME].combat.accent_count;
-    let from = r.log.len();
     r.tick(press(true));
     for _ in 0..12 {
         if r.rules_stored() == 0 {
@@ -711,6 +707,18 @@ fn the_joined_release_is_one_step_for_the_beat_and_the_trigger() {
         on_beat | STEP_FLAG_STORED_RELEASE
     );
     assert_eq!(st(&mut r.e).players[ME].combat.accent_count, count + 1);
+}
+
+/// W5b: the trigger the spend starts goes to the stored smash, not the soundwave that struck
+/// before it: it starts once, and only the stored run is wider.
+#[test]
+fn the_trigger_the_spend_starts_widens_the_stored_smash_only() {
+    let setup = Setup::new(vec![fed_gauge(), kind(false, true), trigger_kind()])
+        .smash_effect(Value::Null)
+        .unchecked();
+    let mut r = Rig::full_release_rig(&setup);
+    let from = r.log.len();
+    r.tick(press(true));
     let started = r.log[from..]
         .iter()
         .filter(|(_, e)| matches!(e, DomainEvent::TriggerStarted { ticks: 300, .. }))
@@ -733,7 +741,7 @@ fn the_joined_release_is_one_step_for_the_beat_and_the_trigger() {
     );
 }
 
-/// The tick the combo resets, and the last tick a run of the player's (either slot) was alive.
+/// The tick the combo resets, and the last tick a combo-slot run of the player's was alive.
 fn reset_and_last_run(setup: &Setup) -> (u32, u32) {
     let mut r = Rig::full_release_rig(setup);
     let from = r.log.len();
@@ -741,7 +749,7 @@ fn reset_and_last_run(setup: &Setup) -> (u32, u32) {
     let mut last = r.ticks;
     for _ in 0..500 {
         r.tick(Input::default());
-        if !r.rules_runs(0).is_empty() {
+        if r.rules_runs(0).iter().any(|x| x.0 == 0) {
             last = r.ticks;
         }
     }
@@ -766,7 +774,7 @@ fn slow_wave(ticks: u32) -> Setup {
 
 /// W6: the combo ends once, the tick after the later of the two runs ends.
 #[test]
-fn the_combo_ends_when_the_later_run_ends() {
+fn the_combo_ends_with_the_stored_smash() {
     for setup in [fg_setup(true), slow_wave(300)] {
         let (reset, last) = reset_and_last_run(&setup);
         assert_eq!(reset, last + 1);
@@ -790,6 +798,7 @@ fn an_evade_or_a_down_ends_the_whole_release() {
         evade: true,
         ..Input::default()
     });
+    r.idle(1);
     assert_eq!(r.rules_runs(0), vec![]);
 
     let mut p = rig_party(&fg_setup(true), 1, 2);
@@ -803,7 +812,10 @@ fn an_evade_or_a_down_ends_the_whole_release() {
     p.tick_who(&[0, 1], press(true));
     assert_eq!(p.rules_runs(0).len(), 2);
     assert_eq!(p.rules_runs(1).len(), 2);
-    st(&mut p.e).players[slot(0)].hp = 0;
+    if let Run::V2 { world, state } = p.e.run_mut() {
+        crate::sim::player::stand_down(world, state, slot(0), &mut Vec::new());
+    }
+    p.tick_who(&[0, 1], Input::default());
     p.tick_who(&[0, 1], Input::default());
     assert_eq!(p.rules_runs(0), vec![]);
     let kept = p.rules_runs(1);
@@ -952,9 +964,12 @@ fn the_stored_smash_alone_lulls_and_detonates() {
     let rows = vec![mark, row("lull", true)];
     let apply = json!({ "type": "apply_row", "row": "lull", "stacks": 1 });
     let play = |marked: bool| {
-        let s = fg_setup(true)
+        let mark_cap = json!({ "type": "mark_cap", "cap": 5, "effects": [] });
+        let s = Setup::new(vec![fed_gauge(), kind(false, true), mark_cap])
+            .attack("AAB", aab_attack())
             .status_rows(rows.clone())
-            .smash_effect(apply.clone());
+            .smash_effect(apply.clone())
+            .unchecked();
         let mut r = Rig::full_release_rig(&s);
         if marked {
             r.put_row(0, FIRST);
@@ -972,10 +987,32 @@ fn the_stored_smash_alone_lulls_and_detonates() {
     };
     let (plain, _, _, _) = play(false);
     let (hits, slots, hard, asleep) = play(true);
-    assert_eq!(hits.len(), 2);
-    assert_eq!(hits[0], plain[0], "the soundwave takes no detonation");
-    assert!(hits[1].1 > plain[1].1, "the stored smash does");
+    // The wave's hit, the stored smash's hit, then one detonation of one stack (20% of 100).
+    assert_eq!(hits.len(), 3);
+    assert_eq!(hits[..2], plain[..]);
+    assert_eq!(hits[2], (hits[1].0, 20));
     assert_eq!(slots, vec![(FIRST + 1, 180, 1)]);
     assert_eq!(hard, 1);
     assert!(asleep);
+}
+
+/// W11: the stored step of a joined release is a real step: the style's knockdown stamp runs for
+/// it, which the plain full-gauge attack never gets.
+#[test]
+fn a_joined_release_stamps_its_knockdown_step() {
+    let knock = knock(json!([["main", "main", "smash"]]), None, None);
+    let setup = |flag| {
+        Setup::new(vec![fed_gauge(), kind(false, flag), knock.clone()])
+            .smash_effect(Value::Null)
+            .unchecked()
+    };
+    let mut r = Rig::full_release_rig(&setup(true));
+    r.tick(press(true));
+    assert_eq!(
+        r.rules_flags() & crate::limits::STEP_FLAG_KNOCKDOWN,
+        crate::limits::STEP_FLAG_KNOCKDOWN
+    );
+    let mut p = Rig::full_release_rig(&setup(false));
+    p.tick(press(true));
+    assert_eq!(p.rules_flags() & crate::limits::STEP_FLAG_KNOCKDOWN, 0);
 }

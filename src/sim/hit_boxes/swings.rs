@@ -52,6 +52,18 @@ impl Swing {
     }
 }
 
+/// Where a slot's swings stand among one owner's: slot order, except that the joined release's
+/// soundwave (`FULL_GAUGE_SLOT`) resolves before the combo slot's stored smash, so its damage
+/// cannot wake what the smash's lull puts to sleep. No other run uses that slot, so no other
+/// order moves.
+fn slot_rank(slot: u8) -> u16 {
+    if slot == super::player::FULL_GAUGE_SLOT {
+        0
+    } else {
+        u16::from(slot) + 1
+    }
+}
+
 /// Puts the tick's hit boxes in owner, then slot order, in place: the stable sort allocates a
 /// scratch buffer the size of the crowd's swings, and a steady tick allocates nothing (T1b). The
 /// place is the tie-break, so the order is total. It equals the stable sort's for `active_swings`'
@@ -60,7 +72,7 @@ impl Swing {
 /// `zone_swings`: a run's and a zone's place share one index space, so every swing here is a run.
 pub(super) fn sort_swings(swings: &mut [Swing]) {
     debug_assert!(swings.iter().all(|w| matches!(w.source, Source::Run(_))));
-    swings.sort_unstable_by_key(|w| (w.owner.0, w.slot, w.place()));
+    swings.sort_unstable_by_key(|w| (w.owner.0, slot_rank(w.slot), w.place()));
 }
 
 pub(super) fn active_swings(stage: &World, s: &State, swings: &mut Vec<Swing>) {
