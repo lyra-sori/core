@@ -642,7 +642,7 @@ fn effects_are_bounded() {
     refused(
         &one(json!({"type": "status", "which": "nothing", "ticks": 9})),
         &format!("{p}.which"),
-        "table",
+        "stun, slow, vulnerable or a content row other than the aura row",
     );
     let mut aura = base();
     aura["rows"].as_array_mut().unwrap().push({
@@ -659,7 +659,7 @@ fn effects_are_bounded() {
     refused(&aura, &format!("{p}.which"), "aura");
     for t in [0, 18001] {
         refused(
-            &one(json!({"type": "status", "which": "slow", "ticks": t})),
+            &one(json!({"type": "status", "which": "slow", "ticks": t, "value_pct": 10})),
             &format!("{p}.ticks"),
             "1 to 18000",
         );
@@ -677,6 +677,52 @@ fn effects_are_bounded() {
         );
     }
     let _ = issues;
+}
+
+const WHICH: &str = "stun, slow, vulnerable or a content row other than the aura row";
+
+#[test]
+fn a_status_effect_names_stun_slow_vulnerable_or_a_content_row() {
+    let one = |effect: Value| with_reactions(vec![reaction("a", "pyro", "hydro", json!([effect]))]);
+    let p = "$.reactions[0].effects[0]";
+    for which in ["bleed", "poison", "burn", "atk_up", "repeat_bleed"] {
+        refused(
+            &one(json!({"type": "status", "which": which, "ticks": 9})),
+            &format!("{p}.which"),
+            WHICH,
+        );
+    }
+    accepted(&one(json!({"type": "status", "which": "stun", "ticks": 9})));
+    accepted(&one(
+        json!({"type": "status", "which": "slow", "ticks": 9, "value_pct": 40}),
+    ));
+    accepted(&one(
+        json!({"type": "status", "which": "vulnerable", "ticks": 9, "value_pct": 25}),
+    ));
+    accepted(&one(
+        json!({"type": "status", "which": "sleep", "ticks": 9}),
+    ));
+    accepted(&one(
+        json!({"type": "status", "which": "sleep", "ticks": 9, "value_pct": 5}),
+    ));
+}
+
+#[test]
+fn slow_and_vulnerable_need_a_value_and_a_stun_has_none() {
+    let one = |effect: Value| with_reactions(vec![reaction("a", "pyro", "hydro", json!([effect]))]);
+    let p = "$.reactions[0].effects[0].value_pct";
+    for which in ["slow", "vulnerable"] {
+        refused(
+            &one(json!({"type": "status", "which": which, "ticks": 9})),
+            p,
+            "needs value_pct, 1 to 1000",
+        );
+    }
+    refused(
+        &one(json!({"type": "status", "which": "stun", "ticks": 9, "value_pct": 5})),
+        p,
+        "a stun has no value_pct",
+    );
 }
 
 // ---- The bundled table and the content hash ----

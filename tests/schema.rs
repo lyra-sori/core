@@ -431,3 +431,43 @@ fn the_status_burst_event_keeps_its_json() {
         ])
     );
 }
+
+/// A reaction names the row, the aura's holder and the trigger's player; additive, no hash and
+/// no savepoint.
+#[test]
+fn the_reaction_event_keeps_its_json() {
+    use stella_rain_core::event::DomainEvent;
+    use stella_rain_core::id::{ContentId, EntityId};
+    let event = DomainEvent::Reaction {
+        id: ContentId::from("vaporize"),
+        target: EntityId(7),
+        source: EntityId(5),
+    };
+    let json = r#"{"type":"Reaction","data":{"id":"vaporize","target":7,"source":5}}"#;
+    assert_eq!(serde_json::to_string(&event).unwrap(), json);
+    assert_eq!(serde_json::from_str::<DomainEvent>(json).unwrap(), event);
+    let extra = json.replace(r#""source":5"#, r#""source":5,"power":1"#);
+    assert!(
+        serde_json::from_str::<DomainEvent>(&extra).is_err(),
+        "an extra key"
+    );
+    let missing = json.replace(r#""target":7,"#, "");
+    assert!(
+        serde_json::from_str::<DomainEvent>(&missing).is_err(),
+        "a missing target"
+    );
+    let schema: serde_json::Value = stella_rain_core::schema::all()
+        .iter()
+        .find(|(n, _)| *n == "content.schema.json")
+        .map(|(_, j)| serde_json::from_str(j).unwrap())
+        .unwrap();
+    let one_of = schema["$defs"]["DomainEvent"]["oneOf"].as_array().unwrap();
+    let variant = one_of
+        .iter()
+        .find(|v| v["properties"]["type"]["const"] == "Reaction")
+        .expect("the variant is in the schema");
+    assert_eq!(
+        variant["properties"]["data"]["required"],
+        serde_json::json!(["id", "target", "source"])
+    );
+}
