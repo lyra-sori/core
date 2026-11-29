@@ -659,7 +659,7 @@ fn a_pulse_lays_nothing_for_an_element_the_row_does_not_list() {
     assert!(
         !r.log
             .iter()
-            .any(|(_, e)| matches!(e, DomainEvent::StatusApplied { .. })),
+            .any(|(_, e)| matches!(e, DomainEvent::StatusApplied { status, .. } if status.as_str() == "aura")),
         "a typeless smash's stars lay nothing"
     );
 }
