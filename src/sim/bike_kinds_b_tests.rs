@@ -600,6 +600,32 @@ fn drag_setup() -> Setup {
         .unchecked()
 }
 
+/// The drag as the dormancy test names it: only the forms the script never plays (it presses A
+/// and B from the root, no dash), and the same repeats as the baseline, naming no `min_carried`
+/// (that field is tested in `drag_tests`: a repeat naming 5 queues nothing with nothing carried).
+fn dormant_drag_setup() -> Setup {
+    let forms = json!(["ride", "evade_attack"]);
+    let kind = |cap: u32, drop_down: bool| {
+        let effects = if drop_down {
+            json!([{ "type": "drop_down" }])
+        } else {
+            json!([])
+        };
+        json!({ "type": "drag", "cap": cap, "forms": forms, "effects": effects })
+    };
+    Setup::new(vec![kind(8, false)])
+        .level(0, vec![kind(8, true)])
+        .level(1, vec![kind(12, false)])
+        .level(
+            2,
+            vec![
+                repeat_json(json!(["main"]), None),
+                repeat_json(json!(["main", "main"]), None),
+            ],
+        )
+        .unchecked()
+}
+
 /// The same path with no drag and the same repeats naming no `min_carried`.
 fn drag_baseline_setup() -> Setup {
     Setup::new(vec![area()])
@@ -728,13 +754,14 @@ fn drag_probe(world: &crate::sim::world::World, state: &State) -> (bool, bool) {
 
 /// A style naming the drag and the condition plays as the same style naming neither: the same
 /// events, hashes after each part and at the end, streams, in a plain run, downed, revived and
-/// out; the repeat still fires, the carried list stays empty, and nobody is put down.
+/// out, when no swing of the script is a form the grant names; the repeat still fires, the carried
+/// list stays empty, and nobody is put down.
 #[test]
 fn a_run_naming_the_drag_plays_as_one_naming_none() {
     assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 21);
     for case in [Case::Plain, Case::Downed, Case::Revived, Case::Out] {
         let base = play(&drag_baseline_setup(), case, drag_probe);
-        let dormant = play(&drag_setup(), case, drag_probe);
+        let dormant = play(&dormant_drag_setup(), case, drag_probe);
         let hits = |p: &Played| {
             p.log
                 .iter()
@@ -770,12 +797,12 @@ fn a_run_naming_the_drag_plays_as_one_naming_none() {
         assert_eq!(dormant.grants, (true, true), "{case:?}");
         assert_eq!(base.grants, (false, false), "{case:?}");
         assert_eq!(dormant.trouble, base.trouble, "{case:?}");
-        // The condition is inside the run: the dormant weapon copy holds the stamp on the
-        // capstone's first repeat and none on the other, the baseline's repeats hold zero; and no
-        // foe was put down by anything (the drag's effect has no rule yet).
+        // Neither run's repeats name a condition, and no foe was put down: no swing of the
+        // script is a drag form, so nothing is carried and nothing dropped (`dragged` is hashed,
+        // so the equal hash after every tick says it stayed empty).
         assert_eq!(
             dormant.stamps,
-            vec![("[Main, Main]".to_owned(), 0), ("[Main]".to_owned(), 5)],
+            vec![("[Main, Main]".to_owned(), 0), ("[Main]".to_owned(), 0)],
             "{case:?}"
         );
         assert_eq!(

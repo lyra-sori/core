@@ -643,3 +643,57 @@ fn min_carried_gates_its_repeat_on_the_count_carried() {
     assert_eq!(queued(5), 2, "5 carried: both are queued");
     assert_eq!(queued(6), 2, "6 carried: both are queued");
 }
+
+// ---- The smash form's cap and its resisted fill ----
+
+/// Ten foes in a smash's arc at a cap of 8: the 8 lowest IDs stand at one point, the other two are
+/// where they would be with no drag, the list stays empty.
+#[test]
+fn a_smash_snaps_at_most_the_cap_lowest_ids() {
+    let mut r = drag_rig(&pack(&["smash"], 8), 10, 1);
+    let at = smash_once(&mut r);
+    let mut base = drag_rig(&plain(), 10, 1);
+    let was = smash_once(&mut base);
+    assert!(at[..8].iter().all(|a| *a == at[0]), "{at:?}");
+    assert!(was[..8].iter().all(|w| *w != at[0]));
+    assert_eq!(at[8..], was[8..], "the 9th and 10th keep their place");
+    assert!(listed(&mut r).is_empty());
+}
+
+/// An elite in a smash's arc keeps its place and fills the pull's value once; the regular foes
+/// beside it are snapped.
+#[test]
+fn a_smash_never_moves_an_elite_and_fills_it_by_the_pull() {
+    let mut r = drag_rig(&pack(&["smash"], 8), 3, 1);
+    make_elite(&mut r, 1);
+    arm_stagger(&mut r.e, 100);
+    let at = smash_once(&mut r);
+    assert_eq!(at[0], at[2], "the regular foes are snapped together");
+    assert_ne!(at[1], at[0], "the elite stays");
+    assert_eq!(elite_gauge(&mut r, 1), (30, 0));
+}
+
+// ---- A savepoint mid-carry ----
+
+#[test]
+fn a_run_saved_mid_carry_plays_on_as_one_never_saved() {
+    let setup = pack(&["ride"], 8);
+    let mut a = drag_rig(&setup, 7, 1);
+    until_carried(&mut a, held());
+    for _ in 0..5 {
+        step(&mut a, held());
+    }
+    assert_eq!(listed(&mut a), ids(&a, 0..7));
+    let mut b = restored_rig(&a, &setup);
+    assert_eq!(a.e.state_hash(), b.e.state_hash(), "restored");
+    assert_eq!(
+        listed(&mut b),
+        ids(&a, 0..7),
+        "the numbers survive the codec"
+    );
+    for tick in 0..60 {
+        step(&mut a, held());
+        step(&mut b, held());
+        assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
+    }
+}
