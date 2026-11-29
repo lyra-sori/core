@@ -723,9 +723,8 @@ impl Rig {
             .sum::<u64>();
         let flags = s.players[slot(self.lead)].combat.step_flags;
         self.flags.push(flags);
-        if self.trace.is_some() {
-            let hash = self.e.state_hash();
-            self.trace.as_mut().expect("on").push(hash);
+        if let Some(trace) = self.trace.as_mut() {
+            trace.push(self.e.state_hash());
         }
         let s = st(&mut self.e);
         if s.boss
