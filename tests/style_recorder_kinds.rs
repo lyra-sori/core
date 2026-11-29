@@ -498,6 +498,8 @@ fn stored_finisher_is_bounded() {
 
 fn hammer_pack(kinds: Vec<Value>) -> Value {
     let mut v: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
+    // The eight built-in rows alone: a test pushes the content rows it names itself.
+    v["statuses"]["rows"].as_array_mut().unwrap().truncate(8);
     let w = v["expertise"]["weapons"]
         .as_array_mut()
         .unwrap()
@@ -593,6 +595,7 @@ fn stored_with(lull: bool, full_gauge: bool) -> Value {
 
 /// The pack with a sleep row at the end of its statuses table.
 fn with_sleep_row(mut pack: Value) -> Value {
+    pack["statuses"]["rows"].as_array_mut().unwrap().truncate(8);
     pack["statuses"]["rows"].as_array_mut().unwrap().push(
         json!({ "id": "sleep", "targets": ["regular"], "stack_cap": 1, "ticks": 180,
             "control": { "type": "sleep", "breaks_on_hit": true } }),
@@ -713,7 +716,7 @@ fn a_plain_stored_finisher_loads_and_sim_version_1_refuses_it() {
 }
 
 #[test]
-fn the_bundled_pack_names_no_recorder_kind() {
+fn the_bundled_pack_loads_with_the_recorder_kinds() {
     Pack::from_bytes(Pack::BUNDLED).expect("the bundled pack loads");
 }
 

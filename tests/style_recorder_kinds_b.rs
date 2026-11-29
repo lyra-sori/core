@@ -158,7 +158,16 @@ fn the_names_round_trip() {
 
 #[test]
 fn a_file_naming_none_of_them_serialises_as_before() {
-    let pack: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
+    // The bundled pack without the Recorder's content: no weapon names songs, no rule a sleep.
+    let mut pack: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
+    pack["weapons"]["weapons"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|w| w["id"] != "giant_recorder");
+    pack["rules"]["stagger_values"]
+        .as_object_mut()
+        .unwrap()
+        .remove("sleep");
     let weapons: stella_rain_core::weapons::WeaponsFile =
         serde_json::from_value(pack["weapons"].clone()).unwrap();
     let out = serde_json::to_value(&weapons).unwrap();
@@ -626,6 +635,8 @@ fn mark_spread_is_bounded_and_needs_a_mark_cap() {
 
 fn hammer_pack(kinds: Vec<Value>) -> Value {
     let mut v: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
+    // The eight built-in rows alone: a test pushes the content rows it names itself.
+    v["statuses"]["rows"].as_array_mut().unwrap().truncate(8);
     let w = v["expertise"]["weapons"]
         .as_array_mut()
         .unwrap()
@@ -730,7 +741,7 @@ fn a_pack_naming_the_built_ride_field_loads() {
 }
 
 #[test]
-fn the_bundled_pack_names_none_of_them() {
+fn the_bundled_pack_loads_with_the_recorder_kinds() {
     Pack::from_bytes(Pack::BUNDLED).expect("the bundled pack loads");
 }
 
@@ -1050,6 +1061,7 @@ fn a_level_with_no_kinds_prints_as_the_base_does() {
 
 fn with_rows(mut pack: Value, mark: bool) -> Value {
     let rows = pack["statuses"]["rows"].as_array_mut().unwrap();
+    rows.truncate(8);
     let all = json!(["regular", "elite", "boss"]);
     if mark {
         rows.push(
