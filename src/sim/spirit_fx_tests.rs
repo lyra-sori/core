@@ -1232,6 +1232,7 @@ fn a_smash_queues_its_repeat_at_the_phase_end_hit_or_not() {
     );
     assert_eq!(e.width_pct, q.width, "the run's own range");
     assert_eq!(e.owner, 0);
+    assert_eq!(e.element, 0, "the queued repeat's element stays none");
     let mut r = rig(pack(one_repeat(), true, None), 1);
     r.level(2);
     assert!(

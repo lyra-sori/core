@@ -399,6 +399,9 @@ pub(crate) struct Repeat {
     pub queued: u32,
     /// 1 when a burst queued the entry, 0 otherwise (a flag); zero for every entry any rule queues.
     pub from_burst: u8,
+    /// The element the queued repeat deals: 0 none (the deal keeps the phase's own type), else the
+    /// `DamageType` place + 1 (at most `MAX_REPEAT_ELEMENT`). The last field. Hashed and saved.
+    pub element: u8,
 }
 
 /// A lingering area (ADR-SIM-5 point 9: the queue and each field are capped at decode; the queue is

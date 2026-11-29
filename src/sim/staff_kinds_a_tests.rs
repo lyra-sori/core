@@ -514,7 +514,7 @@ fn play_script(
 /// script reaches hits and a dash and presses no smash.
 #[test]
 fn a_run_naming_the_cycle_plays_as_one_naming_none() {
-    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 21);
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 22);
     let named = content_with_cycle(&named_setup(), &CYCLE);
     let bare = baseline_setup().content();
     for case in [Case::Plain, Case::Downed, Case::Revived, Case::Out] {

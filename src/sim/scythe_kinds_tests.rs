@@ -348,7 +348,7 @@ fn same(named: &Played, none: &Played) {
 /// is `status_bursts_tests`' and `status_apply_tests`'.
 #[test]
 fn a_style_naming_a_row_the_table_lacks_plays_as_one_naming_none() {
-    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 21);
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 22);
     let status_tune = json!({ "type": "status_tune", "row": "absent", "spread_count": 3,
         "vulnerable_pct": true, "burst_soul": 5 });
     let status_apply = json!({ "type": "status_apply", "row": "absent", "on": "smash_hit",

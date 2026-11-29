@@ -843,7 +843,7 @@ fn a_scripted_fight_differs_only_by_the_sleep_path() {
 
 #[test]
 fn a_savepoint_holding_a_sleeper_and_a_count_round_trips() {
-    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 21);
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 22);
     let setup = setup(vec![]);
     let mut a = rig(&setup, 2);
     let me = id_of(&mut a, 0);
