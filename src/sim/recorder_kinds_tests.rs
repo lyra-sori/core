@@ -328,7 +328,8 @@ fn play(setup: &Setup) -> Played {
 
 /// The Recorder's stored finisher is read now (`stored_tests.rs` plays its rules): a world naming
 /// it holds its grant for the player, and the script still exercises the rules it sits beside,
-/// so the checks below are never vacuous. The dormant kinds are built without the pack check.
+/// so the checks below are never vacuous. The world is built without the pack check, which asks
+/// `counter_lull` for a sleep row the script does not need.
 #[test]
 fn a_style_naming_the_stored_finisher_holds_its_grant() {
     assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 21);
