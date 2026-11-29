@@ -693,7 +693,7 @@ fn the_scythe_names_no_unshipped_dormant_name() {
         assert!(!named.contains(word), "the Scythe names `{}`", name.tag());
         checked += 1;
     }
-    assert!(checked >= 3, "the unshipped names are checked: {checked}");
+    assert!(checked >= 1, "the unshipped names are checked: {checked}");
 }
 
 #[test]

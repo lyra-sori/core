@@ -212,6 +212,8 @@ mod sleep_tests;
 mod songs_tests;
 #[path = "spin_tests.rs"]
 mod spin_tests;
+#[path = "starfall_tests.rs"]
+mod starfall_tests;
 #[path = "status_bursts_tests.rs"]
 mod status_bursts_tests;
 #[path = "status_views_tests.rs"]

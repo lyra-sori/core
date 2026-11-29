@@ -39,18 +39,19 @@ pub(crate) use defs::{AgentDef, AgentDefs, BossDef, HordeDefs, HordeSpec};
 #[cfg(test)]
 use defs::{leash_eligible, roams};
 pub(crate) use grants::{
-    AccentGrant, AreaGrant, BeatGrant, BreakerGrant, BurstGrant, CounterGrant, CullGrant,
-    DownGrant, DragGrant, ElementCycleGrant, ElementOfGrant, EncoreGrant, MarkGrant, OrbBreakGrant,
-    RallyGrant, ReactionGrant, RideBonusGrant, RideGrant, SegmentGrant, SongsGrant, SpiritGrant,
-    StarfallGrant, StatusGrant, StatusTuneGrant, StoredGrant, TempoGrant, TriggerGrant,
+    AccentGrant, AreaGrant, BeatGrant, BreakerGrant, BurstGrant, CounterGrant, CrescendoGrant,
+    CullGrant, DownGrant, DragGrant, ElementCycleGrant, ElementOfGrant, EncoreGrant, MarkGrant,
+    OrbBreakGrant, RallyGrant, ReactionGrant, RideBonusGrant, RideGrant, SegmentGrant, SongsGrant,
+    SpiritGrant, StarfallGrant, StatusGrant, StatusTuneGrant, StoredGrant, TempoGrant,
+    TriggerGrant,
 };
 #[cfg(test)]
 pub(super) use grants::{
-    CrescendoGrant, FullBurstGrant, LingerGrant, ReactionForceGrant, RideRamGrant, accent_fold,
-    area_fold, beat_fold, clamped, counter_fold, cull_fold, down_fold, drag_fold,
-    element_cycle_fold, element_of_fold, encore_fold, gauge_fold, mark_fold, reaction_fold,
-    ride_bonus_fold, ride_fold, segment_fold, songs_fold, spirit_fold, starfall_fold, status_fold,
-    stored_fold, tempo_fold, trigger_fold,
+    FullBurstGrant, LingerGrant, ReactionForceGrant, RideRamGrant, accent_fold, area_fold,
+    beat_fold, clamped, counter_fold, cull_fold, down_fold, drag_fold, element_cycle_fold,
+    element_of_fold, encore_fold, gauge_fold, mark_fold, reaction_fold, ride_bonus_fold, ride_fold,
+    segment_fold, songs_fold, spirit_fold, starfall_fold, status_fold, stored_fold, tempo_fold,
+    trigger_fold,
 };
 pub(crate) use tuning::Tuning;
 
@@ -298,12 +299,10 @@ pub(crate) struct World {
     /// the same index; empty when no style names one. Read by no rule yet.
     grant_reactions: Vec<Option<ReactionGrant>>,
     /// The Starfall grant each of those copies has (the `crescendo` and `smash_linger` kinds
-    /// along the path, folded), at the same index; empty when no style names one. Read by no rule
-    /// yet.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
+    /// along the path, folded), at the same index; empty when no style names one. Read by
+    /// `chain::crescendo_held` and `zones::open_smash_linger`.
     grant_starfalls: Vec<Option<StarfallGrant>>,
     /// Some style folds to a Starfall grant: one bool test before the lookup.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub has_starfall: bool,
     /// Some style folds to a reaction grant: one bool test before the lookup.
     pub has_reactions: bool,
@@ -604,7 +603,6 @@ impl World {
 
     /// The Starfall grant player `me`'s style gives; none after one bool test for a run that names
     /// none.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub(crate) fn starfall_of(
         &self,
         s: &super::state::State,

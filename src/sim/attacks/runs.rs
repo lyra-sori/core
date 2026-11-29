@@ -328,6 +328,10 @@ pub(super) fn begin_phase(world: &World, s: &mut State, i: usize, events: &mut V
     if opens {
         crate::sim::zones::open_linger(world, s, i);
     }
+    // The Staff's smash_linger: one bool test unless a style names it.
+    if world.has_starfall {
+        crate::sim::zones::open_smash_linger(world, s, i);
+    }
     let r = &s.runs[i];
     let p = phase(world, r, r.phase as usize);
     if p.kind == PhaseKind::WindUp {

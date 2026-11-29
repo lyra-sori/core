@@ -58,25 +58,9 @@ fn class_of(s: &State, me: PlayerIdx, b: &Shot) -> Option<AuraClass> {
     }
 }
 
-/// A friendly hit `b` of player `me` that dealt `dealt` on `target`: lays, refreshes or replaces
-/// the aura of the foe it hit, unless a check fails (a plain hit, fail closed) or the owner's
-/// cooldown for the hit's class is running. Returns what it did to the slot.
-pub(super) fn hit(
-    stage: &World,
-    s: &mut State,
-    me: PlayerIdx,
-    b: &Shot,
-    target: Who,
-    dealt: u32,
-    events: &mut Vec<DomainEvent>,
-) -> Option<Laid> {
-    let rt = *stage.status_table.aura()?;
-    if !b.friendly || b.dot || b.chain {
-        return None;
-    }
-    // A companion's shot lays none: the owner is a present player.
-    let owner = s.players.of_id(b.owner)?;
-    let (holder, kind, standing) = match target {
+/// Where an aura of a hit on `target` is held, the kind of foe it is and whether it stands.
+fn holder_of(s: &State, target: Who) -> Option<(Who, u8, bool)> {
+    Some(match target {
         Who::Enemy(i) => (
             target,
             if s.enemies[i].elite.is_some() {
@@ -93,12 +77,84 @@ pub(super) fn hit(
             s.boss.as_ref().is_some_and(|boss| boss.hp > 0),
         ),
         Who::Player(_) | Who::Companion(_) => return None,
+    })
+}
+
+/// A friendly hit `b` of player `me` that dealt `dealt` on `target`: lays, refreshes or replaces
+/// the aura of the foe it hit, unless a check fails (a plain hit, fail closed) or the owner's
+/// cooldown for the hit's class is running. Returns what it did to the slot.
+pub(super) fn hit(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    b: &Shot,
+    target: Who,
+    dealt: u32,
+    events: &mut Vec<DomainEvent>,
+) -> Option<Laid> {
+    if !b.friendly || b.dot || b.chain {
+        return None;
+    }
+    let class = class_of(s, me, b)?;
+    lay(stage, s, me, b, class, target, dealt, events)
+}
+
+/// A pulse of the lingering area `l` of player `me` that dealt `dealt` on `target`: lays the aura
+/// of the area's element under the class `area`, through the same checks, cooldown and reaction
+/// as a swing's hit. The pulse is no combo hit, so it never forces a reaction through the
+/// cooldown. Nothing happens for an area with no element or a table with no aura row.
+pub(super) fn lay_area(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    l: &super::state::Linger,
+    target: Who,
+    dealt: u32,
+    events: &mut Vec<DomainEvent>,
+) {
+    if !stage.status_table.has_aura() {
+        return;
+    }
+    let b = Shot {
+        at: s.at(target),
+        owner: s.players.id(me),
+        friendly: true,
+        damage: dealt,
+        damage_type: l.damage_type,
+        breaks_charge: false,
+        smash: None,
+        combo: false,
+        rune: None,
+        chain: false,
+        dot: false,
     };
+    lay(stage, s, me, &b, AuraClass::Area, target, dealt, events);
+}
+
+/// The lay of a hit `b` of class `class`, after `hit` found the class: the same checks, the
+/// cooldown of the class, and the reaction or the aura itself.
+#[allow(clippy::too_many_arguments)]
+fn lay(
+    stage: &World,
+    s: &mut State,
+    me: PlayerIdx,
+    b: &Shot,
+    class: AuraClass,
+    target: Who,
+    dealt: u32,
+    events: &mut Vec<DomainEvent>,
+) -> Option<Laid> {
+    let rt = *stage.status_table.aura()?;
+    if !b.friendly || b.dot || b.chain {
+        return None;
+    }
+    // A companion's shot lays none: the owner is a present player.
+    let owner = s.players.of_id(b.owner)?;
+    let (holder, kind, standing) = holder_of(s, target)?;
     if !standing || !super::kills::damageable(s, target) || rt.targets & kind == 0 {
         return None;
     }
     let element = b.damage_type.filter(|e| rt.lays(*e))?;
-    let class = class_of(s, me, b)?;
     let base = match class {
         AuraClass::Normals => rt.normals,
         AuraClass::Smashes => rt.smashes,
@@ -118,6 +174,20 @@ pub(super) fn hit(
             u8::try_from((u64::from(base) * u64::from(pct) / 100).clamp(1, 255)).unwrap_or(u8::MAX)
         }
         None => base.max(1),
+    };
+    // The Staff's crescendo lengthens the aura a combo smash lays, a bonus rounded up and the
+    // total held to the bound a savepoint decodes.
+    let ticks = match class {
+        AuraClass::Smashes => match super::player::crescendo_held(stage, s, me) {
+            Some(held) => {
+                let bonus = (u64::from(rt.ticks) * u64::from(held.aura_pct)).div_ceil(100);
+                u32::try_from(u64::from(rt.ticks) + bonus)
+                    .unwrap_or(u32::MAX)
+                    .min(crate::limits::MAX_STATUS_TICKS)
+            }
+            None => rt.ticks,
+        },
+        _ => rt.ticks,
     };
     let id = stage.status_table.get(rt.row)?.id.clone();
     let variant = u8::try_from(element.index()).ok()?;
@@ -167,8 +237,8 @@ pub(super) fn hit(
             let held = c.variant;
             c.stacks = 1;
             c.variant = variant;
-            c.ticks_left = rt.ticks;
-            c.total = rt.ticks;
+            c.ticks_left = ticks;
+            c.total = ticks;
             c.source = b.owner;
             c.power = dealt;
             if held == variant {
@@ -183,8 +253,8 @@ pub(super) fn hit(
                 stacks: 1,
                 variant,
                 source: b.owner,
-                ticks_left: rt.ticks,
-                total: rt.ticks,
+                ticks_left: ticks,
+                total: ticks,
                 value_pct: 0,
                 next_pulse: 0,
                 power: dealt,
@@ -206,7 +276,7 @@ pub(super) fn hit(
         target: target_id,
         status: id,
         stacks: 1,
-        duration_ticks: rt.ticks,
+        duration_ticks: ticks,
         source: Some(owner_id),
     });
     Some(laid)

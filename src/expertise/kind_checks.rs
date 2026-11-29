@@ -2432,9 +2432,10 @@ impl DormantName {
     /// `ReactionStaggerPct` and `ReactionPoise` (the reaction engine: the hit forced through the
     /// cooldown, the burst's percent, the stun's stagger fill and the flinch of the enemies reached),
     /// `SmashRepeatElement` (a spirit's `smash_repeat` entry's second burst, dealt in the element
-    /// after the smash's own), `GaugePerReaction` (the gauge's fill where a reaction is counted)
-    /// and `SpiritGaugeFillPct` (the percent of the gauge's own fills at a spirit level), `false`
-    /// for the others today.
+    /// after the smash's own), `GaugePerReaction` (the gauge's fill where a reaction is counted),
+    /// `SpiritGaugeFillPct` (the percent of the gauge's own fills at a spirit level), `Crescendo`
+    /// (the combo path's presses widen a smash, lengthen its aura and enlarge its stagger fill)
+    /// and `SmashLinger` (a lingering area a listed smash leaves), `false` for the others today.
     pub fn shipped(self) -> bool {
         match self {
             DormantName::StatusApply => true,
@@ -2478,8 +2479,8 @@ impl DormantName {
             DormantName::AuraCooldownPct => true,
             DormantName::ReactionStaggerPct => true,
             DormantName::ReactionPoise => true,
-            DormantName::Crescendo => false,
-            DormantName::SmashLinger => false,
+            DormantName::Crescendo => true,
+            DormantName::SmashLinger => true,
         }
     }
 
