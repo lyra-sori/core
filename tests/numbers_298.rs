@@ -328,7 +328,7 @@ fn the_economy_picks_are_applied() {
     let expertise = nums(&chart["expertise_multiplier"]);
     assert_eq!(expertise, [3000, 6000, 9000, 12000, 15000]);
     total += expertise.iter().sum::<u64>();
-    assert_eq!(total, 216_000);
+    assert_eq!(total, 228_000);
     let lumine = nums(&chart["lumine_levels"]);
     assert_eq!(
         lumine,

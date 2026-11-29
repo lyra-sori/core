@@ -163,6 +163,7 @@ fn the_weapons_file_lists_the_scythe_third_and_its_base_tree_holds_no_hold() {
         ids,
         [
             "giant_hammer",
+            "giant_recorder",
             "giant_scissors",
             "giant_scythe",
             "giant_sword",
@@ -434,7 +435,7 @@ fn the_loaded_pack_folds_the_levels() {
 #[test]
 fn the_pack_holds_the_infection_row_and_the_soul_heal_key() {
     let s = Statuses::bundled();
-    assert_eq!(s.rows().len(), 9, "eight built-ins and infection");
+    assert_eq!(s.rows().len(), 11, "eight built-ins, infection, mark and sleep");
     let rows = bundled("statuses");
     assert_eq!(
         rows["rows"][8],
@@ -445,7 +446,7 @@ fn the_pack_holds_the_infection_row_and_the_soul_heal_key() {
             "pulse": { "every_ticks": 60, "damage_pct": 30, "targets": ["elite","boss"] },
             "vulnerable_pct": 20 })
     );
-    assert_eq!(rows["rows"].as_array().unwrap().len(), 9);
+    assert_eq!(rows["rows"].as_array().unwrap().len(), 11);
     let rules = bundled("rules");
     assert_eq!(rules["harvest_heal_pct"], 1);
     assert!(common::bundled_file("rules").len() < 4096);
@@ -474,8 +475,8 @@ fn the_star_chart_sells_the_weapon_and_each_style() {
         .map(|s| (s["id"].as_str().unwrap(), s["price"].as_u64().unwrap()))
         .collect();
     assert_eq!(rows, STYLES.map(|s| (s, 25000)));
-    assert_eq!(chart["styles"].as_array().unwrap().len(), 7);
-    assert_eq!(chart["weapons"].as_array().unwrap().len(), 6);
+    assert_eq!(chart["styles"].as_array().unwrap().len(), 8);
+    assert_eq!(chart["weapons"].as_array().unwrap().len(), 7);
 }
 
 fn twelve_ids() -> Vec<String> {
@@ -529,7 +530,7 @@ fn the_ids_have_text_in_both_languages_and_are_introduced_at_2() {
         }
         assert!(s["title"].as_str().unwrap().chars().count() <= 32);
         assert!(s["description"].as_str().unwrap().chars().count() <= 160);
-        assert_eq!(table.as_object().unwrap().len(), 264, "{locale}");
+        assert_eq!(table.as_object().unwrap().len(), 279, "{locale}");
     }
     let file: pack::PackFile = serde_json::from_slice(Pack::BUNDLED).unwrap();
     let w = file
@@ -695,7 +696,7 @@ fn the_scythe_names_no_unshipped_dormant_name() {
 fn the_infection_row_has_no_reactions_and_the_text_keys_equal_the_shown_keys() {
     assert!(Statuses::bundled().reactions().is_empty());
     let want: BTreeSet<String> = TextTable::shown_keys(Pack::bundled()).into_iter().collect();
-    assert_eq!(want.len(), 264);
+    assert_eq!(want.len(), 279);
     for locale in ["en", "ko"] {
         let table = TextSet::bundled().table(locale).expect(locale);
         let got: BTreeSet<String> = table.entries().keys().cloned().collect();
@@ -713,13 +714,13 @@ fn the_infection_row_has_no_reactions_and_the_text_keys_equal_the_shown_keys() {
 }
 
 #[test]
-fn the_chart_has_twenty_one_style_rows_across_seven_weapons() {
+fn the_chart_has_twenty_four_style_rows_across_eight_weapons() {
     let chart = bundled("star_chart");
     let rows = chart["styles"].as_array().unwrap();
-    assert_eq!(rows.len(), 7);
+    assert_eq!(rows.len(), 8);
     let styles: usize = rows
         .iter()
         .map(|r| r["styles"].as_array().unwrap().len())
         .sum();
-    assert_eq!(styles, 21);
+    assert_eq!(styles, 24);
 }

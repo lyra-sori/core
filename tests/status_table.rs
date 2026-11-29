@@ -732,7 +732,7 @@ fn the_bundled_table_is_the_file_on_disk_parsed() {
     let bytes = stella_rain_core::pack::ContentFiles::bundled_file("statuses");
     let parsed = Statuses::parse(bytes, Versions::CURRENT).expect("the bundled file loads");
     assert_eq!(Statuses::bundled(), &parsed);
-    assert_eq!(Statuses::bundled().rows().len(), 9);
+    assert_eq!(Statuses::bundled().rows().len(), 11);
     assert_eq!(Statuses::bundled().rows()[8].id.as_str(), "infection");
     assert!(Statuses::bundled().reactions().is_empty());
 }

@@ -163,6 +163,7 @@ fn the_bundled_file_is_what_the_bundled_pack_holds() {
         ids,
         [
             "giant_hammer",
+            "giant_recorder",
             "giant_scissors",
             "giant_scythe",
             "giant_sword",

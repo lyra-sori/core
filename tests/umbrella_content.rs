@@ -182,6 +182,7 @@ fn the_weapons_file_lists_the_umbrella_in_registry_order_and_its_base_tree_is_pl
         ids,
         [
             "giant_hammer",
+            "giant_recorder",
             "giant_scissors",
             "giant_scythe",
             "giant_sword",

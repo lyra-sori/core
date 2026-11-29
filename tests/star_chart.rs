@@ -500,7 +500,7 @@ fn the_accessor_returns_the_rows_and_the_bundled_chart_has_twenty_one_style_rows
         .map(|s| s.id.as_str())
         .collect();
     assert_eq!(ids, ["crush", "quake"]);
-    // The bundled chart sells three styles for each of the seven weapons at 25,000 each.
+    // The bundled chart sells three styles for each of the eight weapons at 25,000 each.
     let bundled = Pack::bundled().star_chart().unwrap();
     let rows: Vec<(&str, Vec<(&str, u32)>)> = bundled
         .styles()
@@ -567,6 +567,14 @@ fn the_accessor_returns_the_rows_and_the_bundled_chart_has_twenty_one_style_rows
                     ("death_trance", 25_000),
                     ("veliona", 25_000),
                     ("contagion", 25_000)
+                ]
+            ),
+            (
+                "giant_recorder",
+                vec![
+                    ("stocked_song", 25_000),
+                    ("beat", 25_000),
+                    ("doom_notes", 25_000)
                 ]
             ),
         ]

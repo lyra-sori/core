@@ -173,6 +173,7 @@ mod schema2_corpus;
 mod schema2_range;
 mod schema2_write;
 mod scissors_content;
+mod recorder_content;
 mod scythe_content;
 mod share;
 mod shot;
