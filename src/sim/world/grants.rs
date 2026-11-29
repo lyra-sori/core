@@ -2099,7 +2099,8 @@ pub(in crate::sim) fn reaction_fold(g: &mut Option<ReactionGrant>, kind: &StyleK
 }
 
 /// A style's `crescendo` resolved once along its path: the per-press numbers, each held again to
-/// its range. Read by no rule yet.
+/// its range. Read by `chain::crescendo_held` (the burst, the aura length and the stagger fill; the
+/// hit stop is the app's).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CrescendoGrant {
     pub burst_pct: u32,
@@ -2126,7 +2127,7 @@ impl CrescendoGrant {
 }
 
 /// A style's `smash_linger` resolved once along its path, every number held again to its range.
-/// Read by no rule yet.
+/// Read by `zones::open_smash_linger`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LingerGrant {
     pub steps: Vec<crate::expertise::StepRef>,
@@ -2135,7 +2136,7 @@ pub(crate) struct LingerGrant {
     pub damage_pct: u32,
 }
 
-/// A style's Starfall kinds resolved once along its path, read by no rule yet.
+/// A style's Starfall kinds resolved once along its path, read through `World::starfall_of`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct StarfallGrant {
     pub crescendo: Option<CrescendoGrant>,

@@ -299,8 +299,8 @@ pub(crate) struct World {
     /// the same index; empty when no style names one. Read by no rule yet.
     grant_reactions: Vec<Option<ReactionGrant>>,
     /// The Starfall grant each of those copies has (the `crescendo` and `smash_linger` kinds
-    /// along the path, folded), at the same index; empty when no style names one. Read by no rule
-    /// yet.
+    /// along the path, folded), at the same index; empty when no style names one. Read by
+    /// `chain::crescendo_held` and `zones::open_smash_linger`.
     grant_starfalls: Vec<Option<StarfallGrant>>,
     /// Some style folds to a Starfall grant: one bool test before the lookup.
     pub has_starfall: bool,
