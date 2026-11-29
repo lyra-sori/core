@@ -125,6 +125,7 @@ fn fill_with(engine: &mut Engine, with_stun: bool) {
     };
     let applier = state.players.id(slot(0));
     let rows = rows();
+    assert_eq!(rows.len(), MAX_CONTENT_SLOTS, "one row for each entry");
     for e in &mut state.enemies {
         let store = &mut e.statuses;
         for kind in StatusKind::ALL {
@@ -140,9 +141,9 @@ fn fill_with(engine: &mut Engine, with_stun: bool) {
             }
         }
         store.content.clear();
-        for i in 0..MAX_CONTENT_SLOTS {
+        for &row in rows.iter().take(MAX_CONTENT_SLOTS) {
             store.content.push(ContentStatus {
-                row: rows[i],
+                row,
                 stacks: 1,
                 variant: 0,
                 source: applier,

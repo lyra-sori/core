@@ -94,7 +94,7 @@ fn active(step: &Value) -> Value {
 
 /// The shipped tick of a placeholder tick: three halves, rounded down after one half is added.
 fn shipped(t: u64) -> u64 {
-    (3 * t + 1) / 2
+    (3 * t).div_ceil(2)
 }
 
 fn walk_plain(s: &Value, at: &str) {

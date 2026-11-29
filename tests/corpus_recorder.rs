@@ -331,8 +331,8 @@ mod tests {
                 .contains("not above")
         );
         // The window's last tick counts, the next does not.
-        assert_eq!(beat_miss(&vec![104; 10], Some(100), 30, 4), None);
-        assert!(beat_miss(&vec![105; 10], Some(100), 30, 4).is_some());
+        assert_eq!(beat_miss(&[104; 10], Some(100), 30, 4), None);
+        assert!(beat_miss(&[105; 10], Some(100), 30, 4).is_some());
     }
 
     #[test]
