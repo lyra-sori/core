@@ -969,6 +969,7 @@ fn a_run_naming_element_of_allocates_as_one_naming_none() {
             })
             .collect::<Vec<_>>()
     };
+    assert_eq!(named.hashes.len(), none.hashes.len(), "a hash every tick");
     let (n, o) = (types(&named), types(&none));
     assert_eq!(n.len(), o.len(), "the same hits");
     assert!(
