@@ -173,6 +173,8 @@ mod status_apply_tests;
 mod bike_kinds_a_tests;
 #[path = "bike_kinds_b_tests.rs"]
 mod bike_kinds_b_tests;
+#[path = "drag_tests.rs"]
+mod drag_tests;
 #[path = "recorder_kinds_b_tests.rs"]
 mod recorder_kinds_b_tests;
 #[path = "recorder_kinds_tests.rs"]
@@ -558,6 +560,8 @@ struct Rig {
     hp_cap: Option<u32>,
     /// Each foe's own hit points, set each tick in place of `hp_cap` where a test names them.
     hps: Vec<u32>,
+    /// The state hash after every tick, when a test turns it on (`Some`).
+    trace: Option<Vec<u64>>,
 }
 
 /// How a test keeps the boss: where it stands, how long it is held staggered each tick, and
@@ -631,6 +635,7 @@ fn rig_party(setup: &Setup, foes: u32, players: u8) -> Rig {
         ticks: 0,
         hp_cap: None,
         hps: Vec::new(),
+        trace: None,
     }
 }
 
@@ -731,6 +736,10 @@ impl Rig {
             .sum::<u64>();
         let flags = s.players[slot(self.lead)].combat.step_flags;
         self.flags.push(flags);
+        if let Some(trace) = self.trace.as_mut() {
+            trace.push(self.e.state_hash());
+        }
+        let s = st(&mut self.e);
         if s.boss
             .as_ref()
             .is_some_and(|b| b.hp < BIG || b.parts.iter().any(|p| p.hp < BIG))
@@ -1124,6 +1133,7 @@ fn restored_rig(a: &Rig, setup: &Setup) -> Rig {
         ticks: 0,
         hp_cap: None,
         hps: Vec::new(),
+        trace: None,
     }
 }
 

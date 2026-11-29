@@ -287,9 +287,7 @@ pub(crate) struct World {
     pub has_ride_bonus: bool,
     /// The drag each of those copies has (the `drag` kinds along the path, folded), at the same
     /// index; empty when no style names one. Read by no rule yet.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     grant_drags: Vec<Option<DragGrant>>,
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub has_drags: bool,
     /// The base weapon's element cycle, folded; none for a base tree that names none.
     element_cycle: Option<ElementCycleGrant>,
@@ -619,7 +617,6 @@ impl World {
     }
 
     /// The drag player `me`'s style gives; none after one bool test for a run that names none.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read when its rule ships"))]
     pub(crate) fn drag_of(&self, s: &super::state::State, me: PlayerIdx) -> Option<&DragGrant> {
         if !self.has_drags {
             return None;

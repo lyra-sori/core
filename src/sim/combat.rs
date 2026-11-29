@@ -181,6 +181,10 @@ pub(super) fn queue_repeats(world: &World, s: &mut State, i: usize) {
         if s.repeats.len() >= MAX_REPEATS_QUEUED {
             return;
         }
+        // A repeat naming `min_carried` queues only while its owner carries at least that many.
+        if usize::from(repeat.min_carried) > s.players[me].dragged.len() {
+            continue;
+        }
         let anchor = match repeat.anchor {
             RepeatAnchorKind::HitList => {
                 if r.hits.is_empty() {

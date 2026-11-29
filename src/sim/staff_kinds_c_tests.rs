@@ -584,6 +584,7 @@ fn a_savepoint_of_a_run_naming_the_starfall_kinds_restores_it() {
         ticks: 0,
         hp_cap: None,
         hps: Vec::new(),
+        trace: None,
     };
     assert_eq!(a.e.state_hash(), b.e.state_hash(), "restored");
     // The file of the run: its header names the format this build writes and the saved hash.

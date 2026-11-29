@@ -230,6 +230,8 @@ fn a_run_naming_no_ride_has_none() {
 struct Played {
     log: Vec<(u32, DomainEvent)>,
     hashes: Vec<u64>,
+    /// The state hash after every tick of the script.
+    ticks: Vec<u64>,
     hash: u64,
     rng: String,
     parts: Vec<Vec<DomainEvent>>,
@@ -265,7 +267,19 @@ fn ride_probe(world: &crate::sim::world::World, state: &State) -> (bool, bool) {
 /// AA, a B, AAAAA, a hit taken, a dash and an idle stretch, with the case's player trouble in
 /// the middle; ``dragged` stays empty on every tick (no rule writes it), `ride_left` too for a tap.
 fn play(setup: &Setup, case: Case, probe: Probe) -> Played {
+    play_script(setup, case, probe, Script::Smash)
+}
+
+/// The script's middle part: a smash (B), or an evade attack (a dash, then a main press in it).
+#[derive(Clone, Copy, Debug)]
+enum Script {
+    Smash,
+    EvadeAttack,
+}
+
+fn play_script(setup: &Setup, case: Case, probe: Probe, script: Script) -> Played {
     let mut r = rig_party(setup, 1, 2);
+    r.trace = Some(Vec::new());
     places(&mut r, 3);
     for i in 0..st(&mut r.e).players.len() {
         let me = slot(u8::try_from(i).unwrap());
@@ -306,12 +320,33 @@ fn play(setup: &Setup, case: Case, probe: Probe) -> Played {
             assert_eq!(p.dragged.len(), 0, "dragged");
         }
     };
-    for (i, (path, tail)) in [("AA", 30), ("B", 30), ("AAAAA", 60)]
+    let middle = match script {
+        Script::Smash => "B",
+        Script::EvadeAttack => "E",
+    };
+    for (i, (path, tail)) in [("AA", 30), (middle, 30), ("AAAAA", 60)]
         .into_iter()
         .enumerate()
     {
         let from = r.log.len();
-        r.walk(path, tail);
+        if path == "E" {
+            // A dash held 12 ticks, a main press inside it, then the swing plays out.
+            st(&mut r.e).players[ME].evade_charges = 2;
+            for _ in 0..12 {
+                r.tick(Input {
+                    evade: true,
+                    ..Input::default()
+                });
+            }
+            r.tick(Input {
+                evade: true,
+                main: true,
+                ..Input::default()
+            });
+            r.idle(tail);
+        } else {
+            r.walk(path, tail);
+        }
         r.reset_combo();
         empty(&mut r);
         hashes.push(r.e.state_hash());
@@ -371,6 +406,7 @@ fn play(setup: &Setup, case: Case, probe: Probe) -> Played {
         grants,
         foe_down: foe_down.get(),
         stamps: stamped,
+        ticks: r.trace.take().unwrap_or_default(),
         hash: r.e.state_hash(),
         hashes,
         parts,
@@ -600,6 +636,37 @@ fn drag_setup() -> Setup {
         .unchecked()
 }
 
+/// The drag as the dormancy test names it: only the forms the script never plays (it presses A
+/// and B from the root, no dash), and the same repeats as the baseline, naming no `min_carried`
+/// (that field is tested in `drag_tests`: a repeat naming 5 queues nothing with nothing carried).
+fn dormant_drag_setup() -> Setup {
+    forms_setup(&["ride", "evade_attack"])
+}
+
+/// The dormant setup's levels, the drag naming `forms`.
+fn forms_setup(forms: &[&str]) -> Setup {
+    let forms = json!(forms);
+    let kind = |cap: u32, drop_down: bool| {
+        let effects = if drop_down {
+            json!([{ "type": "drop_down" }])
+        } else {
+            json!([])
+        };
+        json!({ "type": "drag", "cap": cap, "forms": forms, "effects": effects })
+    };
+    Setup::new(vec![kind(8, false)])
+        .level(0, vec![kind(8, true)])
+        .level(1, vec![kind(12, false)])
+        .level(
+            2,
+            vec![
+                repeat_json(json!(["main"]), None),
+                repeat_json(json!(["main", "main"]), None),
+            ],
+        )
+        .unchecked()
+}
+
 /// The same path with no drag and the same repeats naming no `min_carried`.
 fn drag_baseline_setup() -> Setup {
     Setup::new(vec![area()])
@@ -728,13 +795,14 @@ fn drag_probe(world: &crate::sim::world::World, state: &State) -> (bool, bool) {
 
 /// A style naming the drag and the condition plays as the same style naming neither: the same
 /// events, hashes after each part and at the end, streams, in a plain run, downed, revived and
-/// out; the repeat still fires, the carried list stays empty, and nobody is put down.
+/// out, when no swing of the script is a form the grant names; the repeat still fires, the carried
+/// list stays empty, and nobody is put down.
 #[test]
 fn a_run_naming_the_drag_plays_as_one_naming_none() {
     assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 21);
     for case in [Case::Plain, Case::Downed, Case::Revived, Case::Out] {
         let base = play(&drag_baseline_setup(), case, drag_probe);
-        let dormant = play(&drag_setup(), case, drag_probe);
+        let dormant = play(&dormant_drag_setup(), case, drag_probe);
         let hits = |p: &Played| {
             p.log
                 .iter()
@@ -763,6 +831,11 @@ fn a_run_naming_the_drag_plays_as_one_naming_none() {
             dormant.hashes, base.hashes,
             "{case:?}: the same hash per part"
         );
+        assert_eq!(
+            dormant.ticks, base.ticks,
+            "{case:?}: the same hash per tick"
+        );
+        assert!(dormant.ticks.len() > 300, "{case:?}: every tick is hashed");
         assert_eq!(dormant.hash, base.hash, "{case:?}: the same final hash");
         assert_eq!(dormant.rng, base.rng, "{case:?}: the same streams");
         // The dormant paths ran: the named world held the drag (drop_down, cap 12) while it
@@ -770,12 +843,12 @@ fn a_run_naming_the_drag_plays_as_one_naming_none() {
         assert_eq!(dormant.grants, (true, true), "{case:?}");
         assert_eq!(base.grants, (false, false), "{case:?}");
         assert_eq!(dormant.trouble, base.trouble, "{case:?}");
-        // The condition is inside the run: the dormant weapon copy holds the stamp on the
-        // capstone's first repeat and none on the other, the baseline's repeats hold zero; and no
-        // foe was put down by anything (the drag's effect has no rule yet).
+        // Neither run's repeats name a condition, and no foe was put down: no swing of the
+        // script is a drag form, so nothing is carried and nothing dropped (`dragged` is hashed,
+        // so the equal hash after every tick says it stayed empty).
         assert_eq!(
             dormant.stamps,
-            vec![("[Main, Main]".to_owned(), 0), ("[Main]".to_owned(), 5)],
+            vec![("[Main, Main]".to_owned(), 0), ("[Main]".to_owned(), 0)],
             "{case:?}"
         );
         assert_eq!(
@@ -817,5 +890,42 @@ fn a_savepoint_of_a_run_naming_the_drag_restores_it() {
         a.tick(Input::default());
         b.tick(Input::default());
         assert_eq!(a.e.state_hash(), b.e.state_hash(), "tick {tick}");
+    }
+}
+
+/// A grant naming one form, played with the other form's swing, plays as no drag at all: the same
+/// log entry by entry and the same hash after every tick, in every case. A `[smash]` grant is
+/// played with an evade attack and an `[evade_attack]` grant with a smash; the same grant played
+/// with its own form differs from the baseline at some tick, so the script does reach the form.
+#[test]
+fn a_grant_naming_one_form_is_dormant_under_the_other_forms_swing() {
+    for (forms, script, own) in [
+        (&["smash"][..], Script::EvadeAttack, Script::Smash),
+        (&["evade_attack"][..], Script::Smash, Script::EvadeAttack),
+    ] {
+        for case in [Case::Plain, Case::Downed, Case::Revived, Case::Out] {
+            let base = play_script(&drag_baseline_setup(), case, drag_probe, script);
+            let named = play_script(&forms_setup(forms), case, drag_probe, script);
+            let tag = format!("{forms:?} under {script:?}, {case:?}");
+            assert!(
+                base.log
+                    .iter()
+                    .any(|(_, e)| matches!(e, DomainEvent::Hit { .. })),
+                "{tag}: the script lands hits"
+            );
+            assert_eq!(named.log, base.log, "{tag}: entry by entry");
+            assert_eq!(named.ticks, base.ticks, "{tag}: every tick's hash");
+            assert!(named.ticks.len() > 300, "{tag}");
+            assert_eq!(named.hash, base.hash, "{tag}");
+            assert_eq!(named.rng, base.rng, "{tag}");
+            assert_eq!(named.foe_down, 0, "{tag}");
+            assert_eq!(named.grants, (true, true), "{tag}");
+            if matches!(case, Case::Plain) {
+                // The mirror: the same grant under its own form's swing is not the baseline.
+                let b = play_script(&drag_baseline_setup(), case, drag_probe, own);
+                let live = play_script(&forms_setup(forms), case, drag_probe, own);
+                assert_ne!(live.ticks, b.ticks, "{tag}: the own form's swing carries");
+            }
+        }
     }
 }

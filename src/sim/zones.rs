@@ -299,7 +299,9 @@ impl Targets {
 /// and the defence, then `damage::land` (so the party damage percent, the kill credit and the
 /// aggro are any hit's). A pulse gives no combo credit: no gauge (a ram's fill is `deal_lingers`'s,
 /// from the count this returns), tempo, rally, spirit, crit,
-/// echo, flinch or stagger. A target left standing is pulled `pull` px toward the centre when it
+/// echo or flinch, and no stagger, except that a ram whose style names the drag's ride form
+/// carries a regular enemy it damages and fills the pull's stagger value of an elite, a part and
+/// the boss, once a pulse. A target left standing is pulled `pull` px toward the centre when it
 /// is a regular enemy (an elite, a part and the boss resist), then fires the owner's ready runes
 /// when the area has a `proc_pct`. Returns how many foes it damaged.
 fn pulse(
@@ -355,6 +357,12 @@ fn pulse(
         u32::try_from(u64::from(l.damage) * u64::from(l.damage_pct) / 100).unwrap_or(u32::MAX);
     let base = if l.damage > 0 { base.max(1) } else { 0 };
     let source = s.players.id(me);
+    // A ram of a style whose drag names the ride form: the cap its pulses carry up to.
+    let ride_cap = if l.anchor == LingerAnchor::Ride && stage.has_drags {
+        stage.drag_of(s, me).filter(|g| g.ride).map(|g| g.cap)
+    } else {
+        None
+    };
     // The foes this pulse damages (a ram's gauge fill counts them).
     let mut damaged = 0u32;
     for &(id, who) in &targets.items[..targets.len] {
@@ -388,6 +396,23 @@ fn pulse(
         damaged += 1;
         if land(stage, s, me, who, dealt, how, events).dead {
             continue;
+        }
+        if let Some(cap) = ride_cap {
+            match who {
+                Who::Enemy(i) if s.enemies[i].elite.is_none() => {
+                    super::hit_boxes::drag_join(s, me, id, cap);
+                }
+                // An elite, a part and the boss resist: the pull's stagger value, once a pulse.
+                _ => super::stun::fill(
+                    stage,
+                    s,
+                    who,
+                    me,
+                    stage.tuning.stagger_values[1],
+                    dealt,
+                    events,
+                ),
+            }
         }
         if let Who::Enemy(i) = who {
             if l.pull.0 > 0 && s.enemies[i].elite.is_none() {
