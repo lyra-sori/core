@@ -112,6 +112,7 @@
 | `MAX_DRAGGED` | 12 | entries | ADR-SIM-5 |
 | `MAX_STORED_SLOTS` | 2 | entries | ADR-SIM-5 |
 | `MAX_FROM_BURST` | 1 | flag | ADR-SIM-5 |
+| `MAX_REPEAT_ELEMENT` | 10 | index | ADR-SIM-5 |
 | `MAX_LINGERS_ALIVE` | 16 | entries | ADR-SIM-5 |
 | `MAX_LINGERS_PER_OWNER` | 4 | entries | ADR-SIM-5 |
 | `MAX_LINGER_TICKS` | 1800 | ticks | ADR-SIM-5 |

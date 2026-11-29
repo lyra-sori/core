@@ -86,14 +86,14 @@ input = "2d0f124f0b36cf46"
 
 [worst_tick_combat]
 bench = "worst_tick_combat"
-before = "f3e4b7bea30ea18a"
+before = "8e25ff27b5c4e2aa"
 after = "5ea461e139702d7e"
 stage = "cfed117ba6f9ace3"
 input = "c8f0ff41826bb896"
 
 [worst_tick_areas]
 bench = "worst_tick_areas"
-before = "772a8cccb04891e6"
+before = "641e1dd25d6a7ac6"
 after = "fb1db055cf31cede"
 stage = "8b5fc6b5b74334a2"
 input = "c8f0ff41826bb896"
@@ -114,14 +114,14 @@ input = "42725cbb18ad956d"
 
 [rollback_combat]
 bench = "rollback_combat"
-before = "f3e4b7bea30ea18a"
+before = "8e25ff27b5c4e2aa"
 after = "94bb25f864eea46a"
 stage = "485f3a0f557e7d79"
 input = "9e4379056dce713e"
 
 [rollback_combat_3p]
 bench = "rollback_combat_3p"
-before = "d77e6f1fe0d78ea6"
+before = "aecd1093895de518"
 after = "dd892a17028342f2"
 stage = "485f3a0f557e7d79"
 input = "7ba577b8e8172bfb"

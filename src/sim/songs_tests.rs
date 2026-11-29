@@ -958,7 +958,7 @@ fn the_paths_the_songs_name_move_the_hash_raise_each_timer_and_fill_the_gauge() 
 
 #[test]
 fn a_savepoint_keeps_running_songs() {
-    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 21);
+    assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 22);
     let setup = Setup::new(Vec::new()).songs(songs_json()).unchecked();
     let mut r = rig(&setup, 1);
     r.at = vec![FAR];

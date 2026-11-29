@@ -402,7 +402,8 @@ fn the_header_is_read_before_the_payload() {
 /// format 16 adds `PlayerCombat::step_flags`, a bitset held to `MAX_STEP_FLAGS`; format 17 adds
 /// `FoeControl::exposed`; format 18 adds the status store's content slots and the aura's
 /// cooldowns to every entity and the run's `status_bursts`; format 19 adds the player's mode state, widens
-/// the step flags to 16 bits and moves `exposed` into the status store; formats 1 to 18 are refused.
+/// the step flags to 16 bits and moves `exposed` into the status store; format 20 adds the run's `status_drops`; format 21 adds the
+/// `LingerAnchor::Ride` anchor tag; format 22 adds `Repeat.element` (`v22.sha256`); formats 1 to 21 are refused.
 /// The golden test of the frozen `trial` run reproduces the newest pin; the byte pin of the live
 /// format is `sim::players_pin_tests` in `src/`.
 #[test]
@@ -535,14 +536,14 @@ fn record_of(stats: &stella_rain_core::ledger::PlayerStats) -> Vec<u8> {
 }
 
 #[test]
-fn format_twenty_one_is_written_and_an_older_file_is_refused() {
+fn format_twenty_two_is_written_and_an_older_file_is_refused() {
     let rec = run(300);
     let good = rec.replay();
     let bytes = rec.save();
-    assert_eq!(bytes[4..8], 21u32.to_le_bytes());
-    assert_eq!(SAVEPOINT_FORMAT, 21);
+    assert_eq!(bytes[4..8], 22u32.to_le_bytes());
+    assert_eq!(SAVEPOINT_FORMAT, 22);
     for older in [
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
     ] {
         let mut old = bytes.clone();
         put_u32(&mut old, 4, older);
