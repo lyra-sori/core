@@ -80,7 +80,9 @@ fn a_fields() -> Value {
 }
 
 /// One normal step hitting one enemy on Gauge A at `level`, the spirit naming `pct`.
-fn step_a(pct: Option<u32>, level: u8) -> (Vec<(u32, u32, bool)>, (u32, u32)) {
+type Fill = (u32, u32, bool);
+
+fn step_a(pct: Option<u32>, level: u8) -> (Vec<Fill>, (u32, u32)) {
     let mut r = rig_p(a_fields(), Some(spirit(pct)), level, 1);
     let ev = swing(&mut r, 0, false, 1);
     (filled(&ev), state_of(&mut r, 0))

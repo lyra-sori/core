@@ -226,8 +226,12 @@ fn only_a_reaction_react_counts_is_credited() {
     // An inert row (cryo on a dendro aura), a pair with no row, a dot, a chain, a hostile hit.
     let cryo = DamageType::Cryo;
     for (held_variant, element, src) in [
-        (DamageType::Dendro.index() as u8, cryo, Src::Normal), // an inert row
-        (PYRO_VARIANT, cryo, Src::Normal),                     // a pair with no row
+        (
+            u8::try_from(DamageType::Dendro.index()).unwrap(),
+            cryo,
+            Src::Normal,
+        ), // an inert row
+        (PYRO_VARIANT, cryo, Src::Normal), // a pair with no row
         (PYRO_VARIANT, HYDRO, Src::Dot),
         (PYRO_VARIANT, HYDRO, Src::Chain),
         (PYRO_VARIANT, HYDRO, Src::Hostile),
