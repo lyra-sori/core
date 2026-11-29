@@ -894,30 +894,80 @@ fn an_unknown_element_byte_deals_the_phases_type() {
 }
 
 /// E8: a repeat makes no orb, area or aura: the same script with and without the element leaves
-/// them as they are at every tick.
+/// them, the aura row of each foe and its cooldown cells as they are at every tick. The world holds
+/// an aura table listing Hydro, so a repeat that laid or set a cooldown would show.
 #[test]
 fn a_repeat_naming_an_element_makes_no_orb_area_or_aura() {
-    let none = json!({ "after_ticks": 20, "repeat_pct": 100 });
+    // Due at 70, after the 60 ticks of the smashes' aura cooldown: a lay would not be refused.
+    let none = json!({ "after_ticks": 70, "repeat_pct": 100 });
+    let next = json!({ "after_ticks": 70, "repeat_pct": 100, "element": "next" });
     let seen = |entry: Value| {
-        let mut r = element_rig(json!([entry]), Some(&CYCLE));
+        let mut r = aura_rig(json!([entry]));
         r.reset_combo();
         let mut out = Vec::new();
+        let mut laid = 0;
         r.tick(Input::default());
         r.tick(press(true));
-        for _ in 0..90 {
+        for _ in 0..150 {
             r.tick(Input::default());
             let s = st(&mut r.e);
+            laid += s.enemies[0].statuses.content.len();
             out.push(format!(
-                "{:?} {:?} {:?} {:?}",
+                "{:?} {:?} {:?} {:?} {:?}",
                 s.orbs,
                 s.lingers,
                 s.zones,
-                s.enemies.iter().map(|e| &e.statuses).collect::<Vec<_>>()
+                s.enemies.iter().map(|e| &e.statuses).collect::<Vec<_>>(),
+                s.enemies
+                    .iter()
+                    .map(|e| (&e.statuses.content, e.statuses.aura_cooldown))
+                    .collect::<Vec<_>>()
             ));
         }
-        out
+        let hits = r
+            .log
+            .iter()
+            .filter(|(_, e)| matches!(e, DomainEvent::Hit { repeat: true, .. }))
+            .count();
+        (out, hits, laid)
     };
-    assert_eq!(seen(next_entry()), seen(none));
+    let (named, named_hits, named_laid) = seen(next);
+    let (bare, bare_hits, bare_laid) = seen(none);
+    assert_eq!((named_hits, bare_hits), (1, 1), "the repeat is dealt");
+    assert_eq!(named, bare);
+    // The aura table is live: the smash's own hit lays one (the aura stands on ticks of the 150).
+    assert_eq!((named_laid, bare_laid), (146, 146), "laid ticks");
+    assert!(
+        named
+            .iter()
+            .any(|t| !t.contains("[[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]"))
+    );
+}
+
+/// `element_rig` over a world whose status table holds an aura row listing Hydro, and a cycle of
+/// one Hydro place: the smash lays a Hydro aura and its repeat, dealt Hydro too, would refresh it
+/// and set the Normals cooldown if it laid.
+fn aura_rig(entries: Value) -> Rig {
+    let spirit = json!({ "type": "spirit", "decay_ticks": 1200, "levels": [
+        [], [{ "type": "smash_repeat", "repeats": entries }], []] });
+    let setup = Setup::new(vec![gauge(), spirit])
+        .status_rows(super::aura_tests::table_of(
+            super::aura_tests::pub_row_aura(),
+            0,
+        ))
+        .unchecked();
+    let content = content_with_cycle(&setup, &["hydro"]);
+    let mut r = rig_with(&content, 1, 1);
+    places(&mut r, 3);
+    let s = st(&mut r.e);
+    if let Some(g) = s.players.career_mut(ME).expertise.as_mut() {
+        g.path = vec![0; 3].into_iter().collect();
+    }
+    let p = &mut s.players[ME];
+    p.combat.spirit_level = 2;
+    p.combat.spirit_decay = 1200;
+    p.type_bonus_pct[DamageType::Hydro.index()] = 30;
+    r
 }
 
 /// E9: a phase with no type is dealt in the stored element too.
