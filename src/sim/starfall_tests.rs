@@ -1035,7 +1035,7 @@ fn the_area_caps_drop_the_opening_on_each_side_of_their_bound() {
             }
         }
     };
-    let alive = usize::try_from(MAX_LINGERS_ALIVE).unwrap();
+    let alive = MAX_LINGERS_ALIVE;
     assert_eq!(MAX_LINGERS_ALIVE, 16);
     assert_eq!(
         reopened(&stars_b(), 1, fill(alive)),
