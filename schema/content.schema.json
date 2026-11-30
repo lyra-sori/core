@@ -913,6 +913,43 @@
         }
       ]
     },
+    "BeatView": {
+      "additionalProperties": false,
+      "description": "A player's beat as the style names it, with where the beat is now. Not state, built each\nframe. All values are ticks.\n\n`phase` is the ticks since the last beat, as a step that starts in the next tick reads it, and\nis always below `period`. A step is on the beat while `phase <= window`; a press is held for\nthe next beat while `snap > 0 && phase >= period - snap`. The app compares; it never counts.",
+      "properties": {
+        "period": {
+          "description": "The ticks between two beats.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "phase": {
+          "description": "The ticks since the last beat, `0..period`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "snap": {
+          "description": "The ticks before a beat in which a press waits for it; 0 for none.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "window": {
+          "description": "The ticks after a beat that still count as on it, both ends in.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "period",
+        "window",
+        "snap",
+        "phase"
+      ],
+      "type": "object"
+    },
     "Blanket": {
       "description": "A blanket resist: every attack type, or every element.",
       "enum": [
@@ -8791,6 +8828,13 @@
           "minimum": 0,
           "type": "integer"
         },
+        "accent_every": {
+          "description": "The on-beat steps the accent counts to, its top; absent when the style names no accent.\n`accent_count` stays below it.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
         "at": {
           "$ref": "#/$defs/Point"
         },
@@ -8810,6 +8854,17 @@
             "integer",
             "null"
           ]
+        },
+        "beat": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BeatView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The beat the style names and where it is now; absent when the style names none."
         },
         "burst_depth": {
           "format": "uint32",
@@ -9143,6 +9198,13 @@
         },
         "stored": {
           "description": "How many stored steps it holds; absent at zero.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stored_slots": {
+          "description": "How many steps the style's stored finisher can hold, in places; absent when the style\nnames none. `stored` never exceeds it.",
           "format": "uint8",
           "maximum": 255,
           "minimum": 0,
@@ -13960,6 +14022,13 @@
         "remaining": {
           "description": "Ticks left. A pack leader's aura has none: it lasts while its entity is in reach, so both\nthis and `total` are 0 for it.",
           "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stacks": {
+          "description": "The stacks a content row holds, 1 or more; absent (0) for every built-in status and for a\npack leader's aura, whose stacks are not shown.",
+          "format": "uint8",
+          "maximum": 255,
           "minimum": 0,
           "type": "integer"
         },
