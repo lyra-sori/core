@@ -45,8 +45,8 @@ in equipment mode (no offer opens); the offers-mode and frozen-v1 tests use the 
 
 ## Tick cost gate
 
-- `cargo bench` runs every target of `benches/budgets.toml` (needs `valgrind`, `iai-callgrind-runner` 0.16.1). CI (`rust.yml`,
-  ADR-SIM-5 and 6) runs both architectures: those budgets block on every run (`bench_budget.py`); a case over +2% on the base commit
+- `cargo bench` runs every target of `benches/budgets.toml` (needs `valgrind`, `iai-callgrind-runner` 0.16.1); run it in your session when you change a counted path and report base and head counts per case. CI (`rust.yml`,
+  ADR-SIM-5 and 6) runs both architectures in the heavy tier only (`ci:heavy`, Candidate, weekly): those budgets block (`bench_budget.py`); a case over +2% on the base commit
   (`BENCH_ALARM_PCT`, `bench_alarm.py`) fails unless a `benches/accepted.toml` entry covers it (`[[accepted]]`: bench, case, arch,
   base, count, reason, pr; append-only; Kade merges).
 - A case is compared with the base commit when its `before`, `stage` and `input` pins are equal there and here and its bench file and
@@ -56,7 +56,7 @@ in equipment mode (no offer opens); the offers-mode and frozen-v1 tests use the 
   `drop_glue`/`drop_in_place` of an Engine, Run or Case called from `__iai_callgrind_wrapper_mod`. In 0.16 only that function is
   counted, not the teardown: a bench returns its fixture and ends with `teardown = support::forget_measured`; an unreadable profile
   fails. `tests/bench_teardown.rs` is its text-level twin.
-- Every run uploads `bench-profile-<arch>` (`callgrind_diff.py`): per case `*.diff.txt`, `*.diff-inclusive.txt` (rows `delta base head
+- Every CI bench run uploads `bench-profile-<arch>` (`callgrind_diff.py`): per case `*.diff.txt`, `*.diff-inclusive.txt` (rows `delta base head
   function`), `*.steps.txt` (head Ir per tick step of `steps![..]` in `src/sim/schedule.rs`, plus `rest`; base and delta when
   compared), `callgrind.*.out`; nested frames give "step table unreliable on <arch>". Locally: `callgrind_annotate`, or `--
   --save-baseline=base` then `-- --baseline=base --callgrind-limits=ir=2%`.
@@ -74,7 +74,7 @@ in equipment mode (no offer opens); the offers-mode and frozen-v1 tests use the 
   `RUN_SEED_TICK_BUDGET` (`the_step_log_range_seeds_expand_a_bounded_number_of_ticks`,
   `the_run_seeds_simulate_a_bounded_number_of_ticks`); raising one takes CI minutes: Kade's call.
 - Gate, in `fuzz/`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, then `cargo +nightly fuzz build`
-  (all targets). A PR touching parsing (`net/` counts, `rust.yml`) also runs each `fuzz/Cargo.toml` target 60 s, one per CPU
+  (all targets). In the heavy tier a PR touching parsing (`net/` counts, `rust.yml`) also runs each `fuzz/Cargo.toml` target 60 s, one per CPU
   (`pack_load` with a whole pack as `-max_len`) (`.github/scripts/fuzz_targets.py` lists them; a unit test fails when `fuzz_targets/`
   and it disagree), seeded from the corpus, bundled content, `content-pack export`, those seeds.
 - Weekly, each target runs 7 minutes on a growing cached corpus; a crash opens a hash-only issue.
