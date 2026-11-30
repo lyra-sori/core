@@ -1058,17 +1058,14 @@ fn a_run_naming_the_second_recorder_set_allocates_as_one_naming_none() {
 
 // ---- Guard and view gaps ----
 
-/// A gauge's `per_ram_hit` is still refused by the style guard at the field, with the exact
-/// message (the ride is unbuilt).
+/// A gauge's `per_ram_hit` is no longer held by the style guard (its rule has shipped), while the
+/// closed list still knows the name: its message and tag stay.
 #[test]
-fn a_gauge_naming_per_ram_hit_is_refused_by_the_style_guard_at_the_field() {
+fn a_gauge_naming_per_ram_hit_is_not_held_by_the_style_guard() {
     let mut g = gauge_with(None);
     g["per_ram_hit"] = json!(5);
     let kind: StyleKind = serde_json::from_value(g).expect("a gauge");
-    assert_eq!(
-        DormantName::located(&kind),
-        vec![(DormantName::GaugePerRamHit, ".per_ram_hit".to_owned())]
-    );
+    assert_eq!(DormantName::located(&kind), vec![]);
     assert_eq!(
         DormantName::GaugePerRamHit.message(),
         "the field per_ram_hit is not built yet"

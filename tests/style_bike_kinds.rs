@@ -1,8 +1,9 @@
-//! The Bike's gauge half, dormant (ADR-SIM-9 points 3 to 7, ADR-SVC-1, ADR-CONT-1): the gauge
+//! The Bike's gauge half (ADR-SIM-9 points 3 to 7, ADR-SVC-1, ADR-CONT-1): the gauge
 //! fills `per_ram_hit` with `ram_cap`, the restating gauge, and the style kind `segment_burst`
 //! with its effects `sweep_refund` and `full_burst`. These tests pin their bounds (read from the
-//! schema, never by text), the once-per rules, the pack guard that refuses them until their rule
-//! ships and the views. Test code only: the numbers are test values.
+//! schema, never by text), the once-per rules, the pack checks (a ride-less base tree is refused;
+//! the guard holds neither name, their rules having shipped) and the views. Test code only: the
+//! numbers are test values.
 
 use serde_json::{Value, json};
 use stella_rain_core::expertise::{DormantName, Expertise, StyleKind, StyleKindName};
@@ -577,8 +578,8 @@ fn expect_issue(pack: &Value, path: &str, message: &str) {
 }
 
 #[test]
-fn the_segment_burst_has_shipped_and_the_ram_fill_has_not() {
-    for (tag, shipped) in [("gauge.per_ram_hit", false), ("segment_burst", true)] {
+fn the_segment_burst_and_the_ram_fill_have_both_shipped() {
+    for (tag, shipped) in [("gauge.per_ram_hit", true), ("segment_burst", true)] {
         let found: Vec<_> = DormantName::ALL.iter().filter(|n| n.tag() == tag).collect();
         assert_eq!(found.len(), 1, "{tag}: listed once");
         assert_eq!(found[0].shipped(), shipped, "{tag}");
@@ -588,34 +589,25 @@ fn the_segment_burst_has_shipped_and_the_ram_fill_has_not() {
 }
 
 #[test]
-fn a_pack_naming_one_of_them_is_refused_at_its_path() {
+fn a_ride_less_pack_naming_the_ram_fill_is_refused_at_its_field_by_the_cross_check() {
     let pack = hammer_pack(vec![gauge(1, 5)]);
     let at = hammer_at(&pack);
-    // A ram fill needs a base tree that names a ride, and that check comes before the guard's
-    // own refusal, which is read off the closed list the pack's guard walks.
+    // A ram fill needs a base tree that names a ride: shipped, it is refused only by that check.
     expect_issue(
         &pack,
         &format!("$.weapons[{at}].styles[0].kinds[0].per_ram_hit"),
         "the weapon's base tree names no ride",
     );
     let g: StyleKind = serde_json::from_value(gauge(1, 5)).expect("a gauge");
-    assert_eq!(
-        DormantName::located(&g)
-            .into_iter()
-            .map(|(n, at)| (n.message(), at))
-            .collect::<Vec<_>>(),
-        vec![(
-            "the field per_ram_hit is not built yet",
-            ".per_ram_hit".to_owned()
-        )]
-    );
+    // A shipped name has no tail for the guard to point at.
+    assert_eq!(DormantName::located(&g), vec![]);
     // A shipped kind is no longer refused: the same pack, naming the burst and its effects, loads.
     let pack = hammer_pack(vec![gauge(0, 0), burst(5, vec![refund(1), full_burst()])]);
     assert_eq!(pack_issues(&pack), Vec::<(String, String)>::new());
 }
 
 #[test]
-fn the_effects_raise_no_name_of_their_own_and_a_plain_gauge_is_not_held() {
+fn the_effects_raise_no_name_of_their_own_and_neither_a_plain_gauge_nor_a_ram_fill_is_held() {
     let kind: StyleKind =
         serde_json::from_value(burst(5, vec![refund(1), full_burst()])).expect("a kind");
     // Shipped, the burst and its effects hold no dormant name; the name itself is still the one
@@ -629,13 +621,8 @@ fn the_effects_raise_no_name_of_their_own_and_a_plain_gauge_is_not_held() {
         1
     );
     let g: StyleKind = serde_json::from_value(gauge(1, 5)).expect("a gauge");
-    assert_eq!(
-        DormantName::located(&g)
-            .into_iter()
-            .map(|(n, at)| (n.tag(), at))
-            .collect::<Vec<_>>(),
-        vec![("gauge.per_ram_hit", ".per_ram_hit".to_owned())]
-    );
+    assert_eq!(DormantName::located(&g), vec![]);
+    assert!(DormantName::named(&g).is_empty());
     let plain: StyleKind = serde_json::from_value(gauge(0, 0)).expect("a gauge");
     assert!(DormantName::located(&plain).is_empty());
 }

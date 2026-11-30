@@ -1,4 +1,4 @@
-//! The Bike's gauge half, dormant (ADR-SIM-9 points 3 to 7, ADR-SVC-1): the folds of the gauge's
+//! The Bike's gauge half (ADR-SIM-9 points 3 to 7, ADR-SVC-1): the folds of the gauge's
 //! `per_ram_hit` and `ram_cap` (a later naming of the path's gauge replaces them) and of the style
 //! kind `segment_burst` into their grants, every number clamped again at the fold. A child of
 //! `down_tests`, using its rig; every number is a test value, not content.
@@ -464,8 +464,9 @@ fn area() -> Value {
 
 /// A style naming the Bike's gauge half at all four levels plays as the same gauge naming no ram
 /// fill: the same events, the same state hash after each part and at the end, the same streams.
-/// The named world does hold the grant and the script does reach the dormant path: a B below
-/// full at 40, a full gauge spent, a hit taken. The burst's own rules are `segments_tests.rs`.
+/// The named world does hold the grant and the script does reach the no-ride path (no ride, no
+/// ram fill): a B below full at 40, a full gauge spent, a hit taken. The burst's own rules are
+/// `segments_tests.rs`.
 #[test]
 fn a_run_naming_the_bikes_gauge_half_plays_as_one_naming_none() {
     assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 22);

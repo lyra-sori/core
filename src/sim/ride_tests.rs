@@ -1106,3 +1106,143 @@ fn a_tap_only_script_plays_the_same_with_and_without_a_ride() {
     }
     same_play(&mut a, &mut b, 300, taps_input, true);
 }
+
+/// The gauge kind of the fill tests with their own `per_ram_hit` and `ram_cap` (`max` 100).
+fn ram_gauge_with(per_ram_hit: u32, ram_cap: u32) -> Value {
+    let mut g = ram_gauge(per_ram_hit);
+    g["ram_cap"] = json!(ram_cap);
+    g
+}
+
+/// The fill is `per_ram_hit * min(foes, ram_cap)`: the per value, the cap and the foe count are
+/// three different numbers here, so no one of them can stand in for another.
+#[test]
+fn a_ram_pulse_fills_per_hit_times_the_foes_up_to_the_cap() {
+    let g = || vec![ram_gauge_with(4, 3)];
+    assert_eq!(fill_after_first_pulse(g(), 1, 0, 0), (4, vec![4]), "1 foe");
+    assert_eq!(fill_after_first_pulse(g(), 2, 0, 0), (8, vec![8]), "2 foes");
+    assert_eq!(
+        fill_after_first_pulse(g(), 3, 0, 0),
+        (12, vec![12]),
+        "3 foes"
+    );
+    assert_eq!(
+        fill_after_first_pulse(g(), 5, 0, 0),
+        (12, vec![12]),
+        "5 foes: the cap of 3, not 20"
+    );
+    assert_eq!(fill_after_first_pulse(g(), 0, FAR, 0), (0, vec![]), "none");
+    assert_eq!(
+        fill_after_first_pulse(vec![ram_gauge_with(2, 5)], 9, 0, 0),
+        (10, vec![10]),
+        "9 foes, per 2, cap 5"
+    );
+}
+
+/// The room clamp on the real pulse, a want of 12 (above the cap, per 4): at the room, one past
+/// it, well inside it, none left, and over the cap.
+#[test]
+fn a_ram_fill_is_held_to_the_rooms_either_side_of_the_cap() {
+    let g = || vec![ram_gauge_with(4, 3)];
+    assert_eq!(
+        fill_after_first_pulse(g(), 3, 0, 88),
+        (100, vec![12]),
+        "room 12"
+    );
+    assert_eq!(
+        fill_after_first_pulse(g(), 3, 0, 89),
+        (100, vec![11]),
+        "room 11"
+    );
+    assert_eq!(
+        fill_after_first_pulse(g(), 3, 0, 85),
+        (97, vec![12]),
+        "room 15"
+    );
+    assert_eq!(
+        fill_after_first_pulse(g(), 3, 0, 100),
+        (100, vec![]),
+        "full"
+    );
+    assert_eq!(
+        fill_after_first_pulse(g(), 7, 0, 90),
+        (100, vec![10]),
+        "7 foes over the cap, room 10"
+    );
+    assert_eq!(
+        fill_after_first_pulse(g(), 7, 0, 80),
+        (92, vec![12]),
+        "7 foes over the cap, room 20: the cap of 3 gives 12, not 20"
+    );
+}
+
+/// Each pulse adds again, one event each, and the sum never passes the max.
+#[test]
+fn a_second_pulse_adds_again_and_never_more_than_the_room() {
+    // The pulses land on ticks 22, 37 and 52 (the rate is 15).
+    let run = |start: u32| {
+        let mut r = ram_rig(2, 0, vec![ram_gauge_with(4, 3)]);
+        st(&mut r.e).players[ME].combat.weapon_gauge = start;
+        let mut seen = vec![];
+        for _ in 0..52 {
+            r.log.clear();
+            r.tick(held());
+            let amounts: Vec<u32> = r
+                .log
+                .iter()
+                .filter_map(|(_, e)| match e {
+                    DomainEvent::GaugeFilled { amount, .. } => Some(*amount),
+                    _ => None,
+                })
+                .collect();
+            if !amounts.is_empty() {
+                seen.push((amounts, st(&mut r.e).players[ME].combat.weapon_gauge));
+            }
+        }
+        (seen, st(&mut r.e).players[ME].combat.weapon_gauge)
+    };
+    assert_eq!(
+        run(0),
+        (vec![(vec![8], 8), (vec![8], 16), (vec![8], 24)], 24)
+    );
+    // The third pulse finds the gauge full: no event, and it stays at the max.
+    assert_eq!(run(90), (vec![(vec![8], 98), (vec![2], 100)], 100));
+}
+
+/// A ride's ram fills its own rider, once: two players, one riding, the other idle; then both.
+#[test]
+fn only_the_riding_player_is_filled_and_once() {
+    let one = slot(1);
+    let idle = Input::default();
+    // The fills the log holds, as (player, amount), after the 22 ticks.
+    let fills = |r: &Rig| -> Vec<(PlayerIdx, u32)> {
+        r.log
+            .iter()
+            .filter_map(|(_, e)| match e {
+                DomainEvent::GaugeFilled { player, amount, .. } => Some((*player, *amount)),
+                _ => None,
+            })
+            .collect()
+    };
+    let mut r = ram_rig_party(3, 0, vec![ram_gauge_with(4, 3)], 2);
+    st(&mut r.e).players[one].evade_charges = 2;
+    for _ in 0..22 {
+        r.tick_all([held(), idle, idle]);
+    }
+    assert_eq!(fills(&r), vec![(ME, 12)], "one event, for the rider");
+    let gauges = |r: &mut Rig| {
+        let s = st(&mut r.e);
+        (
+            s.players[ME].combat.weapon_gauge,
+            s.players[one].combat.weapon_gauge,
+        )
+    };
+    assert_eq!(gauges(&mut r), (12, 0), "the rider only");
+    let mut r = ram_rig_party(3, 0, vec![ram_gauge_with(4, 3)], 2);
+    st(&mut r.e).players[one].evade_charges = 2;
+    for _ in 0..22 {
+        r.tick_all([held(), held(), idle]);
+    }
+    assert_eq!(gauges(&mut r), (12, 12), "each its own, not doubled");
+    assert_eq!(fills(&r), vec![(ME, 12), (one, 12)], "one event per rider");
+}
