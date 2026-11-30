@@ -81,7 +81,7 @@ fn the_stocked_song_case_shows_the_stored_places() {
         if p.stored > 0 {
             first.get_or_insert((tick, p.stored, p.stored_slots));
         }
-        if tick >= 6562 + 1 {
+        if tick > 6562 {
             slots_after_up_2.push(p.stored_slots);
         }
     });
