@@ -341,3 +341,60 @@ fn the_aura_row_and_a_leaders_own_aura_keep_their_insertion_order() {
     // The leader's own entry is pushed last and carries no timer: it follows the row.
     assert_eq!(list, vec![sv("aura", 300, 300), sv("aura", 0, 0)]);
 }
+
+fn svs(id: &str, remaining: u32, total: u32, stacks: u8) -> StatusView {
+    StatusView {
+        stacks,
+        ..sv(id, remaining, total)
+    }
+}
+
+/// A content row shows its stacks; a built-in shows none even when its own state holds one.
+#[test]
+fn a_content_row_shows_its_stacks_and_a_built_in_none() {
+    let mut mark = row("mark", 300);
+    mark["stack_cap"] = json!(3);
+    let s = Setup::new(vec![])
+        .status_rows(vec![row("infection", 60), mark])
+        .unchecked();
+    let mut r = rig(&s, 1);
+    let id = foe(&mut r);
+    with(&mut r, |_, s| {
+        s.enemies[0].statuses.push(StatusState {
+            kind: StatusKind::AtkUp,
+            source: s.players.id(slot(0)),
+            remaining: 90,
+            total: 90,
+            stacks: 1,
+            value_pct: 10,
+            dot: None,
+        });
+    });
+    apply(&mut r, Who::Enemy(0), INFECTION);
+    let mark_row = INFECTION + 1;
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        apply(&mut r, Who::Enemy(0), mark_row);
+        let list = shown(&r, id);
+        seen.push(
+            list.iter()
+                .find(|v| v.id.as_str() == "mark")
+                .unwrap()
+                .stacks,
+        );
+    }
+    assert_eq!(seen, [1, 2, 3, 3], "a fourth hit stays at the cap");
+    ticks(&mut r, 10);
+    apply(&mut r, Who::Enemy(0), mark_row);
+    assert_eq!(
+        shown(&r, id),
+        vec![
+            sv("atk_up", 80, 90),
+            svs("infection", 50, 60, 1),
+            svs("mark", 300, 300, 3),
+        ],
+        "a refresh keeps the stacks; the built-in shows none"
+    );
+    let json = serde_json::to_value(&shown(&r, id)[0]).unwrap();
+    assert!(json.get("stacks").is_none(), "a built-in has no stacks key");
+}

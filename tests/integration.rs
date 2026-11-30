@@ -150,6 +150,7 @@ mod ranged_tokens;
 mod rarities;
 mod rarity_rows_d6c;
 mod recorder_content;
+mod recorder_views;
 mod recording;
 mod registry;
 mod repeat;

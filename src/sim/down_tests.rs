@@ -202,6 +202,8 @@ mod marks_tests;
 mod reaction_fill_tests;
 #[path = "reaction_tests.rs"]
 mod reaction_tests;
+#[path = "recorder_views_tests.rs"]
+mod recorder_views_tests;
 #[path = "row_gate_tests.rs"]
 mod row_gate_tests;
 #[path = "segments_tests.rs"]
