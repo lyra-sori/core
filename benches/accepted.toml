@@ -226,3 +226,12 @@ base = 310182
 count = 325000
 reason = "Engine::clone_from copies the last tick's event buffer, which now holds the burst Hit and StatusBurst events the worst_tick_status fixture's warm-up tick resolves (same cause as worst_tick_status)"
 pr = 833
+
+[[accepted]]
+bench = "worst_tick_status"
+case = "worst_tick_status"
+arch = "x86_64"
+base = 6849645
+count = 7097000
+reason = "the Recorder's sleep status row makes stun::wake test has_sleep (src/sim/damage.rs:80) for every stunned enemy each tick; a separate task makes the wake check cheaper"
+pr = 875
