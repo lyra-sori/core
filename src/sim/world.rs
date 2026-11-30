@@ -348,6 +348,11 @@ pub(crate) struct World {
     /// lookups run only then. A new path that applies a row extends the rule in `World::compile`. The
     /// death queue and the spread read the table unflagged: they act on a slot a foe already holds.
     pub has_status_table: bool,
+    /// This run can put a sleeper on a foe: the table holds a sleep row and a path that applies a
+    /// content row exists (`can_apply_row`) or a stored release's counter lull. Derived at load,
+    /// in no state, hash or savepoint. A friendly hit's wake scan runs only when it is true. A new
+    /// path that puts a sleep row on a foe extends the rule in `World::compile`.
+    pub can_sleep: bool,
     /// The area bonus each of those copies has (the `area_bonus` kinds along the style's own level
     /// and the path levels taken, folded), at the same index; empty when no style names one.
     grant_areas: Vec<Option<AreaGrant>>,

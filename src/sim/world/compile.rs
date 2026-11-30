@@ -201,6 +201,10 @@ impl World {
         // `status_apply`, the weapon's `apply_row` smash) and the death spread in
         // `status_bursts.rs`, which only copies a row a foe already holds, and a reaction's `status` effect
         // that names a content row (`status_table.reactions_put_a_row()`).
+        // `can_sleep` adds the stored release's counter lull (`stun::release_lull`, gated by a stored
+        // grant) and needs a sleep row: a world where it is false can never hold a sleeper, so a hit's
+        // wake finds nothing. A new path that puts a sleep row on a foe extends `can_sleep` and the
+        // truth table in `row_gate_tests`.
         let can_apply_row = grant_statuses.iter().any(Option::is_some)
             || weapon
                 .as_ref()
@@ -211,6 +215,8 @@ impl World {
                 .any(|w| matches!(w.smash, Some(SmashEffect::ApplyRow { .. })))
             || grant_marks.iter().any(Option::is_some)
             || status_table.reactions_put_a_row();
+        let can_sleep = (can_apply_row || grant_storeds.iter().any(Option::is_some))
+            && status_table.has_sleep();
         let grant_areas = grant_areas(main, weapon.as_ref(), content);
         let grant_triggers = grant_triggers(main, weapon.as_ref(), content);
         let grant_breakers = grant_breakers(main, weapon.as_ref(), content);
@@ -320,6 +326,7 @@ impl World {
             has_status_row: grant_statuses.iter().any(Option::is_some),
             grant_statuses,
             has_status_table: can_apply_row && !status_table.is_empty(),
+            can_sleep,
             status_table,
             has_area: grant_areas.iter().any(Option::is_some),
             grant_areas,

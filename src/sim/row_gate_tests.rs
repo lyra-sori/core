@@ -254,6 +254,112 @@ fn nothing_that_can_apply_keeps_the_gate_off() {
     assert!(with(&mut r, |w, _| w.has_marks), "the mark clause was true");
 }
 
+// ---- The sleep flag: what can put a sleeper on a foe ----
+
+/// The probe table with `lull` as a sleep row (`breaks_on_hit`), the row a wake looks for.
+fn sleep_rows() -> Vec<Value> {
+    let mut rows = rows();
+    rows[1]["targets"] = json!(["regular"]);
+    rows[1]["control"] = json!({ "type": "sleep", "breaks_on_hit": true });
+    rows
+}
+
+fn lull_apply() -> Value {
+    json!({ "type": "status_apply", "row": "lull", "on": "normal_hit", "stacks": 1 })
+}
+
+fn lull_smash() -> Value {
+    json!({ "type": "apply_row", "row": "lull", "stacks": 1 })
+}
+
+fn stored_lull() -> Value {
+    json!({ "type": "stored_finisher", "step": ["main", "main", "smash"], "slots": 2,
+        "counter_lull": true })
+}
+
+fn can_sleep(s: &Setup) -> bool {
+    let mut r = rig(s, 1);
+    with(&mut r, |w, _| w.can_sleep)
+}
+
+#[test]
+fn can_sleep_follows_what_can_put_a_sleeper_on_a_foe() {
+    // The bundled content holds a sleep row; its bundled weapons never apply it: the bench worlds.
+    let content = crate::run_content::RunContent::bundled();
+    assert!(
+        content
+            .statuses()
+            .rows()
+            .iter()
+            .any(|r| r.control.is_some())
+    );
+    let run = RunSetup {
+        mode: "time_limit".into(),
+        weapon: "giant_sword".into(),
+        seed: 20_261_130,
+        ..RunSetup::default()
+    };
+    let e = Engine::start_with(&run, content).expect("a run");
+    let Run::V2 { world, .. } = e.run() else {
+        panic!("the live rules");
+    };
+    assert!(world.status_table.has_sleep());
+    assert!(!world.can_sleep, "bundled content, bundled weapon");
+    // A sleep row and nothing that applies or stores.
+    assert!(
+        !can_sleep(&Setup::new(vec![]).status_rows(sleep_rows())),
+        "no applier"
+    );
+    // An applier, but no sleep row in the table.
+    assert!(
+        !can_sleep(&probe(vec![apply_kind("normal_hit", None)])),
+        "no sleep row"
+    );
+    // Each applier, over a table that holds a sleep row.
+    assert!(
+        can_sleep(&probe(vec![lull_apply()]).status_rows(sleep_rows())),
+        "style status"
+    );
+    assert!(
+        can_sleep(
+            &probe(vec![])
+                .status_rows(sleep_rows())
+                .smash_effect(lull_smash())
+        ),
+        "base weapon smash"
+    );
+    let granted = json!({ "type": "smash_effect", "effect": lull_smash() });
+    assert!(
+        can_sleep(&probe(vec![granted]).status_rows(sleep_rows())),
+        "granted copy"
+    );
+    // A mark alone, and a reaction whose `status` effect names the sleep row.
+    let mark = json!({ "type": "mark_cap", "cap": 2, "effects": [] });
+    assert!(
+        can_sleep(&probe(vec![mark]).status_rows(sleep_rows())),
+        "a mark alone"
+    );
+    let melt = super::reaction_tests::reaction(
+        "melt",
+        ("cryo", "pyro"),
+        false,
+        vec![super::reaction_tests::status("lull", 60, None)],
+        false,
+    );
+    // Reactions need the table's aura row (`reaction_tests::rows`); add the sleep row to it.
+    let mut aura_rows = super::reaction_tests::rows();
+    aura_rows.push(sleep_rows().swap_remove(1));
+    let reacting = probe(vec![]).status_rows(aura_rows).reactions(vec![melt]);
+    assert!(can_sleep(&reacting), "a reaction that names the lull");
+    // A stored finisher with `counter_lull`: with the sleep row, and without it.
+    let stored = || probe(vec![stored_lull()]);
+    assert!(
+        can_sleep(&stored().status_rows(sleep_rows())),
+        "stored lull"
+    );
+    assert!(!can_sleep(&stored()), "stored lull, no sleep row");
+}
+
 // ---- Guard: the death queue, and the same outcome ----
 
 #[test]
