@@ -1169,6 +1169,11 @@ fn a_ram_fill_is_held_to_the_rooms_either_side_of_the_cap() {
         (100, vec![10]),
         "7 foes over the cap, room 10"
     );
+    assert_eq!(
+        fill_after_first_pulse(g(), 7, 0, 80),
+        (92, vec![12]),
+        "7 foes over the cap, room 20: the cap of 3 gives 12, not 20"
+    );
 }
 
 /// Each pulse adds again, one event each, and the sum never passes the max.
@@ -1194,10 +1199,14 @@ fn a_second_pulse_adds_again_and_never_more_than_the_room() {
                 seen.push((amounts, st(&mut r.e).players[ME].combat.weapon_gauge));
             }
         }
-        seen
+        (seen, st(&mut r.e).players[ME].combat.weapon_gauge)
     };
-    assert_eq!(run(0), vec![(vec![8], 8), (vec![8], 16), (vec![8], 24)]);
-    assert_eq!(run(90), vec![(vec![8], 98), (vec![2], 100)]);
+    assert_eq!(
+        run(0),
+        (vec![(vec![8], 8), (vec![8], 16), (vec![8], 24)], 24)
+    );
+    // The third pulse finds the gauge full: no event, and it stays at the max.
+    assert_eq!(run(90), (vec![(vec![8], 98), (vec![2], 100)], 100));
 }
 
 /// A ride's ram fills its own rider, once: two players, one riding, the other idle; then both.
@@ -1205,11 +1214,22 @@ fn a_second_pulse_adds_again_and_never_more_than_the_room() {
 fn only_the_riding_player_is_filled_and_once() {
     let one = slot(1);
     let idle = Input::default();
+    // The fills the log holds, as (player, amount), after the 22 ticks.
+    let fills = |r: &Rig| -> Vec<(PlayerIdx, u32)> {
+        r.log
+            .iter()
+            .filter_map(|(_, e)| match e {
+                DomainEvent::GaugeFilled { player, amount, .. } => Some((*player, *amount)),
+                _ => None,
+            })
+            .collect()
+    };
     let mut r = ram_rig_party(3, 0, vec![ram_gauge_with(4, 3)], 2);
     st(&mut r.e).players[one].evade_charges = 2;
     for _ in 0..22 {
         r.tick_all([held(), idle, idle]);
     }
+    assert_eq!(fills(&r), vec![(ME, 12)], "one event, for the rider");
     let gauges = |r: &mut Rig| {
         let s = st(&mut r.e);
         (
@@ -1224,4 +1244,5 @@ fn only_the_riding_player_is_filled_and_once() {
         r.tick_all([held(), held(), idle]);
     }
     assert_eq!(gauges(&mut r), (12, 12), "each its own, not doubled");
+    assert_eq!(fills(&r), vec![(ME, 12), (one, 12)], "one event per rider");
 }

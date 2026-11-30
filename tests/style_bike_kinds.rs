@@ -2,7 +2,8 @@
 //! fills `per_ram_hit` with `ram_cap`, the restating gauge, and the style kind `segment_burst`
 //! with its effects `sweep_refund` and `full_burst`. These tests pin their bounds (read from the
 //! schema, never by text), the once-per rules, the pack checks (a ride-less base tree is refused;
-//! the guard holds neither name, their rules having shipped) and the views. Test code only: the numbers are test values.
+//! the guard holds neither name, their rules having shipped) and the views. Test code only: the
+//! numbers are test values.
 
 use serde_json::{Value, json};
 use stella_rain_core::expertise::{DormantName, Expertise, StyleKind, StyleKindName};
