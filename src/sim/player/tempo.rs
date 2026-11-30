@@ -12,7 +12,14 @@ use crate::sim::state::{PlayerIdx, State};
 /// least 3, `beat_fold` holds it). A step that starts reads it as the player's update sees the
 /// tick (ADR-SIM-9).
 fn beat_phase(s: &State, me: PlayerIdx, period: u16) -> u16 {
-    let ticks = s.tick.saturating_sub(s.players[me].combat.beat_anchor);
+    beat_phase_at(s.tick, s.players[me].combat.beat_anchor, period)
+}
+
+/// The phase of a beat counted from `anchor`, read at run tick `tick`: the ticks since the anchor,
+/// modulo the period. The snapshot reads it at the next tick, as a step that starts after the
+/// snapshot would.
+pub(in crate::sim) fn beat_phase_at(tick: u32, anchor: u32, period: u16) -> u16 {
+    let ticks = tick.saturating_sub(anchor);
     // The remainder is below the period, a `u16`.
     u16::try_from(ticks % u32::from(period.max(1))).unwrap_or(0)
 }
