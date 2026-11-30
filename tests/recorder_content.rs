@@ -693,6 +693,53 @@ fn the_ids_have_text_in_both_languages_and_are_introduced_at_2() {
     }
 }
 
+/// The digit runs of a text, in order: `"1 second, 30 percent"` is `["1", "30"]`.
+fn digit_runs(text: &str) -> Vec<String> {
+    let mut runs = Vec::new();
+    let mut run = String::new();
+    for c in text.chars() {
+        if c.is_ascii_digit() {
+            run.push(c);
+        } else if !run.is_empty() {
+            runs.push(std::mem::take(&mut run));
+        }
+    }
+    if !run.is_empty() {
+        runs.push(run);
+    }
+    runs
+}
+
+fn locale_table(locale: &str) -> Value {
+    let path = crate::data_root::data_root().join(format!("content/text.{locale}.json"));
+    serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+}
+
+#[test]
+fn every_recorder_text_carries_the_same_numbers_in_english_and_korean() {
+    let (en, ko) = (locale_table("en"), locale_table("ko"));
+    let mut with_numbers = 0;
+    for key in fifteen_keys() {
+        for field in ["title", "description"] {
+            let (e, k) = (&en[&key][field], &ko[&key][field]);
+            if e.is_null() && k.is_null() {
+                continue;
+            }
+            let (e, k) = (e.as_str().unwrap(), k.as_str().unwrap());
+            assert_eq!(
+                digit_runs(e),
+                digit_runs(k),
+                "{key} {field}: en {e:?} against ko {k:?}"
+            );
+            with_numbers += usize::from(!digit_runs(e).is_empty());
+        }
+    }
+    assert!(
+        with_numbers >= 10,
+        "the check must see numbers: {with_numbers}"
+    );
+}
+
 #[test]
 fn the_text_keys_equal_the_shown_keys() {
     let want: BTreeSet<String> = TextTable::shown_keys(Pack::bundled()).into_iter().collect();
