@@ -333,6 +333,24 @@ fn can_sleep_follows_what_can_put_a_sleeper_on_a_foe() {
         can_sleep(&probe(vec![granted]).status_rows(sleep_rows())),
         "granted copy"
     );
+    // A mark alone, and a reaction whose `status` effect names the sleep row.
+    let mark = json!({ "type": "mark_cap", "cap": 2, "effects": [] });
+    assert!(
+        can_sleep(&probe(vec![mark]).status_rows(sleep_rows())),
+        "a mark alone"
+    );
+    let melt = super::reaction_tests::reaction(
+        "melt",
+        ("cryo", "pyro"),
+        false,
+        vec![super::reaction_tests::status("lull", 60, None)],
+        false,
+    );
+    // Reactions need the table's aura row (`reaction_tests::rows`); add the sleep row to it.
+    let mut aura_rows = super::reaction_tests::rows();
+    aura_rows.push(sleep_rows().swap_remove(1));
+    let reacting = probe(vec![]).status_rows(aura_rows).reactions(vec![melt]);
+    assert!(can_sleep(&reacting), "a reaction that names the lull");
     // A stored finisher with `counter_lull`: with the sleep row, and without it.
     let stored = || probe(vec![stored_lull()]);
     assert!(
