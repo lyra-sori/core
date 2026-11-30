@@ -21,11 +21,14 @@ def is_heavy(event, labels_json, heavy_input):
     A pull request: its labels hold `ci:heavy`. The weekly run: always. Any other event (a
     dispatch, or a call, whose event is the caller's): the `heavy` input is `true`."""
     if event == "pull_request":
-        try:
-            labels = json.loads(labels_json) if labels_json.strip() else []
-        except ValueError:
-            return False
-        return isinstance(labels, list) and HEAVY_LABEL in labels
+        # `null` or empty is no labels; anything else that is not a JSON list is an error, so a
+        # broken read fails the run instead of silently skipping the heavy tier.
+        labels = json.loads(labels_json) if labels_json.strip() else None
+        if labels is None:
+            labels = []
+        if not isinstance(labels, list):
+            raise ValueError(f"LABELS is not a JSON list: {labels_json!r}")
+        return HEAVY_LABEL in labels
     if event == "schedule":
         return True
     return heavy_input == "true"
@@ -89,7 +92,11 @@ def main(argv):
         return 2
     env = os.environ
     if argv[1] == "heavy":
-        heavy = is_heavy(env.get("EVENT", ""), env.get("LABELS", ""), env.get("HEAVY_INPUT", ""))
+        try:
+            heavy = is_heavy(env.get("EVENT", ""), env.get("LABELS", ""), env.get("HEAVY_INPUT", ""))
+        except ValueError as e:
+            print(f"::error::cannot read the pull request's labels: {e}", file=sys.stderr)
+            return 1
         print("heavy=" + ("true" if heavy else "false"))
         return 0
     rows, failed = judge(env.get("EVENT", ""), json.loads(env["NEEDS"]))

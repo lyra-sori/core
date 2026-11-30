@@ -291,9 +291,17 @@ class IsHeavy(unittest.TestCase):
         for value in ("True", "TRUE", "1", "yes", " true"):
             self.assertFalse(rust_checks.is_heavy("workflow_dispatch", "null", value), value)
 
-    def test_a_label_list_that_is_not_json_is_no_labels(self):
-        self.assertFalse(rust_checks.is_heavy("pull_request", "not json", ""))
-        self.assertFalse(rust_checks.is_heavy("pull_request", '{"a": 1}', ""))
+    def test_a_label_list_that_cannot_be_read_fails_closed(self):
+        # Not "no labels": a broken read must not silently skip the heavy tier.
+        for bad in ("not json", '{"a": 1}', '"ci:heavy"', "[1, 2"):
+            with self.subTest(labels=bad):
+                with self.assertRaises(ValueError):
+                    rust_checks.is_heavy("pull_request", bad, "")
+
+    def test_the_label_list_is_not_read_off_a_pull_request(self):
+        self.assertFalse(rust_checks.is_heavy("push", "not json", ""))
+        self.assertTrue(rust_checks.is_heavy("schedule", "not json", ""))
+        self.assertTrue(rust_checks.is_heavy("workflow_dispatch", "not json", "true"))
 
 
 class HeavyCli(unittest.TestCase):
@@ -319,6 +327,12 @@ class HeavyCli(unittest.TestCase):
     def test_missing_variables_are_not_heavy(self):
         done = self.run_cli()
         self.assertEqual((done.returncode, done.stdout), (0, "heavy=false\n"))
+
+    def test_an_unreadable_label_list_fails_the_step(self):
+        done = self.run_cli(EVENT="pull_request", LABELS="not json", HEAVY_INPUT="")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(done.stdout, "")
+        self.assertIn("::error::", done.stderr)
 
     def test_an_unknown_subcommand_fails(self):
         done = subprocess.run([sys.executable, "-I", SCRIPT, "nope"], capture_output=True, text=True)
