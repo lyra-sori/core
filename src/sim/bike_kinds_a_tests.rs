@@ -465,7 +465,8 @@ fn area() -> Value {
 /// A style naming the Bike's gauge half at all four levels plays as the same gauge naming no ram
 /// fill: the same events, the same state hash after each part and at the end, the same streams.
 /// The named world does hold the grant and the script does reach the no-ride path (no ride, no
-/// ram fill): a B below full at 40, a full gauge spent, a hit taken. The burst's own rules are `segments_tests.rs`.
+/// ram fill): a B below full at 40, a full gauge spent, a hit taken. The burst's own rules are
+/// `segments_tests.rs`.
 #[test]
 fn a_run_naming_the_bikes_gauge_half_plays_as_one_naming_none() {
     assert_eq!(crate::savepoint::SAVEPOINT_FORMAT, 22);
