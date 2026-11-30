@@ -60,6 +60,12 @@ fn stagger_without_sleep() -> Value {
     v
 }
 
+/// The test table with a base smash that applies the lull: a world that can put a sleeper on a
+/// foe, so a friendly hit's wake scan runs (`World::can_sleep`).
+fn can_apply() -> Setup {
+    setup(vec![]).smash_effect(base_smash("lull"))
+}
+
 fn base_smash(row: &str) -> Value {
     json!({ "type": "apply_row", "row": row, "stacks": 1 })
 }
@@ -511,7 +517,7 @@ fn a_row_without_breaks_on_hit_survives_a_normal_hit() {
 
 #[test]
 fn a_friendly_hit_wakes_but_a_dot_tick_or_zero_damage_does_not() {
-    let mut r = rig(&setup(vec![]), 1);
+    let mut r = rig(&can_apply(), 1);
     lull(&mut r);
     dot_hit(&mut r, 1000, true);
     assert_eq!(slots_of(&mut r, Who::Enemy(0)).len(), 1, "a dot");
@@ -567,7 +573,7 @@ fn a_killing_hit_wakes_no_neighbour() {
 #[test]
 fn a_repeat_and_a_lingering_area_wake_a_sleeper() {
     use crate::sim::{linger_tests, repeat_tests};
-    let mut r = rig(&setup(vec![]), 1);
+    let mut r = rig(&can_apply(), 1);
     lull(&mut r);
     with(&mut r, |w, s| {
         let tick = s.tick;
@@ -976,7 +982,7 @@ fn with_no_hard_control_list_a_lull_keeps_its_length_counts_nothing_and_starts_n
 
 #[test]
 fn an_echo_wakes_a_sleeper_through_deal_echoes() {
-    let mut r = rig(&setup(vec![]), 1);
+    let mut r = rig(&can_apply(), 1);
     let me = id_of(&mut r, 0);
     lull(&mut r);
     let before = st(&mut r.e).enemies[0].hp;
@@ -1148,4 +1154,43 @@ fn a_style_knockdown_in_the_same_hit_as_a_base_lull_loses_to_the_lull() {
         "the fall did not"
     );
     assert_eq!(counts_of(&mut r, 0).0, 1, "and only the lull counted");
+}
+
+// ---- E. The gate on the wake ----
+
+/// 200 ticks of presses on a rig with two foes: the state hash after every tick, the events and
+/// the hit points dealt.
+fn hits_script(r: &mut Rig) -> Vec<u64> {
+    let mut hashes = Vec::new();
+    for t in 0..200u32 {
+        let input = match t % 30 {
+            1 | 7 | 13 => press(false),
+            19 => press(true),
+            _ => Input::default(),
+        };
+        r.tick(input);
+        hashes.push(r.e.state_hash());
+    }
+    hashes
+}
+
+#[test]
+fn a_hit_in_a_world_that_cannot_sleep_a_foe_skips_the_wake_and_changes_nothing() {
+    // The table holds a sleep row, nothing applies it: the compiled flag is off.
+    let mut off = rig(&setup(vec![]), 2);
+    assert!(!with(&mut off, |w, _| w.can_sleep));
+    assert!(with(&mut off, |w, _| w.status_table.has_sleep()));
+    // The same world with the flag forced on: every hit scans the foe's slots for a sleeper.
+    let mut on = rig(&setup(vec![]), 2);
+    let Run::V2 { world, .. } = on.e.run_mut() else {
+        panic!("the live rules");
+    };
+    std::sync::Arc::make_mut(world).can_sleep = true;
+    let a = hits_script(&mut off);
+    let b = hits_script(&mut on);
+    assert_eq!(a, b, "the hash after every tick");
+    assert_eq!(off.log, on.log, "every event, in order");
+    assert_eq!(off.dealt, on.dealt);
+    assert_eq!(off.dealt, 79_264, "the hit points the 200 ticks dealt");
+    assert_eq!(off.log.len(), 88, "events");
 }
