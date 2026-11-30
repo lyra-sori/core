@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::attack::AttackPhase;
+use crate::limits::{STEP_FLAG_ACCENT, STEP_FLAG_ON_BEAT, STEP_FLAG_STORED_RELEASE};
 use crate::pack::Pack;
 use crate::sim::attacks::phase_ticks;
 
@@ -418,4 +419,229 @@ fn the_songs_reach_160_pixels_inclusive() {
     sing(&mut r, "AAB");
     assert_eq!(timers_of(&mut r, 1), (0, 0, 0), "at 161");
     assert_eq!(timers_of(&mut r, 0), (PLAYED, 0, 0), "the singer");
+}
+
+fn beat_rig(levels: usize) -> Rig {
+    let mut r = rig(&recorder("beat"), 1);
+    take_levels(&mut r, levels);
+    r.idle(200);
+    r
+}
+
+/// The beat of the pack's style.
+fn pack_beat() -> Value {
+    recorder_style("beat")["kinds"][0].clone()
+}
+
+/// `(flags right after the press, ticks from the press to the first hit, its damage)` of a lone
+/// A pressed `phase` ticks after a beat of period 30.
+fn lone_a(phase: u32) -> (u16, u32, u32) {
+    let mut r = beat_rig(0);
+    r.reset_combo();
+    let from = r.press_at(30, phase, false);
+    let pressed = r.ticks;
+    let flags = r.flags_now();
+    r.idle(60);
+    let hit = hits_from(&r, from)[0];
+    (flags, hit.0 - pressed + 1, hit.1)
+}
+
+/// The beat (period 30, window 4, snap 6, +20%), read from the pack: a step that starts 0 to 4
+/// ticks after a beat is on the beat and deals 1,392 for a plain 1,160; one pressed 6 to 1 ticks
+/// before the beat waits for it (its hit comes 12 ticks of wind-up plus the wait after the press)
+/// and is on the beat; the bounds are exact on both sides.
+#[test]
+fn the_beat_window_the_snap_and_the_bonus() {
+    let beat = pack_beat();
+    assert_eq!(
+        (
+            beat["period_ticks"].as_u64(),
+            beat["window_ticks"].as_u64(),
+            beat["snap_ticks"].as_u64(),
+            beat["on_beat_pct"].as_u64()
+        ),
+        (Some(30), Some(4), Some(6), Some(20))
+    );
+    assert_eq!(1_160 * 120 / 100, 1_392);
+    let on = STEP_FLAG_ON_BEAT;
+    for phase in [0, 1, 4] {
+        assert_eq!(lone_a(phase), (on, 12, 1_392), "phase {phase}");
+    }
+    for phase in [5, 6, 10, 23] {
+        assert_eq!(lone_a(phase), (0, 12, 1_160), "phase {phase}");
+    }
+    // Pressed 6 to 1 ticks before the next beat: held until it, so on the beat.
+    for (phase, wait) in [(24, 6), (25, 5), (28, 2), (29, 1)] {
+        assert_eq!(lone_a(phase), (0, 12 + wait, 1_392), "phase {phase}");
+    }
+}
+
+/// The accent (upgrade 1): every 4th on-beat step is an accent (`on_beat` and `accent` flags),
+/// the counter wraps to 0 and an off-beat step does not advance it; its box is 60% wider (a foe at
+/// 80 px is hit by the 4th and 8th on-beat steps only) and its stagger fill is 100% larger.
+#[test]
+fn the_accent_every_fourth_on_beat_step() {
+    let mut r = beat_rig(1);
+    r.at = vec![80];
+    let mut seen = Vec::new();
+    for combo in 0..2 {
+        r.reset_combo();
+        for step in 0..4 {
+            let from = r.press_at(30, 0, false);
+            r.tick(Input::default());
+            let flags = r.flags_now();
+            r.idle(40);
+            seen.push((
+                combo,
+                step,
+                flags,
+                r.accent_count(),
+                hits_from(&r, from).len(),
+            ));
+        }
+    }
+    let on = STEP_FLAG_ON_BEAT;
+    let both = STEP_FLAG_ON_BEAT | STEP_FLAG_ACCENT;
+    assert_eq!(
+        seen,
+        [
+            (0, 0, on, 1, 0),
+            (0, 1, on, 2, 0),
+            (0, 2, on, 3, 0),
+            (0, 3, both, 0, 1),
+            (1, 0, on, 1, 0),
+            (1, 1, on, 2, 0),
+            (1, 2, on, 3, 0),
+            (1, 3, both, 0, 1),
+        ]
+    );
+    // An off-beat step in between leaves the count where it was.
+    let mut r = beat_rig(1);
+    r.reset_combo();
+    r.press_at(30, 0, false);
+    r.press_at(30, 10, false);
+    r.idle(40);
+    assert_eq!(r.accent_count(), 1);
+    // The fill: the 4th step's is twice a plain on-beat step's, a lower count's is the same as plain.
+    let fill = |count: u8| {
+        let mut r = boss_rig(&recorder("beat"), 24, 0, 0, 0);
+        take_levels(&mut r, 1);
+        {
+            let Run::V2 { world, .. } = r.e.run_mut() else {
+                panic!("the live rules");
+            };
+            std::sync::Arc::make_mut(world).tuning.stagger_smash = 10;
+        }
+        r.idle(200);
+        r.reset_combo();
+        st(&mut r.e).players[ME].combat.accent_count = count;
+        r.press_at(30, 0, true);
+        r.idle(40);
+        boss_gauge(&mut r)
+    };
+    let base = fill(0);
+    assert!(base > 0);
+    assert_eq!((base, fill(1), fill(3)), (base, base, base * 2));
+}
+
+/// Plays `presses` as one combo from neutral, each press `phase` ticks after a beat, then ticks
+/// until some song is heard; the timers then.
+fn beat_path(levels: usize, presses: &str, phase: u32) -> (u16, u16, u16) {
+    let mut r = beat_rig(levels);
+    r.reset_combo();
+    for p in presses.chars() {
+        r.press_at(30, phase, p == 'B');
+        r.tick(Input::default());
+    }
+    for _ in 0..300 {
+        if timers(&mut r) != (0, 0, 0) {
+            return timers(&mut r);
+        }
+        r.tick(Input::default());
+    }
+    panic!("no song is played: {presses} at {phase} with {levels} levels");
+}
+
+/// `song_ticks` 60 (upgrade 2) lengthens an on-beat smash's song to 660; an off-beat one is 600;
+/// `song_below` (capstone) also plays the next shorter song, on the beat only.
+#[test]
+fn an_on_beat_smash_sings_longer_and_the_capstone_sings_one_below() {
+    assert_eq!(beat_path(2, "AAB", 0), (PLAYED + 60, 0, 0));
+    assert_eq!(beat_path(2, "AAB", 10), (PLAYED, 0, 0));
+    assert_eq!(beat_path(0, "AAB", 0), (PLAYED, 0, 0), "no song_ticks yet");
+    assert_eq!(
+        beat_path(2, "AAAAAB", 0),
+        (0, 0, PLAYED + 60),
+        "no song below yet"
+    );
+    assert_eq!(beat_path(3, "AAAAAB", 0), (0, PLAYED + 60, PLAYED + 60));
+    assert_eq!(
+        beat_path(3, "AAAAAB", 10),
+        (0, 0, PLAYED),
+        "off the beat none below"
+    );
+}
+
+/// A run that stores `AAAAAB` `n` times (each time letting the song and the lull end), with
+/// `levels` upgrades taken; the log index the first store began at.
+fn stored_rig(levels: usize, n: usize) -> (Rig, usize) {
+    let mut r = rig(&recorder("stocked_song"), 1);
+    take_levels(&mut r, levels);
+    r.idle(60);
+    let from = r.log.len();
+    for _ in 0..n {
+        r.walk("AAAAAB", 0);
+        r.idle(200);
+        r.reset_combo();
+    }
+    (r, from)
+}
+
+/// Stocked Song, from the pack: AAAAAB is stored, not dealt, in one slot, and two from upgrade 2;
+/// a store fills the gauge by 3 on each of the five normal steps and by `per_song` 5 once for the
+/// song it plays; a lone B releases the oldest slot with bit 8 set: the stored smash's 22,000, one
+/// fill of 5, and the regen song at 600, or 900 with upgrade 2's `song_pct` 50 (the store's own
+/// play stays 600).
+#[test]
+fn stocked_song_stores_and_releases() {
+    let kind = recorder_style("stocked_song")["kinds"][1].clone();
+    assert_eq!(
+        (
+            kind["slots"].as_u64(),
+            kind["step"].as_array().map(Vec::len)
+        ),
+        (Some(1), Some(6))
+    );
+    for (levels, slots, regen) in [(0, 1, PLAYED), (2, 2, PLAYED + 300)] {
+        let (mut r, from) = stored_rig(levels, 3);
+        assert_eq!(stored_len(&mut r), slots, "slots at {levels} upgrades");
+        // One store: five step fills of 3 and the song's 5; none of the AAAAAB's own hit.
+        let one = fills_from(&r, from);
+        assert_eq!(
+            &one[..6].iter().map(|f| f.1).collect::<Vec<_>>(),
+            &[3, 3, 3, 3, 3, 5]
+        );
+        let (mut r, from, seen) = released("stocked_song", levels, true, false);
+        let hits = hits_from(&r, from);
+        assert_eq!(hits.iter().map(|h| h.1).collect::<Vec<_>>(), [22_000]);
+        assert_eq!(
+            fills_from(&r, from).iter().map(|f| f.1).collect::<Vec<_>>(),
+            [5]
+        );
+        let at = rises(&seen);
+        assert_eq!(at.len(), 1);
+        assert_eq!(seen[at[0]], (0, 0, regen), "regen at {levels} upgrades");
+        assert_eq!(stored_len(&mut r), 0, "the one stored step is taken");
+        let bit = r
+            .flags
+            .iter()
+            .position(|f| f & STEP_FLAG_STORED_RELEASE != 0);
+        assert_eq!(bit, Some(r.flags.len() - 150), "bit 8 from the B on");
+    }
+    // Two slots: the release leaves the second.
+    let mut r = stored_rig(2, 2).0;
+    assert_eq!(stored_len(&mut r), 2);
+    r.tick(press(true));
+    r.idle(120);
+    assert_eq!(stored_len(&mut r), 1);
 }
