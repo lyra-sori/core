@@ -45,6 +45,25 @@ pub fn combo_input(engine: &Engine, tick: u32) -> Input {
     input
 }
 
+/// The shared bot steered to store and release the Recorder's finisher: `main` pulsed up to
+/// `DEPTH` presses, then `smash` pulsed for the sixth step while no slot is held; while a slot is
+/// held (`stored > 0`) the combo is let go, and a lone `smash` is pulsed from neutral (no presses),
+/// which releases it. The bot's own `smash` is not kept: it would press at depth 1.
+pub fn stored_input(engine: &Engine, tick: u32) -> Input {
+    let mut input = run_input(engine, tick);
+    let me = &engine.snapshot().players[0];
+    let depth = me.combo.presses.len();
+    let pulse = tick % 2 == 0;
+    if me.stored > 0 {
+        input.main = false;
+        input.smash = depth == 0 && pulse;
+    } else {
+        input.main = depth < DEPTH && pulse;
+        input.smash = depth >= DEPTH && pulse;
+    }
+    input
+}
+
 /// The shared bot with the Tuna's Spring Tide charge steered: while a charge is held, `main` is
 /// off and `smash` stays pressed until the charge reaches `level`, then it is let go, so every
 /// smash becomes a release at that level; with no charge it is the shared bot unchanged. The

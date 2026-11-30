@@ -276,7 +276,12 @@ fn the_gauge_holds_per_song_to_the_bar() {
 
 #[test]
 fn the_tuning_holds_the_sleep_value() {
-    let none = rig(&Setup::new(vec![]), 1);
+    // The bundled rules name `sleep`: a pack whose stagger values leave it out reads 0.
+    let mut stagger: Value = serde_json::from_slice::<Value>(super::super::before::pack_bytes())
+        .unwrap()["rules"]["stagger_values"]
+        .clone();
+    stagger.as_object_mut().unwrap().remove("sleep");
+    let none = rig(&Setup::new(vec![]).rule("stagger_values", stagger), 1);
     let Run::V2 { world, .. } = none.e.run() else {
         panic!("the live rules");
     };

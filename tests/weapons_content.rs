@@ -163,6 +163,7 @@ fn the_bundled_file_is_what_the_bundled_pack_holds() {
         ids,
         [
             "giant_hammer",
+            "giant_recorder",
             "giant_scissors",
             "giant_scythe",
             "giant_sword",
@@ -1092,7 +1093,7 @@ fn the_yo_yo_tree_keeps_what_the_retune_leaves_alone() {
 }
 
 #[test]
-fn the_other_six_weapons_are_byte_identical() {
+fn the_other_weapons_are_byte_identical() {
     let pins = [
         ("giant_hammer", "d8900a219c07e13f"),
         ("giant_sword", "360ab771ccdb7691"),
@@ -1100,6 +1101,7 @@ fn the_other_six_weapons_are_byte_identical() {
         ("giant_tuna", "a4ae0f829c59b770"),
         ("giant_scythe", "fdfed4bd2e0b6262"),
         ("giant_umbrella", "7f5461ae909393c3"),
+        ("giant_recorder", "710c5f1cbd63508d"),
     ];
     for (id, pin) in pins {
         assert_eq!(digest16(&weapon_entry(id)), pin, "{id}");

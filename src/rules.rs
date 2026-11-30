@@ -1589,6 +1589,11 @@ mod harvest_tests {
             file: serde_json::from_value(v.clone()).expect("the key reads"),
             sha256: [0; 32],
         };
+        // The bundled rules name the lull's value now: take it out to read the absent key.
+        v["stagger_values"]
+            .as_object_mut()
+            .expect("the stagger values")
+            .remove("sleep");
         assert_eq!(rules_with(&v).stagger_sleep(), 0);
         v["stagger_values"]["sleep"] = serde_json::json!(99_999);
         assert_eq!(rules_with(&v).stagger_sleep(), 10_000);

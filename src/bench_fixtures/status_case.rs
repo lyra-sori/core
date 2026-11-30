@@ -13,9 +13,7 @@ use super::worst_case;
 use crate::engine::{Engine, Run};
 use crate::id::{EntityId, PlayerIdx};
 use crate::input::Input;
-use crate::limits::{
-    MAX_BUILTIN_SLOTS, MAX_CONTENT_SLOTS, MAX_PENDING_BURSTS, MAX_STATUS_TABLE_ROWS,
-};
+use crate::limits::{MAX_CONTENT_SLOTS, MAX_PENDING_BURSTS, MAX_STATUS_TABLE_ROWS};
 use crate::sim::state::{ContentStatus, DotState, StatusBurst, StatusKind, StatusState};
 
 /// The party of the case.
@@ -31,8 +29,25 @@ pub const CAPS_FROM: u32 = 300;
 /// What a status the crowd does not already hold lasts, in ticks: far past the 60 the cases play.
 const LONG: u32 = 600;
 
-/// The first content row, and the rows the six entries take.
-const FIRST_ROW: usize = MAX_BUILTIN_SLOTS;
+/// The rows the entries and the queued bursts take, cycled over the table's room (64 rows):
+/// `infection`, found by its ID, and the rows past the end of the bundled table, which no rule
+/// reads (the bursts took the rows 8 to 63 before, so `infection` is 1 burst in 54, was 1 in 56). The case is the one it was when the
+/// table held `infection` alone; the `mark` and `sleep` rows a Recorder world reads are left out
+/// (a sleeping enemy ends the run, as a stun does).
+fn rows() -> &'static [u8] {
+    static ROWS: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    ROWS.get_or_init(|| {
+        let table = crate::statuses::Statuses::bundled().rows();
+        let infection = table
+            .iter()
+            .position(|r| r.id.as_str() == "infection")
+            .expect("the infection row");
+        std::iter::once(infection)
+            .chain(table.len()..MAX_STATUS_TABLE_ROWS)
+            .map(|r| u8::try_from(r).expect("a row"))
+            .collect()
+    })
+}
 
 fn slot(i: u8) -> PlayerIdx {
     PlayerIdx::new(i).expect("a slot of the party")
@@ -79,7 +94,7 @@ fn builtin(kind: StatusKind, source: EntityId) -> StatusState {
 
 /// Writes the full stores and the full queue into the run, for the tick the engine plays next:
 /// on every enemy all 8 built-ins (what an enemy holds keeps its stacks and dot, the rest are
-/// added, every duration set long) and 6 content entries on distinct rows; and the queue at
+/// added, every duration set long) and 6 content entries on distinct `rows`; and the queue at
 /// `MAX_PENDING_BURSTS`. Every value is inside the savepoint's decode bounds.
 ///
 /// A stun on every enemy ends the stage on the first tick (one lethal hit on the main character),
@@ -99,6 +114,8 @@ fn fill_with(engine: &mut Engine, with_stun: bool) {
         panic!("the live rules");
     };
     let applier = state.players.id(slot(0));
+    let rows = rows();
+    assert!(rows.len() >= MAX_CONTENT_SLOTS, "one row for each entry");
     for e in &mut state.enemies {
         let store = &mut e.statuses;
         for kind in StatusKind::ALL {
@@ -114,9 +131,9 @@ fn fill_with(engine: &mut Engine, with_stun: bool) {
             }
         }
         store.content.clear();
-        for i in 0..MAX_CONTENT_SLOTS {
+        for &row in rows.iter().take(MAX_CONTENT_SLOTS) {
             store.content.push(ContentStatus {
-                row: u8::try_from(FIRST_ROW + i).expect("a row"),
+                row,
                 stacks: 1,
                 variant: 0,
                 source: applier,
@@ -135,10 +152,9 @@ fn fill_with(engine: &mut Engine, with_stun: bool) {
         .expect("the crowd stands: `CAPS_FROM` is after it arrives");
     state.status_bursts.clear();
     for n in 0..MAX_PENDING_BURSTS {
-        let row = FIRST_ROW + n % (MAX_STATUS_TABLE_ROWS - FIRST_ROW);
         state.status_bursts.push(StatusBurst {
             applier,
-            row: u8::try_from(row).expect("a row"),
+            row: rows[n % rows.len()],
             at,
             power: 1,
             radius: 32,

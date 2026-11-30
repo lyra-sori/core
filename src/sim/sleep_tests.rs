@@ -51,6 +51,15 @@ fn sleepy(own: Vec<Value>) -> Setup {
     setup(own).unchecked().sleep(30)
 }
 
+/// The bundled rules' `stagger_values` without the lull's `sleep` value.
+fn stagger_without_sleep() -> Value {
+    let mut v: Value = serde_json::from_slice::<Value>(super::super::before::pack_bytes()).unwrap()
+        ["rules"]["stagger_values"]
+        .clone();
+    v.as_object_mut().unwrap().remove("sleep");
+    v
+}
+
 fn base_smash(row: &str) -> Value {
     json!({ "type": "apply_row", "row": row, "stacks": 1 })
 }
@@ -671,7 +680,11 @@ fn nothing_is_added_where_the_gauge_does_not_take_it() {
     assert_eq!(lull_on(&mut r, Who::Enemy(0)).0, Applied::Resisted);
     assert_eq!(make_elite_foe_gauge(&mut r), (0, 0), "no gauge");
     // The rules name no sleep value.
-    let mut r = elite_rig(&setup(vec![]), 1, 100);
+    let mut r = elite_rig(
+        &setup(vec![]).rule("stagger_values", stagger_without_sleep()),
+        1,
+        100,
+    );
     lull_on(&mut r, Who::Enemy(0));
     assert_eq!(make_elite_foe_gauge(&mut r).0, 0, "no value");
     // An elite already staggered.
@@ -763,7 +776,10 @@ fn a_sleeper_does_not_move_and_moves_again_when_the_sleep_ends() {
 
 #[test]
 fn without_a_sleep_row_the_path_is_dormant() {
-    let mut r = rig(&Setup::new(vec![]), 1);
+    let mut r = rig(
+        &Setup::new(vec![]).rule("stagger_values", stagger_without_sleep()),
+        1,
+    );
     let (table, status, tuned) = with(&mut r, |w, _| {
         (
             w.status_table.has_sleep(),
@@ -773,8 +789,8 @@ fn without_a_sleep_row_the_path_is_dormant() {
     });
     assert_eq!(
         (table, status, tuned),
-        (false, false, 0),
-        "the bundled world"
+        (true, false, 0),
+        "the bundled table holds the `sleep` row; the world with no value and no content gates it off"
     );
     let marks = Setup::new(vec![]).status_rows(vec![row("mark", 3, 300, &["regular"])]);
     let mut r = rig(&marks, 1);

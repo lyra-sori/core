@@ -5,7 +5,8 @@
     { "id": "giant_umbrella", "price": 12000 },
     { "id": "giant_tuna", "price": 12000 },
     { "id": "giant_scissors", "price": 12000 },
-    { "id": "giant_scythe", "price": 12000 }
+    { "id": "giant_scythe", "price": 12000 },
+    { "id": "giant_recorder", "price": 12000 }
   ],
   "perk_sets": [
     { "id": "vanguard", "price": 8000 },
@@ -61,6 +62,11 @@
       { "id": "death_trance", "price": 25000 },
       { "id": "veliona", "price": 25000 },
       { "id": "contagion", "price": 25000 }
+    ] },
+    { "weapon": "giant_recorder", "styles": [
+      { "id": "stocked_song", "price": 25000 },
+      { "id": "beat", "price": 25000 },
+      { "id": "doom_notes", "price": 25000 }
     ] }
   ],
   "expertise_levels": 5,

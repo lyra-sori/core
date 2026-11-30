@@ -1344,12 +1344,13 @@ fn a_seventh_row_is_dropped_and_counted_for_a_mark_add_too() {
 // ---- I. Dormancy, the path ran, the savepoint ----
 
 #[test]
-fn the_bundled_world_and_a_table_without_a_detonate_row_have_no_mark_row() {
+fn the_bundled_world_gates_the_marks_off_and_a_table_without_a_detonate_row_has_no_mark_row() {
+    // The bundled table holds the `mark` row, but a Sword world names none of it and gates it off.
     let mut r = rig(&Setup::new(vec![]), 1);
     with(&mut r, |w, _| {
         assert!(!w.has_status_table);
         assert!(!w.has_marks);
-        assert_eq!(w.status_table.mark_row(), None);
+        assert_eq!(w.status_table.mark_row(), Some(9));
     });
     let mut plain = table();
     plain[0].as_object_mut().expect("a row").remove("detonate");

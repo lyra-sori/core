@@ -42,7 +42,8 @@
     "pull": 30,
     "knockback": 50,
     "knockdown": 50,
-    "counter": 250
+    "counter": 250,
+    "sleep": 30
   },
   "stagger_refill_pcts": [100, 75, 50],
   "stagger_drain_delay_ticks": 180,

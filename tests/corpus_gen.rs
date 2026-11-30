@@ -3,7 +3,7 @@
 //! `tests/corpus/current/runs/`.
 
 use crate::common::case_gen::{STYLE_CASES, Steer, StyleCase, generate, style_case_miss};
-use crate::common::run::{SCISSORS_TICKS, SCYTHE_TICKS};
+use crate::common::run::{RECORDER_TICKS, SCISSORS_TICKS, SCYTHE_TICKS};
 use crate::corpus::runs_dir;
 use crate::corpus_seeds::write_candidate;
 use std::fs;
@@ -59,7 +59,9 @@ fn the_style_table_names_each_blessed_style_case_once() {
     let mut dirs: Vec<String> = fs::read_dir(runs_dir())
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
-        .filter(|n| n.starts_with("scissors_") || n.starts_with("scythe_"))
+        .filter(|n| {
+            n.starts_with("scissors_") || n.starts_with("scythe_") || n.starts_with("recorder_")
+        })
         .collect();
     dirs.sort();
     assert_eq!(names, dirs);
@@ -82,10 +84,10 @@ fn the_style_table_names_each_blessed_style_case_once() {
             row.weapon,
             row.style
         );
-        let want = if row.weapon == "giant_scythe" {
-            SCYTHE_TICKS
-        } else {
-            SCISSORS_TICKS
+        let want = match row.weapon {
+            "giant_scythe" => SCYTHE_TICKS,
+            "giant_recorder" => RECORDER_TICKS,
+            _ => SCISSORS_TICKS,
         };
         assert_eq!(row.ticks, want, "{}", row.name);
     }
@@ -123,5 +125,20 @@ fn a_counter_row_differs_from_a_shared_row() {
         ..*veliona
     };
     assert!(same_as_blessed(&tree, veliona, "run.replay"));
+    assert!(!same_as_blessed(&tree, &shared, "run.replay"));
+}
+
+#[test]
+fn a_stored_row_differs_from_a_shared_row() {
+    let tree = scratch("stored");
+    let stocked = STYLE_CASES
+        .iter()
+        .find(|r| r.name == "recorder_stocked_song")
+        .unwrap();
+    let shared = StyleCase {
+        steer: Steer::Shared,
+        ..*stocked
+    };
+    assert!(same_as_blessed(&tree, stocked, "run.replay"));
     assert!(!same_as_blessed(&tree, &shared, "run.replay"));
 }

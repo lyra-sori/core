@@ -951,7 +951,7 @@ fn a_new_reward_is_listed_at_the_pack_version() {
     );
 }
 
-const STYLES: [&str; 21] = [
+const STYLES: [&str; 24] = [
     "titan_trigger",
     "momentum",
     "breaker",
@@ -973,6 +973,9 @@ const STYLES: [&str; 21] = [
     "death_trance",
     "veliona",
     "contagion",
+    "stocked_song",
+    "beat",
+    "doom_notes",
 ];
 
 #[test]
@@ -992,7 +995,12 @@ fn the_bundled_pack_introduces_every_id_in_version_1() {
         .filter(|w| {
             !matches!(
                 w.weapon.as_str(),
-                "giant_yo_yo" | "giant_umbrella" | "giant_tuna" | "giant_scissors" | "giant_scythe"
+                "giant_yo_yo"
+                    | "giant_umbrella"
+                    | "giant_tuna"
+                    | "giant_scissors"
+                    | "giant_scythe"
+                    | "giant_recorder"
             )
         })
         .flat_map(|w| w.ids.clone())
@@ -1039,6 +1047,7 @@ fn the_bundled_pack_introduces_every_id_in_version_1() {
         "giant_tuna",
         "giant_scissors",
         "giant_scythe",
+        "giant_recorder",
     ] {
         let w = i
             .expertise

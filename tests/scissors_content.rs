@@ -140,6 +140,7 @@ fn the_weapons_file_lists_the_scissors_second_and_its_base_tree_is_plain() {
         ids,
         [
             "giant_hammer",
+            "giant_recorder",
             "giant_scissors",
             "giant_scythe",
             "giant_sword",
@@ -422,8 +423,8 @@ fn the_star_chart_sells_the_weapon_and_each_style() {
         .map(|s| (s["id"].as_str().unwrap(), s["price"].as_u64().unwrap()))
         .collect();
     assert_eq!(rows, STYLES.map(|s| (s, 25000)));
-    assert_eq!(chart["styles"].as_array().unwrap().len(), 7);
-    assert_eq!(chart["weapons"].as_array().unwrap().len(), 6);
+    assert_eq!(chart["styles"].as_array().unwrap().len(), 8);
+    assert_eq!(chart["weapons"].as_array().unwrap().len(), 7);
 }
 
 fn twelve_ids() -> Vec<String> {

@@ -514,6 +514,34 @@ fn harvest_on_kill_joins_every_counter_effect() {
 use stella_rain_core::expertise::DormantName;
 use stella_rain_core::pack::{Pack, PackError};
 
+/// The pack with the Giant Recorder's content switched off: no smash row on its tree and no kinds
+/// on its styles' levels, so a test that builds its own statuses table does not meet the `mark`
+/// and `sleep` rows it names.
+fn without_the_recorders_rows(v: &mut Value) {
+    for w in v["weapons"]["weapons"].as_array_mut().unwrap() {
+        if w["id"] == "giant_recorder" {
+            for t in w["trees"].as_array_mut().unwrap() {
+                t["weapon"].as_object_mut().unwrap().remove("smash");
+            }
+        }
+    }
+    for w in v["expertise"]["weapons"].as_array_mut().unwrap() {
+        if w["weapon"] == "giant_recorder" {
+            for style in w["styles"].as_array_mut().unwrap() {
+                style["effect"] = json!("attack_pct");
+                style["amount"] = json!(10);
+                style["kinds"] = json!([]);
+                for field in ["upgrade_1", "upgrade_2", "capstone"] {
+                    let level = &mut style[field][0];
+                    level["effect"] = json!("attack_pct");
+                    level["amount"] = json!(10);
+                    level["kinds"] = json!([]);
+                }
+            }
+        }
+    }
+}
+
 /// The Hammer's style (index 0) naming `kinds` alone, every upgrade level naming none.
 fn hammer_pack(kinds: Vec<Value>) -> Value {
     let mut v: Value = serde_json::from_slice(Pack::BUNDLED).unwrap();
@@ -536,6 +564,7 @@ fn hammer_pack(kinds: Vec<Value>) -> Value {
 /// The same pack with the eight built-in statuses rows and then `infection`, holding every field a
 /// tune reads, and `plain`: any content row the bundled pack holds is dropped first.
 fn with_infection(mut v: Value) -> Value {
+    without_the_recorders_rows(&mut v);
     v["statuses"]["rows"].as_array_mut().unwrap().truncate(8);
     v["statuses"]["rows"].as_array_mut().unwrap().push(json!({
         "id": "infection", "targets": ["regular"], "stack_cap": 5, "ticks": 600,

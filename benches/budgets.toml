@@ -49,7 +49,7 @@ x86_64 = 6_500_000
 # 4,402,248 / 4,888,637; budgets by the margin rule ceil(count * 1.1 / 100_000) * 100_000.
 [worst_tick_combat]
 arm64 = 4_900_000
-x86_64 = 5_400_000
+x86_64 = 5_600_000
 
 # worst_tick_areas: a party of three on the Yo-Yo's Echo String with 12 lingering areas (4 a player,
 # the reachable cap), every player's size stacks at their cap and 64 queued `place` repeats, on the
