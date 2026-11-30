@@ -132,7 +132,7 @@ pub(in crate::sim) use evade::{end_ride, stop_ride_of};
 mod songs;
 pub(in crate::sim) use songs::{attack_pct, song_check};
 use songs::{songs_clear, songs_tick, speed_pct};
-mod tempo;
+pub(super) mod tempo;
 use tempo::{accent_range_pct, beat_bonus_pct, beat_holds, beat_on, tempo_carries, tempo_on_smash};
 pub(super) use tempo::{
     accent_stagger_pct, beat_restart, spin_ring, tempo_armoured, tempo_from_hits, tempo_hit,

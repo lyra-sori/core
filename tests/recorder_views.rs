@@ -37,11 +37,12 @@ const BEAT: BeatView = BeatView {
 
 #[test]
 fn the_beat_case_shows_the_beat_and_its_phase() {
-    let (mut with, mut counts) = (0u32, Vec::new());
+    let (mut with, mut counts) = (0u32, Vec::<u8>::new());
     let mut at_8471 = None;
     play("recorder_beat", |tick, snap, _| {
         let p = &snap.players[0];
-        if tick < PICK {
+        // The pick lands before the tick that takes the engine to PICK + 1.
+        if tick <= PICK {
             assert_eq!(p.beat, None, "no beat before the pick, tick {tick}");
             assert_eq!(p.accent_every, 0);
             return;

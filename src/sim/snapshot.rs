@@ -14,14 +14,15 @@ use crate::rewards::MAX_BURST_DEPTH;
 use crate::rewards::{EquipmentRules, Rarity};
 use crate::run_content::RunContent;
 use crate::snapshot::{
-    AttackView, ChargeView, ComboView, Countdown, CounterView, DamageOverTimeView, DownView,
-    EntityKind, EntityView, EvadeView, ExpertiseView, Facing, GaugeView, HealPickupView, HeldView,
-    HoldView, MapView, OrbView, OrbitView, PerfectEvadeView, PlayerView, ProgressView, PullView,
-    RuneView, ShieldView, SkillView, SlotKindView, SlotView, Snapshot, SpiritView, StarView,
-    StarlightPrice, StarlightView, StatusView, TypeBonusView, ZoneView,
+    AttackView, BeatView, ChargeView, ComboView, Countdown, CounterView, DamageOverTimeView,
+    DownView, EntityKind, EntityView, EvadeView, ExpertiseView, Facing, GaugeView, HealPickupView,
+    HeldView, HoldView, MapView, OrbView, OrbitView, PerfectEvadeView, PlayerView, ProgressView,
+    PullView, RuneView, ShieldView, SkillView, SlotKindView, SlotView, Snapshot, SpiritView,
+    StarView, StarlightPrice, StarlightView, StatusView, TypeBonusView, ZoneView,
 };
 
 use super::equipment::{Held, SlotKind};
+use super::player::tempo::beat_phase_at;
 use super::state::{
     AgentState, AttackRun, ContentStatus, LingerAnchor, OUT_TIMER_TICKS, REVIVE_HOLD_TICKS,
     REVIVE_RANGE, ShrineState, State, StatusState,
@@ -342,11 +343,21 @@ pub(crate) fn build(world: &World, content: &RunContent, s: &State) -> Snapshot 
                 },
             )
         },
-        beat: None,
+        // The beat's phase is the one a step that starts in the next tick reads; the anchor is not shown.
+        beat: world.beat_of(s, me).map(|b| BeatView {
+            period: u32::from(b.period),
+            window: u32::from(b.window),
+            snap: u32::from(b.snap),
+            phase: u32::from(beat_phase_at(
+                s.tick + 1,
+                s.players[me].combat.beat_anchor,
+                b.period,
+            )),
+        }),
         stored: u8::try_from(s.players[me].stored.len()).unwrap_or(u8::MAX),
-        stored_slots: 0,
+        stored_slots: world.stored_of(s, me).map_or(0, |g| g.slots),
         accent_count: s.players[me].combat.accent_count,
-        accent_every: 0,
+        accent_every: world.accent_of(s, me).map_or(0, |a| a.every),
         element_cycle: s.players[me].combat.element_cycle,
         dragged: s.players[me].dragged.iter().map(|&n| EntityId(n)).collect(),
         perfect_evade: world.tuning.perfect_evade.and_then(|t| {
@@ -738,7 +749,7 @@ pub(super) fn status_views(
             id: world.status_table.get(c.row)?.id.clone(),
             remaining: c.ticks_left,
             total: c.total,
-            stacks: 0,
+            stacks: c.stacks,
         })
     }));
     // An enemy's flinch, with what is left of it and the ticks the rules give one.

@@ -147,20 +147,18 @@ fn stored(slots: u32) -> Value {
 /// The stored places are the larger of the levels' and the held count never passes them.
 #[test]
 fn the_stored_places_are_the_grants() {
-    let mut r = rig(&setup_of(vec![stored(1)]), 1);
-    r.idle(60);
-    assert_eq!(lead(&r).stored_slots, 1);
-    for _ in 0..3 {
-        r.walk("AAB", 0);
-        r.reset_combo();
-        let p = lead(&r);
-        assert!(p.stored <= p.stored_slots);
+    for (slots, held) in [(1u32, 1u8), (2, 2)] {
+        let mut r = rig(&setup_of(vec![stored(slots)]), 1);
+        r.idle(60);
+        assert_eq!(u32::from(lead(&r).stored_slots), slots);
+        for _ in 0..3 {
+            r.walk("AAB", 0);
+            r.reset_combo();
+            let p = lead(&r);
+            assert!(p.stored <= p.stored_slots, "slots {slots}");
+        }
+        assert_eq!(lead(&r).stored, held, "slots {slots}");
     }
-    assert_eq!(lead(&r).stored, 1);
-    let two = setup_of(vec![stored(1)]).level(0, vec![stored(2)]);
-    let mut r = rig(&two, 1);
-    r.idle(60);
-    assert!(lead(&r).stored_slots >= 1);
     let none = rig(&setup_of(vec![]), 1);
     let p = lead(&none);
     assert_eq!(p.stored_slots, 0);

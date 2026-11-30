@@ -61,7 +61,9 @@ fn sv(id: &str, remaining: u32, total: u32) -> StatusView {
         id: crate::id::ContentId::from(id),
         remaining,
         total,
-        stacks: 0,
+        // A content row holds one stack in these tests unless it says more; `atk_up` is a built-in and
+        // the leader's own aura has no timer: both show none.
+        stacks: u8::from(id != "atk_up" && total > 0),
     }
 }
 
