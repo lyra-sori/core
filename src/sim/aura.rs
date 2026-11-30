@@ -282,19 +282,21 @@ fn lay(
     Some(laid)
 }
 
+/// One store's cooldown cells lose a tick, down to ready (0).
+pub(super) fn count_down(store: &mut StatusStore) {
+    for cell in store.aura_cooldown.iter_mut().flatten() {
+        *cell = cell.saturating_sub(1);
+    }
+}
+
 /// Every cooldown cell of every enemy and the boss loses a tick, down to ready (0); the tick's
 /// reaction count starts again at 0.
 pub(super) fn tick(s: &mut State) {
     s.scratch.reactions = 0;
-    let count = |store: &mut StatusStore| {
-        for cell in store.aura_cooldown.iter_mut().flatten() {
-            *cell = cell.saturating_sub(1);
-        }
-    };
     for e in &mut s.enemies {
-        count(&mut e.statuses);
+        count_down(&mut e.statuses);
     }
     if let Some(boss) = s.boss.as_mut() {
-        count(&mut boss.statuses);
+        count_down(&mut boss.statuses);
     }
 }
