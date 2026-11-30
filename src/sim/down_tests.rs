@@ -190,6 +190,8 @@ mod staff_kinds_c_tests;
 
 #[path = "aura_tests.rs"]
 mod aura_tests;
+#[path = "aura_tick_tests.rs"]
+mod aura_tick_tests;
 #[path = "beat_tests.rs"]
 mod beat_tests;
 #[path = "element_tests.rs"]

@@ -282,8 +282,23 @@ fn lay(
     Some(laid)
 }
 
+// Test seam: while set on this thread, `count_down` runs the plain loop alone, so a test can
+// play one script with and without the early-out and compare every tick.
+#[cfg(test)]
+thread_local! {
+    pub(super) static REFERENCE_COUNT_DOWN: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
+}
+
 /// One store's cooldown cells lose a tick, down to ready (0).
 pub(super) fn count_down(store: &mut StatusStore) {
+    #[cfg(test)]
+    if REFERENCE_COUNT_DOWN.get() {
+        for cell in store.aura_cooldown.iter_mut().flatten() {
+            *cell = cell.saturating_sub(1);
+        }
+        return;
+    }
     for cell in store.aura_cooldown.iter_mut().flatten() {
         *cell = cell.saturating_sub(1);
     }
