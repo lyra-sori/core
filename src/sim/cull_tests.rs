@@ -846,3 +846,6 @@ mod scissors_content_tests;
 
 #[path = "scythe_content_tests.rs"]
 mod scythe_content_tests;
+
+#[path = "recorder_content_tests.rs"]
+mod recorder_content_tests;
