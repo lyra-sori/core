@@ -645,3 +645,361 @@ fn stocked_song_stores_and_releases() {
     r.idle(120);
     assert_eq!(stored_len(&mut r), 1);
 }
+
+// ---- Doom Notes and the lull ----
+
+use super::marks_tests::hit as direct_hit;
+use crate::sim::entity::{Applied, Applier, Who};
+use crate::sim::state::ContentStatus;
+
+/// The table row of the pack's status `id`.
+fn row_of(id: &str) -> u8 {
+    let i = pack_rows()
+        .iter()
+        .position(|r| r["id"] == id)
+        .unwrap_or_else(|| panic!("row {id}"));
+    u8::try_from(crate::limits::MAX_BUILTIN_SLOTS + i).unwrap()
+}
+
+fn put_row(r: &mut Rig, who: Who, id: &str, stacks: u8) -> Applied {
+    let row = row_of(id);
+    let me = st(&mut r.e).players.id(slot(0));
+    match r.e.run_mut() {
+        Run::V2 { world, state } => {
+            let mut ev = Vec::new();
+            state.apply_content_row(
+                world,
+                who,
+                row,
+                stacks,
+                Applier {
+                    source: me,
+                    power: 1000,
+                },
+                &mut ev,
+            )
+        }
+        Run::V1 { .. } => panic!("the live rules"),
+    }
+}
+
+fn slots_of(r: &mut Rig, who: Who) -> Vec<ContentStatus> {
+    let s = st(&mut r.e);
+    match who {
+        Who::Enemy(i) => s.enemies[i].statuses.content.iter().copied().collect(),
+        Who::Boss => s
+            .boss
+            .as_ref()
+            .expect("a boss")
+            .statuses
+            .content
+            .iter()
+            .copied()
+            .collect(),
+        _ => panic!("no slots there"),
+    }
+}
+
+fn dmg(ev: &[DomainEvent]) -> Vec<u32> {
+    ev.iter()
+        .filter_map(|e| match e {
+            DomainEvent::Hit { damage, .. } => Some(*damage),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Player 0's `n` marks on `who`, put directly (a normal hit would also wake a sleeper).
+fn hold(r: &mut Rig, who: Who, n: u8) {
+    assert_eq!(put_row(r, who, "mark", n), Applied::Put);
+}
+
+fn mark_stacks(r: &mut Rig, who: Who) -> Vec<u8> {
+    let row = row_of("mark");
+    slots_of(r, who)
+        .iter()
+        .filter(|c| c.row == row)
+        .map(|c| c.stacks)
+        .collect()
+}
+
+fn sleep_ticks(r: &mut Rig, who: Who) -> Vec<u32> {
+    let row = row_of("sleep");
+    slots_of(r, who)
+        .iter()
+        .filter(|c| c.row == row)
+        .map(|c| c.ticks_left)
+        .collect()
+}
+
+/// Marks are bursts of 2,500 here: a hit of 2,500 and a fifth a stack of it.
+const HIT: u32 = 2_500;
+
+/// Normal hits mark to the style's cap of 5 (over the row's cap of 3), a smash consumes every
+/// stack and bursts a fifth of its damage a stack (a regular foe, an elite and the boss at the
+/// row's `boss_pct` 100), and a mark is not left behind.
+#[test]
+fn doom_notes_marks_stack_to_five_and_a_smash_bursts_a_fifth_a_stack() {
+    let mut r = rig(&recorder("doom_notes"), 1);
+    let mut seen = Vec::new();
+    for _ in 0..7 {
+        direct_hit(&mut r, 0, Who::Enemy(0), false, HIT);
+        seen.push(mark_stacks(&mut r, Who::Enemy(0)));
+    }
+    let want: Vec<Vec<u8>> = [1, 2, 3, 4, 5, 5, 5].iter().map(|&n| vec![n]).collect();
+    assert_eq!(seen, want);
+    for n in 1..=5u32 {
+        let mut r = rig(&recorder("doom_notes"), 1);
+        hold(&mut r, Who::Enemy(0), u8::try_from(n).unwrap());
+        let ev = direct_hit(&mut r, 0, Who::Enemy(0), true, HIT);
+        assert_eq!(dmg(&ev), [HIT, HIT * n * 20 / 100], "{n} stacks");
+        assert_eq!(mark_stacks(&mut r, Who::Enemy(0)), Vec::<u8>::new());
+    }
+    // An elite takes the whole burst.
+    let mut r = rig(&recorder("doom_notes"), 1);
+    make_elite(&mut r, 0);
+    hold(&mut r, Who::Enemy(0), 3);
+    assert_eq!(
+        dmg(&direct_hit(&mut r, 0, Who::Enemy(0), true, HIT)),
+        [HIT, 1_500]
+    );
+    // The boss takes `boss_pct` 100 of it: the pack's number, read here.
+    let mark = pack_rows().into_iter().find(|x| x["id"] == "mark").unwrap();
+    assert_eq!(mark["detonate"]["boss_pct"], 100);
+    assert_eq!(mark["detonate"]["pct_per_stack"], 20);
+    let mut r = boss_rig(&recorder("doom_notes"), REACH, 0, 0, 0);
+    r.place();
+    hold(&mut r, Who::Boss, 5);
+    assert_eq!(mark_stacks(&mut r, Who::Boss), [5]);
+    assert_eq!(
+        dmg(&direct_hit(&mut r, 0, Who::Boss, true, HIT)),
+        [HIT, 2_500]
+    );
+    assert_eq!(mark_stacks(&mut r, Who::Boss), Vec::<u8>::new());
+}
+
+/// Enemy 0 and foes `near` px from it (each 100 px ahead of the lead plus its offset), the others
+/// at 100,000 hit points.
+fn scene(id: &str, levels: usize, near: &[i32]) -> Rig {
+    let mut r = rig(&recorder(id), u32::try_from(near.len() + 1).unwrap());
+    take_levels(&mut r, levels);
+    r.at = std::iter::once(100)
+        .chain(near.iter().map(|d| 100 + d))
+        .collect();
+    r.hps = vec![100_000; r.at.len()];
+    r.hps[0] = 1_000;
+    r.place();
+    r
+}
+
+fn stacks_of_foe(r: &mut Rig, k: usize) -> Vec<u8> {
+    let id = r.foes[k];
+    let at = st(&mut r.e)
+        .enemies
+        .iter()
+        .position(|e| e.id == id)
+        .unwrap();
+    mark_stacks(r, Who::Enemy(at))
+}
+
+/// A marked foe that dies passes its stacks to the 2 nearest foes within 48 px (plus the foe's own 8 px), a tick later.
+#[test]
+fn a_dying_marked_foe_passes_its_marks_to_the_two_nearest_within_48_px() {
+    let spread = |near: &[i32]| {
+        let mut r = scene("doom_notes", 0, near);
+        hold(&mut r, Who::Enemy(0), 3);
+        direct_hit(&mut r, 0, Who::Enemy(0), false, 1_000);
+        r.hps[0] = 0;
+        r.place();
+        r.tick(Input::default());
+        (1..=near.len())
+            .map(|k| stacks_of_foe(&mut r, k))
+            .collect::<Vec<_>>()
+    };
+    // Four in reach or near it: the nearest two take it, 48 px is the third and 49 the fourth.
+    assert_eq!(
+        spread(&[20, 40, 48, 49]),
+        [vec![3], vec![3], vec![], vec![]]
+    );
+    // The reach is the 48 px radius plus the neighbour's body, inclusive (observed: 62 px apart
+    // takes it, 63 does not).
+    assert_eq!(spread(&[62]), [vec![3]]);
+    assert_eq!(spread(&[63]), [Vec::<u8>::new()]);
+    // The count is 2 and no more, whichever two stand nearest.
+    assert_eq!(spread(&[61, 30, 10]), [vec![], vec![3], vec![3]]);
+}
+
+/// The pack's style numbers behind the spread, the doom repeat, `vs_status` and `kill_marks`.
+#[test]
+fn doom_notes_names_its_numbers_in_the_pack() {
+    let s = recorder_style("doom_notes");
+    assert_eq!(
+        s["kinds"][0],
+        json!({ "type": "mark_cap", "cap": 5, "effects": [] })
+    );
+    assert_eq!(
+        s["kinds"][1],
+        json!({ "type": "mark_spread", "count": 2, "radius": 48 })
+    );
+    assert_eq!(
+        s["upgrade_1"][0]["kinds"][0]["effects"],
+        json!([{ "type": "doom", "delay_ticks": 60, "pct": 50 }])
+    );
+    assert_eq!(
+        s["upgrade_2"][0]["kinds"][0]["effects"],
+        json!([{ "type": "vs_status", "row": "sleep", "pct": 50 }])
+    );
+    assert_eq!(
+        s["capstone"][0]["kinds"][0]["effects"],
+        json!([{ "type": "kill_marks", "radius": 64, "stacks": 2 }])
+    );
+}
+
+/// Doom: from upgrade 1 a smash's burst queues a repeat 60 ticks later at 50% of it; before the
+/// upgrade, none.
+#[test]
+fn doom_repeats_the_burst_sixty_ticks_later_at_half_from_upgrade_one() {
+    let play = |levels: usize| {
+        let mut r = rig(&recorder("doom_notes"), 1);
+        take_levels(&mut r, levels);
+        r.walk("B", 1);
+        r.hps = vec![];
+        hold(&mut r, Who::Enemy(0), 5);
+        let before = st(&mut r.e).repeats.len();
+        let ev = direct_hit(&mut r, 0, Who::Enemy(0), true, HIT);
+        assert_eq!(dmg(&ev), [HIT, HIT]);
+        let queued = st(&mut r.e).repeats.len() - before;
+        let mut got = Vec::new();
+        for k in 1..=70u32 {
+            let from = r.log.len();
+            r.tick(Input::default());
+            for (_, e) in &r.log[from..] {
+                if let DomainEvent::Hit {
+                    damage,
+                    repeat: true,
+                    ..
+                } = e
+                {
+                    got.push((k, *damage));
+                }
+            }
+        }
+        (queued, got)
+    };
+    assert_eq!(play(0), (0, vec![]));
+    // 60 ticks after the hit's own tick, half of 2,500.
+    assert_eq!(play(1), (1, vec![(60, 1_250)]));
+    assert_eq!(play(3), (1, vec![(60, 1_250)]));
+}
+
+/// `vs_status` (upgrade 2): a burst on a foe that held a sleep before the hit takes 50% more;
+/// a foe that did not, or the style before the upgrade, takes the plain burst.
+#[test]
+fn vs_status_adds_half_on_a_sleeper_from_upgrade_two() {
+    let burst = |levels: usize, asleep: bool| {
+        let mut r = rig(&recorder("doom_notes"), 1);
+        take_levels(&mut r, levels);
+        hold(&mut r, Who::Enemy(0), 5);
+        if asleep {
+            assert_eq!(put_row(&mut r, Who::Enemy(0), "sleep", 1), Applied::Put);
+        }
+        dmg(&direct_hit(&mut r, 0, Who::Enemy(0), true, HIT))
+    };
+    assert_eq!(burst(2, true), [HIT, 3_750]);
+    assert_eq!(burst(3, true), [HIT, 3_750]);
+    assert_eq!(burst(2, false), [HIT, 2_500]);
+    assert_eq!(burst(1, true), [HIT, 2_500]);
+}
+
+/// `kill_marks` (capstone): a burst that kills puts 2 marks on every foe within 64 px of its circle (a foe's own 8 px included, so 72 px apart, inclusive), held to
+/// 5; before the capstone, none.
+#[test]
+fn kill_marks_puts_two_marks_on_the_foes_within_64_px_from_the_capstone() {
+    let kill = |levels: usize, near: &[i32]| {
+        let mut r = rig(
+            &recorder("doom_notes"),
+            u32::try_from(near.len() + 1).unwrap(),
+        );
+        take_levels(&mut r, levels);
+        let o = st(&mut r.e).enemies[0].at;
+        for (i, px) in near.iter().enumerate() {
+            st(&mut r.e).enemies[i + 1].at = Point {
+                x: Fx(o.x.0 + Fx::px(*px).0),
+                y: o.y,
+            };
+        }
+        hold(&mut r, Who::Enemy(0), 5);
+        // The smash leaves 500, the burst of 2,500 kills.
+        let s = st(&mut r.e);
+        s.enemies[0].hp = 3_000;
+        s.enemies[0].max_hp = 3_000;
+        direct_hit(&mut r, 0, Who::Enemy(0), true, HIT);
+        assert_eq!(st(&mut r.e).enemies[0].hp, 0, "the burst killed it");
+        (1..=near.len())
+            .map(|k| mark_stacks(&mut r, Who::Enemy(k)))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(kill(3, &[72, 73, 30]), [vec![2], vec![], vec![2]]);
+    assert_eq!(kill(2, &[30]), [Vec::<u8>::new()]);
+    // Held to the cap of 5: a foe with 4 takes 2 and holds 5.
+    let mut r = rig(&recorder("doom_notes"), 2);
+    take_levels(&mut r, 3);
+    let o = st(&mut r.e).enemies[0].at;
+    st(&mut r.e).enemies[1].at = Point {
+        x: Fx(o.x.0 + Fx::px(40).0),
+        y: o.y,
+    };
+    hold(&mut r, Who::Enemy(0), 5);
+    hold(&mut r, Who::Enemy(1), 4);
+    st(&mut r.e).enemies[0].hp = 3_000;
+    direct_hit(&mut r, 0, Who::Enemy(0), true, HIT);
+    assert_eq!(mark_stacks(&mut r, Who::Enemy(1)), [5]);
+}
+
+/// The lull: a regular foe sleeps 180 ticks (the second within the window 90, the third 45, the
+/// fourth refused), any hit wakes it; an elite and the boss take `stagger_values.sleep` 30 into
+/// the gauge instead, three times, and the fourth staggers them.
+#[test]
+fn the_lull_sleeps_180_then_90_then_45_and_an_elite_or_boss_takes_30_stagger() {
+    let mut r = rig(&recorder("doom_notes"), 1);
+    for (n, ticks) in [(1, 180), (2, 90), (3, 45)] {
+        assert_eq!(
+            put_row(&mut r, Who::Enemy(0), "sleep", 1),
+            Applied::Put,
+            "{n}"
+        );
+        assert_eq!(sleep_ticks(&mut r, Who::Enemy(0)), [ticks], "lull {n}");
+        direct_hit(&mut r, 0, Who::Enemy(0), false, 1_000);
+        assert_eq!(
+            sleep_ticks(&mut r, Who::Enemy(0)),
+            Vec::<u32>::new(),
+            "woken {n}"
+        );
+    }
+    assert_eq!(put_row(&mut r, Who::Enemy(0), "sleep", 1), Applied::Refused);
+    // Left alone it runs out at the 180th tick, not before.
+    let mut r = rig(&recorder("doom_notes"), 1);
+    put_row(&mut r, Who::Enemy(0), "sleep", 1);
+    r.idle(179);
+    assert_eq!(sleep_ticks(&mut r, Who::Enemy(0)), [1]);
+    r.idle(1);
+    assert_eq!(sleep_ticks(&mut r, Who::Enemy(0)), Vec::<u32>::new());
+    // An elite and the boss: gauge 30, 60, 90, then the fourth staggers; no sleep slot.
+    let mut r = elite_rig(&recorder("doom_notes"), 1, 100);
+    for want in [30, 60, 90] {
+        assert_eq!(
+            put_row(&mut r, Who::Enemy(0), "sleep", 1),
+            Applied::Resisted
+        );
+        assert_eq!(elite_gauge(&mut r, 0), (want, 0));
+    }
+    assert_eq!(sleep_ticks(&mut r, Who::Enemy(0)), Vec::<u32>::new());
+    put_row(&mut r, Who::Enemy(0), "sleep", 1);
+    assert_eq!(elite_gauge(&mut r, 0), (0, 120));
+    let mut r = boss_rig(&recorder("doom_notes"), REACH, 0, 0, 0);
+    for want in [30, 60, 90, 0] {
+        assert_eq!(put_row(&mut r, Who::Boss, "sleep", 1), Applied::Resisted);
+        assert_eq!(boss_gauge(&mut r), want);
+    }
+    assert_eq!(sleep_ticks(&mut r, Who::Boss), Vec::<u32>::new());
+}
