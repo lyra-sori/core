@@ -2418,7 +2418,8 @@ impl DormantName {
     /// `TempoOnBeatOnly` (the shared beat), `AccentSpin` (the accent's ring at its first landed hit),
     /// `StoredFinisher` (the kind: its slots and release) with its `StoredCounterLull` (the release's
     /// counter lulls a regular enemy) and `StoredWithFullGauge` (a release at a full gauge plays
-    /// the soundwave too), `StaggerSleep` (the lull), `MarkCap` and
+    /// the soundwave too), `GaugePerRamHit` (the ram pulse's fill of the gauge, `per_ram_hit` with
+    /// `ram_cap`), `StaggerSleep` (the lull), `MarkCap` and
     /// `MarkSpread` (the mark row's marking, detonation, effects and spread), `SegmentBurst` (the
     /// spend at a smash's first landed hit, the sweep refund and the full burst: one name for all
     /// three), the four song names (the base tree's `songs`, the gauge's `per_song`, the beat's
@@ -2435,7 +2436,8 @@ impl DormantName {
     /// after the smash's own), `GaugePerReaction` (the gauge's fill where a reaction is counted),
     /// `SpiritGaugeFillPct` (the percent of the gauge's own fills at a spirit level), `Crescendo`
     /// (the combo path's presses widen a smash, lengthen its aura and enlarge its stagger fill)
-    /// and `SmashLinger` (a lingering area a listed smash leaves), `false` for the others today.
+    /// and `SmashLinger` (a lingering area a listed smash leaves). Every name has shipped: a new
+    /// variant decides its own arm and is `false` until its rule lands.
     pub fn shipped(self) -> bool {
         match self {
             DormantName::StatusApply => true,
@@ -2463,7 +2465,7 @@ impl DormantName {
             DormantName::AccentSpin => true,
             DormantName::StoredCounterLull => true,
             DormantName::StoredWithFullGauge => true,
-            DormantName::GaugePerRamHit => false,
+            DormantName::GaugePerRamHit => true,
             DormantName::SegmentBurst => true,
             DormantName::WeaponRide => true,
             DormantName::RideKind => true,
