@@ -760,7 +760,10 @@ fn the_text_keys_equal_the_shown_keys() {
 #[test]
 fn the_file_sizes_stay_under_their_caps() {
     for (name, cap) in [
-        ("expertise", 262_144),
+        (
+            "expertise",
+            stella_rain_core::expertise::MAX_EXPERTISE_BYTES,
+        ),
         ("weapons", 524_288),
         ("statuses", 32_768),
         ("star_chart", 16_384),
