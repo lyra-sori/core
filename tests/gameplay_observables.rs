@@ -157,6 +157,12 @@ pub(crate) fn drop_empty_added_fields(text: &str) -> String {
         // Wave 3: the size and encore views and the lingering areas, absent while their state is
         // zero, as it is in every pinned case.
         .replace(", size: None, encore: None", "")
+        // The Recorder's views (the beat, the accent's top, the stored places) and a content row's
+        // stacks, empty while no style names them and no content row is held.
+        .replace(", beat: None", "")
+        .replace(", stored_slots: 0", "")
+        .replace(", accent_every: 0", "")
+        .replace(", stacks: 0 }", " }")
         // The player's mode-state views (ride, songs, stored steps, accent count, element cycle,
         // dragged foes): absent while their rows are zero, as they are in every pinned case.
         .replace(
@@ -335,7 +341,7 @@ fn feed(sha: &mut Sha256, value: &impl Debug) {
 
 /// What one tick adds to the digest.
 fn observe_tick(sha: &mut Sha256, engine: &Engine, snapshot: bool) {
-    observe_tick_with(sha, engine, snapshot, false);
+    observe_tick_with(sha, engine, snapshot, false, false);
 }
 
 /// The ID of every content row of the bundled statuses table: what `strip_content` removes.
@@ -350,7 +356,13 @@ fn content_row_ids() -> Vec<String> {
 
 /// `observe_tick`; with `strip_content` the snapshot is digested without the content rows of the
 /// statuses table in each entity's `statuses`, as it read before they were shown.
-fn observe_tick_with(sha: &mut Sha256, engine: &Engine, snapshot: bool, strip_content: bool) {
+fn observe_tick_with(
+    sha: &mut Sha256,
+    engine: &Engine,
+    snapshot: bool,
+    strip_content: bool,
+    strip_views: bool,
+) {
     sha.update(engine.tick().to_le_bytes());
     feed(sha, &engine.events());
     feed(sha, &engine.outcome());
@@ -362,6 +374,19 @@ fn observe_tick_with(sha: &mut Sha256, engine: &Engine, snapshot: bool, strip_co
                 entity
                     .statuses
                     .retain(|s| !ids.iter().any(|id| id == s.id.as_str()));
+            }
+        }
+        if strip_views {
+            // The Recorder's views and a content row's stacks, as they read before they were shown.
+            for player in &mut view.players {
+                player.beat = None;
+                player.accent_every = 0;
+                player.stored_slots = 0;
+            }
+            for entity in &mut view.entities {
+                for status in &mut entity.statuses {
+                    status.stacks = 0;
+                }
             }
         }
         feed(sha, &view);
@@ -479,10 +504,10 @@ fn stage_digest(case: &Path) -> String {
 }
 
 fn run_digest(case: &Path) -> String {
-    run_digest_with(case, false)
+    run_digest_with(case, false, false)
 }
 
-fn run_digest_with(case: &Path, strip_content: bool) -> String {
+fn run_digest_with(case: &Path, strip_content: bool, strip_views: bool) -> String {
     let name = case.file_name().unwrap().to_string_lossy().into_owned();
     let bytes = std::fs::read(case.join("run.replay")).expect("run.replay");
     let recorded = RunReplay::from_bytes(&bytes).expect("the run replay parses");
@@ -502,6 +527,7 @@ fn run_digest_with(case: &Path, strip_content: bool) -> String {
                 &engine,
                 sampled(engine.tick(), engine.tick() == played),
                 strip_content,
+                strip_views,
             );
         }
     }
@@ -544,13 +570,13 @@ const PINS: &[(&str, &str)] = &[
     ("runs/hammer_momentum", "9530e374f0b3ec5c"),
     ("runs/hammer_titan", "5fa396b164658209"),
     ("runs/rainy", "11fcbd139f7c5542"),
-    ("runs/recorder_beat", "1e90991511db1d29"),
-    ("runs/recorder_doom_notes", "e379d470c754645e"),
-    ("runs/recorder_stocked_song", "82153a46eda7d0c9"),
+    ("runs/recorder_beat", "92b404f384845151"),
+    ("runs/recorder_doom_notes", "81af19e8bcf2a88e"),
+    ("runs/recorder_stocked_song", "918b2dc9105a9e03"),
     ("runs/scissors_cross_cut", "e4ae90b127ef296a"),
     ("runs/scissors_cutting_edge", "f8037c24cb39c4ec"),
     ("runs/scissors_twin_blades", "ebecc485eff1c8fc"),
-    ("runs/scythe_contagion", "6333081ca75f0d12"),
+    ("runs/scythe_contagion", "9eedd8560988233e"),
     ("runs/scythe_death_trance", "5654095812f31d5f"),
     ("runs/scythe_veliona", "8800f272e839d424"),
     ("runs/stage_skill", "bdddc89440b70fae"),
@@ -681,6 +707,39 @@ fn the_removed_offer_field_is_restored_for_the_digest() {
 #[test]
 fn the_scythe_contagion_digest_moved_only_by_the_content_rows_shown() {
     let case = current_dir().join("runs/scythe_contagion");
-    assert_eq!(run_digest_with(&case, true), "301199e7121d1fb3");
-    assert_ne!(run_digest_with(&case, false), "301199e7121d1fb3");
+    assert_eq!(run_digest_with(&case, true, true), "301199e7121d1fb3");
+    assert_ne!(run_digest_with(&case, false, true), "301199e7121d1fb3");
+}
+
+/// The four cases whose digests moved when the snapshot began to show the beat, the accent's top,
+/// the stored places and a content row's stacks: digested with those views removed, each reads as
+/// its previous pin, and with them it reads as its new one. New observables, not a gameplay change.
+#[test]
+fn the_recorder_and_scythe_digests_moved_only_by_the_views_shown() {
+    for (name, before, after) in [
+        ("recorder_beat", "1e90991511db1d29", "92b404f384845151"),
+        (
+            "recorder_doom_notes",
+            "e379d470c754645e",
+            "81af19e8bcf2a88e",
+        ),
+        (
+            "recorder_stocked_song",
+            "82153a46eda7d0c9",
+            "918b2dc9105a9e03",
+        ),
+        ("scythe_contagion", "6333081ca75f0d12", "9eedd8560988233e"),
+    ] {
+        let case = current_dir().join("runs").join(name);
+        assert_eq!(
+            run_digest_with(&case, false, true),
+            before,
+            "{name} without the views"
+        );
+        assert_eq!(
+            run_digest_with(&case, false, false),
+            after,
+            "{name} with them"
+        );
+    }
 }
