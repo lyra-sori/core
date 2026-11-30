@@ -1150,6 +1150,43 @@ fn a_ride_kind_needs_a_base_tree_that_names_a_ride() {
     assert_eq!(ride_check_issues(&pack), vec![]);
 }
 
+/// A gauge for the ram-fill tests: `per_ram_hit` and `ram_cap` as given.
+fn ram_gauge_kind(per_ram_hit: u32, ram_cap: u32) -> Value {
+    json!({ "type": "gauge", "max": 100, "per_step": 3, "step_cap": 5,
+        "per_ram_hit": per_ram_hit, "ram_cap": ram_cap,
+        "spend": { "type": "full_smash",
+                   "attack": { "preset": { "id": "slash", "args": [] } } } })
+}
+
+/// The ram fill has shipped: a style naming `per_ram_hit` with a `ram_cap`, over a base tree that
+/// names a ride, loads with no issue.
+#[test]
+fn a_pack_with_a_ride_whose_style_names_per_ram_hit_loads() {
+    let pack = pack_with_ride(
+        180,
+        30,
+        [vec![ram_gauge_kind(2, 4)], vec![], vec![], vec![]],
+    );
+    assert_eq!(pack_issues(&pack), Vec::<(String, String)>::new());
+}
+
+/// A later level restating the gauge with its own `per_ram_hit` replaces the earlier value and
+/// loads too, at both levels.
+#[test]
+fn a_restating_gauge_naming_per_ram_hit_loads_with_a_ride() {
+    let pack = pack_with_ride(
+        180,
+        30,
+        [
+            vec![ram_gauge_kind(1, 5)],
+            vec![ram_gauge_kind(2, 5)],
+            vec![],
+            vec![],
+        ],
+    );
+    assert_eq!(pack_issues(&pack), Vec::<(String, String)>::new());
+}
+
 /// A drag listing the `ride` form carries the ride, so the base tree must name one; a drag with
 /// only the evade attack and the smash needs none.
 #[test]
