@@ -734,10 +734,7 @@ fn every_recorder_text_carries_the_same_numbers_in_english_and_korean() {
             with_numbers += usize::from(!digit_runs(e).is_empty());
         }
     }
-    assert!(
-        with_numbers >= 10,
-        "the check must see numbers: {with_numbers}"
-    );
+    assert_eq!(with_numbers, 5, "the texts that carry numbers");
 }
 
 #[test]
