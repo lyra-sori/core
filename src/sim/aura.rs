@@ -299,6 +299,18 @@ pub(super) fn count_down(store: &mut StatusStore) {
         }
         return;
     }
+    // Reads the twelve cells the loop below reads: a store with every cell at zero is left
+    // untouched. That is no change of outcome: `saturating_sub(1)` of zero is zero, and the hash,
+    // the savepoint (its flag is "any cell is non-zero") and the copy go by cell value, so a
+    // skipped write of zeros cannot show. Only "is every byte zero" is asked of each row, so the
+    // byte order of the load does not matter (x86_64 and arm64 agree).
+    let live = store
+        .aura_cooldown
+        .iter()
+        .fold(0u32, |any, row| any | u32::from_ne_bytes(*row));
+    if live == 0 {
+        return;
+    }
     for cell in store.aura_cooldown.iter_mut().flatten() {
         *cell = cell.saturating_sub(1);
     }
