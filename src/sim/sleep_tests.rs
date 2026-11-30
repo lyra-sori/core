@@ -1149,3 +1149,42 @@ fn a_style_knockdown_in_the_same_hit_as_a_base_lull_loses_to_the_lull() {
     );
     assert_eq!(counts_of(&mut r, 0).0, 1, "and only the lull counted");
 }
+
+// ---- E. The gate on the wake ----
+
+/// 200 ticks of presses on a rig with two foes: the state hash after every tick, the events and
+/// the hit points dealt.
+fn hits_script(r: &mut Rig) -> Vec<u64> {
+    let mut hashes = Vec::new();
+    for t in 0..200u32 {
+        let input = match t % 30 {
+            1 | 7 | 13 => press(false),
+            19 => press(true),
+            _ => Input::default(),
+        };
+        r.tick(input);
+        hashes.push(r.e.state_hash());
+    }
+    hashes
+}
+
+#[test]
+fn a_hit_in_a_world_that_cannot_sleep_a_foe_skips_the_wake_and_changes_nothing() {
+    // The table holds a sleep row, nothing applies it: the compiled flag is off.
+    let mut off = rig(&setup(vec![]), 2);
+    assert!(!with(&mut off, |w, _| w.can_sleep));
+    assert!(with(&mut off, |w, _| w.status_table.has_sleep()));
+    // The same world with the flag forced on: every hit scans the foe's slots for a sleeper.
+    let mut on = rig(&setup(vec![]), 2);
+    let Run::V2 { world, .. } = on.e.run_mut() else {
+        panic!("the live rules");
+    };
+    std::sync::Arc::make_mut(world).can_sleep = true;
+    let a = hits_script(&mut off);
+    let b = hits_script(&mut on);
+    assert_eq!(a, b, "the hash after every tick");
+    assert_eq!(off.log, on.log, "every event, in order");
+    assert_eq!(off.dealt, on.dealt);
+    assert_eq!(off.dealt, 79_264, "the hit points the 200 ticks dealt");
+    assert_eq!(off.log.len(), 88, "events");
+}
