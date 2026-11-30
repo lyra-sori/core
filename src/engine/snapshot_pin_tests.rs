@@ -386,8 +386,9 @@ fn a_ride_anchored_linger_follows_its_owner_in_the_snapshot() {
 
 /// The player's mode-state views (derived each frame, never hashed): with every row zero the
 /// first player's view holds none of their keys; each is built from its rows while they are
-/// non-zero and gone again at zero. The beat's anchor, the harvest extension and the repeat's flag
-/// have no view and change no snapshot byte.
+/// non-zero and gone again at zero. The beat's anchor has no view (its phase does, and only while the
+/// style names a beat); the harvest extension and the repeat's flag have none and change no snapshot
+/// byte.
 #[test]
 fn the_mode_state_views_are_absent_at_zero_and_built_from_the_state() {
     use crate::id::{EntityId, PlayerIdx};

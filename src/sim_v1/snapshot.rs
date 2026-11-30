@@ -238,8 +238,11 @@ pub(crate) fn build(world: &World, content: &RunContent, s: &State) -> Snapshot 
             perfect_evade: None,
             ride: None,
             songs: None,
+            beat: None,
             stored: 0,
+            stored_slots: 0,
             accent_count: 0,
+            accent_every: 0,
             element_cycle: 0,
             dragged: Vec::new(),
             combo: {
@@ -455,6 +458,7 @@ fn status_views(statuses: &[StatusState], aura: bool) -> Vec<StatusView> {
             id: st.kind.id(),
             remaining: st.remaining,
             total: st.total,
+            stacks: 0,
         })
         .collect();
     if aura {
@@ -462,6 +466,7 @@ fn status_views(statuses: &[StatusState], aura: bool) -> Vec<StatusView> {
             id: AURA_ID.clone(),
             remaining: 0,
             total: 0,
+            stacks: 0,
         });
     }
     views.sort_by(|a, b| a.id.as_str().cmp(b.id.as_str()));

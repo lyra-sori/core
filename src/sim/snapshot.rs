@@ -342,8 +342,11 @@ pub(crate) fn build(world: &World, content: &RunContent, s: &State) -> Snapshot 
                 },
             )
         },
+        beat: None,
         stored: u8::try_from(s.players[me].stored.len()).unwrap_or(u8::MAX),
+        stored_slots: 0,
         accent_count: s.players[me].combat.accent_count,
+        accent_every: 0,
         element_cycle: s.players[me].combat.element_cycle,
         dragged: s.players[me].dragged.iter().map(|&n| EntityId(n)).collect(),
         perfect_evade: world.tuning.perfect_evade.and_then(|t| {
@@ -725,6 +728,7 @@ pub(super) fn status_views(
             id: st.kind.id(),
             remaining: st.remaining,
             total: st.total,
+            stacks: 0,
         })
         .collect();
     // The rows an enemy or the boss holds from the statuses table, in the order applied; a row
@@ -734,6 +738,7 @@ pub(super) fn status_views(
             id: world.status_table.get(c.row)?.id.clone(),
             remaining: c.ticks_left,
             total: c.total,
+            stacks: 0,
         })
     }));
     // An enemy's flinch, with what is left of it and the ticks the rules give one.
@@ -742,6 +747,7 @@ pub(super) fn status_views(
             id: FLINCH_ID.clone(),
             remaining: u32::from(flinch.0),
             total: u32::from(flinch.1),
+            stacks: 0,
         });
     }
     if staggered.0 > 0 {
@@ -750,6 +756,7 @@ pub(super) fn status_views(
             remaining: u32::from(staggered.0),
             // A state that holds fewer ticks in `total` than are left (hand-built) shows a full bar.
             total: u32::from(staggered.1.max(staggered.0)),
+            stacks: 0,
         });
     }
     // An enemy's knockdown, with what is left of it and the ticks the rules give one.
@@ -758,6 +765,7 @@ pub(super) fn status_views(
             id: KNOCKED_DOWN_ID.clone(),
             remaining: u32::from(down.0),
             total: u32::from(down.1),
+            stacks: 0,
         });
     }
     if aura {
@@ -765,6 +773,7 @@ pub(super) fn status_views(
             id: AURA_ID.clone(),
             remaining: 0,
             total: 0,
+            stacks: 0,
         });
     }
     views.sort_by(|a, b| a.id.as_str().cmp(b.id.as_str()));

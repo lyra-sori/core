@@ -413,7 +413,8 @@ fn the_bleed_status_in_the_snapshot_counts_down_from_its_duration_and_leaves_at_
         [StatusView {
             id: "bleed".into(),
             remaining: 180,
-            total: 180
+            total: 180,
+            stacks: 0,
         }]
     );
     e.step(&[Input::default(), Default::default(), Default::default()]);
@@ -422,7 +423,8 @@ fn the_bleed_status_in_the_snapshot_counts_down_from_its_duration_and_leaves_at_
         [StatusView {
             id: "bleed".into(),
             remaining: 179,
-            total: 180
+            total: 180,
+            stacks: 0,
         }]
     );
     for _ in 0..178 {
@@ -433,7 +435,8 @@ fn the_bleed_status_in_the_snapshot_counts_down_from_its_duration_and_leaves_at_
         [StatusView {
             id: "bleed".into(),
             remaining: 1,
-            total: 180
+            total: 180,
+            stacks: 0,
         }]
     );
     e.step(&[Input::default(), Default::default(), Default::default()]);

@@ -61,6 +61,7 @@ fn sv(id: &str, remaining: u32, total: u32) -> StatusView {
         id: crate::id::ContentId::from(id),
         remaining,
         total,
+        stacks: 0,
     }
 }
 

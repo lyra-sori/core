@@ -1147,6 +1147,25 @@ pub struct RideView {
     pub ticks: u32,
 }
 
+/// A player's beat as the style names it, with where the beat is now. Not state, built each
+/// frame. All values are ticks.
+///
+/// `phase` is the ticks since the last beat, as a step that starts in the next tick reads it, and
+/// is always below `period`. A step is on the beat while `phase <= window`; a press is held for
+/// the next beat while `snap > 0 && phase >= period - snap`. The app compares; it never counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BeatView {
+    /// The ticks between two beats.
+    pub period: u32,
+    /// The ticks after a beat that still count as on it, both ends in.
+    pub window: u32,
+    /// The ticks before a beat in which a press waits for it; 0 for none.
+    pub snap: u32,
+    /// The ticks since the last beat, `0..period`.
+    pub phase: u32,
+}
+
 /// One running song: the ticks it has left and the slot of the player singing it. Not state,
 /// built each frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1256,12 +1275,23 @@ pub struct PlayerView {
     /// The songs, while any timer runs; absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub songs: Option<SongsView>,
+    /// The beat the style names and where it is now; absent when the style names none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beat: Option<BeatView>,
     /// How many stored steps it holds; absent at zero.
     #[serde(default, skip_serializing_if = "is_zero_u8")]
     pub stored: u8,
+    /// How many steps the style's stored finisher can hold, in places; absent when the style
+    /// names none. `stored` never exceeds it.
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub stored_slots: u8,
     /// The accent counter, raw; absent at zero.
     #[serde(default, skip_serializing_if = "is_zero_u8")]
     pub accent_count: u8,
+    /// The on-beat steps the accent counts to, its top; absent when the style names no accent.
+    /// `accent_count` stays below it.
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub accent_every: u8,
     /// The element cycle's index, raw (the frontend maps it through the Staff's list); absent at
     /// zero.
     #[serde(default, skip_serializing_if = "is_zero_u8")]
@@ -1646,6 +1676,10 @@ pub struct StatusView {
     pub remaining: u32,
     /// The ticks the status was applied for, or 0 for an aura.
     pub total: u32,
+    /// The stacks a content row holds, 1 or more; absent (0) for every built-in status and for a
+    /// pack leader's aura, whose stacks are not shown.
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub stacks: u8,
 }
 
 /// A damage-over-time status on an entity: bleed, poison, burn or the repeat bleed.

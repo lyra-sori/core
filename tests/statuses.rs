@@ -18,6 +18,7 @@ fn view(id: &str, remaining: u32, total: u32) -> StatusView {
         id: id.into(),
         remaining,
         total,
+        stacks: 0,
     }
 }
 
