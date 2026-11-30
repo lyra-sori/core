@@ -264,7 +264,14 @@ class FrozenJob(unittest.TestCase):
         text = "\n".join(self.lines())
         needs = next(l for l in self.lines() if l.strip().startswith("needs:") and "bench-profile" in l)
         self.assertRegex(needs, r"\bfrozen\b")
-        self.assertRegex(text, r"frozen\) +runs=\$pr")
+        # The table moved to rust_checks.py (tested in test_rust_checks.py): `frozen` is expected
+        # to run on a pull request and only there.
+        self.assertIn("python3 -I .github/scripts/rust_checks.py table", text)
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import rust_checks
+        ctx = {"code": "true", "suite": "true", "heavy": "false", "parsing": ""}
+        self.assertTrue(rust_checks.must_run("frozen", {**ctx, "event": "pull_request"}))
+        self.assertFalse(rust_checks.must_run("frozen", {**ctx, "event": "push"}))
 
     def run_step(self, edit):
         if not (shutil.which("bash") and shutil.which("git")):

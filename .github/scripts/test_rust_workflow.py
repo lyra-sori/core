@@ -88,6 +88,13 @@ def trigger(text, name):
     return m.group(1)
 
 
+def step_block(block, step_id):
+    """The step with `- id: <step_id>`, to the next step."""
+    m = re.search(rf"^      - id: {re.escape(step_id)}\n((?:(?!      - ).*\n)*)", block, re.M)
+    assert m, f"no step id {step_id}"
+    return m.group(0)
+
+
 def step(block, name):
     """The step named `name`, from its `- name:` line to the next step."""
     m = re.search(
@@ -533,7 +540,8 @@ class Tiers(unittest.TestCase):
         self.assertIn(r"grep -qv '\.md$'", block)
 
     def flags(self, **env):
-        script = script_after(job_block(self.text, "changes"), "      - id: flags")
+        run = re.search(r"^        run: (python3 .*)$", step_block(job_block(self.text, "changes"), "flags"), re.M)
+        script = run.group(1)
         with tempfile.TemporaryDirectory() as tmp:
             out = os.path.join(tmp, "out")
             base = {k: v for k, v in os.environ.items() if k not in ("EVENT", "LABELS", "HEAVY_INPUT")}

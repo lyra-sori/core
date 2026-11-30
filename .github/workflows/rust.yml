@@ -1,27 +1,35 @@
-# Rust gates (AGENTS.md): fmt, clippy, and the tests in debug and release on x86_64 and on an
-# arm64 runner, which must agree on the same golden state hash (ADR-SIM-3), and on the Windows
-# x86_64 and macOS arm64 runners, so every shipped desktop hashes alike (ADR-PLAT-1); plus `cargo check`
-# for the mobile targets (ADR-PLAT-1: arm64-v8a and x86_64 Android, iOS kept buildable); and the
-# fuzz targets (ADR-SVC-1): tested and linted on stable, built on a pinned nightly, and run for a
-# minute each when a PR touches parsing; and the instruction counts of the worst-case tick and of
-# the friendly-bullet collision tick and the heaviest tick of a time_limit run (ADR-SIM-5),
-# each compared with the base commit's on
-# both architectures, which uploads a per-function profile (`bench-profile-<arch>`) every run, blocks
-# on the absolute budgets of benches/budgets.toml and fails a case that rose over BENCH_ALARM_PCT
-# unless a new entry of benches/accepted.toml covers it (ADR-SIM-6 points 1 and 3); and the dependency audit (`cargo deny`, deny.toml, one job on a pinned binary), whose advisories change
-# without a PR, which the weekly run catches. They are jobs of this workflow because
-# auto-merge.yml waits for the workflows it names.
+# Rust gates (AGENTS.md), in two tiers, so a PR costs few runner minutes.
+# The fast tier runs on every PR: fmt and clippy, the generated sets, the frozen-corpus diff, the
+# tests (x86_64 debug; the corpus and the golden state hash on Windows x86_64 and macOS arm64, so every
+# shipped desktop hashes alike: ADR-SIM-3, ADR-PLAT-1), the `net/` crate, the fuzz crate's tests, the
+# parsing diff and the dependency audit (`cargo deny`, deny.toml, one job on a pinned binary, whose
+# advisories change without a PR, which the weekly run catches).
+# The heavy tier runs only when `what changed` says `heavy`: the PR carries the sticky label
+# `ci:heavy`, the weekly run, a dispatch or a call with the input `heavy`, which Candidate sets.
+# It is the release tests on x86_64 and the debug and release tests on an arm64 runner, which must
+# agree on the same golden hash (ADR-SIM-3), `cargo check` for the mobile targets (ADR-PLAT-1:
+# arm64-v8a and x86_64 Android, iOS kept buildable), the fuzz targets (ADR-SVC-1: built on a pinned
+# nightly, run for a minute each when a PR touches parsing), and the instruction counts of the
+# worst-case tick, of the friendly-bullet collision tick and of the heaviest tick of a time_limit run
+# (ADR-SIM-5), each compared with the base commit's on both architectures, which uploads a
+# per-function profile (`bench-profile-<arch>`), blocks on the absolute budgets of
+# benches/budgets.toml and fails a case that rose over BENCH_ALARM_PCT unless a new entry of
+# benches/accepted.toml covers it (ADR-SIM-6 points 1 and 3). A heavy job waits for fmt and clippy,
+# the generated sets and the frozen diff, which keep it from spending minutes on a PR that fails them.
+# The label and the dispatch input are read by .github/scripts/rust_checks.py, which also holds the
+# `rust checks` table. They are jobs of this workflow because auto-merge.yml waits for the
+# workflows it names.
 # The `net/` crate has its own job (`net`): the other jobs select core alone.
 # A PR into main whose files are all `*.md` runs none of them: `what changed` says so, and every
-# Rust job waits on it. A push to main runs `what changed`, the bench and its profile (the bench
-# saves the per-sha base counts that PRs restore) and the rest of the suite only when
-# Cargo.lock, fuzz/Cargo.lock, rust-toolchain.toml or this file changed (those refresh the
-# caches; every other change was tested in its PR). The weekly run and every PR run all of it.
+# Rust job waits on it. A push to main runs `what changed` and `rust checks`, and the fast tier only
+# when Cargo.lock, fuzz/Cargo.lock, rust-toolchain.toml or this file changed (those refresh the
+# caches; every other change was tested in its PR). The weekly run runs everything, heavy included.
 # `rust checks` always runs and fails when a job it needs failed, was cancelled, or was skipped
 # though it had to run, so auto-merge.yml requires only that one check, which a docs-only PR
-# passes too. A
-# newer push to a PR cancels the run of the older one. `frozen corpus unchanged` runs on every PR,
-# docs-only ones too (its diff step; the manifest test runs in `tests`): a PR may not modify, delete or rename a frozen corpus file.
+# passes too. A newer push to a PR cancels the run of the older one; adding or removing a label
+# runs the workflow again (a `ci:heavy` change in the PR's own group, any other label in its own).
+# `frozen corpus unchanged` runs on every PR, docs-only ones too (its diff step; the manifest test
+# runs in `tests`): a PR may not modify, delete or rename a frozen corpus file.
 # Weekly, the whole workflow also runs on main, so a toolchain or runner change, or a main that
 # no push run re-tested (merges by GITHUB_TOKEN start none), fails within a week; PR-only jobs
 # are skipped and the benchmark counts without comparing. It is not a PR check, so auto-merge.yml
@@ -32,17 +40,32 @@ on:
   push:
     branches: [main]
   pull_request:
+    # `labeled` and `unlabeled` start a run so that adding or removing `ci:heavy` takes effect.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  workflow_dispatch:
+    inputs:
+      heavy:
+        description: Run the heavy tier too (release and arm64 tests, mobile check, fuzz, bench)
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      heavy:
+        description: Run the heavy tier too (release and arm64 tests, mobile check, fuzz, bench)
+        type: boolean
+        default: false
   schedule:
     # Sundays 04:17 UTC, away from the long fuzz run (Mondays 03:23).
     - cron: "17 4 * * 0"
 
 permissions: {}
 
-# One run per PR: a new push cancels the older one. Runs on main (push, weekly) are never
-# cancelled: each has its own group (the sha), so a push gate that diffs one push is never lost
-# to a newer pending run that replaced it.
+# One run per PR: a new push cancels the older one. Every other run (push, weekly, dispatch,
+# call) has its own group (the run id), so a push gate that diffs one push is never lost to a
+# newer pending run, and two dispatches of one commit (heavy false, then true) never replace each
+# other. A label other than `ci:heavy` runs in a group of its own, so it never cancels the real run.
 concurrency:
-  group: rust-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  group: rust-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}${{ (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'ci:heavy' && format('-label-{0}', github.event.label.name) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -69,17 +92,24 @@ jobs:
       code: ${{ steps.diff.outputs.code }}
       tune-changes: ${{ steps.diff.outputs.tune-changes }}
       suite: ${{ steps.diff.outputs.suite }}
+      heavy: ${{ steps.flags.outputs.heavy }}
     steps:
       - uses: actions/checkout@v7
-        if: github.event_name == 'pull_request' || github.event_name == 'push'
         with:
           fetch-depth: 0
           persist-credentials: false
+      # `heavy`: the PR carries `ci:heavy`, or this is the weekly run, or a dispatch or a call with
+      # the input `heavy` (rust_checks.py, tested). A push is never heavy.
+      - id: flags
+        env:
+          EVENT: ${{ github.event_name }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          HEAVY_INPUT: ${{ inputs.heavy }}
+        run: python3 -I .github/scripts/rust_checks.py heavy >> "$GITHUB_OUTPUT"
       # `code` is false only for a PR into main whose files are all `*.md` (no Rust code reads one).
       # `suite` is false only for a push to main that changed none of the files that refresh the
       # caches (the lockfiles, the toolchain pin, this workflow): the PR that merged it ran the
-      # suite already, so the push runs the bench alone, which saves the base counts the next PRs
-      # restore. A push whose range cannot be diffed, the weekly run and every PR run the suite.
+      # suite already, so the push runs `what changed` and `rust checks` alone. A push whose range cannot be diffed, the weekly run and every PR run the suite.
       - id: diff
         env:
           EVENT: ${{ github.event_name }}
@@ -211,6 +241,8 @@ jobs:
           fi
           echo "no frozen corpus file changed"
 
+  # The fast tier's tests: the whole suite in debug on x86_64 (and the doctest), and the corpus and
+  # the golden hash in release on Windows x86_64 and macOS arm64.
   test:
     name: tests on ${{ matrix.arch }} (${{ matrix.profile }})
     needs: changes
@@ -230,15 +262,6 @@ jobs:
           - arch: x86_64
             runner: ubuntu-latest
             profile: debug
-          - arch: x86_64
-            runner: ubuntu-latest
-            profile: release
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-            profile: debug
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-            profile: release
           - arch: windows-x86_64
             runner: windows-latest
             profile: release
@@ -266,8 +289,8 @@ jobs:
           fallback: none
       # `record` (ADR-BRDG-3 point 3) only adds code, so --all-features is a superset of the default build's
       # tests, and it also runs the recording tests that the default build skips. The debug build
-      # (overflow checks on) runs as its own leg on the two Linux runners, beside the release leg of
-      # the same runner; the slower Windows and macOS runners run the release build only.
+      # (overflow checks on) runs as the x86_64 leg; the slower Windows and macOS runners run the
+      # release build, filtered below.
       - if: matrix.profile == 'debug'
         run: cargo nextest run --locked --all-features --profile ci
       # nextest skips doctests; there are none today, and this fails the day one is added and
@@ -275,8 +298,99 @@ jobs:
       # --all-features debug build as the run above, so it sits in the same leg.
       - if: matrix.arch == 'x86_64' && matrix.profile == 'debug'
         run: cargo test --doc --locked --all-features
+      # Windows and macOS run only the corpus and the golden state hash, on every event: the
+      # shipped desktop builds must hash alike (ADR-SIM-3, ADR-PLAT-1). The filter includes the
+      # frozen-corpus manifest test. The full release suite is `test-heavy`'s x86_64 leg.
+      - if: matrix.profile == 'release'
+        run: cargo nextest run --locked --release --profile ci -E 'test(/^corpus::/) | test(=engine::the_golden_hash_is_the_same_on_every_platform)'
+      # The ten slowest tests of each run and the tests counted, from the JUnit files (nextest's
+      # own log lists only those past `slow-timeout`, 30 s).
+      - name: List the slowest tests
+        if: always()
+        run: |
+          shopt -s nullglob
+          files=(target/nextest/ci/junit*.xml)
+          if [ ${#files[@]} -eq 0 ]; then echo "no JUnit file"; exit 0; fi
+          python3 -I - "${files[@]}" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          for path in sys.argv[1:]:
+              cases = list(ET.parse(path).iter("testcase"))
+              cases.sort(key=lambda c: float(c.get("time", 0)), reverse=True)
+              print(f"### {path.rsplit('/', 1)[-1]}: {len(cases)} tests, slowest first")
+              for c in cases[:10]:
+                  print(f"- {float(c.get('time', 0)):.2f} s {c.get('classname')} {c.get('name')}")
+          PY
+      - name: Upload the test times
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: junit-${{ matrix.arch }}-${{ matrix.profile }}
+          path: target/nextest/ci/junit*.xml
+          if-no-files-found: ignore
+      # A corpus mismatch writes the snapshots of the first diverging tick and the one before to
+      # target/corpus-diff (tests/corpus.rs); one artifact per architecture and profile to compare them.
+      - name: Upload the corpus diff
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: corpus-diff-${{ matrix.arch }}-${{ matrix.profile }}
+          path: target/corpus-diff
+          if-no-files-found: ignore
+
+  # The heavy tier's tests: the whole suite in release on x86_64, and on an arm64 runner in debug
+  # and release (both must reach the same golden hash: ADR-SIM-3).
+  test-heavy:
+    name: tests on ${{ matrix.arch }} (${{ matrix.profile }})
+    needs: [changes, lint, bless, frozen]
+    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' && needs.changes.outputs.heavy == 'true' && needs.lint.result == 'success' && needs.bless.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.frozen.result) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    # bash on every runner: the Windows default is PowerShell.
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+            profile: release
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            profile: debug
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            profile: release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      # `key`: the debug and release legs of one runner would otherwise share a key, and one of
+      # them could not save.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.profile }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: uname -m && rustc -vV
+      # cargo-nextest runs each test in its own process, times it and writes a JUnit file
+      # (.config/nextest.toml, profile `ci`). The release binary, checked against the checksum
+      # pinned in install-action's manifest; never a build from another source.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+          fallback: none
+      # `record` (ADR-BRDG-3 point 3) only adds code, so --all-features is a superset of the default build's
+      # tests, and it also runs the recording tests that the default build skips. The debug build
+      # (overflow checks on) runs as the arm64 debug leg; the x86_64 debug run is in `test`.
+      - if: matrix.profile == 'debug'
+        run: cargo nextest run --locked --all-features --profile ci
       # The corpus and the pinned hashes are not behind `record`: they run here in the release
-      # leg of all four runners (and in the debug legs). The unfiltered run also holds
+      # leg of both runners (and in the debug leg). The unfiltered run also holds
       # `corpus::the_frozen_corpus_is_unchanged`, so the `frozen` job only diffs.
       - if: matrix.profile == 'release'
         run: cargo nextest run --locked --release --profile ci
@@ -332,8 +446,8 @@ jobs:
 
   cross:
     name: cargo check for mobile targets
-    needs: changes
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.suite == 'true'
+    needs: [changes, lint, bless, frozen]
+    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' && needs.changes.outputs.heavy == 'true' && needs.lint.result == 'success' && needs.bless.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.frozen.result) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -406,10 +520,10 @@ jobs:
     # Skipped on a PR whose `parsing changed` is true: the short run below builds the same
     # targets on the same nightly. It runs where the suite runs off a PR (a push to main that
     # changed a cache file, which saves the nightly cache the short run reads, and the weekly run)
-    # and on a PR that touches no parsing. `!cancelled()`: `fuzz-changes` is skipped
-    # off a PR, which would skip this job too.
-    needs: [changes, fuzz-changes]
-    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' && needs.changes.outputs.suite == 'true' && needs.fuzz-changes.outputs.parsing != 'true' }}
+    # and on a PR that touches no parsing, in the heavy tier. `!cancelled()`: `fuzz-changes` and
+    # `frozen` are skipped off a PR, which would skip this job too.
+    needs: [changes, lint, bless, frozen, fuzz-changes]
+    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' && needs.changes.outputs.heavy == 'true' && needs.lint.result == 'success' && needs.bless.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.frozen.result) && needs.fuzz-changes.outputs.parsing != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -478,8 +592,8 @@ jobs:
 
   fuzz-short:
     name: short fuzz run
-    needs: fuzz-changes
-    if: needs.fuzz-changes.outputs.parsing == 'true'
+    needs: [changes, lint, bless, frozen, fuzz-changes]
+    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' && needs.changes.outputs.heavy == 'true' && needs.lint.result == 'success' && needs.bless.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.frozen.result) && needs.fuzz-changes.outputs.parsing == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -610,8 +724,8 @@ jobs:
   # shard per target and architecture.
   bench-list:
     name: bench targets
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
+    needs: [changes, lint, bless, frozen]
+    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' && needs.changes.outputs.heavy == 'true' && needs.lint.result == 'success' && needs.bless.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.frozen.result) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -641,8 +755,8 @@ jobs:
 
   bench:
     name: "worst-case tick on ${{ matrix.arch }}: ${{ matrix.bench }}"
-    needs: [changes, bench-list]
-    if: needs.changes.outputs.code == 'true'
+    needs: [changes, lint, bless, frozen, bench-list]
+    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' && needs.changes.outputs.heavy == 'true' && needs.lint.result == 'success' && needs.bless.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.frozen.result) && needs.bench-list.result == 'success' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     permissions:
@@ -844,7 +958,7 @@ jobs:
   bench-profile:
     name: bench profile on ${{ matrix.arch }}
     needs: [changes, bench]
-    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' && needs.changes.outputs.heavy == 'true' && needs.bench.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -896,55 +1010,26 @@ jobs:
         run: cargo deny --manifest-path fuzz/Cargo.toml check
 
   # The one check auto-merge.yml requires from this workflow. A job may be skipped only when it
-  # need not run: `parsing changed` and `frozen corpus unchanged` off a PR, the short fuzz run when
-  # `parsing changed` says no, `fuzz targets build` when it says yes (the short run builds the
-  # same targets), the suite jobs when `what changed` says no (a docs-only PR, or a push that
-  # changed no cache file), the bench jobs when it says no code; every other skipped, failed or
-  # cancelled job fails this one.
+  # need not run (rust_checks.py, tested): `parsing changed` and `frozen corpus unchanged` off a PR,
+  # the short fuzz run when `parsing changed` says no, `fuzz targets build` when it says yes (the
+  # short run builds the same targets), the fast suite jobs when `what changed` says no (a docs-only
+  # PR, or a push that changed no cache file), the heavy jobs when the heavy tier is not allowed
+  # (no `ci:heavy`, a push) or there is no code; every other skipped, failed or cancelled job
+  # fails this one.
   checks:
     name: rust checks
-    needs: [changes, fuzz-changes, lint, bless, frozen, test, cross, net, fuzz-stable, fuzz-build, fuzz-short, bench-list, bench, bench-profile, cargo-deny]
+    needs: [changes, fuzz-changes, lint, bless, frozen, test, test-heavy, cross, net, fuzz-stable, fuzz-build, fuzz-short, bench-list, bench, bench-profile, cargo-deny]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      contents: read
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
       - env:
           EVENT: ${{ github.event_name }}
           NEEDS: ${{ toJSON(needs) }}
-        run: |
-          set -euo pipefail
-          code=$(jq -r '.changes.outputs.code // ""' <<<"$NEEDS")
-          parsing=$(jq -r '."fuzz-changes".outputs.parsing // ""' <<<"$NEEDS")
-          tune=$(jq -r '.changes.outputs."tune-changes" // ""' <<<"$NEEDS")
-          suite=$(jq -r '.changes.outputs.suite // ""' <<<"$NEEDS")
-          # A job of the suite may be skipped when `what changed` says so; with an empty output (it
-          # failed) a skipped job still fails below.
-          suite_off=false
-          if [ "$code" = false ] || [ "$suite" = false ]; then suite_off=true; fi
-          pr=false
-          if [ "$EVENT" = pull_request ]; then pr=true; fi
-          fail=0
-          for job in $(jq -r 'keys[]' <<<"$NEEDS"); do
-            result=$(jq -r --arg j "$job" '.[$j].result' <<<"$NEEDS")
-            case "$job" in
-              changes) runs=true ;;
-              frozen) runs=$pr ;;
-              bench-list|bench|bench-profile) runs=$code ;;
-              lint|test|cross|net|fuzz-stable|cargo-deny) runs=true; if [ "$suite_off" = true ]; then runs=false; fi ;;
-              fuzz-changes) runs=$pr ;;
-              # No `parsing` off a PR, or when `parsing changed` failed, which fails this anyway.
-              fuzz-short) runs=false; if [ "$parsing" = true ]; then runs=true; fi ;;
-              # Skipped when the short run builds the same targets (only a PR has `parsing`).
-              fuzz-build) runs=true; if [ "$suite_off" = true ] || [ "$parsing" = true ]; then runs=false; fi ;;
-              bless) runs=false; if [ "$suite_off" = false ]; then runs=true; fi ;;
-              *) runs=$code ;;
-            esac
-            if [ "$result" = success ] || { [ "$result" = skipped ] && [ "$runs" = false ]; }; then
-              echo "$job: $result"
-            else
-              echo "::error::$job: $result (code=$code suite=$suite parsing=$parsing tune=$tune)"
-              fail=1
-            fi
-          done
-          exit "$fail"
+        run: python3 -I .github/scripts/rust_checks.py table
