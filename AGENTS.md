@@ -49,11 +49,11 @@ What is inside these folders loads from `.claude/rules/` when those files are to
 | Part | Gate |
 |---|---|
 | Rust code | `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` |
-| Simulation | The replay corpus on x86_64 and arm64 (ADR-SIM-3, ADR-PLAT-1); an intended change: `cargo xtask bless` regenerates every generated set; CI runs `cargo xtask bless --check`; CI `frozen corpus unchanged` fails a changed frozen `v<N>/` |
-| iOS readiness | `cargo check --target aarch64-apple-ios` on every PR (ADR-PLAT-1) |
+| Simulation | The replay corpus on x86_64, Windows and macOS (Apple Silicon) on every PR, on Linux arm64 in the heavy tier (ADR-SIM-3, ADR-PLAT-1); an intended change: `cargo xtask bless` regenerates every generated set; CI runs `cargo xtask bless --check`; CI `frozen corpus unchanged` fails a changed frozen `v<N>/` |
+| iOS readiness | `cargo check --target aarch64-apple-ios` in the heavy tier: a PR labelled `ci:heavy`, Candidate and weekly (ADR-PLAT-1) |
 | Net crate (`net/`) | The root commands select core alone: `cargo fmt -p stella-rain-net --check`, `cargo clippy -p stella-rain-net --all-targets -- -D warnings`, `cargo test -p stella-rain-net`, `cargo doc -p stella-rain-net --no-deps` with `RUSTDOCFLAGS="-D warnings"`; CI job `net` also checks the mobile targets |
-| Parser, validator, replay loader, share codes, run setups | In `fuzz/`: fmt, clippy, `cargo test`, `cargo +nightly fuzz build`; a short fuzz run per target in CI |
-| Tick cost | `cargo bench` (every target in `benches/budgets.toml`); CI: budgets block, a case over +2% fails unless `benches/accepted.toml` covers it (ADR-SIM-6) |
+| Parser, validator, replay loader, share codes, run setups | In `fuzz/`: fmt, clippy, `cargo test`, `cargo +nightly fuzz build`; a short fuzz run per target in CI's heavy tier when parsing changed |
+| Tick cost | `cargo bench` (every target in `benches/budgets.toml`) in your own session when a counted path changes, base and head counts in the gate comment; CI runs it only in the heavy tier: budgets block, a case over +2% fails unless `benches/accepted.toml` covers it (ADR-SIM-6) |
 | `.github/scripts/*.py` | `python3 -m unittest discover -s .github/scripts` (CI: `scripts.yml`) |
 | `scripts/*.py` | `python3 -m unittest discover -s scripts` (CI: `scripts.yml`, job `script unit tests`); with `../app` cloned beside, it also checks `scripts/adr_ids.txt` against the app's ADRs |
 | iPhone corpus run | `cargo test --locked --all-features --test integration --release --target aarch64-apple-ios -- corpus:: the_golden_hash_is_the_same_on_every_platform` (`docs/device-gates.md`); Kade's Mac with the iPhone connected, never CI: add `cmd:verify-needs-iphone` |
@@ -65,8 +65,8 @@ The Android emulator, the iOS Simulator and the long fuzz runs are Candidate che
 advisory until `candidate.yml` lists it in `tag.needs`. The corpus run on real devices (the Android phones and the iPhone, ADR-PLAT-10) is not a
 Candidate gate: it runs after Promote, on the released tag, for each `0.N.0` release or on request (ADR-REL-6 points 2 and 3, ADR-SIM-3 point 4).
 When a gate is needed and cannot run here, add `cmd:verify-needs-android` (or `-iphone`, `-windows`, `-macos`) to the issue.
-In CI (`rust.yml`) a PR of only `*.md` files skips every Rust job; `rust checks` passes when each job ran or was
-skipped by right. Fuzz, bench and workflow detail: `.claude/rules/benches-fuzz.md`, `ci.md`.
+In CI (`rust.yml`) a PR of only `*.md` files skips every Rust job; `rust checks` passes when each job ran or was skipped by right. The heavy tier
+(x86_64 release tests, Linux arm64 corpus, mobile check, fuzz smoke, bench) runs only on a PR labelled `ci:heavy` (the dispatcher puts it from an approved plan, or Kade; a worker never does), in Candidate and weekly. Detail: `.claude/rules/benches-fuzz.md`, `ci.md`.
 
 ## State
 
